@@ -135,6 +135,63 @@ public class TmdbClientTests
     }
 
     [Fact]
+    public async Task GetTitle_Movie_CarriesTheImdbId_AndIsNeverOngoing()
+    {
+        var rig = Build(new StubHandler((_, _) => Json(
+            """{"id":11,"title":"Star Wars","release_date":"1977-05-25","imdb_id":"tt0076759","vote_average":8.2,"vote_count":100}""")));
+
+        var title = await rig.Client.GetTitleAsync(11, TitleKind.Movie, Ct);
+
+        Assert.Equal("tt0076759", title.ImdbId);
+        Assert.False(title.Ongoing);
+    }
+
+    [Fact]
+    public async Task GetTitle_Show_AsksForExternalIds_AndCarriesTheImdbId()
+    {
+        var requests = new List<Uri>();
+        var rig = Build(new StubHandler((_, request) =>
+        {
+            requests.Add(request.RequestUri!);
+            return Json("""{"id":1399,"name":"Game of Thrones","status":"Ended","external_ids":{"imdb_id":"tt0944947"}}""");
+        }));
+
+        var title = await rig.Client.GetTitleAsync(1399, TitleKind.Show, Ct);
+
+        Assert.Equal("tt0944947", title.ImdbId);
+        Assert.Contains("append_to_response=external_ids", Assert.Single(requests).Query);
+    }
+
+    [Fact]
+    public async Task GetTitle_Show_WithoutExternalIds_HasNoImdbId()
+    {
+        var rig = Build(new StubHandler((_, _) => Json("""{"id":5,"name":"Obscure","status":"Ended"}""")));
+
+        var title = await rig.Client.GetTitleAsync(5, TitleKind.Show, Ct);
+
+        Assert.Null(title.ImdbId);
+    }
+
+    [Theory]
+    [InlineData("Ended", false)]
+    [InlineData("Canceled", false)]
+    [InlineData("Returning Series", true)]
+    [InlineData("In Production", true)]
+    [InlineData("Some New Status", true)]
+    [InlineData(null, true)]
+    public async Task GetTitle_Show_IsOngoing_UnlessTmdbSaysEndedOrCanceled(string? status, bool ongoing)
+    {
+        var body = status is null
+            ? """{"id":7,"name":"Show"}"""
+            : $$"""{"id":7,"name":"Show","status":"{{status}}"}""";
+        var rig = Build(new StubHandler((_, _) => Json(body)));
+
+        var title = await rig.Client.GetTitleAsync(7, TitleKind.Show, Ct);
+
+        Assert.Equal(ongoing, title.Ongoing);
+    }
+
+    [Fact]
     public async Task GetSeason_MapsEpisodes()
     {
         var rig = Build(new FixtureHandler());

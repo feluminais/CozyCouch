@@ -79,16 +79,19 @@ public sealed class TmdbClient : IMetadataProvider
             var movie = await GetAsync<TmdbMovieDetails>($"/3/movie/{id}", [], ct).ConfigureAwait(false);
             return new TitleDetails(movie.Id, TitleKind.Movie, movie.Title ?? "", ParseYear(movie.ReleaseDate), null,
                 NullIfEmpty(movie.Overview), RatingOf(movie.VoteAverage, movie.VoteCount),
-                NullIfEmpty(movie.PosterPath), movie.Runtime is > 0 ? movie.Runtime : null, []);
+                NullIfEmpty(movie.PosterPath), movie.Runtime is > 0 ? movie.Runtime : null, [],
+                Ongoing: false, ImdbId: NullIfEmpty(movie.ImdbId));
         }
 
-        var show = await GetAsync<TmdbTvDetails>($"/3/tv/{id}", [], ct).ConfigureAwait(false);
+        var show = await GetAsync<TmdbTvDetails>($"/3/tv/{id}", [new("append_to_response", "external_ids")], ct)
+            .ConfigureAwait(false);
         var ended = show.Status is "Ended" or "Canceled";
         return new TitleDetails(show.Id, TitleKind.Show, show.Name ?? "", ParseYear(show.FirstAirDate),
             ended ? ParseYear(show.LastAirDate) : null, NullIfEmpty(show.Overview),
             RatingOf(show.VoteAverage, show.VoteCount), NullIfEmpty(show.PosterPath),
             show.EpisodeRunTime is { Count: > 0 } runtimes && runtimes[0] > 0 ? runtimes[0] : null,
-            (show.Seasons ?? []).Select(s => s.SeasonNumber).ToList());
+            (show.Seasons ?? []).Select(s => s.SeasonNumber).ToList(),
+            Ongoing: !ended, ImdbId: NullIfEmpty(show.ExternalIds?.ImdbId));
     }
 
     public async Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct)

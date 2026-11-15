@@ -2,6 +2,10 @@ namespace CozyCouch.Core.Metadata;
 
 public enum TitleKind { Movie, Show }
 
+/// <summary>An IMDb rating (1 to 10) and the number of votes behind it.</summary>
+public sealed record ImdbRating(double Value, int Votes);
+
+/// <param name="ImdbRating">The IMDb rating of a title already known to the cache; null when it has none.</param>
 public sealed record SearchCandidate(
     int TmdbId,
     TitleKind Kind,
@@ -12,8 +16,14 @@ public sealed record SearchCandidate(
     double? Rating,
     string? PosterPath,
     string? Overview,
-    int VoteCount = 0);
+    int VoteCount = 0,
+    double? ImdbRating = null);
 
+/// <param name="Rating">The rating the source in use gives: TMDB's, or IMDb's when that is chosen and known.</param>
+/// <param name="Ongoing">TMDB does not call the show Ended or Canceled. A movie is never ongoing.</param>
+/// <param name="ImdbId">The IMDb id ("tt0944947"), when TMDB knows it.</param>
+/// <param name="ImdbRating">The IMDb rating, when it was fetched. <see cref="Rating"/> already follows the source in use.</param>
+/// <param name="FetchedAt">When the details came from the source, set by the cache; null for details straight from a client.</param>
 public sealed record TitleDetails(
     int TmdbId,
     TitleKind Kind,
@@ -24,7 +34,12 @@ public sealed record TitleDetails(
     double? Rating,
     string? PosterPath,
     int? RuntimeMin,
-    IReadOnlyList<int> SeasonNumbers);
+    IReadOnlyList<int> SeasonNumbers,
+    bool Ongoing = true,
+    string? ImdbId = null,
+    double? ImdbRating = null,
+    int ImdbVotes = 0,
+    DateTimeOffset? FetchedAt = null);
 
 public sealed record SeasonDetails(int Season, IReadOnlyList<EpisodeDetails> Episodes);
 
@@ -39,4 +54,6 @@ public sealed record EpisodeDetails(
     string? Overview = null,
     double? Rating = null,
     int VoteCount = 0,
-    string? StillPath = null);
+    string? StillPath = null,
+    double? ImdbRating = null,
+    int ImdbVotes = 0);

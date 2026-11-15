@@ -45,6 +45,12 @@ internal sealed class TmdbMovieDetails
     [JsonPropertyName("vote_count")] public int VoteCount { get; set; }
     [JsonPropertyName("poster_path")] public string? PosterPath { get; set; }
     [JsonPropertyName("runtime")] public int? Runtime { get; set; }
+    [JsonPropertyName("imdb_id")] public string? ImdbId { get; set; }
+}
+
+internal sealed class TmdbExternalIds
+{
+    [JsonPropertyName("imdb_id")] public string? ImdbId { get; set; }
 }
 
 internal sealed class TmdbTvDetails
@@ -63,6 +69,9 @@ internal sealed class TmdbTvDetails
     [JsonPropertyName("poster_path")] public string? PosterPath { get; set; }
     [JsonPropertyName("episode_run_time")] public List<int>? EpisodeRunTime { get; set; }
     [JsonPropertyName("seasons")] public List<TmdbSeasonSummary>? Seasons { get; set; }
+
+    /// <summary>Only present when the request asked for it with <c>append_to_response=external_ids</c>.</summary>
+    [JsonPropertyName("external_ids")] public TmdbExternalIds? ExternalIds { get; set; }
 }
 
 internal sealed class TmdbSeasonSummary
