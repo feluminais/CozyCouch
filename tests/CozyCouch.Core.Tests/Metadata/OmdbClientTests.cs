@@ -9,8 +9,8 @@ using Microsoft.Data.Sqlite;
 
 namespace CozyCouch.Core.Tests.Metadata;
 
-// The response bodies below follow the documented OMDb request shapes (https://www.omdbapi.com/). The rating field
-// names (imdbRating, imdbVotes) and the episode list are hand-written until a real key records them.
+// The field names (imdbRating, imdbVotes, Episodes) were checked against live OMDb answers on 2026-11-15; the two
+// "Live shape" tests below keep trimmed copies of those answers. The other bodies are short hand-written variants.
 public sealed class OmdbClientTests : IDisposable
 {
     private const string Key = "a1b2c3d4";
@@ -49,6 +49,45 @@ public sealed class OmdbClientTests : IDisposable
         var rating = await rig.Client.GetTitleAsync("tt1160419", Ct);
 
         Assert.Equal(new ImdbRating(8.1, 1234567), rating);
+        Assert.Equal(KeyState.Ok, rig.Hub.Current.RatingsKeyState);
+    }
+
+    [Fact]
+    public async Task Title_LiveShape_ReadsTheMovieAnswerOmdbGives()
+    {
+        var rig = Build(Answer(
+            """
+            {"Title":"Dune","Year":"2021","Rated":"PG-13","Runtime":"155 min","Ratings":[{"Source":"Internet Movie Database","Value":"8.0/10"},
+            {"Source":"Rotten Tomatoes","Value":"83%"}],"Metascore":"74","imdbRating":"8.0","imdbVotes":"1,094,313",
+            "imdbID":"tt1160419","Type":"movie","DVD":"N/A","BoxOffice":"$108,897,830","Response":"True"}
+            """));
+
+        Assert.Equal(new ImdbRating(8.0, 1094313), await rig.Client.GetTitleAsync("tt1160419", Ct));
+    }
+
+    [Fact]
+    public async Task Season_LiveShape_KeepsEpisodeZeroOutWhenItHasNoRating_AndHasNoVotesPerEpisode()
+    {
+        var rig = Build(Answer(
+            """
+            {"Title":"Game of Thrones","Season":"1","totalSeasons":"8","Episodes":[
+            {"Title":"Game of Thrones: Unaired Original Pilot","Released":"2009-11-19","Episode":"0","imdbRating":"N/A","imdbID":"tt31321401"},
+            {"Title":"Winter Is Coming","Released":"2011-04-17","Episode":"1","imdbRating":"8.9","imdbID":"tt1480055"},
+            {"Title":"Baelor","Released":"2011-06-12","Episode":"9","imdbRating":"9.6","imdbID":"tt1851398"}],"Response":"True"}
+            """));
+
+        var ratings = await rig.Client.GetSeasonAsync("tt0944947", 1, Ct);
+
+        Assert.Equal([1, 9], ratings.Keys.Order());
+        Assert.Equal(new ImdbRating(9.6, 0), ratings[9]); // OMDb gives no vote count per episode
+    }
+
+    [Fact]
+    public async Task Title_AnIdOmdbDoesNotHave_IsNull_WhateverTheErrorText()
+    {
+        var rig = Build(Answer("""{"Response":"False","Error":"Error getting data."}"""));
+
+        Assert.Null(await rig.Client.GetTitleAsync("tt0000000", Ct));
         Assert.Equal(KeyState.Ok, rig.Hub.Current.RatingsKeyState);
     }
 
