@@ -70,6 +70,109 @@ public class SearchPaletteViewModelTests
     }
 
     [AvaloniaFact]
+    public void EmptyQuery_ListsRecentSearches_UnderTheRecentHeader()
+    {
+        var rig = new Rig();
+        rig.Search.Recent.AddRange(["Dune", "Severance"]);
+
+        rig.Palette.Reset();
+
+        Assert.Equal(["Recent", "Dune", "Severance"], rig.Texts);
+        Assert.True(rig.Palette.Rows[0].IsHeader);
+        Assert.All(rig.Palette.Rows.Skip(1), r => Assert.True(r.IsSelectable));
+    }
+
+    [AvaloniaFact]
+    public void EmptyQuery_WithNoHistory_ShowsNothing()
+    {
+        var rig = new Rig();
+
+        rig.Palette.Reset();
+
+        Assert.Empty(rig.Palette.Rows);
+    }
+
+    [AvaloniaFact]
+    public async Task ChoosingARecentSearch_FillsTheBox_AndKeepsThePaletteOpen()
+    {
+        var rig = WithLibrary(FakeLibrary.Card(1, "Dune"));
+        rig.Search.Recent.Add("Dune");
+        rig.Palette.Reset();
+
+        rig.Palette.Rows[1].OpenCommand.Execute(null);
+        await Ui.WaitUntil(() => rig.Palette.LibraryTask.IsCompleted);
+
+        Assert.Equal("Dune", rig.Palette.Query);
+        Assert.Equal(0, rig.Closed);
+        Assert.Empty(rig.Search.Remembered); // looking a search up again is not opening a result
+    }
+
+    [AvaloniaFact]
+    public async Task OpeningAnOnlineResult_RemembersTheTrimmedQueryOnce()
+    {
+        var rig = WithLibrary();
+        rig.Search.Candidates.Add(Matrix);
+        await rig.TypeAsync("  matrix ");
+        await rig.PauseAsync();
+
+        rig.Palette.Rows.Single(r => r.Text == "The Matrix").OpenCommand.Execute(null);
+
+        Assert.Equal(["matrix"], rig.Search.Remembered);
+        Assert.Equal(["online:603:Movie"], rig.Calls);
+    }
+
+    [AvaloniaFact]
+    public async Task OpeningALibraryHit_RemembersTheQueryToo()
+    {
+        var rig = WithLibrary(FakeLibrary.Card(1, "Heat", year: 1995));
+        await rig.TypeAsync("heat");
+
+        rig.Palette.Rows.Single(r => r.Text == "Heat").OpenCommand.Execute(null);
+
+        Assert.Equal(["heat"], rig.Search.Remembered);
+        Assert.Equal(["title:1"], rig.Calls);
+    }
+
+    [AvaloniaFact]
+    public async Task TypingPartialText_RemembersNothing()
+    {
+        var rig = WithLibrary(FakeLibrary.Card(1, "Heat"));
+
+        await rig.TypeAsync("h");
+        await rig.TypeAsync("he");
+        await rig.TypeAsync("hea");
+
+        Assert.Empty(rig.Search.Remembered);
+    }
+
+    [AvaloniaFact]
+    public async Task RunningACommand_RemembersNothing()
+    {
+        var rig = new Rig { };
+        rig.Search.CommandList.Add(new PaletteCommand("settings", "Open settings"));
+        rig.Palette.Query = ">sett";
+        await Ui.WaitUntil(() => rig.Palette.Rows.Count > 0);
+
+        rig.Palette.Rows.Single(r => r.Text == "Open settings").OpenCommand.Execute(null);
+
+        Assert.Empty(rig.Search.Remembered);
+        Assert.Equal(["settings"], rig.Calls);
+    }
+
+    [AvaloniaFact]
+    public async Task OverTheRequestLimit_TheOnlineGroupSaysSo()
+    {
+        var rig = WithLibrary();
+        rig.Search.State = OnlineState.Limited;
+
+        await rig.TypeAsync("matrix");
+        await rig.PauseAsync();
+
+        Assert.Equal(["Online", SearchPaletteViewModel.LimitedNote], rig.Texts);
+        Assert.True(rig.Palette.Rows[1].IsNote);
+    }
+
+    [AvaloniaFact]
     public async Task Typing_ShowsLibraryImmediately_OnlineAfter300ms()
     {
         var rig = WithLibrary(FakeLibrary.Card(1, "Heat", year: 1995));

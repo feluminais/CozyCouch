@@ -2,7 +2,7 @@ using CozyCouch.Core.Metadata;
 
 namespace CozyCouch.Core.Library;
 
-public enum OnlineState { Ok, Offline, NoKey, KeyRejected, TooShort }
+public enum OnlineState { Ok, Offline, NoKey, KeyRejected, TooShort, Limited }
 
 /// <param name="LibraryTitleId">The local title with this TMDB id and kind, hidden or not; null when the library has none.</param>
 public sealed record OnlineResult(SearchCandidate Candidate, int? LibraryTitleId);
@@ -33,6 +33,21 @@ public interface ISearchService
     /// A season that was answered is kept for the run, so reopening a show asks TMDB nothing.
     /// </summary>
     Task<SeasonDetails?> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct);
+
+    /// <summary>The person may refresh titles here. False for a viewer, whose refreshes would use the owner's request limits.</summary>
+    bool CanRefresh { get; }
+
+    /// <summary>Refetches the title and the cached seasons of it, whatever is stored; see <see cref="MetadataRefresher.RefreshAsync"/>.</summary>
+    Task<RefreshOutcome> RefreshTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct);
+
+    /// <summary>The daily check of an ongoing show; <see cref="RefreshState.NotDue"/> when nothing is due.</summary>
+    Task<RefreshOutcome> RefreshIfDueAsync(int tmdbId, TitleKind kind, CancellationToken ct);
+
+    /// <summary>
+    /// The refetch made when a library title is opened from search, so a renewed show is noticed; see
+    /// <see cref="MetadataRefresher.ConfirmAsync"/>. Seasons this service kept for the show are dropped when it updated.
+    /// </summary>
+    Task<RefreshOutcome> ConfirmTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct);
 
     /// <summary>The last searches the person opened a result of, newest first, at most 20.</summary>
     IReadOnlyList<string> RecentSearches();

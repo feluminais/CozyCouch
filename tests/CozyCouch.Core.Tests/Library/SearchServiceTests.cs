@@ -2,6 +2,7 @@ using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Remote;
+using CozyCouch.Core.Settings;
 using CozyCouch.Core.Storage;
 using CozyCouch.Core.Tests.Support;
 using Microsoft.Data.Sqlite;
@@ -44,6 +45,120 @@ public sealed class SearchServiceTests : IDisposable
 
     private static TitleDetails Details(int tmdbId, string name, TitleKind kind = TitleKind.Movie) =>
         new(tmdbId, kind, name, 2021, null, "An overview.", 8.1, "/o.jpg", 155, []);
+
+    // ---- Confirming a library title, and refreshing ----
+
+    private sealed record Wired(SearchService Service, MetadataCache Cache, MetadataRefresher Refresher);
+
+    private Wired WireWithRefresher(Viewer? viewer = null)
+    {
+        var cache = new MetadataCache(
+            _tmdb, new MetadataCacheStore(_db, _clock), (id, kind) => _titles.ByTmdb(id, kind) is not null,
+            () => RatingSource.Tmdb, null, _clock);
+        var refresher = new MetadataRefresher(cache, _titles, _connectivity, new ActivityHub(_clock), _clock);
+        var service = new SearchService(_library, cache, _connectivity, _titles, viewer: viewer, refresher: refresher);
+        return new Wired(service, cache, refresher);
+    }
+
+    private static TitleDetails Show(int id, bool ongoing, params int[] seasons) =>
+        new(id, TitleKind.Show, "Show", 2011, ongoing ? null : 2019, "An overview.", 8.1, "/o.jpg", 60, seasons, Ongoing: ongoing);
+
+    [Fact]
+    public async Task OnlineDetails_ForALibraryTitle_ConfirmWithTmdb_InsteadOfUsingTheCache()
+    {
+        var wired = WireWithRefresher();
+        _titles.Upsert(Show(1399, ongoing: false, 1));
+        _tmdb.OnTitle(Show(1399, ongoing: false, 1));
+        await wired.Cache.GetTitleAsync(1399, TitleKind.Show, Ct);
+        _tmdb.OnTitle(Show(1399, ongoing: true, 1, 2)); // renewed since
+
+        var details = await wired.Service.GetOnlineDetailsAsync(1399, TitleKind.Show, Ct);
+
+        Assert.True(details!.Ongoing);
+        Assert.Equal(2, _tmdb.TitleFetches.Count);
+    }
+
+    [Fact]
+    public async Task OnlineDetails_ForATitleNotInTheLibrary_UseTheCacheForADay()
+    {
+        var wired = WireWithRefresher();
+        _tmdb.OnTitle(Show(1399, ongoing: false, 1));
+
+        await wired.Service.GetOnlineDetailsAsync(1399, TitleKind.Show, Ct);
+        await wired.Service.GetOnlineDetailsAsync(1399, TitleKind.Show, Ct);
+
+        Assert.Single(_tmdb.TitleFetches);
+    }
+
+    [Fact]
+    public async Task AConfirmThatUpdated_ClearsTheKeptSeasonsOfThatShow()
+    {
+        var wired = WireWithRefresher();
+        _titles.Upsert(Show(1399, ongoing: true, 1));
+        _tmdb.OnTitle(Show(1399, ongoing: true, 1))
+            .OnSeason(1399, new SeasonDetails(1, [new EpisodeDetails(1, 1, "Old", 50, null)]));
+        await wired.Cache.GetTitleAsync(1399, TitleKind.Show, Ct);
+        var first = await wired.Service.GetOnlineSeasonAsync(1399, 1, Ct);
+        _tmdb.OnSeason(1399, new SeasonDetails(1, [new EpisodeDetails(1, 1, "New", 50, null)]));
+
+        await wired.Service.ConfirmTitleAsync(1399, TitleKind.Show, Ct);
+        var second = await wired.Service.GetOnlineSeasonAsync(1399, 1, Ct);
+
+        Assert.Equal("Old", first!.Episodes[0].Name);
+        Assert.Equal("New", second!.Episodes[0].Name);
+    }
+
+    [Fact]
+    public async Task AViewersSearch_NeverConfirms_AndCannotRefresh()
+    {
+        var wired = WireWithRefresher(viewer: new Viewer(2, null, OverNetwork: true));
+        _titles.Upsert(Show(1399, ongoing: false, 1));
+        _tmdb.OnTitle(Show(1399, ongoing: false, 1));
+        await wired.Cache.GetTitleAsync(1399, TitleKind.Show, Ct);
+
+        await wired.Service.GetOnlineDetailsAsync(1399, TitleKind.Show, Ct);
+        var confirm = await wired.Service.ConfirmTitleAsync(1399, TitleKind.Show, Ct);
+        var refresh = await wired.Service.RefreshTitleAsync(1399, TitleKind.Show, Ct);
+
+        Assert.Single(_tmdb.TitleFetches);
+        Assert.Equal(RefreshState.NotAllowed, confirm.State);
+        Assert.Equal(RefreshState.NotAllowed, refresh.State);
+        Assert.False(wired.Service.CanRefresh);
+    }
+
+    [Fact]
+    public async Task CanRefresh_IsTrueForTheOwnerWithARefresher_AndFalseWithoutOne()
+    {
+        var wired = WireWithRefresher();
+
+        Assert.True(wired.Service.CanRefresh);
+        Assert.False(_service.CanRefresh);
+        Assert.Equal(RefreshState.NotAllowed, (await _service.RefreshTitleAsync(1, TitleKind.Show, Ct)).State);
+        Assert.Equal(RefreshState.NotAllowed, (await _service.RefreshIfDueAsync(1, TitleKind.Show, Ct)).State);
+    }
+
+    [Fact]
+    public async Task RefreshTitleAsync_RefetchesAndReturnsUpdated()
+    {
+        var wired = WireWithRefresher();
+        _tmdb.OnTitle(Show(1399, ongoing: false, 1));
+
+        var outcome = await wired.Service.RefreshTitleAsync(1399, TitleKind.Show, Ct);
+
+        Assert.Equal(RefreshState.Updated, outcome.State);
+        Assert.Single(_tmdb.TitleFetches);
+    }
+
+    [Fact]
+    public async Task ASearchOverTheTmdbLimit_ReportsLimited()
+    {
+        _tmdb.Unavailable = UnavailableReason.RateLimited;
+
+        var results = await _service.SearchAsync("dune", Ct);
+
+        Assert.Equal(OnlineState.Limited, results.State);
+        Assert.Empty(results.Online);
+    }
 
     [Fact]
     public void RememberSearch_ThenRecentSearches_RoundTrips_NewestFirst()

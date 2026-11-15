@@ -10,7 +10,8 @@ public sealed class SearchService(
     TitleStore titles,
     ViewerAccess? access = null,
     Viewer? viewer = null,
-    RecentSearchStore? recents = null) : ISearchService
+    RecentSearchStore? recents = null,
+    MetadataRefresher? refresher = null) : ISearchService
 {
     public const int MaxLibraryResults = 10;
     public const int MaxOnlineResults = 10;
@@ -61,9 +62,42 @@ public sealed class SearchService(
         return access.CanReachTitle(viewer, id.Value) ? id : null;
     }
 
+    public bool CanRefresh => refresher is not null && viewer is null;
+
+    public Task<RefreshOutcome> RefreshTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) =>
+        RunRefreshAsync(tmdbId, kind, () => refresher!.RefreshAsync(tmdbId, kind, ct));
+
+    public Task<RefreshOutcome> RefreshIfDueAsync(int tmdbId, TitleKind kind, CancellationToken ct) =>
+        RunRefreshAsync(tmdbId, kind, () => refresher!.RefreshIfDueAsync(tmdbId, kind, ct));
+
+    public Task<RefreshOutcome> ConfirmTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) =>
+        RunRefreshAsync(tmdbId, kind, () => refresher!.ConfirmAsync(tmdbId, kind, ct));
+
+    private async Task<RefreshOutcome> RunRefreshAsync(int tmdbId, TitleKind kind, Func<Task<RefreshOutcome>> refresh)
+    {
+        if (!CanRefresh) return new RefreshOutcome(RefreshState.NotAllowed);
+
+        var outcome = await refresh().ConfigureAwait(false);
+        if (outcome.State == RefreshState.Updated && kind == TitleKind.Show) ForgetSeasons(tmdbId);
+
+        return outcome;
+    }
+
+    // What was kept for a show is from before the refresh.
+    private void ForgetSeasons(int tmdbId)
+    {
+        lock (_seasons)
+        {
+            foreach (var key in _seasons.Keys.Where(k => k.TmdbId == tmdbId).ToList()) _seasons.Remove(key);
+        }
+    }
+
     public async Task<TitleDetails?> GetOnlineDetailsAsync(int tmdbId, TitleKind kind, CancellationToken ct)
     {
         if (!connectivity.IsOnline) return null;
+
+        // A title the person already has might have been renewed, and searching for it may be how they check.
+        if (CanRefresh && titles.ByTmdb(tmdbId, kind) is not null) await ConfirmTitleAsync(tmdbId, kind, ct).ConfigureAwait(false);
 
         try
         {
@@ -118,6 +152,8 @@ public sealed class SearchService(
                 return OnlineState.NoKey;
             case UnavailableReason.KeyRejected:
                 return OnlineState.KeyRejected;
+            case UnavailableReason.RateLimited:
+                return OnlineState.Limited;
             case UnavailableReason.Offline:
                 connectivity.ReportOffline();
                 return OnlineState.Offline;

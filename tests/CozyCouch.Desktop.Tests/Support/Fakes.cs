@@ -158,6 +158,26 @@ internal sealed class FakeSearch : ISearchService
         return Task.FromResult(Seasons.TryGetValue((tmdbId, season), out var hit) ? hit : null);
     }
 
+    public bool CanRefresh { get; set; } = true;
+
+    /// <summary>What the refresh calls answer; a test scripts it.</summary>
+    public RefreshOutcome Outcome { get; set; } = new(RefreshState.Updated);
+
+    /// <summary>Every refresh call, as "refresh", "due" or "confirm" with the TMDB id, in order.</summary>
+    public List<string> RefreshCalls { get; } = [];
+
+    public Task<RefreshOutcome> RefreshTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) => Refresh("refresh", tmdbId);
+
+    public Task<RefreshOutcome> RefreshIfDueAsync(int tmdbId, TitleKind kind, CancellationToken ct) => Refresh("due", tmdbId);
+
+    public Task<RefreshOutcome> ConfirmTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) => Refresh("confirm", tmdbId);
+
+    private Task<RefreshOutcome> Refresh(string call, int tmdbId)
+    {
+        lock (RefreshCalls) RefreshCalls.Add($"{call}:{tmdbId}");
+        return Task.FromResult(Outcome);
+    }
+
     /// <summary>What <see cref="RecentSearches"/> answers; a test sets it to show a history.</summary>
     public List<string> Recent { get; } = [];
 

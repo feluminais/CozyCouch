@@ -63,6 +63,8 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     public const string LibraryHeader = "Library";
     public const string OnlineHeader = "Online";
     public const string CommandsHeader = "Commands";
+    public const string RecentHeader = "Recent";
+    public const string LimitedNote = "Limit reached";
     public const string OfflineNote = "Offline";
     public const string NoKeyChoice = "Add a TMDB key";
     public const string ServerNoKeyNote = "This library has no TMDB key";
@@ -91,6 +93,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     private Task _onlineTask = Task.CompletedTask;
     private string? _lastFailure;
     private bool _libraryPending; // a viewer's library group hasn't answered for the current text
+    private string _rowQuery = ""; // the text the rows being built answer for; opening one of them remembers it
 
     public SearchPaletteViewModel(
         ISearchService search,
@@ -285,6 +288,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         var kept = keepSelection ? Selected?.Key : null;
         var rows = new List<PaletteRow>();
         var trimmed = Query.Trim();
+        _rowQuery = trimmed;
         string? empty = null;
 
         if (trimmed.Length > 0 && trimmed[0] == '>')
@@ -305,11 +309,36 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
             if (rows.Count == 0 && waiting) rows.Add(new PaletteRow("note:searching", SearchingNote, null, PaletteRowKind.Note, null));
             else if (rows.Count == 0 && _onlineState is not null) empty = NoMatches;
         }
+        else
+        {
+            AddRecentGroup(rows);
+        }
 
         Rows = rows;
         EmptyText = empty;
         var keptIndex = kept is null ? -1 : rows.FindIndex(r => r.IsSelectable && r.Key == kept);
         Select(keptIndex >= 0 ? keptIndex : rows.FindIndex(r => r.IsSelectable));
+    }
+
+    // With nothing typed: the searches the person opened a result of. Choosing one fills the box and searches again.
+    private void AddRecentGroup(List<PaletteRow> rows)
+    {
+        var recent = _search.RecentSearches();
+        if (recent.Count == 0) return;
+
+        rows.Add(Header(RecentHeader));
+        rows.AddRange(recent.Select(query => new PaletteRow($"recent:{query}", query, null, PaletteRowKind.Item, () => Query = query)));
+    }
+
+    // Opening a result is what makes a search worth remembering; typing towards it, or looking one up again, is not.
+    private Action Remembering(Action open)
+    {
+        var query = _rowQuery;
+        return () =>
+        {
+            _search.RememberSearch(query);
+            open();
+        };
     }
 
     // The library's own hits, then TMDB hits the library already has (the local search missed them, for instance
@@ -346,7 +375,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
                     $"online:{c.Kind}:{c.TmdbId}",
                     c.Name,
                     Describe(c.Year, c.Kind, c.Rating),
-                    () => _actions.OpenOnlineTitle(c.TmdbId, c.Kind))));
+                    Remembering(() => _actions.OpenOnlineTitle(c.TmdbId, c.Kind)))));
                 break;
             case OnlineState.Offline:
                 rows.Add(Header(OnlineHeader));
@@ -362,11 +391,15 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
                 rows.Add(Header(OnlineHeader));
                 rows.Add(new PaletteRow("note:rejected", KeyRejectedNote, null, PaletteRowKind.Note, null));
                 break;
+            case OnlineState.Limited:
+                rows.Add(Header(OnlineHeader));
+                rows.Add(new PaletteRow("note:limited", LimitedNote, null, PaletteRowKind.Note, null));
+                break;
         }
     }
 
     private PaletteRow LibraryItem(int titleId, string name, int? year, TitleKind kind, double? rating) =>
-        Item($"title:{titleId}", name, Describe(year, kind, rating), () => _actions.OpenTitle(titleId));
+        Item($"title:{titleId}", name, Describe(year, kind, rating), Remembering(() => _actions.OpenTitle(titleId)));
 
     private static PaletteRow Header(string text) => new($"header:{text}", text, null, PaletteRowKind.Header, null);
 

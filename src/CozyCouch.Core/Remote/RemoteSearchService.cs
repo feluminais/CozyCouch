@@ -67,6 +67,17 @@ public sealed class RemoteSearchService(ApiClient client) : ISearchService
         return details;
     }
 
+    // A viewer never refreshes: the server's refreshes use the owner's request limits.
+    public bool CanRefresh => false;
+
+    public Task<RefreshOutcome> RefreshTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) => NotAllowed;
+
+    public Task<RefreshOutcome> RefreshIfDueAsync(int tmdbId, TitleKind kind, CancellationToken ct) => NotAllowed;
+
+    public Task<RefreshOutcome> ConfirmTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) => NotAllowed;
+
+    private static Task<RefreshOutcome> NotAllowed => Task.FromResult(new RefreshOutcome(RefreshState.NotAllowed));
+
     // A viewer's PC has no library database, so its history lasts for the run.
     public IReadOnlyList<string> RecentSearches()
     {
