@@ -21,11 +21,15 @@ public sealed class TmdbClient : IMetadataProvider
     private readonly ActivityHub _hub;
     private readonly RequestQueue _queue;
 
-    public TmdbClient(HttpClient http, Func<string?> keyAccessor, ActivityHub hub, TimeProvider? timeProvider = null)
+    private readonly ApiBudget? _budget;
+
+    public TmdbClient(HttpClient http, Func<string?> keyAccessor, ActivityHub hub, TimeProvider? timeProvider = null,
+        ApiBudget? budget = null)
     {
         _http = http;
         _keyAccessor = keyAccessor;
         _hub = hub;
+        _budget = budget;
         _queue = new RequestQueue(timeProvider);
     }
 
@@ -115,6 +119,13 @@ public sealed class TmdbClient : IMetadataProvider
         {
             _hub.SetKeyState(KeyState.Missing);
             throw new MetadataUnavailableException(UnavailableReason.NoKey, "No TMDB key is set.");
+        }
+
+        if (_budget is not null && !_budget.TryTake(ApiService.Tmdb))
+        {
+            _hub.Log(ActivityLevel.Warning, "TMDB request limit reached; waiting for it to free up.");
+            throw new MetadataUnavailableException(UnavailableReason.RateLimited, "TMDB request limit reached.",
+                _budget.NextAvailable(ApiService.Tmdb));
         }
 
         key = key.Trim();

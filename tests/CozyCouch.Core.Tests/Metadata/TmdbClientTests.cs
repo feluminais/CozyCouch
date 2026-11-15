@@ -462,6 +462,34 @@ public class TmdbClientTests
         }
     }
 
+    // --- budget ----------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ARefusedBudget_IsRateLimited_WithoutARequest()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "cozycouch-tmdb-budget-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var clock = new FakeClock();
+            var budget = new ApiBudget(new CozyCouch.Core.Storage.LibraryDatabase(Path.Combine(dir, "library.db")), clock);
+            for (var i = 0; i < ApiBudget.TmdbPerHour; i++) Assert.True(budget.TryTake(ApiService.Tmdb));
+            var handler = new StubHandler((_, _) => Json("{}"));
+            var client = new TmdbClient(new HttpClient(handler), () => V3Key, new ActivityHub(), clock, budget);
+
+            var ex = await Unavailable(() => client.SearchAsync("Heat", null, TitleKind.Movie, Ct));
+
+            Assert.Equal(UnavailableReason.RateLimited, ex.Reason);
+            Assert.Equal(clock.GetUtcNow() + TimeSpan.FromHours(1), ex.RetryAt);
+            Assert.Equal(0, handler.Calls);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     // --- pacing ----------------------------------------------------------------------------------
 
     [Fact]

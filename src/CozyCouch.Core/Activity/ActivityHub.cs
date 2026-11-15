@@ -82,6 +82,9 @@ public sealed class ActivityHub
     public void SetKeyState(KeyState state) =>
         Update(s => s.KeyState == state ? s : s with { KeyState = state });
 
+    public void SetRatingsKeyState(KeyState state) =>
+        Update(s => s.RatingsKeyState == state ? s : s with { RatingsKeyState = state });
+
     public void SetPlayer(string? name) =>
         Update(s => s.PlayerName == name ? s : s with { PlayerName = name });
 
