@@ -1,0 +1,541 @@
+using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
+using CozyCouch.Core.Storage;
+using CozyCouch.Core.Tests.Support;
+using Dapper;
+using Microsoft.Data.Sqlite;
+
+namespace CozyCouch.Core.Tests.Metadata;
+
+public sealed class MetadataCacheTests : IDisposable
+{
+    private static readonly CancellationToken Ct = CancellationToken.None;
+
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "cozycouch-mcache-" + Guid.NewGuid().ToString("N"));
+    private readonly FakeClock _clock = new();
+    private readonly FakeMetadataProvider _tmdb = new();
+    private readonly FakeRatingLookup _imdb = new();
+    private readonly LibraryDatabase _db;
+    private readonly MetadataCacheStore _store;
+    private readonly MetadataCache _cache;
+    private readonly HashSet<int> _library = [];
+    private RatingSource _source = RatingSource.Tmdb;
+
+    public MetadataCacheTests()
+    {
+        Directory.CreateDirectory(_dir);
+        _db = new LibraryDatabase(Path.Combine(_dir, "library.db"));
+        _store = new MetadataCacheStore(_db, _clock);
+        _cache = new MetadataCache(_tmdb, _store, (id, _) => _library.Contains(id), () => _source, _imdb, _clock);
+    }
+
+    public void Dispose()
+    {
+        SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+    }
+
+    private static TitleDetails Show(int id, bool ongoing, double? rating = 7.0, string? imdbId = "tt100", params int[] seasons) =>
+        new(id, TitleKind.Show, "Show", 2011, ongoing ? null : 2019, "Overview", rating, "/p.jpg", 60,
+            seasons.Length == 0 ? [1, 2] : seasons, Ongoing: ongoing, ImdbId: imdbId);
+
+    private static TitleDetails Movie(int id) =>
+        new(id, TitleKind.Movie, "Movie", 2021, null, null, 7.0, null, 100, [], Ongoing: false, ImdbId: "tt200");
+
+    private static SeasonDetails Season(int number, params (int Episode, double? Rating)[] episodes) => new(number,
+        (episodes.Length == 0 ? [(1, 6.0), (2, 6.5)] : episodes)
+        .Select(e => new EpisodeDetails(number, e.Episode, $"E{e.Episode}", 50, null, null, e.Rating, e.Rating is null ? 0 : 10)).ToList());
+
+    private void InLibrary(int id) => _library.Add(id);
+
+    // ---- freshness ------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task AFinishedShowInTheLibrary_IsFetchedOnce_AndServedFromTheCacheForever()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false));
+
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        _clock.Advance(TimeSpan.FromDays(400));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Single(_tmdb.TitleFetches);
+    }
+
+    [Fact]
+    public async Task AMovieInTheLibrary_IsNeverRefetched()
+    {
+        InLibrary(2);
+        _tmdb.OnTitle(Movie(2));
+
+        await _cache.GetTitleAsync(2, TitleKind.Movie, Ct);
+        _clock.Advance(TimeSpan.FromDays(100));
+        await _cache.GetTitleAsync(2, TitleKind.Movie, Ct);
+
+        Assert.Single(_tmdb.TitleFetches);
+    }
+
+    [Fact]
+    public async Task AnOngoingShowInTheLibrary_IsRefetchedAfter24Hours_AndNotBefore()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: true));
+
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        _clock.Advance(TimeSpan.FromHours(23));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        Assert.Single(_tmdb.TitleFetches);
+
+        _clock.Advance(TimeSpan.FromHours(2));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        Assert.Equal(2, _tmdb.TitleFetches.Count);
+    }
+
+    [Fact]
+    public async Task ASearchScopeTitle_ExpiresAfterOneDay_EvenWhenFinished()
+    {
+        _tmdb.OnTitle(Show(1, ongoing: false));
+
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        _clock.Advance(TimeSpan.FromHours(23));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        Assert.Single(_tmdb.TitleFetches);
+
+        _clock.Advance(TimeSpan.FromHours(2));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        Assert.Equal(2, _tmdb.TitleFetches.Count);
+    }
+
+    [Fact]
+    public async Task OnlyTheNewestSeasonOfAnOngoingShow_GoesStale()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: true, seasons: [1, 2])).OnSeason(1, Season(1)).OnSeason(1, Season(2));
+
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetSeasonAsync(1, 1, Ct);
+        await _cache.GetSeasonAsync(1, 2, Ct);
+        _clock.Advance(TimeSpan.FromHours(30));
+        await _cache.GetSeasonAsync(1, 1, Ct);
+        await _cache.GetSeasonAsync(1, 2, Ct);
+
+        Assert.Equal([(1, 1), (1, 2), (1, 2)], _tmdb.SeasonFetches);
+    }
+
+    [Fact]
+    public async Task ASeasonOfAFinishedShow_IsFetchedOnce()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false)).OnSeason(1, Season(2));
+
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetSeasonAsync(1, 2, Ct);
+        _clock.Advance(TimeSpan.FromDays(60));
+        await _cache.GetSeasonAsync(1, 2, Ct);
+
+        Assert.Single(_tmdb.SeasonFetches);
+    }
+
+    // ---- when the source cannot answer ----------------------------------------------------------
+
+    [Theory]
+    [InlineData(UnavailableReason.Offline)]
+    [InlineData(UnavailableReason.RateLimited)]
+    [InlineData(UnavailableReason.ServerError)]
+    public async Task WhenTheSourceCannotAnswer_AStaleCopyIsServed(UnavailableReason reason)
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: true, rating: 7.5));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        _clock.Advance(TimeSpan.FromDays(2));
+        _tmdb.Unavailable = reason;
+
+        var title = await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal(7.5, title.Rating);
+    }
+
+    [Fact]
+    public async Task WithNothingCached_AnUnavailableSourceThrows()
+    {
+        _tmdb.Unavailable = UnavailableReason.Offline;
+
+        var ex = await Assert.ThrowsAsync<MetadataUnavailableException>(() => _cache.GetTitleAsync(1, TitleKind.Show, Ct));
+
+        Assert.Equal(UnavailableReason.Offline, ex.Reason);
+    }
+
+    // ---- the two scopes -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ATitleOpenedFromSearch_StaysOutOfTheLibraryTables()
+    {
+        _tmdb.OnTitle(Show(1, ongoing: false));
+
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        using var connection = _db.Open();
+        Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM titles"));
+        Assert.NotNull(_store.GetTitle(CacheScope.Search, 1, TitleKind.Show));
+        Assert.Null(_store.GetTitle(CacheScope.Library, 1, TitleKind.Show));
+    }
+
+    [Fact]
+    public async Task ATitleInTheLibrary_IsStoredInTheLibraryScope()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false));
+
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.NotNull(_store.GetTitle(CacheScope.Library, 1, TitleKind.Show));
+        Assert.Null(_store.GetTitle(CacheScope.Search, 1, TitleKind.Show));
+    }
+
+    [Fact]
+    public async Task ASearchEntry_IsPromotedWhenItsTitleJoinsTheLibrary_WithoutARefetch()
+    {
+        _tmdb.OnTitle(Show(1, ongoing: false));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        InLibrary(1);
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Single(_tmdb.TitleFetches);
+        Assert.NotNull(_store.GetTitle(CacheScope.Library, 1, TitleKind.Show));
+        Assert.Null(_store.GetTitle(CacheScope.Search, 1, TitleKind.Show));
+    }
+
+    [Fact]
+    public async Task ExpiredSearchRows_GoOnTheNextSearchWrite_ButLibraryRowsStay()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false)).OnTitle(Show(2, ongoing: false)).OnTitle(Show(3, ongoing: false));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetTitleAsync(2, TitleKind.Show, Ct);
+        _clock.Advance(TimeSpan.FromDays(2));
+
+        await _cache.GetTitleAsync(3, TitleKind.Show, Ct);
+
+        Assert.Null(_store.GetTitle(CacheScope.Search, 2, TitleKind.Show));
+        Assert.NotNull(_store.GetTitle(CacheScope.Search, 3, TitleKind.Show));
+        Assert.NotNull(_store.GetTitle(CacheScope.Library, 1, TitleKind.Show));
+    }
+
+    // ---- the rating source ----------------------------------------------------------------------
+
+    [Fact]
+    public async Task FlippingTheSource_ChangesTheRating_WithoutFetching()
+    {
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false, rating: 7.0));
+        _imdb.OnTitle("tt100", 8.1, 5000);
+        var imdbMode = await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        _source = RatingSource.Tmdb;
+        var tmdbMode = await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal(8.1, imdbMode.Rating);
+        Assert.Equal(7.0, tmdbMode.Rating);
+        Assert.Equal(8.1, tmdbMode.ImdbRating);
+        Assert.Single(_tmdb.TitleFetches);
+        Assert.Single(_imdb.TitleCalls);
+    }
+
+    [Fact]
+    public async Task InTmdbMode_NoImdbRequestIsMade()
+    {
+        _tmdb.OnTitle(Show(1, ongoing: false));
+        _imdb.OnTitle("tt100", 8.1);
+
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Empty(_imdb.TitleCalls);
+    }
+
+    [Fact]
+    public async Task InImdbMode_WithNoImdbData_TheTmdbRatingStays()
+    {
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false, rating: 7.0));
+
+        var title = await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal(7.0, title.Rating);
+        Assert.Null(title.ImdbRating);
+    }
+
+    [Theory]
+    [InlineData(UnavailableReason.NoKey)]
+    [InlineData(UnavailableReason.KeyRejected)]
+    [InlineData(UnavailableReason.RateLimited)]
+    [InlineData(UnavailableReason.Offline)]
+    public async Task InImdbMode_AFailingLookup_StillGivesTheTitleWithItsTmdbRating(UnavailableReason reason)
+    {
+        _source = RatingSource.Imdb;
+        _imdb.Unavailable = reason;
+        _tmdb.OnTitle(Show(1, ongoing: false, rating: 7.0));
+
+        var title = await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal(7.0, title.Rating);
+    }
+
+    [Fact]
+    public async Task ACachedTitleWithNoImdbData_IsCompleted_WhenTheSourceBecomesImdb_WithoutATmdbRefetch()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false, rating: 7.0));
+        _imdb.OnTitle("tt100", 8.1);
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        Assert.Empty(_imdb.TitleCalls);
+
+        _source = RatingSource.Imdb;
+        var title = await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal(8.1, title.Rating);
+        Assert.Single(_tmdb.TitleFetches);
+        Assert.Single(_imdb.TitleCalls);
+    }
+
+    [Fact]
+    public async Task ATitleIMDbHasNoRatingFor_IsNotAskedAboutAgain()
+    {
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false));
+
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Single(_imdb.TitleCalls);
+    }
+
+    [Fact]
+    public async Task SeasonRatings_FollowTheSource_PerEpisode_AndMissingOnesKeepTheTmdbValue()
+    {
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false)).OnSeason(1, Season(1, (1, 6.0), (2, 6.5)));
+        _imdb.OnSeason("tt100", 1, (1, 9.0));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        var imdbMode = await _cache.GetSeasonAsync(1, 1, Ct);
+        _source = RatingSource.Tmdb;
+        var tmdbMode = await _cache.GetSeasonAsync(1, 1, Ct);
+
+        Assert.Equal([9.0, 6.5], imdbMode.Episodes.Select(e => e.Rating));
+        Assert.Equal([6.0, 6.5], tmdbMode.Episodes.Select(e => e.Rating));
+    }
+
+    [Fact]
+    public async Task SearchAny_UsesTheCachedImdbRating_AndTheTmdbOneOtherwise_WithoutAskingImdb()
+    {
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false)).OnSearchAny("show",
+            new SearchCandidate(1, TitleKind.Show, "Show", null, 2011, 5, 7.0, null, null),
+            new SearchCandidate(9, TitleKind.Show, "Other", null, 2012, 5, 6.0, null, null));
+        _imdb.OnTitle("tt100", 8.1);
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        _imdb.TitleCalls.Clear();
+
+        var found = await _cache.SearchAnyAsync("show", Ct);
+
+        Assert.Equal([8.1, 6.0], found.Select(c => c.Rating));
+        Assert.Empty(_imdb.TitleCalls);
+    }
+
+    [Fact]
+    public async Task SearchAny_InTmdbMode_ChangesNothing()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false)).OnSearchAny("show",
+            new SearchCandidate(1, TitleKind.Show, "Show", null, 2011, 5, 7.0, null, null));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        var found = await _cache.SearchAnyAsync("show", Ct);
+
+        Assert.Equal(7.0, Assert.Single(found).Rating);
+    }
+
+    // ---- refresh --------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Refresh_Full_RefetchesTheTitleAndEveryCachedSeason_AndMovesUpdatedAt()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false)).OnSeason(1, Season(1)).OnSeason(1, Season(2));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetSeasonAsync(1, 1, Ct);
+        await _cache.GetSeasonAsync(1, 2, Ct);
+        _clock.Advance(TimeSpan.FromDays(10));
+        var before = _clock.GetUtcNow();
+
+        var result = await _cache.RefreshAsync(1, TitleKind.Show, full: true, Ct);
+
+        Assert.Equal(2, _tmdb.TitleFetches.Count);
+        Assert.Equal([(1, 1), (1, 2), (1, 1), (1, 2)], _tmdb.SeasonFetches);
+        Assert.Equal([1, 2], result.Seasons.Select(s => s.Season));
+        Assert.Equal(before, _cache.UpdatedAt(1, TitleKind.Show));
+        Assert.Equal(before, result.Details.FetchedAt);
+    }
+
+    [Fact]
+    public async Task Refresh_Partial_RefetchesTheTitleAndTheNewestCachedSeasonOnly()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: true)).OnSeason(1, Season(1)).OnSeason(1, Season(2));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetSeasonAsync(1, 1, Ct);
+        await _cache.GetSeasonAsync(1, 2, Ct);
+        _tmdb.SeasonFetches.Clear();
+
+        var result = await _cache.RefreshAsync(1, TitleKind.Show, full: false, Ct);
+
+        Assert.Equal([(1, 2)], _tmdb.SeasonFetches);
+        Assert.Equal([2], result.Seasons.Select(s => s.Season));
+    }
+
+    [Fact]
+    public async Task Refresh_RereadsTheStatus_AFinishedShowThatReturnsIsCheckedDailyAgain()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        _tmdb.OnTitle(Show(1, ongoing: true));
+
+        await _cache.RefreshAsync(1, TitleKind.Show, full: true, Ct);
+        _clock.Advance(TimeSpan.FromHours(25));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal(3, _tmdb.TitleFetches.Count);
+    }
+
+    [Fact]
+    public async Task Refresh_RereadsTheStatus_AnOngoingShowThatEndsStopsBeingChecked()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: true));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        _tmdb.OnTitle(Show(1, ongoing: false));
+
+        await _cache.RefreshAsync(1, TitleKind.Show, full: true, Ct);
+        _clock.Advance(TimeSpan.FromDays(400));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal(2, _tmdb.TitleFetches.Count);
+    }
+
+    [Fact]
+    public async Task Refresh_ThatFails_WritesNothing_AndKeepsTheUpdatedTime()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: true, rating: 7.0)).OnSeason(1, Season(1));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetSeasonAsync(1, 1, Ct);
+        var updated = _cache.UpdatedAt(1, TitleKind.Show);
+        _clock.Advance(TimeSpan.FromDays(3));
+        _tmdb.OnTitle(Show(1, ongoing: true, rating: 9.9));
+        _tmdb.Unavailable = UnavailableReason.Offline;
+
+        await Assert.ThrowsAsync<MetadataUnavailableException>(() => _cache.RefreshAsync(1, TitleKind.Show, full: true, Ct));
+
+        Assert.Equal(updated, _cache.UpdatedAt(1, TitleKind.Show));
+        Assert.Equal(7.0, _store.GetTitle(CacheScope.Library, 1, TitleKind.Show)!.Details.Rating);
+    }
+
+    [Fact]
+    public async Task Refresh_KeepsTheImdbRatingItAlreadyHas_WhenTheSourceIsTmdb()
+    {
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false));
+        _imdb.OnTitle("tt100", 8.1);
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        _source = RatingSource.Tmdb;
+        await _cache.RefreshAsync(1, TitleKind.Show, full: true, Ct);
+        _source = RatingSource.Imdb;
+        var title = await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal(8.1, title.Rating);
+    }
+
+    // ---- the daily check ------------------------------------------------------------------------
+
+    [Fact]
+    public async Task TheDailyCheck_RefetchesTheTitleAndTheNewestCachedSeason_WhenDue()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: true)).OnSeason(1, Season(1)).OnSeason(1, Season(2));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetSeasonAsync(1, 1, Ct);
+        await _cache.GetSeasonAsync(1, 2, Ct);
+        _tmdb.SeasonFetches.Clear();
+
+        Assert.Null(await _cache.RefreshIfDueAsync(1, TitleKind.Show, Ct)); // fetched a moment ago
+        _clock.Advance(TimeSpan.FromHours(25));
+        var due = await _cache.RefreshIfDueAsync(1, TitleKind.Show, Ct);
+
+        Assert.NotNull(due);
+        Assert.Equal([(1, 2)], _tmdb.SeasonFetches);
+    }
+
+    [Fact]
+    public async Task TheDailyCheck_IsNotDueForAFinishedShow_NorForATitleThatIsNotCached()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        _clock.Advance(TimeSpan.FromDays(100));
+
+        Assert.Null(await _cache.RefreshIfDueAsync(1, TitleKind.Show, Ct));
+        Assert.Null(await _cache.RefreshIfDueAsync(99, TitleKind.Show, Ct));
+    }
+
+    [Fact]
+    public async Task TheDailyCheck_OfAShowWithNoSeasons_DoesNotThrow()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: true) with { SeasonNumbers = [] });
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        _clock.Advance(TimeSpan.FromHours(25));
+
+        var due = await _cache.RefreshIfDueAsync(1, TitleKind.Show, Ct);
+
+        Assert.NotNull(due);
+        Assert.Empty(due.Seasons);
+    }
+
+    // ---- the updated time and the display ratings -----------------------------------------------
+
+    [Fact]
+    public async Task UpdatedAt_IsNullBeforeAFetch_AndTheFetchTimeAfter()
+    {
+        _tmdb.OnTitle(Show(1, ongoing: false));
+        Assert.Null(_cache.UpdatedAt(1, TitleKind.Show));
+
+        var title = await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal(_clock.GetUtcNow(), _cache.UpdatedAt(1, TitleKind.Show));
+        Assert.Equal(_clock.GetUtcNow(), title.FetchedAt);
+    }
+
+    [Fact]
+    public async Task DisplayRatings_GiveTheRatingOfTheChosenSource_ForLibraryTitlesOnly()
+    {
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false, rating: 7.0)).OnTitle(Show(2, ongoing: false, rating: 6.0));
+        _imdb.OnTitle("tt100", 8.1);
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetTitleAsync(2, TitleKind.Show, Ct);
+
+        var imdb = _cache.DisplayRatings(RatingSource.Imdb);
+        var tmdb = _cache.DisplayRatings(RatingSource.Tmdb);
+
+        Assert.Equal([(1, TitleKind.Show, (double?)8.1)], imdb);
+        Assert.Equal([(1, TitleKind.Show, (double?)7.0)], tmdb);
+    }
+}
