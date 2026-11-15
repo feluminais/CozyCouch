@@ -235,6 +235,58 @@ public sealed class IdentificationServiceTests : IDisposable
         Assert.Equal(3, _hub.Current.PendingIdentification);
     }
 
+    /// <summary>A clock whose timers never fire by themselves; a test fires them.</summary>
+    private sealed class HeldClock : TimeProvider
+    {
+        public List<(TimeSpan Due, TimerCallback Callback)> Timers { get; } = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Timers.Add((dueTime, _ => callback(state)));
+            return new NoTimer();
+        }
+
+        private sealed class NoTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task RequestLimitReached_PausesWithoutReportingOffline_AndContinuesLater()
+    {
+        var held = new HeldClock();
+        using var service = new IdentificationService(_db, _tmdb, _probe, _connectivity, _settings, _hub, held);
+        _tmdb.Unavailable = UnavailableReason.RateLimited;
+        KnowHeat();
+        _lib.File(@"Heat (1995).mkv");
+        await Scan();
+
+        await service.RunPendingAsync(Ct);
+
+        // The connection is fine, so nothing says offline; the file waits and the log says why.
+        Assert.True(_connectivity.IsOnline);
+        Assert.Equal("offline", Row("Heat (1995).mkv").Status); // the status a file waits in
+        Assert.Contains(_hub.Recent, e => e.Message.Contains("request limit", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(1, _hub.Current.PendingIdentification);
+
+        // One timer brings it back, and a second pause does not stack another.
+        var timer = Assert.Single(held.Timers);
+        Assert.Equal(TimeSpan.FromMinutes(10), timer.Due);
+
+        _tmdb.Unavailable = null;
+        timer.Callback(null);
+        await service.WhenIdleAsync();
+
+        Assert.Equal("matched", Row("Heat (1995).mkv").Status);
+    }
+
     [Fact]
     public async Task Review_StoresCandidates_AndProvisionalTitle()
     {

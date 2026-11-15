@@ -59,6 +59,7 @@ public sealed class Identifier(IMetadataProvider provider)
         {
             UnavailableReason.NoKey => IdentificationStatus.NoKey,
             UnavailableReason.KeyRejected => IdentificationStatus.KeyRejected,
+            UnavailableReason.RateLimited => IdentificationStatus.Limited,
             _ => IdentificationStatus.Offline,
         },
         null, [], 0, [], "none");

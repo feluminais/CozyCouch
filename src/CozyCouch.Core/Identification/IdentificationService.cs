@@ -18,6 +18,9 @@ public sealed class IdentificationService : IDisposable
 {
     private static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long a run waits, after the request limit stopped it, before it tries again.</summary>
+    public static readonly TimeSpan ResumeAfterLimit = TimeSpan.FromMinutes(10);
+
     private readonly LibraryDatabase _db;
     private readonly IMetadataProvider _provider;
     private readonly IDurationProbe _probe;
@@ -36,6 +39,9 @@ public sealed class IdentificationService : IDisposable
     private bool _disposed;
     private bool _keyBlocked;
     private string? _blockedKey;
+    private readonly TimeProvider _time;
+    private bool _resumePending;
+    private ITimer? _resumeTimer;
 
     public IdentificationService(
         LibraryDatabase db,
@@ -52,6 +58,7 @@ public sealed class IdentificationService : IDisposable
         _connectivity = connectivity;
         _settings = settings;
         _hub = hub;
+        _time = timeProvider ?? TimeProvider.System;
         _files = new FileStore(db);
         _titles = new TitleStore(db, timeProvider);
         _matches = new MatchStore(db);
@@ -111,6 +118,7 @@ public sealed class IdentificationService : IDisposable
         _connectivity.Changed -= OnConnectivityChanged;
         _settings.Changed -= OnSettingsChanged;
         _lifetime.Cancel();
+        _resumeTimer?.Dispose();
         running?.Wait(DisposeWait);
         _lifetime.Dispose();
     }
@@ -181,7 +189,7 @@ public sealed class IdentificationService : IDisposable
 
     // ---- One run ----
 
-    private enum Stop { None, Offline, NoKey, KeyRejected }
+    private enum Stop { None, Offline, NoKey, KeyRejected, Limited }
 
     private sealed class Run
     {
@@ -394,10 +402,34 @@ public sealed class IdentificationService : IDisposable
                     status == IdentificationStatus.NoKey ? "Identification paused: no TMDB key." : "Identification paused: TMDB rejected the key.",
                     "It resumes when you save a different key in Settings.");
                 return status == IdentificationStatus.NoKey ? Stop.NoKey : Stop.KeyRejected;
+            case IdentificationStatus.Limited:
+                // The connection is fine; the app has used up the requests it allows itself for now.
+                _hub.Log(
+                    ActivityLevel.Warning,
+                    "Identification paused: the TMDB request limit is reached.",
+                    "It continues by itself in a few minutes.");
+                ScheduleResume();
+                return Stop.Limited;
             default:
                 _connectivity.ReportOffline();
                 _hub.Log(ActivityLevel.Warning, "Identification paused: TMDB is unreachable.", "It resumes when the connection is back.");
                 return Stop.Offline;
+        }
+    }
+
+    // The files left over wait with the status they have when TMDB is out of reach, and one timer starts the next run.
+    private void ScheduleResume()
+    {
+        lock (_gate)
+        {
+            if (_disposed || _resumePending) return;
+
+            _resumePending = true;
+            _resumeTimer = _time.CreateTimer(_ =>
+            {
+                lock (_gate) _resumePending = false;
+                _ = RunPendingAsync(_lifetime.Token);
+            }, null, ResumeAfterLimit, Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -468,6 +500,7 @@ public sealed class IdentificationService : IDisposable
             {
                 UnavailableReason.NoKey => IdentificationStatus.NoKey,
                 UnavailableReason.KeyRejected => IdentificationStatus.KeyRejected,
+                UnavailableReason.RateLimited => IdentificationStatus.Limited,
                 _ => IdentificationStatus.Offline,
             };
             return new Outcome(new IdentificationResult(status, null, [], 0, [], "none"));

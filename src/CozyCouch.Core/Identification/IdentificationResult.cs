@@ -2,7 +2,10 @@ using CozyCouch.Core.Metadata;
 
 namespace CozyCouch.Core.Identification;
 
-public enum IdentificationStatus { Matched, NeedsReview, Offline, NoKey, KeyRejected }
+/// <summary>
+/// <see cref="Limited"/>: the app's own TMDB request limit is used up. The connection is fine, so it is not Offline.
+/// </summary>
+public enum IdentificationStatus { Matched, NeedsReview, Offline, NoKey, KeyRejected, Limited }
 
 /// <summary>What the identifier decided for one file.</summary>
 /// <param name="Title">The movie or show; set only when <see cref="Status"/> is Matched.</param>

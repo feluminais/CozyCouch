@@ -91,6 +91,30 @@ public class TitleViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task UpdatedText_KeepsCountingUp_WhenThePageIsOpenedAgainAfterBeingLeft()
+    {
+        _t.Search.Outcome = new RefreshOutcome(RefreshState.NotDue); // the opening check must not reload the page
+        AddMovie(1, _t.Clock.GetUtcNow());
+        var page = await Loaded(1);
+        page.Closed(); // the viewer went to another page
+        _t.Clock.Advance(TimeSpan.FromMinutes(5));
+        Ui.Flush();
+
+        page.Opened(); // and came back
+        var raised = 0;
+        page.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(TitleViewModel.UpdatedText)) raised++;
+        };
+        _t.Clock.Advance(TimeSpan.FromMinutes(2));
+        Ui.Flush();
+
+        Assert.True(raised > 0, "the text was not told to update");
+        Assert.Equal("Updated 7 min ago", page.UpdatedText);
+        page.Closed();
+    }
+
+    [AvaloniaFact]
     public async Task RefreshButton_IsHidden_ForAViewer()
     {
         AddMovie(1, FetchedAt);

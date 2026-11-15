@@ -587,6 +587,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     public override void Opened()
     {
         if (Graph is { IsComplete: false } graph && (IsOnline || _graphCanLoad)) _ = graph.LoadAsync();
+
+        // Coming back to a page it left: "Updated 5 min ago" has to catch up and start counting again.
+        if (ShowUpdated)
+        {
+            OnPropertyChanged(nameof(UpdatedText));
+            StartTicking();
+        }
     }
 
     private static string? YearOf(int? year, int? endYear) =>
