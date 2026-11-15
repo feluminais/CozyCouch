@@ -166,7 +166,8 @@ public sealed class IdentificationService : IDisposable
     {
         try
         {
-            await ProcessAsync(ct).ConfigureAwait(false);
+            // A scan is background work: it leaves part of each request budget for what the person asks for.
+            using (ApiBudget.BackgroundScope()) await ProcessAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

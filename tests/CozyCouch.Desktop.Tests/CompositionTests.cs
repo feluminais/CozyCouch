@@ -26,8 +26,9 @@ public sealed class CompositionTests : IDisposable
         Assert.NotNull(services.GetRequiredService<ISearchService>());
         Assert.NotNull(services.GetRequiredService<IPlaybackService>());
 
-        // One TMDB client for everyone, so its request pacing holds app-wide.
-        Assert.Same(services.GetRequiredService<TmdbClient>(), services.GetRequiredService<IMetadataProvider>());
+        // Everyone reads through one cache, which has the one TMDB client behind it, so request pacing holds app-wide.
+        Assert.Same(services.GetRequiredService<MetadataCache>(), services.GetRequiredService<IMetadataProvider>());
+        Assert.Same(services.GetRequiredService<TmdbClient>(), services.GetRequiredService<TmdbClient>());
         Assert.Same(services.GetRequiredService<LocalLibrary>(), services.GetRequiredService<ILibrary>());
 
         // Building and resolving opens nothing: the database is created by AppHost.Start, in the background.

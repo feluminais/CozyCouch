@@ -25,6 +25,7 @@ public sealed partial class LocalLibrary : ILibrary
 {
     private readonly LibraryDatabase _db;
     private readonly IMetadataProvider _provider;
+    private readonly MetadataCacheStore? _cache;
     private readonly Func<string, RecycleResult> _sendToRecycleBin;
     private readonly Func<string, DriveType> _driveTypeOf;
     private readonly FileStore _files;
@@ -44,10 +45,12 @@ public sealed partial class LocalLibrary : ILibrary
         Func<string, RecycleResult>? sendToRecycleBin = null,
         TimeProvider? timeProvider = null,
         Func<string, DriveType>? driveTypeOf = null,
-        bool shareSnapshots = false)
+        bool shareSnapshots = false,
+        MetadataCacheStore? cache = null)
     {
         _db = db;
         _provider = provider;
+        _cache = cache;
         _sendToRecycleBin = sendToRecycleBin ?? RecycleBin.Send;
         _driveTypeOf = driveTypeOf ?? DriveTypeOf;
         _files = new FileStore(db);
@@ -66,6 +69,7 @@ public sealed partial class LocalLibrary : ILibrary
     {
         _db = source._db;
         _provider = source._provider;
+        _cache = source._cache;
         _sendToRecycleBin = source._sendToRecycleBin;
         _driveTypeOf = source._driveTypeOf;
         _files = source._files;

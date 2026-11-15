@@ -8,6 +8,7 @@ using CozyCouch.Core.Activity;
 using CozyCouch.Core.Identification;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Metadata.Omdb;
 using CozyCouch.Core.Metadata.Tmdb;
 using CozyCouch.Core.Playback;
 using CozyCouch.Core.Players;
@@ -81,6 +82,9 @@ public static class Composition
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ActivityHub>()));
 
+        services.AddSingleton(sp => new MetadataCacheStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new ApiBudget(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
+
         // One TmdbClient: its request pacing is per instance.
         services.AddSingleton(sp =>
         {
@@ -89,9 +93,33 @@ public static class Composition
                 sp.GetRequiredService<HttpClient>(),
                 () => settings.Load().TmdbKey,
                 sp.GetRequiredService<ActivityHub>(),
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ApiBudget>());
+        });
+        services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<SettingsStore>();
+            return new OmdbClient(
+                sp.GetRequiredService<HttpClient>(),
+                () => settings.Load().OmdbKey,
+                sp.GetRequiredService<ActivityHub>(),
+                sp.GetRequiredService<ApiBudget>());
+        });
+
+        // What the app reads titles through: stored answers first, TMDB (and OMDb for IMDb ratings) when it must.
+        services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<SettingsStore>();
+            var titles = sp.GetRequiredService<TitleStore>();
+            return new MetadataCache(
+                sp.GetRequiredService<TmdbClient>(),
+                sp.GetRequiredService<MetadataCacheStore>(),
+                (tmdbId, kind) => titles.ByTmdb(tmdbId, kind) is not null,
+                () => settings.Load().RatingSource,
+                sp.GetRequiredService<OmdbClient>(),
                 sp.GetRequiredService<TimeProvider>());
         });
-        services.AddSingleton<IMetadataProvider>(sp => sp.GetRequiredService<TmdbClient>());
+        services.AddSingleton<IMetadataProvider>(sp => sp.GetRequiredService<MetadataCache>());
         services.AddSingleton(sp => new ImageCache(
             sp.GetRequiredService<HttpClient>(), sp.GetRequiredService<Connectivity>(), paths.Images));
 
@@ -125,7 +153,7 @@ public static class Composition
             sp.GetRequiredService<ActivityHub>(),
             sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new MetadataRefresher(
-            sp.GetRequiredService<IMetadataProvider>(),
+            sp.GetRequiredService<MetadataCache>(),
             sp.GetRequiredService<TitleStore>(),
             sp.GetRequiredService<Connectivity>(),
             sp.GetRequiredService<ActivityHub>(),
@@ -135,7 +163,8 @@ public static class Composition
             sp.GetRequiredService<LibraryDatabase>(),
             sp.GetRequiredService<IMetadataProvider>(),
             timeProvider: sp.GetRequiredService<TimeProvider>(),
-            shareSnapshots: true));
+            shareSnapshots: true,
+            cache: sp.GetRequiredService<MetadataCacheStore>()));
         services.AddSingleton<ILibrary>(sp => sp.GetRequiredService<LocalLibrary>());
         services.AddSingleton<ISearchService>(sp => new SearchService(
             sp.GetRequiredService<ILibrary>(),

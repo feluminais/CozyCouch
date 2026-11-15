@@ -337,6 +337,23 @@ public sealed class LocalLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task Title_CarriesWhenItsDataLastCameFromTheSource()
+    {
+        var cache = new MetadataCacheStore(_db, _clock);
+        var library = new LocalLibrary(_db, _tmdb, Recycle, _clock, _ => _driveType, cache: cache);
+        var withCache = ShowTitle("Cached", 100, 1);
+        var legacy = ShowTitle("Legacy", 101, 1);
+        await Linked(@"Cached\Cached.S01E01.mkv", withCache, (1, 1));
+        await Linked(@"Legacy\Legacy.S01E01.mkv", legacy, (1, 1));
+        var fetched = _clock.GetUtcNow().AddHours(-5);
+        cache.PutTitle(CacheScope.Library, new TitleDetails(100, TitleKind.Show, "Cached", 2015, null, null, 8.5, null, 45, [1]), fetched, null);
+
+        // The cache's time wins; a title it has nothing for falls back to when the library row was written.
+        Assert.Equal(fetched, library.Title(withCache)!.UpdatedAt);
+        Assert.Equal(_titles.Get(legacy)!.FetchedAt, library.Title(legacy)!.UpdatedAt?.UtcDateTime);
+    }
+
+    [Fact]
     public async Task Title_ListsSeasonsEpisodesAndFiles()
     {
         var show = ShowTitle("Lost", 4607, 3, 2);

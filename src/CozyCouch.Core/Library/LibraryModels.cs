@@ -53,7 +53,8 @@ public sealed record TitleDetailsView(
     bool Hidden,
     bool Missing,
     IReadOnlyList<SeasonView> Seasons,
-    IReadOnlyList<FileView> Files);
+    IReadOnlyList<FileView> Files,
+    DateTimeOffset? UpdatedAt = null);
 
 /// <param name="Id">The target id for <see cref="TargetKind.Season"/> edits.</param>
 public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IReadOnlyList<EpisodeRow> Episodes);

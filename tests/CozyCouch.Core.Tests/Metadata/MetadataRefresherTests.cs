@@ -1,5 +1,6 @@
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
 using CozyCouch.Core.Storage;
 using CozyCouch.Core.Tests.Support;
 using Microsoft.Data.Sqlite;
@@ -11,10 +12,12 @@ public sealed class MetadataRefresherTests : IDisposable
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "cozycouch-refresh-" + Guid.NewGuid().ToString("N"));
     private readonly FakeClock _clock = new();
     private readonly FakeMetadataProvider _tmdb = new();
+    private readonly FakeRatingLookup _imdb = new();
     private readonly LibraryDatabase _db;
     private readonly ActivityHub _hub;
     private readonly TitleStore _titles;
     private readonly Connectivity _connectivity;
+    private RatingSource _source = RatingSource.Tmdb;
     private volatile bool _networkUp = true;
 
     public MetadataRefresherTests()
@@ -44,23 +47,41 @@ public sealed class MetadataRefresherTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    private MetadataCache CacheOver(IMetadataProvider provider) => new(
+        provider, new MetadataCacheStore(_db, _clock), (id, kind) => _titles.ByTmdb(id, kind) is not null, () => _source, _imdb, _clock);
+
     private MetadataRefresher Refresher(IMetadataProvider? provider = null) =>
-        new(provider ?? _tmdb, _titles, _connectivity, _hub, _clock);
+        new(CacheOver(provider ?? _tmdb), _titles, _connectivity, _hub, _clock);
 
     private static TitleDetails Film(int id, string name, double rating = 7.0) =>
-        new(id, TitleKind.Movie, name, 2001, null, "A film.", rating, "/f.jpg", 120, []);
+        new(id, TitleKind.Movie, name, 2001, null, "A film.", rating, "/f.jpg", 120, [], Ongoing: false, ImdbId: $"tt{id}");
 
-    private static TitleDetails Show(int id, string name, params int[] seasons) =>
-        new(id, TitleKind.Show, name, 2010, null, "A show.", 8.0, "/s.jpg", 45, seasons);
+    private static TitleDetails Show(int id, string name, bool ongoing, params int[] seasons) =>
+        new(id, TitleKind.Show, name, 2010, ongoing ? null : 2020, "A show.", 8.0, "/s.jpg", 45, seasons, Ongoing: ongoing, ImdbId: $"tt{id}");
 
     private static SeasonDetails Season(int season, params string[] names) =>
         new(season, names.Select((n, i) => new EpisodeDetails(season, i + 1, n, 45, null)).ToList());
 
     private DateTime Now => _clock.GetUtcNow().UtcDateTime;
 
-    /// <summary>Stores the title as if it had been fetched the given number of days before the fake now.</summary>
-    private int StoreAged(TitleDetails title, double daysAgo) =>
-        new TitleStore(_db, new FakeClock(_clock.GetUtcNow().AddDays(-daysAgo))).Upsert(title);
+    /// <summary>A library show whose details and seasons the cache already holds.</summary>
+    private async Task<int> LibraryShowAsync(TitleDetails show, params SeasonDetails[] seasons)
+    {
+        _tmdb.OnTitle(show);
+        foreach (var season in seasons) _tmdb.OnSeason(show.TmdbId, season);
+        var id = _titles.Upsert(show);
+        var cache = CacheOver(_tmdb);
+        await cache.GetTitleAsync(show.TmdbId, TitleKind.Show, Ct);
+        foreach (var season in seasons)
+        {
+            await cache.GetSeasonAsync(show.TmdbId, season.Season, Ct);
+            _titles.UpsertEpisodes(id, season);
+        }
+
+        _tmdb.TitleFetches.Clear();
+        _tmdb.SeasonFetches.Clear();
+        return id;
+    }
 
     private async Task GoOfflineAsync()
     {
@@ -69,171 +90,237 @@ public sealed class MetadataRefresherTests : IDisposable
         Assert.False(_connectivity.IsOnline);
     }
 
+    // ---- Refresh ----
+
     [Fact]
-    public async Task Refresh_UpdatesFetchedAt()
+    public async Task Refresh_UpdatesTheLibraryTitle_AndReturnsUpdatedWithTheDetails()
     {
-        var id = StoreAged(Film(10, "Old Name", rating: 6.0), daysAgo: 40);
+        var id = _titles.Upsert(Film(10, "Old Name", rating: 6.0));
         _tmdb.OnTitle(Film(10, "New Name", rating: 8.5));
 
-        await Refresher().RefreshAsync(id, Ct);
+        var outcome = await Refresher().RefreshAsync(10, TitleKind.Movie, Ct);
 
+        Assert.Equal(RefreshState.Updated, outcome.State);
+        Assert.Equal("New Name", outcome.Details!.Name);
         var row = _titles.Get(id)!;
         Assert.Equal("New Name", row.Name);
         Assert.Equal(8.5, row.Rating);
-        Assert.Equal(Now, row.FetchedAt);
     }
 
     [Fact]
     public async Task Refresh_Show_UpdatesStoredSeasonsAndKeepsEpisodeIds()
     {
-        var id = StoreAged(Show(20, "Show", 1, 2), daysAgo: 40);
-        _titles.UpsertEpisodes(id, Season(1, "Pilot", "Second"));
+        var id = await LibraryShowAsync(Show(20, "Show", ongoing: true, 1, 2), Season(1, "Pilot", "Second"));
         var before = _titles.EpisodeIds(id, [(1, 1), (1, 2)]);
-        _tmdb.OnTitle(Show(20, "Show", 1, 2))
-            .OnSeason(20, Season(1, "Pilot (renamed)", "Second", "Third"))
-            .OnSeason(20, Season(2, "Never stored"));
+        _tmdb.OnSeason(20, Season(1, "Pilot (renamed)", "Second", "Third")).OnSeason(20, Season(2, "Never stored"));
 
-        await Refresher().RefreshAsync(id, Ct);
+        await Refresher().RefreshAsync(20, TitleKind.Show, Ct);
 
-        // Only the stored season is fetched; season 2 was never stored.
+        // Only the season the library holds is fetched and stored; season 2 was never read.
         Assert.Equal([(20, 1)], _tmdb.SeasonFetches);
-        var season = _titles.GetSeason(id, 1)!;
-        Assert.Equal(["Pilot (renamed)", "Second", "Third"], season.Episodes.Select(e => e.Name));
+        Assert.Equal(["Pilot (renamed)", "Second", "Third"], _titles.GetSeason(id, 1)!.Episodes.Select(e => e.Name));
         Assert.Equal(before, _titles.EpisodeIds(id, [(1, 1), (1, 2)]));
         Assert.Null(_titles.GetSeason(id, 2));
     }
 
     [Fact]
-    public async Task Refresh_ProvisionalTitle_IsSkipped()
+    public async Task Refresh_OfATitleNotInTheLibrary_LeavesTheTitlesTableAlone()
     {
-        var id = _titles.UpsertProvisional("Some File", TitleKind.Movie, 1999);
+        _tmdb.OnTitle(Film(30, "Searched"));
 
-        await Refresher().RefreshAsync(id, Ct);
+        var outcome = await Refresher().RefreshAsync(30, TitleKind.Movie, Ct);
 
-        Assert.Empty(_tmdb.TitleFetches);
-        Assert.Null(_titles.Get(id)!.FetchedAt);
+        Assert.Equal(RefreshState.Updated, outcome.State);
+        Assert.Null(_titles.ByTmdb(30, TitleKind.Movie));
     }
 
     [Fact]
-    public async Task Refresh_UnknownTitle_IsSkipped()
+    public async Task Refresh_TwiceWithinAMinute_IsCooldown_UntilTheMinuteIsUp()
     {
-        await Refresher().RefreshAsync(999, Ct);
+        _titles.Upsert(Film(10, "Film"));
+        _tmdb.OnTitle(Film(10, "Film"));
+        var refresher = Refresher();
+        var first = _clock.GetUtcNow();
+        await refresher.RefreshAsync(10, TitleKind.Movie, Ct);
+        _clock.Advance(TimeSpan.FromSeconds(30));
 
+        var second = await refresher.RefreshAsync(10, TitleKind.Movie, Ct);
+
+        Assert.Equal(RefreshState.Cooldown, second.State);
+        Assert.Equal(first + TimeSpan.FromMinutes(1), second.RetryAt);
+        Assert.Single(_tmdb.TitleFetches);
+
+        _clock.Advance(TimeSpan.FromSeconds(31));
+        Assert.Equal(RefreshState.Updated, (await refresher.RefreshAsync(10, TitleKind.Movie, Ct)).State);
+    }
+
+    [Fact]
+    public async Task TheCooldown_IsPerTitle()
+    {
+        _tmdb.OnTitle(Film(10, "A")).OnTitle(Film(11, "B"));
+        var refresher = Refresher();
+        await refresher.RefreshAsync(10, TitleKind.Movie, Ct);
+
+        Assert.Equal(RefreshState.Updated, (await refresher.RefreshAsync(11, TitleKind.Movie, Ct)).State);
+    }
+
+    [Fact]
+    public async Task Refresh_Offline_IsOffline_WithoutAnyRequest_AndDoesNotUseUpTheCooldown()
+    {
+        _titles.Upsert(Film(10, "Old"));
+        _tmdb.OnTitle(Film(10, "New"));
+        var refresher = Refresher();
+        await GoOfflineAsync();
+
+        var outcome = await refresher.RefreshAsync(10, TitleKind.Movie, Ct);
+
+        Assert.Equal(RefreshState.Offline, outcome.State);
         Assert.Empty(_tmdb.TitleFetches);
+        Assert.Equal("Old", _titles.ByTmdb(10, TitleKind.Movie)!.Name);
+
+        _networkUp = true;
+        await _connectivity.CheckAsync(Ct);
+        Assert.Equal(RefreshState.Updated, (await refresher.RefreshAsync(10, TitleKind.Movie, Ct)).State);
+    }
+
+    [Theory]
+    [InlineData(UnavailableReason.NoKey, RefreshState.NoKey)]
+    [InlineData(UnavailableReason.KeyRejected, RefreshState.KeyRejected)]
+    [InlineData(UnavailableReason.ServerError, RefreshState.Failed)]
+    public async Task Refresh_MapsWhyTheSourceCouldNotAnswer(UnavailableReason reason, RefreshState expected)
+    {
+        _titles.Upsert(Film(10, "Old"));
+
+        var outcome = await Refresher(new FailingProvider(reason)).RefreshAsync(10, TitleKind.Movie, Ct);
+
+        Assert.Equal(expected, outcome.State);
+        Assert.Equal("Old", _titles.ByTmdb(10, TitleKind.Movie)!.Name);
+    }
+
+    [Fact]
+    public async Task Refresh_OverTheLimit_IsLimited_WithWhenItFrees_AndKeepsTheOldData()
+    {
+        _titles.Upsert(Film(10, "Old"));
+        var frees = _clock.GetUtcNow() + TimeSpan.FromMinutes(20);
+
+        var outcome = await Refresher(new FailingProvider(UnavailableReason.RateLimited, frees)).RefreshAsync(10, TitleKind.Movie, Ct);
+
+        Assert.Equal(RefreshState.Limited, outcome.State);
+        Assert.Equal(frees, outcome.RetryAt);
+        Assert.Equal("Old", _titles.ByTmdb(10, TitleKind.Movie)!.Name);
     }
 
     [Fact]
     public async Task Refresh_WhenASeasonFails_KeepsTheOldRows()
     {
-        var show = StoreAged(Show(31, "Show", 1), daysAgo: 40);
-        _titles.UpsertEpisodes(show, Season(1, "Pilot"));
-        _tmdb.OnTitle(Show(31, "Show renamed", 1)); // No season registered: the fake answers 404.
+        var id = await LibraryShowAsync(Show(31, "Show", ongoing: true, 1), Season(1, "Pilot"));
+        _tmdb.OnTitle(Show(31, "Show renamed", ongoing: true, 1));
+        _tmdb.OnSeason(31, Season(1, "Pilot")); // the title answers; the season is then taken away
+        var provider = new SeasonFailsProvider(_tmdb);
 
-        await Assert.ThrowsAsync<MetadataUnavailableException>(() => Refresher().RefreshAsync(show, Ct));
+        var outcome = await Refresher(provider).RefreshAsync(31, TitleKind.Show, Ct);
 
-        var row = _titles.Get(show)!;
-        Assert.Equal("Show", row.Name);
-        Assert.Equal(Now.AddDays(-40), row.FetchedAt);
+        Assert.Equal(RefreshState.Failed, outcome.State);
+        Assert.Equal("Show", _titles.Get(id)!.Name);
+    }
+
+    // ---- Daily check and confirm ----
+
+    [Fact]
+    public async Task RefreshIfDue_IsNotDueForAFinishedShow_AndUpdatedForAnOngoingOneOverADayOld()
+    {
+        await LibraryShowAsync(Show(40, "Done", ongoing: false, 1));
+        await LibraryShowAsync(Show(41, "Running", ongoing: true, 1));
+        _clock.Advance(TimeSpan.FromDays(3));
+        var refresher = Refresher();
+
+        Assert.Equal(RefreshState.NotDue, (await refresher.RefreshIfDueAsync(40, TitleKind.Show, Ct)).State);
+        Assert.Equal(RefreshState.Updated, (await refresher.RefreshIfDueAsync(41, TitleKind.Show, Ct)).State);
+        Assert.Equal([(41, TitleKind.Show)], _tmdb.TitleFetches);
     }
 
     [Fact]
-    public async Task Stale_OnlyOlderThan30Days()
+    public async Task Confirm_RefetchesAFinishedLibraryShow_AndPicksUpANewStatus()
     {
-        var old = StoreAged(Film(1, "Old"), daysAgo: 31);
-        var exactly = StoreAged(Film(2, "Exactly"), daysAgo: 30);
-        var fresh = StoreAged(Film(3, "Fresh"), daysAgo: 29);
-        var provisional = _titles.UpsertProvisional("Loose File", TitleKind.Movie, null);
-        _tmdb.OnTitle(Film(1, "Old")).OnTitle(Film(2, "Exactly")).OnTitle(Film(3, "Fresh"));
+        var id = await LibraryShowAsync(Show(50, "Show", ongoing: false, 1));
+        _tmdb.OnTitle(Show(50, "Show", ongoing: true, 1, 2));
+        var refresher = Refresher();
 
-        await Refresher().RefreshStaleAsync(Ct);
+        var outcome = await refresher.ConfirmAsync(50, TitleKind.Show, Ct);
 
-        Assert.Equal([(1, TitleKind.Movie)], _tmdb.TitleFetches);
-        Assert.Equal(Now, _titles.Get(old)!.FetchedAt);
-        Assert.Equal(Now.AddDays(-30), _titles.Get(exactly)!.FetchedAt);
-        Assert.Equal(Now.AddDays(-29), _titles.Get(fresh)!.FetchedAt);
-        Assert.Null(_titles.Get(provisional)!.FetchedAt);
+        Assert.Equal(RefreshState.Updated, outcome.State);
+        Assert.True(outcome.Details!.Ongoing);
+        Assert.Null(_titles.Get(id)!.EndYear);
+
+        // From now on the show is checked daily.
+        _clock.Advance(TimeSpan.FromHours(25));
+        Assert.Equal(RefreshState.Updated, (await refresher.RefreshIfDueAsync(50, TitleKind.Show, Ct)).State);
     }
 
     [Fact]
-    public async Task Stale_LogsOneInfoLineWithTheCount()
+    public async Task Confirm_ForATitleNotInTheLibrary_IsNotDue_AndFetchesNothing()
     {
-        StoreAged(Film(1, "A"), daysAgo: 45);
-        StoreAged(Film(2, "B"), daysAgo: 60);
-        _tmdb.OnTitle(Film(1, "A")).OnTitle(Film(2, "B"));
+        _tmdb.OnTitle(Film(60, "Searched"));
 
-        await Refresher().RefreshStaleAsync(Ct);
+        var outcome = await Refresher().ConfirmAsync(60, TitleKind.Movie, Ct);
 
-        var entry = Assert.Single(_hub.Recent);
-        Assert.Equal(ActivityLevel.Info, entry.Level);
-        Assert.Contains("2", entry.Message);
-    }
-
-    [Fact]
-    public async Task Stale_NothingDue_LogsNothing()
-    {
-        StoreAged(Film(1, "A"), daysAgo: 1);
-
-        await Refresher().RefreshStaleAsync(Ct);
-
-        Assert.Empty(_hub.Recent);
+        Assert.Equal(RefreshState.NotDue, outcome.State);
         Assert.Empty(_tmdb.TitleFetches);
     }
 
     [Fact]
-    public async Task Stale_Offline_DoesNothing()
+    public async Task Confirm_WithinTheCooldown_IsCooldown_AndKeepsTheCachedData()
     {
-        StoreAged(Film(1, "A"), daysAgo: 45);
-        _tmdb.OnTitle(Film(1, "A"));
-        await GoOfflineAsync();
+        await LibraryShowAsync(Show(50, "Show", ongoing: false, 1));
+        var refresher = Refresher();
+        await refresher.ConfirmAsync(50, TitleKind.Show, Ct);
+        _tmdb.TitleFetches.Clear();
 
-        await Refresher().RefreshStaleAsync(Ct);
+        var outcome = await refresher.ConfirmAsync(50, TitleKind.Show, Ct);
 
+        Assert.Equal(RefreshState.Cooldown, outcome.State);
         Assert.Empty(_tmdb.TitleFetches);
-        Assert.Empty(_hub.Recent);
     }
 
-    [Theory]
-    [InlineData(UnavailableReason.Offline)]
-    [InlineData(UnavailableReason.NoKey)]
-    public async Task Stale_StopsAtTheFirstUnavailable(UnavailableReason reason)
+    // ---- Keeping the library's own ratings in step ----
+
+    [Fact]
+    public async Task SyncRatings_SetsTitlesRatingFromTheChosenSource_AndNeverInsertsATitle()
     {
-        var first = StoreAged(Film(1, "A"), daysAgo: 45);
-        StoreAged(Film(2, "B"), daysAgo: 50);
-        if (reason == UnavailableReason.Offline) _networkUp = false; // else the retry probe flips it back online
-        var fetched = _titles.Get(first)!.FetchedAt; // the offline retry moves the clock, so read it now
-        var provider = new FailingProvider(reason);
+        var id = _titles.Upsert(Show(70, "Show", ongoing: false, 1) with { Rating = 7.0 });
+        _tmdb.OnTitle(Show(70, "Show", ongoing: false, 1) with { Rating = 7.0 }).OnTitle(Film(71, "Searched", rating: 5.0));
+        _imdb.OnTitle("tt70", 8.1);
+        _source = RatingSource.Imdb;
+        var cache = CacheOver(_tmdb);
+        await cache.GetTitleAsync(70, TitleKind.Show, Ct);
+        await cache.GetTitleAsync(71, TitleKind.Movie, Ct); // searched only
+        var refresher = new MetadataRefresher(cache, _titles, _connectivity, _hub, _clock);
 
-        await Refresher(provider).RefreshStaleAsync(Ct);
+        refresher.SyncRatings(RatingSource.Imdb);
+        Assert.Equal(8.1, _titles.Get(id)!.Rating);
 
-        Assert.Equal(1, provider.TitleCalls);
-        Assert.Equal(fetched, _titles.Get(first)!.FetchedAt);
-        Assert.Empty(_hub.Recent);
-        if (reason == UnavailableReason.Offline) Assert.False(_connectivity.IsOnline);
+        refresher.SyncRatings(RatingSource.Tmdb);
+        Assert.Equal(7.0, _titles.Get(id)!.Rating);
+        Assert.Null(_titles.ByTmdb(71, TitleKind.Movie));
     }
 
     [Fact]
-    public async Task Stale_ServerError_SkipsThatTitleAndContinues()
+    public async Task SyncRatings_WithNoImdbData_KeepsTheTmdbRating()
     {
-        var missing = StoreAged(Film(1, "Removed from TMDB"), daysAgo: 45);
-        var kept = StoreAged(Film(2, "Fine"), daysAgo: 50);
-        _tmdb.OnTitle(Film(2, "Fine")); // Title 1 is unknown to the fake: it answers 404.
+        var id = _titles.Upsert(Film(80, "Film", rating: 6.5));
+        _tmdb.OnTitle(Film(80, "Film", rating: 6.5));
+        var cache = CacheOver(_tmdb);
+        await cache.GetTitleAsync(80, TitleKind.Movie, Ct);
 
-        await Refresher().RefreshStaleAsync(Ct);
+        new MetadataRefresher(cache, _titles, _connectivity, _hub, _clock).SyncRatings(RatingSource.Imdb);
 
-        Assert.Equal(Now.AddDays(-45), _titles.Get(missing)!.FetchedAt);
-        Assert.Equal(Now, _titles.Get(kept)!.FetchedAt);
-        Assert.Contains("1", Assert.Single(_hub.Recent).Message);
+        Assert.Equal(6.5, _titles.Get(id)!.Rating);
     }
 
-    private sealed class FailingProvider(UnavailableReason reason) : IMetadataProvider
+    private sealed class FailingProvider(UnavailableReason reason, DateTimeOffset? retryAt = null) : IMetadataProvider
     {
-        public int TitleCalls { get; private set; }
-
-        public Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct)
-        {
-            TitleCalls++;
-            throw new MetadataUnavailableException(reason);
-        }
+        public Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) =>
+            throw new MetadataUnavailableException(reason, null, retryAt);
 
         public Task<IReadOnlyList<SearchCandidate>> SearchAsync(string title, int? year, TitleKind kind, CancellationToken ct) =>
             throw new NotSupportedException();
@@ -246,5 +333,22 @@ public sealed class MetadataRefresherTests : IDisposable
 
         public Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct) =>
             throw new NotSupportedException();
+    }
+
+    /// <summary>Answers titles from the inner provider and refuses every season.</summary>
+    private sealed class SeasonFailsProvider(IMetadataProvider inner) : IMetadataProvider
+    {
+        public Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) => inner.GetTitleAsync(tmdbId, kind, ct);
+
+        public Task<IReadOnlyList<SearchCandidate>> SearchAsync(string title, int? year, TitleKind kind, CancellationToken ct) =>
+            inner.SearchAsync(title, year, kind, ct);
+
+        public Task<IReadOnlyList<SearchCandidate>> SearchAnyAsync(string query, CancellationToken ct) => inner.SearchAnyAsync(query, ct);
+
+        public Task<(int TmdbId, TitleKind Kind)?> FindByImdbIdAsync(string imdbId, CancellationToken ct) =>
+            inner.FindByImdbIdAsync(imdbId, ct);
+
+        public Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct) =>
+            throw new MetadataUnavailableException(UnavailableReason.ServerError, "TMDB answered 500.");
     }
 }

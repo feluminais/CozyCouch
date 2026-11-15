@@ -110,7 +110,16 @@ public sealed partial class LocalLibrary
         return new TitleDetailsView(
             title.Id, title.Kind, snapshot.TitleName(title), title.TmdbId, title.Year, title.EndYear, title.Overview,
             title.Rating, title.PosterPath, title.TmdbId is null, snapshot.IsTitleHidden(titleId), files.All(f => f.Missing),
-            seasons, loose);
+            seasons, loose, UpdatedOf(title));
+    }
+
+    // When the title's data last came from the source: the cache's time, else when the library row itself was written.
+    private DateTimeOffset? UpdatedOf(TitleRow title)
+    {
+        if (title.TmdbId is { } tmdbId && _cache?.GetTitle(CacheScope.Library, tmdbId, title.Kind) is { } cached) return cached.FetchedAt;
+
+        // The snapshot's row does not carry the time, so it is read here.
+        return _titles.Get(title.Id)?.FetchedAt is { } at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)) : null;
     }
 
     /// <summary>One file stands for an episode held by several (two versions): a present one, then the last played.</summary>

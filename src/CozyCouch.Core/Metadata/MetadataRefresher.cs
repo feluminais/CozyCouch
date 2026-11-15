@@ -1,70 +1,139 @@
 using CozyCouch.Core.Activity;
+using CozyCouch.Core.Settings;
 using CozyCouch.Core.Storage;
 
 namespace CozyCouch.Core.Metadata;
 
-/// <summary>Re-fetches stored titles from TMDB so ratings, posters and episode lists do not go stale.</summary>
+/// <summary>How a refresh ended. Everything but <see cref="Updated"/> leaves the stored data as it was.</summary>
+public enum RefreshState
+{
+    Updated,
+
+    /// <summary>The title did not need a refresh (a finished show, or one checked today), or is not in the library for a confirm.</summary>
+    NotDue,
+
+    /// <summary>The title was refreshed less than a minute ago.</summary>
+    Cooldown,
+
+    Offline,
+    NoKey,
+    KeyRejected,
+
+    /// <summary>The request limit is used up; <see cref="RefreshOutcome.RetryAt"/> says when it frees up, if known.</summary>
+    Limited,
+
+    /// <summary>The source answered with an error, for instance because it no longer has the title.</summary>
+    Failed,
+
+    /// <summary>This person's app does not refresh (a viewer's).</summary>
+    NotAllowed,
+}
+
+/// <param name="RetryAt">For <see cref="RefreshState.Cooldown"/> and <see cref="RefreshState.Limited"/>: when a refresh would work.</param>
+/// <param name="Details">For <see cref="RefreshState.Updated"/>: the title as it is now, for the rating source in use.</param>
+public sealed record RefreshOutcome(RefreshState State, DateTimeOffset? RetryAt = null, TitleDetails? Details = null);
+
+/// <summary>
+/// Brings a title's stored data up to date on request: the Refresh button, the daily check of an ongoing show, and the
+/// check made when a library show is opened from search. It asks the <see cref="MetadataCache"/>, which fetches and
+/// stores, then copies the result into the library's own rows. A title is refreshed on request at most once a minute.
+/// </summary>
 public sealed class MetadataRefresher(
-    IMetadataProvider provider,
+    MetadataCache cache,
     TitleStore titles,
     Connectivity connectivity,
     ActivityHub hub,
     TimeProvider time)
 {
-    public static readonly TimeSpan MaxAge = TimeSpan.FromDays(30);
+    public static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(1);
+
+    private readonly object _gate = new();
+    private readonly Dictionary<(int TmdbId, TitleKind Kind), DateTimeOffset> _lastUpdated = [];
+
+    /// <summary>Fetches the title and every season of it the cache holds, whatever the cache says. Subject to the cooldown.</summary>
+    public Task<RefreshOutcome> RefreshAsync(int tmdbId, TitleKind kind, CancellationToken ct = default) =>
+        RunAsync(tmdbId, kind, useCooldown: true, async (cache, ct2) => await cache.RefreshAsync(tmdbId, kind, full: true, ct2).ConfigureAwait(false), ct);
 
     /// <summary>
-    /// Re-fetches one title and the seasons already stored for it, then updates the rows and <c>fetched_at</c>.
-    /// Nothing is written unless every fetch worked. Provisional and unknown titles are skipped.
+    /// The refetch made when a library title is opened from search: the title and its newest cached season, so a show that
+    /// was renewed is noticed. A title that is not in the library is <see cref="RefreshState.NotDue"/>. Subject to the cooldown.
     /// </summary>
-    /// <exception cref="MetadataUnavailableException">TMDB could not answer.</exception>
-    public async Task RefreshAsync(int titleId, CancellationToken ct = default)
+    public Task<RefreshOutcome> ConfirmAsync(int tmdbId, TitleKind kind, CancellationToken ct = default) =>
+        titles.ByTmdb(tmdbId, kind) is null
+            ? Task.FromResult(new RefreshOutcome(RefreshState.NotDue))
+            : RunAsync(tmdbId, kind, useCooldown: true, async (cache, ct2) => await cache.RefreshAsync(tmdbId, kind, full: false, ct2).ConfigureAwait(false), ct);
+
+    /// <summary>The daily check of an ongoing show: <see cref="RefreshState.NotDue"/> unless the cache says it is due.</summary>
+    public Task<RefreshOutcome> RefreshIfDueAsync(int tmdbId, TitleKind kind, CancellationToken ct = default) =>
+        RunAsync(tmdbId, kind, useCooldown: false, (cache, ct2) => cache.RefreshIfDueAsync(tmdbId, kind, ct2), ct);
+
+    /// <summary>
+    /// Sets the library's own rating of every title to what <paramref name="source"/> gives, from the cache and without
+    /// the network. A title the cache has nothing for keeps its rating.
+    /// </summary>
+    public void SyncRatings(RatingSource source)
     {
-        var row = titles.Get(titleId);
-        if (row is not { TmdbId: { } tmdbId }) return;
-
-        var details = await provider.GetTitleAsync(tmdbId, row.Kind, ct).ConfigureAwait(false);
-        var seasons = new List<SeasonDetails>();
-        if (row.Kind == TitleKind.Show)
-        {
-            foreach (var season in titles.StoredSeasons(titleId))
-                seasons.Add(await provider.GetSeasonAsync(tmdbId, season, ct).ConfigureAwait(false));
-        }
-
-        // Upsert keeps the row id, and episodes are updated in place, so files linked to them stay linked.
-        titles.Upsert(details);
-        foreach (var season in seasons) titles.UpsertEpisodes(titleId, season);
+        foreach (var (tmdbId, kind, rating) in cache.DisplayRatings(source)) titles.SetRating(tmdbId, kind, rating);
     }
 
-    /// <summary>
-    /// Refreshes every title fetched more than <see cref="MaxAge"/> ago. Does nothing while offline, and stops
-    /// quietly at the first answer that says every other title would fail too (offline, no key, key rejected).
-    /// A title TMDB fails on by itself is skipped.
-    /// </summary>
-    public async Task RefreshStaleAsync(CancellationToken ct)
+    private async Task<RefreshOutcome> RunAsync(int tmdbId, TitleKind kind, bool useCooldown,
+        Func<MetadataCache, CancellationToken, Task<CacheRefresh?>> fetch, CancellationToken ct)
     {
-        if (!connectivity.IsOnline) return;
+        var now = time.GetUtcNow();
+        if (useCooldown && CooldownEnds(tmdbId, kind, now) is { } ends)
+            return new RefreshOutcome(RefreshState.Cooldown, ends);
 
-        var refreshed = 0;
-        foreach (var id in titles.FetchedBefore(time.GetUtcNow() - MaxAge))
+        if (!connectivity.IsOnline) return new RefreshOutcome(RefreshState.Offline);
+
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                await RefreshAsync(id, ct).ConfigureAwait(false);
-                refreshed++;
-            }
-            catch (MetadataUnavailableException e) when (e.Reason == UnavailableReason.ServerError)
-            {
-                // Only this title failed, for instance because TMDB removed it.
-            }
-            catch (MetadataUnavailableException e)
-            {
-                if (e.Reason == UnavailableReason.Offline) connectivity.ReportOffline();
-                break;
-            }
-        }
+            if (await fetch(cache, ct).ConfigureAwait(false) is not { } result) return new RefreshOutcome(RefreshState.NotDue);
 
-        if (refreshed > 0) hub.Log(ActivityLevel.Info, $"Refreshed {refreshed} {(refreshed == 1 ? "title" : "titles")} from TMDB.");
+            StoreInLibrary(tmdbId, kind, result);
+            lock (_gate) _lastUpdated[(tmdbId, kind)] = now;
+            return new RefreshOutcome(RefreshState.Updated, null, result.Details);
+        }
+        catch (MetadataUnavailableException e)
+        {
+            return OutcomeOf(e);
+        }
+    }
+
+    private DateTimeOffset? CooldownEnds(int tmdbId, TitleKind kind, DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            return _lastUpdated.TryGetValue((tmdbId, kind), out var last) && now - last < Cooldown ? last + Cooldown : null;
+        }
+    }
+
+    // Copies what was fetched into the library's own rows, as the fetch did into the cache. Only the seasons the library
+    // holds are written; the cache may hold others that were only looked at.
+    private void StoreInLibrary(int tmdbId, TitleKind kind, CacheRefresh result)
+    {
+        if (titles.ByTmdb(tmdbId, kind) is null) return;
+
+        var titleId = titles.Upsert(result.Details);
+        var held = titles.StoredSeasons(titleId);
+        foreach (var season in result.Seasons.Where(s => held.Contains(s.Season))) titles.UpsertEpisodes(titleId, season);
+    }
+
+    private RefreshOutcome OutcomeOf(MetadataUnavailableException e)
+    {
+        switch (e.Reason)
+        {
+            case UnavailableReason.Offline:
+                connectivity.ReportOffline();
+                return new RefreshOutcome(RefreshState.Offline);
+            case UnavailableReason.NoKey:
+                return new RefreshOutcome(RefreshState.NoKey);
+            case UnavailableReason.KeyRejected:
+                return new RefreshOutcome(RefreshState.KeyRejected);
+            case UnavailableReason.RateLimited:
+                return new RefreshOutcome(RefreshState.Limited, e.RetryAt);
+            default:
+                hub.Log(ActivityLevel.Warning, "A title could not be refreshed.", e.Message);
+                return new RefreshOutcome(RefreshState.Failed);
+        }
     }
 }

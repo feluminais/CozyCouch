@@ -155,16 +155,13 @@ public sealed class TitleStore(LibraryDatabase db, TimeProvider? timeProvider = 
             "SELECT DISTINCT season FROM episodes WHERE title_id = @titleId ORDER BY season", new { titleId }).ToList();
     }
 
-    /// <summary>
-    /// Ids of titles with a TMDB id whose details were fetched before <paramref name="cutoff"/>, oldest first.
-    /// Provisional titles never qualify.
-    /// </summary>
-    public IReadOnlyList<int> FetchedBefore(DateTimeOffset cutoff)
+    /// <summary>Sets the rating of the stored title with this TMDB id and kind; nothing is added when there is none.</summary>
+    public void SetRating(int tmdbId, TitleKind kind, double? rating)
     {
         using var connection = db.Open();
-        return connection.Query<int>(
-            "SELECT id FROM titles WHERE tmdb_id IS NOT NULL AND (fetched_at IS NULL OR fetched_at < @cutoff) ORDER BY fetched_at, id",
-            new { cutoff = FileStore.FormatTime(cutoff) }).ToList();
+        connection.Execute(
+            "UPDATE titles SET rating = @rating WHERE tmdb_id = @tmdbId AND kind = @kind",
+            new { rating, tmdbId, kind = KindText(kind) });
     }
 
     /// <summary>Row ids of the given (season, number) episodes of a title; ones that are not stored are left out.</summary>

@@ -40,6 +40,7 @@ public sealed class AppHost(
     private string? _lastKey;
     private Task _startup = Task.CompletedTask;
     private int _lastPending;
+    private int _lastSource;
     private ITimer? _recheckTimer;
 
     /// <summary>The background startup; completes when the first scans, identification and refresh are done.</summary>
@@ -53,6 +54,7 @@ public sealed class AppHost(
     {
         // The hub starts out "key missing" and "offline"; show what is known now instead of waiting for TMDB.
         SyncKeyState(settings.Load().TmdbKey);
+        _lastSource = (int)settings.Load().RatingSource;
         hub.SetOnline(connectivity.IsOnline);
 
         settings.Changed += OnSettingsChanged;
@@ -113,7 +115,9 @@ public sealed class AppHost(
 
             // A run started by identification.Start() is not tied to ct, so stop waiting for it on close.
             await identification.WhenIdleAsync().WaitAsync(ct).ConfigureAwait(false);
-            await refresher.RefreshStaleAsync(ct).ConfigureAwait(false);
+            // Titles are no longer refreshed in bulk: an ongoing show is checked when it is opened. What the library
+            // shows as a rating just follows the chosen source, from what is already stored.
+            refresher.SyncRatings(settings.Load().RatingSource);
             library.NotifyChanged();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -346,7 +350,30 @@ public sealed class AppHost(
         if (previous > 0 && status.PendingIdentification == 0) library.NotifyChanged();
     }
 
-    private void OnSettingsChanged(AppSettings changed) => SyncKeyState(changed.TmdbKey);
+    private void OnSettingsChanged(AppSettings changed)
+    {
+        SyncKeyState(changed.TmdbKey);
+        SyncRatingSource(changed.RatingSource);
+    }
+
+    // The library's own rating column follows the rating source. It is read from the cache, so nothing is fetched.
+    private void SyncRatingSource(RatingSource source)
+    {
+        if (Interlocked.Exchange(ref _lastSource, (int)source) == (int)source) return;
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                refresher.SyncRatings(source);
+                library.NotifyChanged();
+            }
+            catch (Exception e)
+            {
+                hub.Log(ActivityLevel.Warning, $"Couldn't switch the ratings: {e.Message}");
+            }
+        });
+    }
 
     // A new key is assumed to work until TMDB says otherwise; TmdbClient reports Rejected on its first 401.
     private void SyncKeyState(string? key)
