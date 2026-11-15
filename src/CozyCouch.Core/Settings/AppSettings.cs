@@ -6,6 +6,12 @@ public sealed record AppSettings
 {
     public string? TmdbKey { get; init; }
 
+    /// <summary>Where ratings come from. IMDb ratings are read through OMDb and need <see cref="OmdbKey"/>.</summary>
+    public RatingSource RatingSource { get; init; } = RatingSource.Tmdb;
+
+    /// <summary>The OMDb API key; only used while <see cref="RatingSource"/> is <see cref="RatingSource.Imdb"/>.</summary>
+    public string? OmdbKey { get; init; }
+
     public string? DefaultPlayerId { get; init; }
 
     public string? CustomPlayerPath { get; init; }
@@ -71,6 +77,13 @@ public enum AppMode
     Unset,
     ThisPc,
     Server,
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<RatingSource>))]
+public enum RatingSource
+{
+    Tmdb,
+    Imdb,
 }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<PosterSize>))]

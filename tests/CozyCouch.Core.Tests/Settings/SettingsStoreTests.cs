@@ -25,6 +25,28 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void RatingSource_and_OmdbKey_round_trip()
+    {
+        var store = new SettingsStore(SettingsPath);
+
+        store.Save(new AppSettings { RatingSource = RatingSource.Imdb, OmdbKey = "abc123" });
+
+        Assert.Contains("\"ratingSource\": \"Imdb\"", File.ReadAllText(SettingsPath));
+        var loaded = new SettingsStore(SettingsPath).Load();
+        Assert.Equal(RatingSource.Imdb, loaded.RatingSource);
+        Assert.Equal("abc123", loaded.OmdbKey);
+    }
+
+    [Fact]
+    public void Defaults_are_tmdb_and_no_omdb_key()
+    {
+        var settings = new AppSettings();
+
+        Assert.Equal(RatingSource.Tmdb, settings.RatingSource);
+        Assert.Null(settings.OmdbKey);
+    }
+
+    [Fact]
     public void SettingsStore_MissingFile_ReturnsDefaults()
     {
         var loaded = new SettingsStore(SettingsPath).Load();
