@@ -6,8 +6,8 @@
   <img src="docs/screenshots/home.png" alt="CozyCouch Home page: Continue watching with progress bars under each poster, and Recently added below" width="860">
 </p>
 
-CozyCouch finds the movies and series in your folders, fetches descriptions, posters and ratings from TMDB, and remembers
-where you stopped. You play in MPC-HC, MPC-BE, mpv, VLC or any other program, and it keeps your progress from that player,
+CozyCouch finds the movies and series in your folders, fetches descriptions, posters and ratings from TMDB (ratings can come
+from IMDb instead), and remembers where you stopped. You play in MPC-HC, MPC-BE, mpv, VLC or any other program, and it keeps your progress from that player,
 even when you opened the player yourself.
 
 > [!NOTE]
@@ -19,6 +19,8 @@ even when you opened the player yourself.
 - Rename titles, hide them and fix matches in the app. The edits live in CozyCouch's database, so torrents keep seeding.
 - It starts the player you already use and reads the position from it.
 - Browsing, playback and progress work offline. Titles are identified when the connection returns.
+- It keeps what it fetches and asks TMDB and OMDb for little: a finished show or a movie is fetched once, and
+  [request limits](#ratings-and-fresh-data) keep it well inside what the free keys allow.
 
 CozyCouch is for a Windows PC that plays local files, with an option to let family watch from their own PC. To stream to
 phones and TVs, use a media server such as Plex or Jellyfin.
@@ -39,10 +41,11 @@ dotnet run --project src/CozyCouch.Desktop
 
 Then:
 
-1. Open **Settings** and paste a free [TMDB API key](https://www.themoviedb.org/settings/api). The key switches on
+1. Open **Settings** and paste your own TMDB key (see [Your own API keys](#your-own-api-keys)). The key switches on
    identification and online search, and the status bar tells you when it is missing.
 2. Open **Folders** and add the folders that hold your media. Removing a folder removes its titles from the library.
 3. Pick a player in **Settings**, or leave the detected one.
+4. Optional: turn on **Use IMDb ratings** in **Settings** and add an OMDb key.
 
 Building also keeps a CozyCouch shortcut on your desktop pointed at the latest build. Set `CozyCouchNoShortcut=true` to skip it.
 
@@ -51,6 +54,27 @@ Building also keeps a CozyCouch shortcut on your desktop pointed at the latest b
 </p>
 
 <p align="center"><sub>Screenshots use public-domain and Creative Commons films. Posters and descriptions come from TMDB.</sub></p>
+
+## Your own API keys
+
+CozyCouch ships with no keys. Both services below are free for personal use, and each person using the app gets their own
+key, which is stored only in that PC's settings file and never leaves it except in requests to the service.
+
+**TMDB key** (required, for identification, posters, descriptions and online search):
+
+1. Make a free account at [themoviedb.org](https://www.themoviedb.org/signup).
+2. Open [Settings > API](https://www.themoviedb.org/settings/api) and request a key for personal use. Pick **Developer** and
+   fill in the short form.
+3. Copy the **API Key** (or the **API Read Access Token**, which works too) into CozyCouch under **Settings > TMDB key** and press **Save**.
+
+**OMDb key** (optional, only to show IMDb ratings):
+
+1. Go to the [OMDb key page](https://www.omdbapi.com/apikey.aspx), choose **FREE** (1,000 requests a day) and enter your email.
+2. OMDb emails you the key. If CozyCouch or OMDb says "Invalid API key" right away, open the activation link in that email first.
+3. Turn on **Settings > Ratings > Use IMDb ratings**, paste the key into **OMDb key** and press **Save**.
+
+The status bar says "TMDB key missing" or "OMDb key rejected" when a key is absent or wrong. Someone watching through your
+[shared library](#sharing) uses your keys and needs none of their own.
 
 ## Players
 
@@ -76,13 +100,35 @@ rules are in [docs/identification.md](docs/identification.md).
 
 - Home shows what you started, the next episode of what you finished, and what was added recently.
 - `Ctrl+F` opens one search box over your library (instant, works offline) and over TMDB, so you can read the description and
-  rating of a show outside your library. Type `>` for commands such as *Rescan library*.
+  rating of a show outside your library. Type `>` for commands such as *Rescan library*. With nothing typed it lists your
+  last 20 searches.
 - A show's page has an episode graph: its seasons as a grid, coloured by TMDB rating or by how far you got.
 - Rename, hide, fix a wrong match, mark watched or unwatched.
 
 <p align="center">
   <img src="docs/screenshots/show.png" alt="A show's page: poster, description, a Play button for the next episode, and the episode graph with watched, not watched and missing episodes" width="860">
 </p>
+
+## Ratings and fresh data
+
+**IMDb or TMDB ratings.** With **Use IMDb ratings** on, ratings and the episode graph use IMDb's numbers, read through
+[OMDb](https://www.omdbapi.com). A title IMDb has no rating for keeps its TMDB rating, so nothing goes blank. Switching back
+and forth needs no new requests. Search results show an IMDb rating only for titles CozyCouch already has stored.
+
+**What is kept and when it is checked.**
+
+- Everything fetched about a title is stored: description, poster, ratings, seasons and episodes.
+- A movie or a finished show is fetched once. An ongoing show is checked at most once a day, and only when you open it.
+- Titles you only looked at through search are kept for one day.
+- Opening a show from search that is already in your library fetches it again first, so you can confirm it was not renewed.
+
+**Refresh.** A title's page says when its data last came from the source ("Updated 3 h ago", exact time on hover) and has a
+**Refresh** button. It fetches the whole show or film again: description, ratings, episodes, and whether a show is still
+airing. It works once a minute per title. A viewer on a shared library sees the time but cannot refresh.
+
+**Request limits.** CozyCouch counts its requests and keeps them under 900 a day and 150 an hour for OMDb (its free key
+allows 1,000 a day) and 2,000 an hour for TMDB. The counts survive a restart. Over a limit it shows what it has stored and
+says when requests are possible again.
 
 ## Library
 
@@ -102,7 +148,8 @@ their own. The setup, ports and security details are in [docs/sharing.md](docs/s
 
 ## Your data
 
-Everything is under `%LOCALAPPDATA%\CozyCouch`: the SQLite library, cached posters and the settings file, including your TMDB key.
+Everything is under `%LOCALAPPDATA%\CozyCouch`: the SQLite library (with the stored title data and your search history), cached
+posters and the settings file, which holds your TMDB and OMDb keys.
 
 ## Development
 
@@ -139,4 +186,5 @@ use, change and share it, but a modified version you distribute must come with i
 ## Credits
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata and images come from
-[The Movie Database](https://www.themoviedb.org).
+[The Movie Database](https://www.themoviedb.org). IMDb ratings, when you turn them on, come from IMDb through
+[OMDb](https://www.omdbapi.com).
