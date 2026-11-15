@@ -60,6 +60,93 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
+    public void RatingSource_ShowsTheSavedChoice_WithoutSavingIt()
+    {
+        var store = Store;
+        store.Save(new AppSettings { RatingSource = RatingSource.Imdb, OmdbKey = "abc" });
+        var changes = 0;
+        store.Changed += _ => changes++;
+
+        var vm = Create(store);
+
+        Assert.True(vm.ImdbRatings);
+        Assert.Equal("abc", vm.OmdbKey);
+        Assert.Equal(0, changes);
+    }
+
+    [Fact]
+    public void TurningOnImdbRatings_SavesTheSource_AndShowsTheOmdbKey()
+    {
+        var store = Store;
+        var vm = Create(store);
+        Assert.False(vm.ShowOmdbKey);
+
+        vm.ImdbRatings = true;
+
+        Assert.Equal(RatingSource.Imdb, store.Load().RatingSource);
+        Assert.True(vm.ShowOmdbKey);
+
+        vm.ImdbRatings = false;
+
+        Assert.Equal(RatingSource.Tmdb, store.Load().RatingSource);
+        Assert.False(vm.ShowOmdbKey);
+    }
+
+    [Fact]
+    public void SaveOmdbKey_TrimsStoresAndReportsTheResult()
+    {
+        var store = Store;
+        var vm = Create(store);
+
+        vm.OmdbKey = "  abc123  ";
+        vm.SaveOmdbKeyCommand.Execute(null);
+
+        Assert.Equal("abc123", store.Load().OmdbKey);
+        Assert.Equal("abc123", vm.OmdbKey);
+        Assert.Equal("Saved", vm.OmdbKeyStatus);
+
+        vm.OmdbKey = "";
+        vm.SaveOmdbKeyCommand.Execute(null);
+
+        Assert.Null(store.Load().OmdbKey);
+        Assert.Equal("Key removed", vm.OmdbKeyStatus);
+    }
+
+    [Fact]
+    public void EditingTheOmdbKey_ClearsItsStatus()
+    {
+        var vm = Create();
+        vm.OmdbKey = "abc";
+        vm.SaveOmdbKeyCommand.Execute(null);
+
+        vm.OmdbKey = "abcd";
+
+        Assert.Equal("", vm.OmdbKeyStatus);
+    }
+
+    [Fact]
+    public void TheOmdbHelpLink_OpensOmdbsKeyPage()
+    {
+        var vm = Create();
+
+        vm.OpenOmdbHelpCommand.Execute(null);
+
+        Assert.Equal(["https://www.omdbapi.com/apikey.aspx"], _opened);
+    }
+
+    [Fact]
+    public void TheIMDbCredit_IsShownWhileImdbRatingsAreOn()
+    {
+        var vm = Create();
+        Assert.False(vm.ShowImdbCredit);
+
+        vm.ImdbRatings = true;
+
+        Assert.True(vm.ShowImdbCredit);
+        Assert.Equal("Ratings from IMDb via OMDb.", vm.ImdbCredit);
+    }
+
+    [Fact]
     public void FollowOtherPlayers_ShowsTheSavedChoices_WithoutSavingThem()
     {
         var store = Store;

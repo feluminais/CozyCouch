@@ -18,6 +18,7 @@ namespace CozyCouch.Desktop.ViewModels;
 public sealed partial class SettingsViewModel : PageViewModel
 {
     public const string HelpUrl = "https://www.themoviedb.org/settings/api";
+    public const string OmdbHelpUrl = "https://www.omdbapi.com/apikey.aspx";
     public const string Attribution = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 
     private readonly SettingsStore _settings;
@@ -54,9 +55,11 @@ public sealed partial class SettingsViewModel : PageViewModel
         _query = new BackgroundQuery(hub, "the players");
         var saved = settings.Load();
         TmdbKey = saved.TmdbKey ?? "";
+        OmdbKey = saved.OmdbKey ?? "";
         _applying = true; // showing the saved choices must not save them again
         try
         {
+            ImdbRatings = saved.RatingSource == RatingSource.Imdb;
             FollowOtherPlayers = saved.FollowOtherPlayers;
             MpcPort = saved.MpcWebPort.ToString(CultureInfo.InvariantCulture);
             VlcPort = saved.VlcWebPort.ToString(CultureInfo.InvariantCulture);
@@ -143,6 +146,64 @@ public sealed partial class SettingsViewModel : PageViewModel
             _hub.Log(ActivityLevel.Warning, $"Couldn't open the browser: {e.Message}", $"Open {HelpUrl} yourself.");
         }
     }
+
+    // ---- Ratings ----
+
+    /// <summary>The viewer's ratings are the owner's choice.</summary>
+    public bool ShowRatingSource => ShowsOwnerParts;
+
+    /// <summary>Ratings come from IMDb, read through OMDb, instead of from TMDB.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowOmdbKey), nameof(ShowImdbCredit))]
+    public partial bool ImdbRatings { get; set; }
+
+    partial void OnImdbRatingsChanged(bool value)
+    {
+        if (!_applying) Update(s => s with { RatingSource = value ? RatingSource.Imdb : RatingSource.Tmdb });
+    }
+
+    public bool ShowOmdbKey => ShowsOwnerParts && ImdbRatings;
+
+    [ObservableProperty]
+    public partial string OmdbKey { get; set; } = "";
+
+    /// <summary>"Saved", "Key removed" or why saving failed; empty while the user edits.</summary>
+    [ObservableProperty]
+    public partial string OmdbKeyStatus { get; private set; } = "";
+
+    public string OmdbHelpLinkText => "Get a free key";
+
+    partial void OnOmdbKeyChanged(string value) => OmdbKeyStatus = "";
+
+    [RelayCommand]
+    private void SaveOmdbKey()
+    {
+        var key = OmdbKey.Trim();
+        var saved = Update(s => s with { OmdbKey = key.Length == 0 ? null : key });
+
+        OmdbKey = key;
+        OmdbKeyStatus = _readFailed ? UnreadableMessage
+            : !saved ? "Couldn't save the key. See the activity panel."
+            : key.Length == 0 ? "Key removed"
+            : "Saved";
+    }
+
+    [RelayCommand]
+    private void OpenOmdbHelp()
+    {
+        try
+        {
+            _openUrl(OmdbHelpUrl);
+        }
+        catch (Exception e)
+        {
+            _hub.Log(ActivityLevel.Warning, $"Couldn't open the browser: {e.Message}", $"Open {OmdbHelpUrl} yourself.");
+        }
+    }
+
+    public bool ShowImdbCredit => ImdbRatings;
+
+    public string ImdbCredit => "Ratings from IMDb via OMDb.";
 
     // ---- Player ----
 

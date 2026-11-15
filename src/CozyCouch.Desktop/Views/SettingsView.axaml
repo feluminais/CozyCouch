@@ -69,6 +69,29 @@
             </StackPanel>
             </Border>
 
+            <Border Classes="panel" IsVisible="{Binding ShowRatingSource}">
+            <StackPanel Spacing="10">
+                <TextBlock Classes="rowTitle" Text="Ratings" />
+                <ToggleSwitch x:Name="ImdbRatingsSwitch" IsChecked="{Binding ImdbRatings}" OnContent="Use IMDb ratings"
+                              OffContent="Use IMDb ratings" AutomationProperties.Name="Use IMDb ratings" />
+                <StackPanel Spacing="10" IsVisible="{Binding ShowOmdbKey}">
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="IMDb ratings come through OMDb. Needs a free OMDb key." />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
+                                Command="{Binding SaveOmdbKeyCommand}" />
+                        <TextBox x:Name="OmdbKeyBox" Text="{Binding OmdbKey}" PasswordChar="&#x2022;"
+                                 PlaceholderText="Paste your OMDb key" AutomationProperties.Name="OMDb key" />
+                    </DockPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                        <Button Classes="textLink" Command="{Binding OpenOmdbHelpCommand}">
+                            <TextBlock Text="{Binding OmdbHelpLinkText}" TextDecorations="Underline" />
+                        </Button>
+                        <TextBlock Classes="muted" Text="{Binding OmdbKeyStatus}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+            </Border>
+
             <Border Classes="panel">
             <StackPanel Spacing="10">
                 <TextBlock Classes="rowTitle" Text="Player" />
@@ -167,6 +190,7 @@
                     <TextBlock Text="{Binding TmdbAttribution}" TextWrapping="Wrap" MaxWidth="480"
                                VerticalAlignment="Center" />
                 </StackPanel>
+                <TextBlock Text="{Binding ImdbCredit}" IsVisible="{Binding ShowImdbCredit}" Classes="muted" />
             </StackPanel>
             </Border>
         </StackPanel>

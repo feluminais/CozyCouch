@@ -38,6 +38,7 @@ public sealed class AppHost(
     private readonly object _keyGate = new();
     private readonly Dictionary<int, string> _failedScans = [];
     private string? _lastKey;
+    private string? _lastOmdbKey;
     private Task _startup = Task.CompletedTask;
     private int _lastPending;
     private int _lastSource;
@@ -53,8 +54,10 @@ public sealed class AppHost(
     public void Start()
     {
         // The hub starts out "key missing" and "offline"; show what is known now instead of waiting for TMDB.
-        SyncKeyState(settings.Load().TmdbKey);
-        _lastSource = (int)settings.Load().RatingSource;
+        var saved = settings.Load();
+        SyncKeyState(saved.TmdbKey);
+        SyncRatingsKey(saved);
+        _lastSource = (int)saved.RatingSource;
         hub.SetOnline(connectivity.IsOnline);
 
         settings.Changed += OnSettingsChanged;
@@ -353,6 +356,7 @@ public sealed class AppHost(
     private void OnSettingsChanged(AppSettings changed)
     {
         SyncKeyState(changed.TmdbKey);
+        SyncRatingsKey(changed);
         SyncRatingSource(changed.RatingSource);
     }
 
@@ -373,6 +377,20 @@ public sealed class AppHost(
                 hub.Log(ActivityLevel.Warning, $"Couldn't switch the ratings: {e.Message}");
             }
         });
+    }
+
+    // IMDb ratings need the OMDb key and TMDB ratings do not. Like the TMDB key, a new one is assumed to work until OMDb
+    // rejects it.
+    private void SyncRatingsKey(AppSettings current)
+    {
+        var key = string.IsNullOrWhiteSpace(current.OmdbKey) ? null : current.OmdbKey.Trim();
+        lock (_keyGate)
+        {
+            if (current.RatingSource != RatingSource.Imdb) hub.SetRatingsKeyState(KeyState.Ok);
+            else if (key is null) hub.SetRatingsKeyState(KeyState.Missing);
+            else if (key != _lastOmdbKey || hub.Current.RatingsKeyState == KeyState.Missing) hub.SetRatingsKeyState(KeyState.Ok);
+            _lastOmdbKey = key;
+        }
     }
 
     // A new key is assumed to work until TMDB says otherwise; TmdbClient reports Rejected on its first 401.

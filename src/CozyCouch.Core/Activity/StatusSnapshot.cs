@@ -26,8 +26,11 @@ public sealed record StatusSnapshot
 
     public KeyState KeyState { get; init; } = KeyState.Missing;
 
-    /// <summary>The OMDb key, which IMDb ratings need. It matters only while the rating source is IMDb.</summary>
-    public KeyState RatingsKeyState { get; init; } = KeyState.Missing;
+    /// <summary>
+    /// The OMDb key, which IMDb ratings need. Ok until something says otherwise: while the rating source is TMDB no key
+    /// is needed, so the default is not "missing".
+    /// </summary>
+    public KeyState RatingsKeyState { get; init; } = KeyState.Ok;
 
     /// <summary>Player currently running a file, or null when nothing is playing.</summary>
     public string? PlayerName { get; init; }

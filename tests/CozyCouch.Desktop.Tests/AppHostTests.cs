@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Playback;
+using CozyCouch.Core.Settings;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Storage;
 using CozyCouch.Desktop.Tests.Support;
@@ -50,6 +51,37 @@ public sealed class AppHostTests : IDisposable
             services.AddSingleton(sp => new Connectivity(
                 _ => Task.FromResult(false), TimeProvider.System, sp.GetRequiredService<ActivityHub>()));
         });
+
+    [AvaloniaFact]
+    public async Task TheOmdbKeyState_FollowsTheRatingSourceAndTheKey()
+    {
+        var services = Build(Path.Combine(_dir, "library.db"));
+        var settings = services.GetRequiredService<SettingsStore>();
+        var hub = services.GetRequiredService<ActivityHub>();
+        settings.Save(new AppSettings { RatingSource = RatingSource.Imdb });
+        var host = services.GetRequiredService<AppHost>();
+        services.GetRequiredService<MainWindowViewModel>();
+        host.Start();
+        try
+        {
+            Assert.Equal(KeyState.Missing, hub.Current.RatingsKeyState); // IMDb ratings with no key
+
+            settings.Update(s => s with { OmdbKey = "abc" });
+            Assert.Equal(KeyState.Ok, hub.Current.RatingsKeyState); // assumed to work until OMDb says otherwise
+
+            hub.SetRatingsKeyState(KeyState.Rejected);
+            settings.Update(s => s with { OmdbKey = "abcd" });
+            Assert.Equal(KeyState.Ok, hub.Current.RatingsKeyState); // a new key gets its own chance
+
+            settings.Update(s => s with { RatingSource = RatingSource.Tmdb, OmdbKey = null });
+            Assert.Equal(KeyState.Ok, hub.Current.RatingsKeyState); // no key needed for TMDB ratings
+        }
+        finally
+        {
+            await host.StopAsync();
+            await services.DisposeAsync();
+        }
+    }
 
     /// <param name="beforeStartupEnds">Runs after Start and before waiting for startup, for a test that acts mid-startup.</param>
     private static async Task RunAsync(ServiceProvider services, Func<MainWindowViewModel, Task> check, Func<Task>? beforeStartupEnds = null)

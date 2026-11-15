@@ -164,6 +164,29 @@ public class StatusBarViewModelTests
     }
 
     [AvaloniaFact]
+    public void StatusBar_ShowsAnOmdbKeyProblem_OnlyWhenTheTmdbKeyIsFine()
+    {
+        var vm = Create();
+        _hub.SetKeyState(KeyState.Ok);
+        _hub.SetRatingsKeyState(KeyState.Missing);
+        Flush();
+        Assert.Equal("OMDb key missing", vm.KeyProblem);
+
+        _hub.SetRatingsKeyState(KeyState.Rejected);
+        Flush();
+        Assert.Equal("OMDb key rejected", vm.KeyProblem);
+
+        _hub.SetKeyState(KeyState.Missing);
+        Flush();
+        Assert.Equal("TMDB key missing", vm.KeyProblem);
+
+        _hub.SetKeyState(KeyState.Ok);
+        _hub.SetRatingsKeyState(KeyState.Ok);
+        Flush();
+        Assert.Null(vm.KeyProblem);
+    }
+
+    [AvaloniaFact]
     public void StatusBar_ShowsKeyRejected_AndNothingWhenKeyWorks()
     {
         var vm = Create();
