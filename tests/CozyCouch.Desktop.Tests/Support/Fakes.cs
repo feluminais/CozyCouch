@@ -158,6 +158,16 @@ internal sealed class FakeSearch : ISearchService
         return Task.FromResult(Seasons.TryGetValue((tmdbId, season), out var hit) ? hit : null);
     }
 
+    /// <summary>What <see cref="RecentSearches"/> answers; a test sets it to show a history.</summary>
+    public List<string> Recent { get; } = [];
+
+    /// <summary>Every RememberSearch call, in order.</summary>
+    public List<string> Remembered { get; } = [];
+
+    public IReadOnlyList<string> RecentSearches() => Recent.ToList();
+
+    public void RememberSearch(string query) => Remembered.Add(query);
+
     /// <summary>The palette commands this fake offers; <see cref="Commands"/> filters them like the real service.</summary>
     public List<PaletteCommand> CommandList { get; } = [];
 

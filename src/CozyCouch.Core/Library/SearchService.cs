@@ -9,7 +9,8 @@ public sealed class SearchService(
     Connectivity connectivity,
     TitleStore titles,
     ViewerAccess? access = null,
-    Viewer? viewer = null) : ISearchService
+    Viewer? viewer = null,
+    RecentSearchStore? recents = null) : ISearchService
 {
     public const int MaxLibraryResults = 10;
     public const int MaxOnlineResults = 10;
@@ -102,6 +103,10 @@ public sealed class SearchService(
             return null;
         }
     }
+
+    public IReadOnlyList<string> RecentSearches() => recents?.Recent() ?? [];
+
+    public void RememberSearch(string query) => recents?.Add(query);
 
     public IReadOnlyList<PaletteCommand> Commands(string filter) => PaletteCommands.Filter(AllCommands, filter);
 

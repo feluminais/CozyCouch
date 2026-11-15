@@ -1,6 +1,7 @@
 using System.Globalization;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Storage;
 
 namespace CozyCouch.Core.Remote;
 
@@ -16,6 +17,7 @@ public sealed class RemoteSearchService(ApiClient client) : ISearchService
     private static readonly IReadOnlyList<PaletteCommand> AllCommands = [new("settings", "Open settings")];
 
     private readonly Dictionary<(int TmdbId, int Season), SeasonDetails> _seasons = [];
+    private readonly List<string> _recent = [];
 
     internal static string LocalRoute(string query, int limit) =>
         string.Create(CultureInfo.InvariantCulture, $"search/local?q={Uri.EscapeDataString(query)}&limit={limit}");
@@ -63,6 +65,25 @@ public sealed class RemoteSearchService(ApiClient client) : ISearchService
         }
 
         return details;
+    }
+
+    // A viewer's PC has no library database, so its history lasts for the run.
+    public IReadOnlyList<string> RecentSearches()
+    {
+        lock (_recent) return _recent.ToList();
+    }
+
+    public void RememberSearch(string query)
+    {
+        var text = query.Trim();
+        if (text.Length == 0) return;
+
+        lock (_recent)
+        {
+            _recent.RemoveAll(q => string.Equals(q, text, StringComparison.OrdinalIgnoreCase));
+            _recent.Insert(0, text);
+            if (_recent.Count > RecentSearchStore.Max) _recent.RemoveRange(RecentSearchStore.Max, _recent.Count - RecentSearchStore.Max);
+        }
     }
 
     public IReadOnlyList<PaletteCommand> Commands(string filter) => PaletteCommands.Filter(AllCommands, filter);

@@ -1,6 +1,7 @@
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Remote;
 using CozyCouch.Core.Storage;
 using CozyCouch.Core.Tests.Support;
 using Microsoft.Data.Sqlite;
@@ -43,6 +44,49 @@ public sealed class SearchServiceTests : IDisposable
 
     private static TitleDetails Details(int tmdbId, string name, TitleKind kind = TitleKind.Movie) =>
         new(tmdbId, kind, name, 2021, null, "An overview.", 8.1, "/o.jpg", 155, []);
+
+    [Fact]
+    public void RememberSearch_ThenRecentSearches_RoundTrips_NewestFirst()
+    {
+        var service = new SearchService(_library, _tmdb, _connectivity, _titles, recents: new RecentSearchStore(_db, _clock));
+
+        service.RememberSearch("Dune");
+        service.RememberSearch("  Severance ");
+
+        Assert.Equal(["Severance", "Dune"], service.RecentSearches());
+    }
+
+    [Fact]
+    public void WithoutAStore_NothingIsRemembered()
+    {
+        _service.RememberSearch("Dune");
+
+        Assert.Empty(_service.RecentSearches());
+    }
+
+    [Fact]
+    public void ARemoteSearch_RemembersInMemory_WithTheSameRules()
+    {
+        var remote = new RemoteSearchService(null!); // remembering never touches the client
+
+        remote.RememberSearch("dune");
+        remote.RememberSearch("Severance");
+        remote.RememberSearch("DUNE");
+        remote.RememberSearch("   ");
+
+        Assert.Equal(["DUNE", "Severance"], remote.RecentSearches());
+    }
+
+    [Fact]
+    public void ARemoteSearch_KeepsAtMost20()
+    {
+        var remote = new RemoteSearchService(null!);
+
+        for (var i = 1; i <= 25; i++) remote.RememberSearch($"query {i}");
+
+        Assert.Equal(RecentSearchStore.Max, remote.RecentSearches().Count);
+        Assert.Equal("query 25", remote.RecentSearches()[0]);
+    }
 
     [Fact]
     public async Task LibraryResults_ComeFirst_AndWorkOffline()

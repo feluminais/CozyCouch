@@ -166,11 +166,13 @@ public static class Composition
             shareSnapshots: true,
             cache: sp.GetRequiredService<MetadataCacheStore>()));
         services.AddSingleton<ILibrary>(sp => sp.GetRequiredService<LocalLibrary>());
+        services.AddSingleton(sp => new RecentSearchStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ISearchService>(sp => new SearchService(
             sp.GetRequiredService<ILibrary>(),
             sp.GetRequiredService<IMetadataProvider>(),
             sp.GetRequiredService<Connectivity>(),
-            sp.GetRequiredService<TitleStore>()));
+            sp.GetRequiredService<TitleStore>(),
+            recents: sp.GetRequiredService<RecentSearchStore>()));
 
         services.AddSingleton(sp => new LocalPlaybackSource(
             sp.GetRequiredService<FileStore>(),

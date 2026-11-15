@@ -34,6 +34,12 @@ public interface ISearchService
     /// </summary>
     Task<SeasonDetails?> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct);
 
+    /// <summary>The last searches the person opened a result of, newest first, at most 20.</summary>
+    IReadOnlyList<string> RecentSearches();
+
+    /// <summary>Adds a search to <see cref="RecentSearches"/>; blank text is ignored.</summary>
+    void RememberSearch(string query);
+
     /// <summary>The commands whose label has a word starting with <paramref name="filter"/> (case-insensitive); all of them for an empty filter.</summary>
     IReadOnlyList<PaletteCommand> Commands(string filter);
 }
