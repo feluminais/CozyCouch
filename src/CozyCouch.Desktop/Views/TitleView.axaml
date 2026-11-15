@@ -112,6 +112,16 @@
                                     </Border>
                                 </StackPanel>
 
+                                <!-- When the data last came from the source, and the button that fetches it again -->
+                                <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding ShowUpdated}">
+                                    <TextBlock Text="{Binding UpdatedText}" Classes="muted" VerticalAlignment="Center"
+                                               ToolTip.Tip="{Binding UpdatedTooltip}" />
+                                    <Button x:Name="RefreshButton" Content="{Binding RefreshText}" Command="{Binding RefreshNowCommand}"
+                                            IsVisible="{Binding CanRefresh}" Padding="12,4" />
+                                    <TextBlock Text="{Binding RefreshNote}" Classes="muted" VerticalAlignment="Center"
+                                               IsVisible="{Binding HasRefreshNote}" />
+                                </StackPanel>
+
                                 <TextBlock Text="{Binding Overview}" TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left"
                                            IsVisible="{Binding Overview, Converter={x:Static ObjectConverters.IsNotNull}}" />
 

@@ -7,9 +7,13 @@ namespace CozyCouch.Desktop.Tests.Support;
 internal sealed class ManualClock : TimeProvider
 {
     private readonly List<ManualTimer> _timers = [];
+    private readonly DateTimeOffset _start = DateTimeOffset.UtcNow;
     private long _ticks;
 
     public override long GetTimestamp() => _ticks;
+
+    /// <summary>The time the clock was made plus what <see cref="Advance"/> added, so it moves only when a test says.</summary>
+    public override DateTimeOffset GetUtcNow() => _start + TimeSpan.FromTicks(_ticks);
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 

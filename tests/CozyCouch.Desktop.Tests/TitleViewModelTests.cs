@@ -43,6 +43,211 @@ public class TitleViewModelTests
                 FakeLibrary.Episode(207, 1, 7, "Nobody has this", null)));
     }
 
+    // ---- Refresh, the updated time and the checks made on opening ----
+
+    private static readonly DateTimeOffset FetchedAt = new(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
+
+    private void AddMovie(int id = 1, DateTimeOffset? updated = null)
+    {
+        _library.Details[id] = FakeLibrary.Movie(id, "Klaus") with { UpdatedAt = updated };
+        _library.Next[id] = id * 10;
+    }
+
+    [AvaloniaFact]
+    public async Task UpdatedText_SaysHowLongAgo_OrThatNothingWasFetched()
+    {
+        AddMovie(1, FetchedAt);
+        AddMovie(2);
+        var now = _t.Clock.GetUtcNow();
+
+        var known = await Loaded(1);
+        var unknown = await Loaded(2);
+
+        Assert.Equal("Updated " + RelativeTime.Format(FetchedAt, now), known.UpdatedText);
+        Assert.Equal("Not updated yet", unknown.UpdatedText);
+        Assert.False(string.IsNullOrEmpty(known.UpdatedTooltip));
+        Assert.True(known.ShowUpdated);
+    }
+
+    [AvaloniaFact]
+    public async Task UpdatedText_CountsUp_WhileThePageIsOpen()
+    {
+        AddMovie(1, _t.Clock.GetUtcNow());
+        var page = await Loaded(1);
+        page.Opened();
+        Assert.Equal("Updated just now", page.UpdatedText);
+        var seen = new List<string?>();
+        page.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(TitleViewModel.UpdatedText)) seen.Add(page.UpdatedText);
+        };
+
+        _t.Clock.Advance(TimeSpan.FromMinutes(5));
+        Ui.Flush();
+
+        Assert.Equal("Updated 5 min ago", page.UpdatedText);
+        Assert.NotEmpty(seen);
+        page.Closed();
+    }
+
+    [AvaloniaFact]
+    public async Task RefreshButton_IsHidden_ForAViewer()
+    {
+        AddMovie(1, FetchedAt);
+        _t.Search.CanRefresh = false;
+
+        var page = await Loaded(1);
+
+        Assert.False(page.CanRefresh);
+        Assert.Equal("Updated " + RelativeTime.Format(FetchedAt, _t.Clock.GetUtcNow()), page.UpdatedText); // the time still shows
+    }
+
+    [AvaloniaFact]
+    public async Task Refresh_RefetchesTheTitle_AndReloadsThePage()
+    {
+        AddMovie(1, FetchedAt);
+        var page = await Loaded(1);
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus") with { UpdatedAt = _t.Clock.GetUtcNow() };
+
+        await page.RefreshNowCommand.ExecuteAsync(null);
+
+        Assert.Contains("refresh:101", _t.Search.RefreshCalls);
+        Assert.Equal("Updated just now", page.UpdatedText);
+        Assert.Null(page.RefreshNote);
+        Assert.Equal("Refresh", page.RefreshText);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(RefreshState.Cooldown, "Try again in 40 s")]
+    [InlineData(RefreshState.Offline, "Offline")]
+    [InlineData(RefreshState.Limited, "Request limit reached")]
+    [InlineData(RefreshState.NoKey, "Add a TMDB key in Settings")]
+    [InlineData(RefreshState.KeyRejected, "TMDB rejected the key")]
+    [InlineData(RefreshState.Failed, "TMDB didn't answer")]
+    public async Task Refresh_ThatDidNotUpdate_ShowsAShortReason_AndKeepsTheOldTime(RefreshState state, string note)
+    {
+        AddMovie(1, FetchedAt);
+        var page = await Loaded(1);
+        var retry = state == RefreshState.Cooldown ? _t.Clock.GetUtcNow().AddSeconds(40) : (DateTimeOffset?)null;
+        _t.Search.Outcome = new RefreshOutcome(state, retry);
+        var before = page.UpdatedText;
+
+        await page.RefreshNowCommand.ExecuteAsync(null);
+
+        Assert.Equal(note, page.RefreshNote);
+        Assert.Equal(before, page.UpdatedText);
+    }
+
+    [AvaloniaFact]
+    public async Task Refresh_OverTheLimit_SaysWhenItFrees_WhenItIsKnown()
+    {
+        AddMovie(1, FetchedAt);
+        var page = await Loaded(1);
+        var frees = _t.Clock.GetUtcNow().AddMinutes(20);
+        _t.Search.Outcome = new RefreshOutcome(RefreshState.Limited, frees);
+
+        await page.RefreshNowCommand.ExecuteAsync(null);
+
+        var time = frees.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal("Request limit reached. Try again at " + time, page.RefreshNote);
+    }
+
+    [AvaloniaFact]
+    public async Task OpeningALibraryTitle_RunsTheDailyCheckOnce()
+    {
+        AddMovie(1, FetchedAt);
+        _t.Search.Outcome = new RefreshOutcome(RefreshState.NotDue);
+        var page = _t.Page(1);
+
+        await page.RefreshAsync();
+        await page.RefreshAsync();
+        await Ui.WaitUntil(() => _t.Search.RefreshCalls.Count > 0);
+
+        Assert.Equal(["due:101"], _t.Search.RefreshCalls);
+    }
+
+    [AvaloniaFact]
+    public async Task ADailyCheckThatUpdated_ReloadsThePage()
+    {
+        AddMovie(1, FetchedAt);
+        _t.Search.Outcome = new RefreshOutcome(RefreshState.Updated);
+        _t.Search.OnRefresh = _ => _library.Details[1] = FakeLibrary.Movie(1, "Klaus renamed") with { UpdatedAt = _t.Clock.GetUtcNow() };
+        var page = _t.Page(1);
+
+        await page.RefreshAsync();
+        await Ui.WaitUntil(() => page.Header.Name == "Klaus renamed");
+
+        Assert.Equal("Updated just now", page.UpdatedText);
+    }
+
+    [AvaloniaFact]
+    public async Task APageOpenedFromSearch_ConfirmsInsteadOfRunningTheDailyCheck()
+    {
+        AddMovie(1, FetchedAt);
+        _t.Search.Outcome = new RefreshOutcome(RefreshState.NotDue);
+        var page = _t.Page(1, confirmOnOpen: true);
+
+        await page.RefreshAsync();
+        await Ui.WaitUntil(() => _t.Search.RefreshCalls.Count > 0);
+
+        Assert.Equal(["confirm:101"], _t.Search.RefreshCalls);
+    }
+
+    [AvaloniaFact]
+    public async Task AConfirmThatWasSkipped_ShowsNoNote()
+    {
+        AddMovie(1, FetchedAt);
+        _t.Search.Outcome = new RefreshOutcome(RefreshState.Cooldown, _t.Clock.GetUtcNow().AddSeconds(30));
+        var page = _t.Page(1, confirmOnOpen: true);
+
+        await page.RefreshAsync();
+        await Ui.WaitUntil(() => _t.Search.RefreshCalls.Count > 0);
+        Ui.Flush();
+
+        Assert.Null(page.RefreshNote);
+    }
+
+    [AvaloniaFact]
+    public async Task AViewersPage_RunsNoChecks()
+    {
+        AddMovie(1, FetchedAt);
+        _t.Search.CanRefresh = false;
+        var page = _t.Page(1, confirmOnOpen: true);
+
+        await page.RefreshAsync();
+        Ui.Flush();
+
+        Assert.Empty(_t.Search.RefreshCalls);
+    }
+
+    [AvaloniaFact]
+    public async Task APageForATitleWithoutATmdbId_OffersNoRefresh()
+    {
+        _library.Details[3] = FakeLibrary.Movie(3, "Some File") with { TmdbId = null, Offline = true };
+
+        var page = await Loaded(3);
+
+        Assert.False(page.CanRefresh);
+        Assert.False(page.ShowUpdated);
+        Assert.Empty(_t.Search.RefreshCalls);
+    }
+
+    [AvaloniaFact]
+    public async Task AnOnlinePage_ShowsTheFetchTime_AndRefreshes()
+    {
+        _t.Search.Details = new TitleDetails(603, TitleKind.Movie, "The Matrix", 1999, null, "A hacker.", 8.2, null, 136, [],
+            FetchedAt: FetchedAt);
+        var page = _t.OnlinePage(603, TitleKind.Movie);
+        await page.RefreshAsync();
+        Ui.Flush();
+        Assert.Equal("Updated " + RelativeTime.Format(FetchedAt, _t.Clock.GetUtcNow()), page.UpdatedText);
+        Assert.True(page.CanRefresh);
+
+        await page.RefreshNowCommand.ExecuteAsync(null);
+
+        Assert.Contains("refresh:603", _t.Search.RefreshCalls);
+    }
+
     [AvaloniaFact]
     public async Task PlayButton_Text()
     {

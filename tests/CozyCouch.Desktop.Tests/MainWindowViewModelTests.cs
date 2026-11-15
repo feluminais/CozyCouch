@@ -395,6 +395,30 @@ public partial class MainWindowViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task ALibraryTitleOpenedFromSearch_ConfirmsWithTheSource_AndOneOpenedAnyOtherWayDoesNot()
+    {
+        var titles = new Titles(_library, _hub);
+        titles.Search.Outcome = new CozyCouch.Core.Metadata.RefreshOutcome(CozyCouch.Core.Metadata.RefreshState.NotDue);
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
+        _library.Next[1] = 10;
+        _library.LocalSearch = _ => [FakeLibrary.Card(1, "Klaus")];
+        var vm = Create(titles);
+
+        vm.Search.Query = "klaus";
+        await WaitUntil(() => vm.Search.Rows.Any(r => r.Text == "Klaus"));
+        vm.Search.Rows.Single(r => r.Text == "Klaus").OpenCommand.Execute(null);
+        await WaitUntil(() => titles.Search.RefreshCalls.Count > 0);
+
+        Assert.Equal(["confirm:101"], titles.Search.RefreshCalls);
+
+        titles.Search.RefreshCalls.Clear();
+        vm.OpenTitle(1); // what a poster card does
+        await WaitUntil(() => titles.Search.RefreshCalls.Count > 0);
+
+        Assert.Equal(["due:101"], titles.Search.RefreshCalls);
+    }
+
+    [AvaloniaFact]
     public void KeyMissingClick_OpensSettings()
     {
         var vm = Create();

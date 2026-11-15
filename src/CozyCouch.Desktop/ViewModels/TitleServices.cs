@@ -21,6 +21,9 @@ public sealed record TitleServices(
 {
     /// <summary>What this run of the app can do, which decides the edits a page offers.</summary>
     public AppCapabilities Capabilities { get; init; } = AppCapabilities.Local;
+
+    /// <summary>The page's clock, for the "Updated 5 min ago" text.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 }
 
 /// <summary>What a title page can ask the shell to do. All run on the UI thread.</summary>

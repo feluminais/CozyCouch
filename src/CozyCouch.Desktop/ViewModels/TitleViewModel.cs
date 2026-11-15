@@ -97,6 +97,146 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     public bool IsLibrary => !IsOnline;
 
+    // ---- Refresh and when the data last came from the source ----
+
+    private int? _refreshTmdbId;
+    private TitleKind _refreshKind;
+    private bool _checkedOnOpen;
+    private ITimer? _tick;
+
+    /// <summary>
+    /// The page was opened from the search palette: the first load asks the source whether the title changed (a show may
+    /// have been renewed) instead of the daily check.
+    /// </summary>
+    public bool ConfirmOnOpen { get; init; }
+
+    /// <summary>When the title's data last came from the source; null if it never did.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UpdatedText), nameof(UpdatedTooltip))]
+    public partial DateTimeOffset? UpdatedAt { get; private set; }
+
+    /// <summary>The page has a TMDB title to say something about; a title known only by its file name has not.</summary>
+    public bool ShowUpdated => _refreshTmdbId is not null;
+
+    /// <summary>The Refresh button shows: the title has a TMDB id and this PC may refresh (a viewer's may not).</summary>
+    public bool CanRefresh => _refreshTmdbId is not null && _s.Search.CanRefresh;
+
+    public string RefreshText => "Refresh";
+
+    public string UpdatedText => UpdatedAt is { } at ? "Updated " + RelativeTime.Format(at, _s.Time.GetUtcNow()) : "Not updated yet";
+
+    public string? UpdatedTooltip => UpdatedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>Why the last Refresh changed nothing, in a few words; null when it worked or was not pressed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRefreshNote))]
+    public partial string? RefreshNote { get; private set; }
+
+    public bool HasRefreshNote => RefreshNote is not null;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshNowCommand))]
+    public partial bool IsRefreshing { get; private set; }
+
+    private bool CanRefreshNow => !IsRefreshing;
+
+    [RelayCommand(CanExecute = nameof(CanRefreshNow))]
+    private async Task RefreshNowAsync()
+    {
+        if (_refreshTmdbId is not { } tmdbId) return;
+
+        IsRefreshing = true;
+        RefreshNote = null;
+        try
+        {
+            var outcome = await _s.Search.RefreshTitleAsync(tmdbId, _refreshKind, CancellationToken.None);
+            RefreshNote = NoteOf(outcome);
+            if (outcome.State != RefreshState.Updated) return;
+
+            if (IsOnline)
+            {
+                _onlineLoaded = false; // the page asks the source for the title again
+                Graph?.Stop();
+            }
+
+            await RefreshAsync();
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Warning, $"Couldn't refresh the title: {e.Message}");
+        }
+        finally
+        {
+            IsRefreshing = false;
+        }
+    }
+
+    private string? NoteOf(RefreshOutcome outcome) => outcome.State switch
+    {
+        RefreshState.Cooldown => outcome.RetryAt is { } at
+            ? string.Create(CultureInfo.InvariantCulture, $"Try again in {Math.Max(1, (int)Math.Ceiling((at - _s.Time.GetUtcNow()).TotalSeconds))} s")
+            : "Try again in a minute",
+        RefreshState.Offline => "Offline",
+        RefreshState.Limited => outcome.RetryAt is { } at
+            ? "Request limit reached. Try again at " + at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
+            : "Request limit reached",
+        RefreshState.NoKey => "Add a TMDB key in Settings",
+        RefreshState.KeyRejected => "TMDB rejected the key",
+        RefreshState.Failed => "TMDB didn't answer",
+        _ => null,
+    };
+
+    // What a library page does the first time it has loaded: the daily check of an ongoing show, or, when the page was
+    // opened from search, a fresh look at the title. A viewer's page does neither, and nothing is said when it is skipped.
+    private async Task CheckOnOpenAsync(int tmdbId, TitleKind kind)
+    {
+        try
+        {
+            var outcome = ConfirmOnOpen
+                ? await _s.Search.ConfirmTitleAsync(tmdbId, kind, CancellationToken.None)
+                : await _s.Search.RefreshIfDueAsync(tmdbId, kind, CancellationToken.None);
+            if (outcome.State == RefreshState.Updated) await RefreshAsync();
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Warning, $"Couldn't check the title for changes: {e.Message}");
+        }
+    }
+
+    // The page now knows which TMDB title it shows and when its data came from the source.
+    private void ShowFreshness(int? tmdbId, TitleKind kind, DateTimeOffset? updatedAt)
+    {
+        _refreshTmdbId = tmdbId;
+        _refreshKind = kind;
+        UpdatedAt = updatedAt;
+        OnPropertyChanged(nameof(ShowUpdated));
+        OnPropertyChanged(nameof(CanRefresh));
+        OnPropertyChanged(nameof(UpdatedText));
+        StartTicking();
+    }
+
+    // "Updated 5 min ago" keeps counting while the page is open.
+    private void StartTicking()
+    {
+        if (_tick is not null) return;
+
+        _tick = _s.Time.CreateTimer(_ => Tick(), null, TimeSpan.FromMinutes(1), Timeout.InfiniteTimeSpan);
+    }
+
+    private void Tick()
+    {
+        if (_tick is null) return;
+
+        void Raise()
+        {
+            OnPropertyChanged(nameof(UpdatedText));
+            _tick?.Change(TimeSpan.FromMinutes(1), Timeout.InfiniteTimeSpan);
+        }
+
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Raise();
+        else Avalonia.Threading.Dispatcher.UIThread.Post(Raise);
+    }
+
     /// <summary>False for a viewer: Rename, Hide, Fix match, Not a movie or show and Delete belong to the owner's PC.</summary>
     public bool CanEdit => _s.Capabilities.CanEditLibrary;
 
@@ -264,6 +404,12 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         RatingText = RatingOf(d.Rating);
         Overview = d.Overview;
         ShowPoster(d.PosterPath);
+        ShowFreshness(d.Offline ? null : d.TmdbId, d.Kind, d.UpdatedAt);
+        if (!_checkedOnOpen && _refreshTmdbId is { } checkId && _s.Search.CanRefresh)
+        {
+            _checkedOnOpen = true;
+            _ = CheckOnOpenAsync(checkId, d.Kind);
+        }
 
         // Items the page already has are updated in place: the list keeps their elements, so a name being typed or
         // the button the viewer has focused is still there after the refresh.
@@ -414,6 +560,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         RatingText = RatingOf(details.Rating);
         Overview = details.Overview;
         ShowPoster(details.PosterPath);
+        ShowFreshness(_tmdbId, details.Kind, details.FetchedAt);
         ShowGraph(details);
     }
 
@@ -430,7 +577,12 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     [ObservableProperty]
     public partial EpisodeGraphViewModel? Graph { get; private set; }
 
-    public override void Closed() => Graph?.Stop();
+    public override void Closed()
+    {
+        Graph?.Stop();
+        _tick?.Dispose();
+        _tick = null;
+    }
 
     public override void Opened()
     {

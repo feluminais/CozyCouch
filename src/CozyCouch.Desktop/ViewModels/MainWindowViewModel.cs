@@ -92,7 +92,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Search = new SearchPaletteViewModel(
             titles.Search,
             library,
-            new PaletteActions(OpenTitle, OpenOnlineTitle, () => Navigate(SettingsPage), RescanAsync, ShowHiddenItems),
+            new PaletteActions(OpenTitleFromSearch, OpenOnlineTitle, () => Navigate(SettingsPage), RescanAsync, ShowHiddenItems),
             hub,
             timeProvider ?? TimeProvider.System,
             () => IsSearchOpen = false,
@@ -189,10 +189,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     // The page that was open stays on a stack; Back on the title page returns to it.
-    private void OpenTitle(int titleId)
+    /// <summary>Opens the page of a library title.</summary>
+    public void OpenTitle(int titleId)
     {
         if (CurrentPage is PageViewModel current) _back.Push(current);
         ShowTitle(titleId);
+    }
+
+    /// <summary>
+    /// Opens a library title the person found by searching. Searching for a show they have may be how they check it was
+    /// not renewed, so the page asks the source about it instead of trusting what is stored.
+    /// </summary>
+    public void OpenTitleFromSearch(int titleId)
+    {
+        if (CurrentPage is PageViewModel current) _back.Push(current);
+        ShowTitle(titleId, confirmOnOpen: true);
     }
 
     /// <summary>Opens the page of a TMDB title that is not in the library (an online search result).</summary>
@@ -204,10 +215,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void ReplaceTitle(int titleId) => ShowTitle(titleId);
 
-    private void ShowTitle(int titleId)
+    private void ShowTitle(int titleId, bool confirmOnOpen = false)
     {
         OpenTitleId = titleId;
-        Show(new TitleViewModel(titleId, _titles, _titleNavigation));
+        Show(new TitleViewModel(titleId, _titles, _titleNavigation) { ConfirmOnOpen = confirmOnOpen });
     }
 
     // The page loads once it is open and again whenever the library changes.

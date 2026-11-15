@@ -166,6 +166,9 @@ internal sealed class FakeSearch : ISearchService
     /// <summary>Every refresh call, as "refresh", "due" or "confirm" with the TMDB id, in order.</summary>
     public List<string> RefreshCalls { get; } = [];
 
+    /// <summary>Runs inside every refresh call with its description, before the outcome comes back; a test changes what the library says here.</summary>
+    public Action<string>? OnRefresh { get; set; }
+
     public Task<RefreshOutcome> RefreshTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) => Refresh("refresh", tmdbId);
 
     public Task<RefreshOutcome> RefreshIfDueAsync(int tmdbId, TitleKind kind, CancellationToken ct) => Refresh("due", tmdbId);
@@ -175,6 +178,7 @@ internal sealed class FakeSearch : ISearchService
     private Task<RefreshOutcome> Refresh(string call, int tmdbId)
     {
         lock (RefreshCalls) RefreshCalls.Add($"{call}:{tmdbId}");
+        OnRefresh?.Invoke(call);
         return Task.FromResult(Outcome);
     }
 
@@ -239,14 +243,21 @@ internal sealed class Titles
 
     private PlaybackLauncher? _launcher;
 
+    /// <summary>The page's clock: the "Updated 5 min ago" text moves only when a test advances it.</summary>
+    public ManualClock Clock { get; } = new();
+
     public TitleServices Services() => new(
         Library, Search, Hub, Posters, Launcher, () => Player, preview => ConfirmDelete(preview),
         name => { NotMediaAsked.Add(name); return Task.FromResult(ConfirmNotMedia); },
-        () => { Identified++; return Task.CompletedTask; });
+        () => { Identified++; return Task.CompletedTask; })
+    {
+        Time = Clock,
+    };
 
     public TitleNavigation Navigation() => new(() => WentBack++, () => SettingsOpened++, Replaced.Add);
 
-    public TitleViewModel Page(int titleId) => new(titleId, Services(), Navigation());
+    public TitleViewModel Page(int titleId, bool confirmOnOpen = false) =>
+        new(titleId, Services(), Navigation()) { ConfirmOnOpen = confirmOnOpen };
 
     public TitleViewModel OnlinePage(int tmdbId, TitleKind kind) => TitleViewModel.Online(tmdbId, kind, Services(), Navigation());
 }
