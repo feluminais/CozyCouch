@@ -24,6 +24,10 @@ public sealed class SchemaV4Tests : IDisposable
     /// </summary>
     internal static void DowngradeToV3(SqliteConnection connection) => connection.Execute(
         """
+        DROP TABLE IF EXISTS title_cache;
+        DROP TABLE IF EXISTS season_cache;
+        DROP TABLE IF EXISTS api_usage;
+        DROP TABLE IF EXISTS recent_searches;
         DROP TABLE progress;
         DROP TABLE continue_dismissed;
         DROP TABLE sharing_log;
@@ -129,7 +133,7 @@ public sealed class SchemaV4Tests : IDisposable
 
         Assert.Equal(1, LibraryDatabase.OwnerId);
         Assert.Equal((LibraryDatabase.OwnerId, "owner", null, 1L, 0L), owner);
-        Assert.Equal(4, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(5, connection.ExecuteScalar<int>("PRAGMA user_version"));
     }
 
     [Fact]
@@ -139,7 +143,7 @@ public sealed class SchemaV4Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(4, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(5, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM users"));
         var progress = connection.Query<(long UserId, long FileId, double PositionS, double DurationS, long Watched, string? LastPlayed)>(
             "SELECT user_id, file_id, position_s, duration_s, watched, last_played FROM progress ORDER BY file_id").ToList();

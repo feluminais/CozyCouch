@@ -1,4 +1,4 @@
--- Schema v4 for a new database. Applied once by LibraryDatabase when PRAGMA user_version is 0; an older
+-- Schema v5 for a new database. Applied once by LibraryDatabase when PRAGMA user_version is 0; an older
 -- database is migrated step by step there instead.
 -- Timestamps are ISO 8601 text; booleans are 0/1 integers.
 -- Tables an overrides row can point at use AUTOINCREMENT so a deleted id is never reused (overrides has no foreign key).
@@ -172,4 +172,40 @@ CREATE TABLE review_candidates (
 CREATE TABLE meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+
+-- What the metadata sources answered. The 'library' scope holds titles that are in the library and is never pruned;
+-- the 'search' scope holds titles only looked at through search and expires after a day. json is the stored
+-- TitleDetails or SeasonDetails; imdb_fetched_at is when the IMDb rating in it was fetched, null if it has none.
+CREATE TABLE title_cache (
+    scope           TEXT    NOT NULL CHECK (scope IN ('library', 'search')),
+    kind            TEXT    NOT NULL,
+    tmdb_id         INTEGER NOT NULL,
+    json            TEXT    NOT NULL,
+    fetched_at      TEXT    NOT NULL,
+    imdb_fetched_at TEXT,
+    PRIMARY KEY (scope, kind, tmdb_id)
+);
+
+CREATE TABLE season_cache (
+    scope           TEXT    NOT NULL CHECK (scope IN ('library', 'search')),
+    tmdb_id         INTEGER NOT NULL,
+    season          INTEGER NOT NULL,
+    json            TEXT    NOT NULL,
+    fetched_at      TEXT    NOT NULL,
+    imdb_fetched_at TEXT,
+    PRIMARY KEY (scope, tmdb_id, season)
+);
+
+-- One row per request sent to a metadata service, so the hourly and daily limits survive a restart.
+CREATE TABLE api_usage (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    service TEXT    NOT NULL,
+    at      TEXT    NOT NULL
+);
+CREATE INDEX ix_api_usage_service_at ON api_usage(service, at);
+
+CREATE TABLE recent_searches (
+    query     TEXT PRIMARY KEY COLLATE NOCASE,
+    last_used TEXT NOT NULL
 );

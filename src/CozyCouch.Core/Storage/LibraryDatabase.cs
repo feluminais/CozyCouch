@@ -10,7 +10,7 @@ namespace CozyCouch.Core.Storage;
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 4;
+    private const int CurrentVersion = 5;
     private const string SchemaResource = "Schema.sql";
 
     /// <summary>The person at this PC. The migration creates the row, and it is never removed.</summary>
@@ -105,6 +105,7 @@ public sealed class LibraryDatabase
             }
 
             if (version < 4) MigrateToV4(connection);
+            if (version < 5) MigrateToV5(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -220,6 +221,42 @@ public sealed class LibraryDatabase
             CREATE INDEX ix_continue_dismissed_title ON continue_dismissed(title_id);
             """);
     }
+
+    // v4 to v5: the metadata caches, the request counters and the recent searches. Same text as Schema.sql.
+    private static void MigrateToV5(SqliteConnection connection) => Execute(connection,
+        """
+        CREATE TABLE title_cache (
+            scope           TEXT    NOT NULL CHECK (scope IN ('library', 'search')),
+            kind            TEXT    NOT NULL,
+            tmdb_id         INTEGER NOT NULL,
+            json            TEXT    NOT NULL,
+            fetched_at      TEXT    NOT NULL,
+            imdb_fetched_at TEXT,
+            PRIMARY KEY (scope, kind, tmdb_id)
+        );
+
+        CREATE TABLE season_cache (
+            scope           TEXT    NOT NULL CHECK (scope IN ('library', 'search')),
+            tmdb_id         INTEGER NOT NULL,
+            season          INTEGER NOT NULL,
+            json            TEXT    NOT NULL,
+            fetched_at      TEXT    NOT NULL,
+            imdb_fetched_at TEXT,
+            PRIMARY KEY (scope, tmdb_id, season)
+        );
+
+        CREATE TABLE api_usage (
+            id      INTEGER PRIMARY KEY AUTOINCREMENT,
+            service TEXT    NOT NULL,
+            at      TEXT    NOT NULL
+        );
+        CREATE INDEX ix_api_usage_service_at ON api_usage(service, at);
+
+        CREATE TABLE recent_searches (
+            query     TEXT PRIMARY KEY COLLATE NOCASE,
+            last_used TEXT NOT NULL
+        );
+        """);
 
     private static long ReadVersion(SqliteConnection connection)
     {
