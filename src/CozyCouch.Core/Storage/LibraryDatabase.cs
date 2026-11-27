@@ -10,7 +10,7 @@ namespace CozyCouch.Core.Storage;
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 5;
+    private const int CurrentVersion = 7;
     private const string SchemaResource = "Schema.sql";
 
     /// <summary>The person at this PC. The migration creates the row, and it is never removed.</summary>
@@ -106,6 +106,7 @@ public sealed class LibraryDatabase
 
             if (version < 4) MigrateToV4(connection);
             if (version < 5) MigrateToV5(connection);
+            if (version < 7) MigrateToV7(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -258,6 +259,19 @@ public sealed class LibraryDatabase
         CREATE TABLE recent_searches (
             query     TEXT PRIMARY KEY COLLATE NOCASE,
             last_used TEXT NOT NULL
+        );
+        """);
+
+    // To v7: genres and people on titles, and the watchlist. Same text as Schema.sql.
+    private static void MigrateToV7(SqliteConnection connection) => Execute(connection,
+        """
+        ALTER TABLE titles ADD COLUMN facts TEXT;
+
+        CREATE TABLE watchlist (
+            kind     TEXT    NOT NULL,
+            tmdb_id  INTEGER NOT NULL,
+            added_at TEXT    NOT NULL,
+            PRIMARY KEY (kind, tmdb_id)
         );
         """);
 

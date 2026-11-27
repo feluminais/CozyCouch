@@ -73,6 +73,23 @@ public sealed class MetadataCache(
         }
     }
 
+    /// <summary>
+    /// The title with its <see cref="TitleDetails.Facts"/>, fetched once when the stored copy was made before they were
+    /// collected. Unlike <see cref="GetTitleAsync"/> it says so when the source cannot answer.
+    /// </summary>
+    /// <exception cref="MetadataUnavailableException">A fetch was needed and the source could not answer.</exception>
+    public async Task<TitleDetails> GetFactsAsync(int tmdbId, TitleKind kind, CancellationToken ct)
+    {
+        var scope = ScopeOf(tmdbId, kind);
+        var entry = store.GetTitle(scope, tmdbId, kind);
+        if (entry?.Details.Facts is not null) return RatingProjection.Apply(entry.Details, source());
+
+        var (details, imdbAt) = await PrepareTitleAsync(tmdbId, kind, entry, ct).ConfigureAwait(false);
+        var now = _clock.GetUtcNow();
+        store.PutTitle(scope, details, now, imdbAt);
+        return RatingProjection.Apply(details with { FetchedAt = now }, source());
+    }
+
     public async Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct)
     {
         var scope = ScopeOf(showTmdbId, TitleKind.Show);

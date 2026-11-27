@@ -19,11 +19,36 @@ public sealed record SearchCandidate(
     int VoteCount = 0,
     double? ImdbRating = null);
 
+/// <summary>A person TMDB credits on a title.</summary>
+public sealed record PersonRef(int Id, string Name);
+
+/// <summary>What the filters and the search know about a title beyond its name and year.</summary>
+/// <param name="Cast">The first-billed actors, at most <see cref="MaxCast"/>.</param>
+/// <param name="Directors">A movie's directors, or a show's creators.</param>
+/// <param name="Language">The original language as an ISO 639-1 code ("en").</param>
+public sealed record TitleFacts(
+    IReadOnlyList<string> Genres,
+    IReadOnlyList<PersonRef> Cast,
+    IReadOnlyList<PersonRef> Directors,
+    string? Language = null,
+    int? RuntimeMin = null)
+{
+    public const int MaxCast = 20;
+
+    // Compared by content, so two reads of an unchanged title give equal records and its card is kept.
+    public bool Equals(TitleFacts? other) =>
+        other is not null && Language == other.Language && RuntimeMin == other.RuntimeMin
+        && Genres.SequenceEqual(other.Genres) && Cast.SequenceEqual(other.Cast) && Directors.SequenceEqual(other.Directors);
+
+    public override int GetHashCode() => HashCode.Combine(Language, RuntimeMin, Genres.Count, Cast.Count, Directors.Count);
+}
+
 /// <param name="Rating">The rating the source in use gives: TMDB's, or IMDb's when that is chosen and known.</param>
 /// <param name="Ongoing">TMDB does not call the show Ended or Canceled. A movie is never ongoing.</param>
 /// <param name="ImdbId">The IMDb id ("tt0944947"), when TMDB knows it.</param>
 /// <param name="ImdbRating">The IMDb rating, when it was fetched. <see cref="Rating"/> already follows the source in use.</param>
 /// <param name="FetchedAt">When the details came from the source, set by the cache; null for details straight from a client.</param>
+/// <param name="Facts">Genres and people; null for details stored before they were collected.</param>
 public sealed record TitleDetails(
     int TmdbId,
     TitleKind Kind,
@@ -39,7 +64,8 @@ public sealed record TitleDetails(
     string? ImdbId = null,
     double? ImdbRating = null,
     int ImdbVotes = 0,
-    DateTimeOffset? FetchedAt = null);
+    DateTimeOffset? FetchedAt = null,
+    TitleFacts? Facts = null);
 
 public sealed record SeasonDetails(int Season, IReadOnlyList<EpisodeDetails> Episodes);
 

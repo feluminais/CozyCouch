@@ -72,12 +72,13 @@ internal sealed class LibraryBase
             .ToList();
         var titles = connection.Query<TitleDto>(
                 """
-                SELECT id, tmdb_id AS TmdbId, kind, name, year, end_year AS EndYear, overview, rating, poster_path AS PosterPath
+                SELECT id, tmdb_id AS TmdbId, kind, name, year, end_year AS EndYear, overview, rating, poster_path AS PosterPath,
+                       facts
                 FROM titles
                 """)
             .Select(r => new TitleRow(
                 (int)r.Id, (int?)r.TmdbId, r.Kind == "show" ? TitleKind.Show : TitleKind.Movie, r.Name, (int?)r.Year,
-                (int?)r.EndYear, r.Overview, r.Rating, r.PosterPath, null))
+                (int?)r.EndYear, r.Overview, r.Rating, r.PosterPath, null, FactsJson.Read(r.Facts)))
             .ToDictionary(t => t.Id);
 
         var byId = files.ToDictionary(f => f.Id);
@@ -141,6 +142,7 @@ internal sealed class LibraryBase
         public string? Overview { get; set; }
         public double? Rating { get; set; }
         public string? PosterPath { get; set; }
+        public string? Facts { get; set; }
     }
 }
 

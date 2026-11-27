@@ -33,7 +33,8 @@ public sealed class AppHost(
     PlaybackService playback,
     PlayerWatcher players,
     FolderRecheck recheck,
-    SharingController sharing)
+    SharingController sharing,
+    FactsBackfill facts)
 {
     private readonly CancellationTokenSource _stopping = new();
     private readonly TaskCompletionSource _sharingSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -124,6 +125,7 @@ public sealed class AppHost(
             // shows as a rating just follows the chosen source, from what is already stored.
             refresher.SyncRatings(settings.Load().RatingSource);
             library.NotifyChanged();
+            await BackfillFactsAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -236,6 +238,24 @@ public sealed class AppHost(
     {
         await identification.RunPendingAsync(ct).ConfigureAwait(false);
         library.NotifyChanged();
+        _ = BackfillFactsAsync(_stopping.Token); // the caller waits for identification only
+    }
+
+    // Titles stored without genres and cast get them. Never throws: some callers don't watch the task.
+    private async Task BackfillFactsAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (await facts.RunAsync(ct).ConfigureAwait(false) > 0) library.NotifyChanged();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Closing.
+        }
+        catch (Exception e)
+        {
+            hub.Log(ActivityLevel.Warning, $"Couldn't fetch genres and cast: {e.Message}");
+        }
     }
 
     // A watcher rescan only reports the folder id, so there is no result for RecordScan. The watcher raises this

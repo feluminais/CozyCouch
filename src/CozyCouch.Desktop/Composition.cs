@@ -159,6 +159,11 @@ public static class Composition
             sp.GetRequiredService<ActivityHub>(),
             sp.GetRequiredService<TimeProvider>()));
 
+        services.AddSingleton(sp => new FactsBackfill(
+            sp.GetRequiredService<MetadataCache>(),
+            sp.GetRequiredService<TitleStore>(),
+            sp.GetRequiredService<ActivityHub>()));
+
         services.AddSingleton(sp => new LocalLibrary(
             sp.GetRequiredService<LibraryDatabase>(),
             sp.GetRequiredService<IMetadataProvider>(),

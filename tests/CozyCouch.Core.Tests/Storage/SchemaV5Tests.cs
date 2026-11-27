@@ -31,18 +31,18 @@ public sealed class SchemaV5Tests : IDisposable
         {
             connection.Execute("INSERT INTO titles(kind, name) VALUES ('show', 'Show')");
             connection.Execute(
-                "DROP TABLE title_cache; DROP TABLE season_cache; DROP TABLE api_usage; DROP TABLE recent_searches; PRAGMA user_version = 4;");
+                "DROP TABLE title_cache; DROP TABLE season_cache; DROP TABLE api_usage; DROP TABLE recent_searches; DROP TABLE watchlist; ALTER TABLE titles DROP COLUMN facts; PRAGMA user_version = 4;");
         }
 
         SqliteConnection.ClearAllPools();
     }
 
     [Fact]
-    public void NewDatabase_HasTheCacheTables_AtVersion5()
+    public void NewDatabase_HasTheCacheTables_AtTheCurrentVersion()
     {
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(5, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(7, connection.ExecuteScalar<int>("PRAGMA user_version"));
         var tables = TablesOf(connection);
         foreach (var table in CacheTables) Assert.Contains(table, tables);
     }
@@ -54,7 +54,7 @@ public sealed class SchemaV5Tests : IDisposable
 
         using var again = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(5, again.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(7, again.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("Show", again.ExecuteScalar<string>("SELECT name FROM titles"));
         var tables = TablesOf(again);
         foreach (var table in CacheTables) Assert.Contains(table, tables);

@@ -17,7 +17,8 @@ public sealed record TitleRow(
     string? Overview,
     double? Rating,
     string? PosterPath,
-    DateTime? FetchedAt);
+    DateTime? FetchedAt,
+    TitleFacts? Facts = null);
 
 /// <summary>An episode as stored, with the row id that overrides and file links point at.</summary>
 public sealed record StoredEpisode(int Id, int Season, int Number, string? Name, int? RuntimeMin, string? AirDate);
@@ -42,12 +43,12 @@ public sealed class TitleStore(LibraryDatabase db, TimeProvider? timeProvider = 
         using var connection = db.Open();
         return connection.ExecuteScalar<int>(
             """
-            INSERT INTO titles(tmdb_id, kind, name, year, end_year, overview, rating, poster_path, fetched_at)
-            VALUES (@TmdbId, @kind, @Name, @Year, @EndYear, @Overview, @Rating, @PosterPath, @fetchedAt)
+            INSERT INTO titles(tmdb_id, kind, name, year, end_year, overview, rating, poster_path, fetched_at, facts)
+            VALUES (@TmdbId, @kind, @Name, @Year, @EndYear, @Overview, @Rating, @PosterPath, @fetchedAt, @facts)
             ON CONFLICT(kind, tmdb_id) WHERE tmdb_id IS NOT NULL DO UPDATE SET
                 name = excluded.name, year = excluded.year, end_year = excluded.end_year,
                 overview = excluded.overview, rating = excluded.rating, poster_path = excluded.poster_path,
-                fetched_at = excluded.fetched_at
+                fetched_at = excluded.fetched_at, facts = COALESCE(excluded.facts, titles.facts)
             RETURNING id
             """,
             new
@@ -61,7 +62,33 @@ public sealed class TitleStore(LibraryDatabase db, TimeProvider? timeProvider = 
                 title.Rating,
                 title.PosterPath,
                 fetchedAt = FileStore.FormatTime(_time.GetUtcNow()),
+                facts = FactsJson.Write(title.Facts),
             });
+    }
+
+    /// <summary>The TMDB titles whose genres and people are not stored yet.</summary>
+    public IReadOnlyList<(int TmdbId, TitleKind Kind)> WithoutFacts()
+    {
+        using var connection = db.Open();
+        return connection.Query<(long TmdbId, string Kind)>(
+                "SELECT tmdb_id, kind FROM titles WHERE tmdb_id IS NOT NULL AND facts IS NULL ORDER BY id")
+            .Select(r => ((int)r.TmdbId, r.Kind == "show" ? TitleKind.Show : TitleKind.Movie))
+            .ToList();
+    }
+
+    /// <summary>The stored genres and people of a title; null when it has none or is not stored.</summary>
+    public TitleFacts? Facts(int tmdbId, TitleKind kind)
+    {
+        using var connection = db.Open();
+        return FactsJson.Read(connection.QuerySingleOrDefault<string?>(
+            "SELECT facts FROM titles WHERE tmdb_id = @tmdbId AND kind = @kind", new { tmdbId, kind = KindText(kind) }));
+    }
+
+    public void SetFacts(int tmdbId, TitleKind kind, TitleFacts facts)
+    {
+        using var connection = db.Open();
+        connection.Execute("UPDATE titles SET facts = @facts WHERE tmdb_id = @tmdbId AND kind = @kind",
+            new { facts = FactsJson.Write(facts), tmdbId, kind = KindText(kind) });
     }
 
     /// <summary>

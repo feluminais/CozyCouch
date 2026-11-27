@@ -46,6 +46,32 @@ internal sealed class TmdbMovieDetails
     [JsonPropertyName("poster_path")] public string? PosterPath { get; set; }
     [JsonPropertyName("runtime")] public int? Runtime { get; set; }
     [JsonPropertyName("imdb_id")] public string? ImdbId { get; set; }
+    [JsonPropertyName("genres")] public List<TmdbNamed>? Genres { get; set; }
+    [JsonPropertyName("original_language")] public string? OriginalLanguage { get; set; }
+
+    /// <summary>Only present when the request asked for it with <c>append_to_response=credits</c>.</summary>
+    [JsonPropertyName("credits")] public TmdbCredits? Credits { get; set; }
+}
+
+/// <summary>A genre or a person: an id and a name.</summary>
+internal sealed class TmdbNamed
+{
+    [JsonPropertyName("id")] public int Id { get; set; }
+    [JsonPropertyName("name")] public string? Name { get; set; }
+}
+
+internal sealed class TmdbCredits
+{
+    [JsonPropertyName("cast")] public List<TmdbCredit>? Cast { get; set; }
+    [JsonPropertyName("crew")] public List<TmdbCredit>? Crew { get; set; }
+}
+
+internal sealed class TmdbCredit
+{
+    [JsonPropertyName("id")] public int Id { get; set; }
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("order")] public int Order { get; set; }
+    [JsonPropertyName("job")] public string? Job { get; set; }
 }
 
 internal sealed class TmdbExternalIds
@@ -72,6 +98,13 @@ internal sealed class TmdbTvDetails
 
     /// <summary>Only present when the request asked for it with <c>append_to_response=external_ids</c>.</summary>
     [JsonPropertyName("external_ids")] public TmdbExternalIds? ExternalIds { get; set; }
+
+    [JsonPropertyName("genres")] public List<TmdbNamed>? Genres { get; set; }
+    [JsonPropertyName("original_language")] public string? OriginalLanguage { get; set; }
+    [JsonPropertyName("created_by")] public List<TmdbNamed>? CreatedBy { get; set; }
+
+    /// <summary>The cast of every season, unlike <c>credits</c>, which is the latest one's.</summary>
+    [JsonPropertyName("aggregate_credits")] public TmdbCredits? AggregateCredits { get; set; }
 }
 
 internal sealed class TmdbSeasonSummary

@@ -159,7 +159,7 @@ public class TmdbClientTests
         var title = await rig.Client.GetTitleAsync(1399, TitleKind.Show, Ct);
 
         Assert.Equal("tt0944947", title.ImdbId);
-        Assert.Contains("append_to_response=external_ids", Assert.Single(requests).Query);
+        Assert.Contains("append_to_response=external_ids%2Caggregate_credits", Assert.Single(requests).Query);
     }
 
     [Fact]

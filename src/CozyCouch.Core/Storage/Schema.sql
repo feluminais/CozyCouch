@@ -1,4 +1,4 @@
--- Schema v5 for a new database. Applied once by LibraryDatabase when PRAGMA user_version is 0; an older
+-- Schema v7 for a new database. Applied once by LibraryDatabase when PRAGMA user_version is 0; an older
 -- database is migrated step by step there instead.
 -- Timestamps are ISO 8601 text; booleans are 0/1 integers.
 -- Tables an overrides row can point at use AUTOINCREMENT so a deleted id is never reused (overrides has no foreign key).
@@ -36,7 +36,8 @@ CREATE TABLE titles (
     overview    TEXT,
     rating      REAL,
     poster_path TEXT,
-    fetched_at  TEXT
+    fetched_at  TEXT,
+    facts       TEXT    -- genres and people as JSON; null until fetched
 );
 CREATE UNIQUE INDEX ux_titles_tmdb ON titles(kind, tmdb_id) WHERE tmdb_id IS NOT NULL;
 
@@ -208,4 +209,12 @@ CREATE INDEX ix_api_usage_service_at ON api_usage(service, at);
 CREATE TABLE recent_searches (
     query     TEXT PRIMARY KEY COLLATE NOCASE,
     last_used TEXT NOT NULL
+);
+
+-- Titles saved for later, in the library or not. Their details are in the 'library' cache scope.
+CREATE TABLE watchlist (
+    kind     TEXT    NOT NULL,
+    tmdb_id  INTEGER NOT NULL,
+    added_at TEXT    NOT NULL,
+    PRIMARY KEY (kind, tmdb_id)
 );

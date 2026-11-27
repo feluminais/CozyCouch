@@ -80,22 +80,29 @@ public sealed class TmdbClient : IMetadataProvider
         var id = tmdbId.ToString(CultureInfo.InvariantCulture);
         if (kind == TitleKind.Movie)
         {
-            var movie = await GetAsync<TmdbMovieDetails>($"/3/movie/{id}", [], ct).ConfigureAwait(false);
+            var movie = await GetAsync<TmdbMovieDetails>($"/3/movie/{id}", [new("append_to_response", "credits")], ct)
+                .ConfigureAwait(false);
             return new TitleDetails(movie.Id, TitleKind.Movie, movie.Title ?? "", ParseYear(movie.ReleaseDate), null,
                 NullIfEmpty(movie.Overview), RatingOf(movie.VoteAverage, movie.VoteCount),
                 NullIfEmpty(movie.PosterPath), movie.Runtime is > 0 ? movie.Runtime : null, [],
-                Ongoing: false, ImdbId: NullIfEmpty(movie.ImdbId));
+                Ongoing: false, ImdbId: NullIfEmpty(movie.ImdbId),
+                Facts: FactsOf(movie.Genres, movie.Credits?.Cast,
+                    movie.Credits?.Crew?.Where(c => c.Job == "Director").Select(c => (c.Id, c.Name)),
+                    movie.OriginalLanguage, movie.Runtime));
         }
 
-        var show = await GetAsync<TmdbTvDetails>($"/3/tv/{id}", [new("append_to_response", "external_ids")], ct)
+        var show = await GetAsync<TmdbTvDetails>($"/3/tv/{id}",
+                [new("append_to_response", "external_ids,aggregate_credits")], ct)
             .ConfigureAwait(false);
         var ended = show.Status is "Ended" or "Canceled";
+        var runtime = show.EpisodeRunTime is { Count: > 0 } runtimes && runtimes[0] > 0 ? runtimes[0] : (int?)null;
         return new TitleDetails(show.Id, TitleKind.Show, show.Name ?? "", ParseYear(show.FirstAirDate),
             ended ? ParseYear(show.LastAirDate) : null, NullIfEmpty(show.Overview),
             RatingOf(show.VoteAverage, show.VoteCount), NullIfEmpty(show.PosterPath),
-            show.EpisodeRunTime is { Count: > 0 } runtimes && runtimes[0] > 0 ? runtimes[0] : null,
-            (show.Seasons ?? []).Select(s => s.SeasonNumber).ToList(),
-            Ongoing: !ended, ImdbId: NullIfEmpty(show.ExternalIds?.ImdbId));
+            runtime, (show.Seasons ?? []).Select(s => s.SeasonNumber).ToList(),
+            Ongoing: !ended, ImdbId: NullIfEmpty(show.ExternalIds?.ImdbId),
+            Facts: FactsOf(show.Genres, show.AggregateCredits?.Cast, show.CreatedBy?.Select(c => (c.Id, c.Name)),
+                show.OriginalLanguage, runtime));
     }
 
     public async Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct)
@@ -197,6 +204,18 @@ public sealed class TmdbClient : IMetadataProvider
             NullIfEmpty(item.Overview),
             item.VoteCount);
     }
+
+    private static TitleFacts FactsOf(List<TmdbNamed>? genres, List<TmdbCredit>? cast,
+        IEnumerable<(int Id, string? Name)>? directors, string? language, int? runtime) =>
+        new(
+            (genres ?? []).Select(g => g.Name).OfType<string>().ToList(),
+            People((cast ?? []).OrderBy(c => c.Order).Select(c => (c.Id, c.Name))).Take(TitleFacts.MaxCast).ToList(),
+            People(directors ?? []).ToList(),
+            NullIfEmpty(language),
+            runtime is > 0 ? runtime : null);
+
+    private static IEnumerable<PersonRef> People(IEnumerable<(int Id, string? Name)> credits) =>
+        credits.Where(c => !string.IsNullOrWhiteSpace(c.Name)).Select(c => new PersonRef(c.Id, c.Name!)).DistinctBy(p => p.Id);
 
     /// <summary>TMDB reports 0.0 for titles nobody has rated; that is "no rating", not a zero.</summary>
     private static double? RatingOf(double average, int votes) => votes > 0 ? average : null;
