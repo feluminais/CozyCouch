@@ -4,7 +4,7 @@ using CozyCouch.Core.Storage;
 
 namespace CozyCouch.Core.Accounts;
 
-public enum SharingEvent { Joined, SignedIn, SignInLocked, StartedWatching, FinishedWatching, StreamStopped, SignedOut, Disabled, PasswordReset, Removed, NewAddress }
+public enum SharingEvent { Joined, SignedIn, SignInLocked, StartedWatching, FinishedWatching, StreamStopped, SignedOut, Disabled, PasswordReset, Removed, NewAddress, WrongPairingCode }
 
 /// <param name="UserId">Null once the account was removed.</param>
 /// <param name="At">In UTC.</param>

@@ -21,6 +21,7 @@ public sealed class ApiException(ApiErrorCode code) : Exception(PlainWords(code)
         ApiErrorCode.WrongPassword => "Wrong password.",
         ApiErrorCode.Locked => "Too many tries.",
         ApiErrorCode.Busy => "The server is busy.",
+        ApiErrorCode.WrongCode => "Wrong code.",
         ApiErrorCode.Disabled => "This account is disabled.",
         ApiErrorCode.PasswordTooShort => "That password is too short.",
         ApiErrorCode.FileMissing => "The file is missing.",

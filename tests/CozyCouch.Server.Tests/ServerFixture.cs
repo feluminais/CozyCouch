@@ -68,8 +68,14 @@ public sealed class ServerFixture : IAsyncDisposable
             viewer => new SearchService(Owner.ForViewer(viewer), Provider, Connectivity, Titles, Access, viewer),
             new ImageCache(http, Connectivity, ImagesDir));
         Streams = new StreamRegistry(time, new SleepRecorder(), logs?.CreateLogger("Streams"));
-        Server = new SharingServer(Service, Accounts, Devices, shared, Streams, Log, logs, time);
+        Pairing = new PairingCodes(time);
+        Server = new SharingServer(Service, Accounts, Devices, shared, Streams, Log, Pairing, Invites, logs, time);
     }
+
+    public PairingCodes Pairing { get; }
+
+    /// <summary>Who the server says it is on TestHost, where there is no certificate or socket.</summary>
+    public ServerIdentity Identity { get; } = new(ServerName, new string('a', 64), () => ["192.168.1.20:47880"]);
 
     public LibraryDatabase Db { get; }
 
@@ -132,7 +138,7 @@ public sealed class ServerFixture : IAsyncDisposable
             context.Connection.RemoteIpAddress = fixture.RemoteAddress;
             return next(context);
         });
-        fixture.Server.MapTo(app);
+        fixture.Server.MapTo(app, fixture.Identity);
         await app.StartAsync(TestContext.Current.CancellationToken);
         fixture._app = app;
         fixture.Client = app.GetTestClient();

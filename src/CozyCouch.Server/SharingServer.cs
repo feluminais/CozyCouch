@@ -48,6 +48,11 @@ public sealed class PortInUseException(int port, Exception innerException) : Exc
     public int Port { get; } = port;
 }
 
+/// <summary>Who the server tells a new device it is.</summary>
+/// <param name="Fingerprint">The SHA-256 of the certificate it serves.</param>
+/// <param name="Addresses">Where to connect to it, asked for as each device joins.</param>
+public sealed record ServerIdentity(string Name, string Fingerprint, Func<IReadOnlyList<string>> Addresses);
+
 /// <summary>
 /// The HTTPS server inside the desktop app. It listens only between <see cref="StartAsync"/> and <see cref="StopAsync"/>.
 /// </summary>
@@ -56,7 +61,7 @@ public sealed class PortInUseException(int port, Exception innerException) : Exc
 [SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 public sealed class SharingServer(
     AccountService service, AccountStore accounts, DeviceStore devices, SharedLibrary library, StreamRegistry streams, SharingLog log,
-    ILoggerProvider? logs = null, TimeProvider? time = null)
+    PairingCodes pairing, InviteStore invites, ILoggerProvider? logs = null, TimeProvider? time = null)
 {
     private const int MaxBodyBytes = 64 * 1024;
     private const int MaxConnections = 256;
@@ -117,6 +122,8 @@ public sealed class SharingServer(
             if (_app is not { } app) return;
 
             Volatile.Write(ref _app, null);
+            // A code shown now could never be typed anywhere.
+            pairing.StopAll();
             if (_discovery is { } discovery)
             {
                 Volatile.Write(ref _discovery, null);
@@ -145,11 +152,12 @@ public sealed class SharingServer(
     /// Maps every route. Anything not public lands in the authenticated group, and the fallback there answers whatever
     /// no route matched, so a stranger learns nothing about what exists.
     /// </summary>
-    public void MapTo(WebApplication app)
+    public void MapTo(WebApplication app, ServerIdentity identity)
     {
         app.Use(AnswerBadBodies);
 
         Public.Map(app.MapGroup(Api), service, accounts);
+        Endpoints.Pairing.Map(app.MapGroup(Api), pairing, identity, accounts, invites, log);
 
         var auth = new DeviceAuth(devices, accounts, log, _time);
         var authenticated = app.MapGroup("").AddEndpointFilter(auth).WithMetadata(auth);
@@ -185,7 +193,8 @@ public sealed class SharingServer(
     {
         var fingerprint = CertificateStore.Fingerprint(options.Certificate);
         var discovery = new DiscoveryResponder(
-            () => (options.Port, fingerprint, null),
+            // The name goes out only while the owner is waiting for a device: the default one holds a Windows user name.
+            () => (options.Port, fingerprint, pairing.Active is null ? null : options.ServerName),
             options.LoopbackOnly ? IPAddress.IsLoopback : DiscoveryResponder.OnThisNetwork(_time),
             _time);
         var bound = options.LoopbackOnly
@@ -255,7 +264,7 @@ public sealed class SharingServer(
         });
 
         var app = builder.Build();
-        MapTo(app);
+        MapTo(app, new ServerIdentity(options.ServerName, CertificateStore.Fingerprint(options.Certificate), options.Addresses));
         return app;
     }
 }

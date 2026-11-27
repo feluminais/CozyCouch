@@ -366,6 +366,13 @@ public static class Composition
             sp.GetRequiredService<SignInGuard>(),
             sp.GetRequiredService<SharingLog>()));
 
+        services.AddSingleton(sp =>
+        {
+            var codes = new PairingCodes(sp.GetRequiredService<TimeProvider>());
+            // A code for an account that was just disabled, removed or reset goes with it.
+            sp.GetRequiredService<AccountService>().AccountClosed += codes.StopFor;
+            return codes;
+        });
         services.AddSingleton(_ => new CertificateStore(paths.Certificate));
         services.AddSingleton(sp => new StreamRegistry(sp.GetRequiredService<TimeProvider>(), new SleepBlocker()));
         services.AddSingleton(sp => new ViewerAccess(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<LocalLibrary>()));
@@ -394,6 +401,8 @@ public static class Composition
             sp.GetRequiredService<SharedLibrary>(),
             sp.GetRequiredService<StreamRegistry>(),
             sp.GetRequiredService<SharingLog>(),
+            sp.GetRequiredService<PairingCodes>(),
+            sp.GetRequiredService<InviteStore>(),
             time: sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new SharingController(
             sp.GetRequiredService<SettingsStore>(),
