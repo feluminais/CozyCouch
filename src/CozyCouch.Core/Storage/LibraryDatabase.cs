@@ -114,20 +114,17 @@ public sealed class LibraryDatabase
 
     /// <summary>
     /// An upgrade can't be undone, so an older database is backed up first, once, and the backup is never replaced:
-    /// library.v3.bak for versions 1 to 3, library.v4.bak for version 4. The SQLite backup API reads through the
-    /// connection, so commits that are still only in the WAL are included. It writes to a .tmp name and moves it into
-    /// place, so an interrupted backup is never mistaken for a finished one. A failure here stops the migration, which
-    /// then retries on the next launch.
+    /// library.v3.bak for versions 1 to 3, library.vN.bak for each later version N. The SQLite backup API reads
+    /// through the connection, so commits that are still only in the WAL are included. It writes to a .tmp name and
+    /// moves it into place, so an interrupted backup is never mistaken for a finished one. A failure here stops the
+    /// migration, which then retries on the next launch.
     /// </summary>
     private void BackUpBeforeUpgrade(SqliteConnection connection)
     {
-        var name = ReadVersion(connection) switch
-        {
-            >= 1 and <= 3 => "library.v3.bak",
-            4 => "library.v4.bak",
-            _ => null,
-        };
-        if (name is null) return;
+        var version = ReadVersion(connection);
+        if (version is < 1 or >= CurrentVersion) return;
+
+        var name = string.Create(CultureInfo.InvariantCulture, $"library.v{Math.Max(version, 3)}.bak");
 
         var backup = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(FilePath))!, name);
         if (File.Exists(backup)) return;
