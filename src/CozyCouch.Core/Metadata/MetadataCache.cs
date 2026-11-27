@@ -40,9 +40,25 @@ public sealed class MetadataCache(
         inner.FindByImdbIdAsync(imdbId, ct);
 
     /// <summary>Never cached. Candidates the cache already knows get their IMDb rating; no request is made for the others.</summary>
-    public async Task<IReadOnlyList<SearchCandidate>> SearchAnyAsync(string query, CancellationToken ct)
+    public async Task<IReadOnlyList<SearchCandidate>> SearchAnyAsync(string query, CancellationToken ct) =>
+        WithKnownRatings(await inner.SearchAnyAsync(query, ct).ConfigureAwait(false));
+
+    /// <summary>Never cached, like <see cref="SearchAnyAsync"/>.</summary>
+    public async Task<SearchEverything> SearchEverythingAsync(string query, CancellationToken ct)
     {
-        var found = await inner.SearchAnyAsync(query, ct).ConfigureAwait(false);
+        var found = await inner.SearchEverythingAsync(query, ct).ConfigureAwait(false);
+        return found with { Titles = WithKnownRatings(found.Titles) };
+    }
+
+    /// <summary>Never cached.</summary>
+    public async Task<PersonCredits> GetPersonCreditsAsync(int personId, CancellationToken ct)
+    {
+        var found = await inner.GetPersonCreditsAsync(personId, ct).ConfigureAwait(false);
+        return new PersonCredits(WithKnownRatings(found.Acting), WithKnownRatings(found.Directing));
+    }
+
+    private List<SearchCandidate> WithKnownRatings(IReadOnlyList<SearchCandidate> found)
+    {
         var chosen = source();
         return found
             .Select(c => RatingProjection.Apply(

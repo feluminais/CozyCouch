@@ -8,6 +8,8 @@ namespace CozyCouch.Core.Library;
 /// <param name="Offline">The title has no TMDB match (yet): it is named after the file and shows as "Not identified (offline)".</param>
 /// <param name="Missing">Every file of the title is missing from disk.</param>
 /// <param name="DateAdded">When the most recently added file of the title was first seen, in UTC.</param>
+/// <param name="Facts">Genres and people, for the filters; null until fetched.</param>
+/// <param name="Watched">A watched movie, or a show with every file watched.</param>
 public sealed record TitleCard(
     int TitleId,
     TitleKind Kind,
@@ -19,7 +21,9 @@ public sealed record TitleCard(
     bool Offline,
     bool Hidden,
     bool Missing,
-    DateTime DateAdded);
+    DateTime DateAdded,
+    TitleFacts? Facts = null,
+    bool Watched = false);
 
 /// <summary>A Continue watching entry: a file left half-way, or the episode that follows a finished one.</summary>
 /// <param name="EpisodeLabel">"S01E04", or "S01E01-E02" for a file that holds several; null for a movie or a file with no episode.</param>

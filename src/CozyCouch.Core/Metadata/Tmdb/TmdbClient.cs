@@ -45,19 +45,47 @@ public sealed class TmdbClient : IMetadataProvider
         return (response.Results ?? []).Select(item => ToCandidate(item, kind)).ToList();
     }
 
-    public async Task<IReadOnlyList<SearchCandidate>> SearchAnyAsync(string query, CancellationToken ct)
+    public async Task<IReadOnlyList<SearchCandidate>> SearchAnyAsync(string query, CancellationToken ct) =>
+        (await SearchEverythingAsync(query, ct).ConfigureAwait(false)).Titles;
+
+    public async Task<SearchEverything> SearchEverythingAsync(string query, CancellationToken ct)
     {
         var response = await GetAsync<TmdbSearchResponse>("/3/search/multi", [new("query", query)], ct)
             .ConfigureAwait(false);
 
+        var results = response.Results ?? [];
+        var people = results
+            .Where(item => item.MediaType == "person" && !string.IsNullOrWhiteSpace(item.Name))
+            .Select(item => new PersonCandidate(item.Id, item.Name!, NullIfEmpty(item.Department)))
+            .ToList();
+        return new SearchEverything(Candidates(results), people);
+    }
+
+    public async Task<PersonCredits> GetPersonCreditsAsync(int personId, CancellationToken ct)
+    {
+        var response = await GetAsync<TmdbPersonCredits>(
+            $"/3/person/{personId.ToString(CultureInfo.InvariantCulture)}/combined_credits", [], ct).ConfigureAwait(false);
+
+        return new PersonCredits(
+            MostVoted(response.Cast ?? []),
+            MostVoted((response.Crew ?? []).Where(c => c.Job is "Director" or "Creator")));
+    }
+
+    // One entry per title: a person can hold several roles in it.
+    private static List<SearchCandidate> MostVoted(IEnumerable<TmdbSearchItem> items) =>
+        Candidates(items).DistinctBy(c => (c.Kind, c.TmdbId)).OrderByDescending(c => c.VoteCount).ToList();
+
+    // The movies and shows among items that say what they are; a person, or a kind we do not know, is left out.
+    private static List<SearchCandidate> Candidates(IEnumerable<TmdbSearchItem> items)
+    {
         var candidates = new List<SearchCandidate>();
-        foreach (var item in response.Results ?? [])
+        foreach (var item in items)
         {
             var kind = item.MediaType switch
             {
                 "movie" => TitleKind.Movie,
                 "tv" => TitleKind.Show,
-                _ => (TitleKind?)null, // person, or a kind we do not know
+                _ => (TitleKind?)null,
             };
             if (kind is { } k) candidates.Add(ToCandidate(item, k));
         }

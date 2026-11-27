@@ -344,8 +344,18 @@ public sealed partial class LocalLibrary
 
             yield return new TitleCard(
                 titleId, title.Kind, snapshot.TitleName(title), title.Year, title.EndYear, title.PosterPath, title.Rating,
-                title.TmdbId is null, hidden, files.All(f => f.Missing), files.Max(f => f.FirstSeen));
+                title.TmdbId is null, hidden, files.All(f => f.Missing), files.Max(f => f.FirstSeen), title.Facts,
+                IsTitleWatched(title.Kind, files));
         }
+    }
+
+    // A movie with two versions is watched once either is.
+    private static bool IsTitleWatched(TitleKind kind, List<FileEntry> files)
+    {
+        if (kind == TitleKind.Movie) return files.Any(f => f.Watched);
+
+        var watched = WatchedEpisodes(files);
+        return files.All(f => IsWatched(f, watched));
     }
 
     /// <summary>Sorts "The Sopranos" under S, like the search does.</summary>

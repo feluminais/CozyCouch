@@ -10,7 +10,10 @@ public sealed record OnlineResult(SearchCandidate Candidate, int? LibraryTitleId
 /// <param name="Library">Titles in the library, found without the network.</param>
 /// <param name="Online">TMDB hits; empty unless <paramref name="State"/> is <see cref="OnlineState.Ok"/>.</param>
 /// <param name="State">Why <paramref name="Online"/> is what it is, for the palette to explain.</param>
-public sealed record SearchResults(IReadOnlyList<TitleCard> Library, IReadOnlyList<OnlineResult> Online, OnlineState State);
+/// <param name="People">People TMDB found for the query.</param>
+public sealed record SearchResults(
+    IReadOnlyList<TitleCard> Library, IReadOnlyList<OnlineResult> Online, OnlineState State,
+    IReadOnlyList<PersonCandidate>? People = null);
 
 /// <summary>A <c>&gt;</c> command in the palette.</summary>
 public sealed record PaletteCommand(string Id, string Label);
@@ -36,6 +39,9 @@ public interface ISearchService
     /// A season that was answered is kept for the run, so reopening a show asks TMDB nothing.
     /// </summary>
     Task<SeasonDetails?> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct);
+
+    /// <summary>A person's movies and shows, or null when TMDB cannot answer (always, for a viewer).</summary>
+    Task<PersonCredits?> GetPersonCreditsAsync(int personId, CancellationToken ct) => Task.FromResult<PersonCredits?>(null);
 
     /// <summary>The person may refresh titles here. False for a viewer, whose refreshes would use the owner's request limits.</summary>
     bool CanRefresh { get; }

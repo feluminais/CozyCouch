@@ -182,6 +182,8 @@ public static class Composition
                 sp.GetRequiredService<LocalLibrary>(),
                 (path, ct) => images.GetAsync(path, PosterLoader.CardWidth, ct));
         });
+        services.AddSingleton<IFacetSearch>(sp => new LocalFacetSearch(
+            sp.GetRequiredService<ILibrary>(), sp.GetRequiredService<IWatchlist>()));
         services.AddSingleton(sp => new RecentSearchStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ISearchService>(sp => new SearchService(
             sp.GetRequiredService<ILibrary>(),

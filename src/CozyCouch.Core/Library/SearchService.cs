@@ -16,6 +16,7 @@ public sealed class SearchService(
 {
     public const int MaxLibraryResults = 10;
     public const int MaxOnlineResults = 10;
+    public const int MaxPeopleResults = 3;
     public const int MinOnlineQueryLength = 2;
     private const int MaxKeptSeasons = 300;
 
@@ -41,11 +42,11 @@ public sealed class SearchService(
 
         try
         {
-            var found = await provider.SearchAnyAsync(text, ct).ConfigureAwait(false);
-            var online = found.Take(MaxOnlineResults)
+            var found = await provider.SearchEverythingAsync(text, ct).ConfigureAwait(false);
+            var online = found.Titles.Take(MaxOnlineResults)
                 .Select(c => new OnlineResult(c, ReachableTitleId(c)))
                 .ToList();
-            return new SearchResults(local, online, OnlineState.Ok);
+            return new SearchResults(local, online, OnlineState.Ok, found.People.Take(MaxPeopleResults).ToList());
         }
         catch (MetadataUnavailableException e)
         {
@@ -103,6 +104,21 @@ public sealed class SearchService(
         try
         {
             return await provider.GetTitleAsync(tmdbId, kind, ct).ConfigureAwait(false);
+        }
+        catch (MetadataUnavailableException e)
+        {
+            if (e.Reason == UnavailableReason.Offline) connectivity.ReportOffline();
+            return null;
+        }
+    }
+
+    public async Task<PersonCredits?> GetPersonCreditsAsync(int personId, CancellationToken ct)
+    {
+        if (!connectivity.IsOnline) return null;
+
+        try
+        {
+            return await provider.GetPersonCreditsAsync(personId, ct).ConfigureAwait(false);
         }
         catch (MetadataUnavailableException e)
         {

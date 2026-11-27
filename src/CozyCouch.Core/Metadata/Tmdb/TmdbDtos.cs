@@ -27,6 +27,19 @@ internal sealed class TmdbSearchItem
     [JsonPropertyName("vote_count")] public int VoteCount { get; set; }
     [JsonPropertyName("poster_path")] public string? PosterPath { get; set; }
     [JsonPropertyName("overview")] public string? Overview { get; set; }
+
+    /// <summary>For a person in /search/multi: "Acting", "Directing", ...</summary>
+    [JsonPropertyName("known_for_department")] public string? Department { get; set; }
+
+    /// <summary>For a crew entry in a person's credits.</summary>
+    [JsonPropertyName("job")] public string? Job { get; set; }
+}
+
+/// <summary>/person/{id}/combined_credits: search-shaped items, with media_type.</summary>
+internal sealed class TmdbPersonCredits
+{
+    [JsonPropertyName("cast")] public List<TmdbSearchItem>? Cast { get; set; }
+    [JsonPropertyName("crew")] public List<TmdbSearchItem>? Crew { get; set; }
 }
 
 internal sealed class TmdbFindResponse

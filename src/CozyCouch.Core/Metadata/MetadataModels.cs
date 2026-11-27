@@ -67,6 +67,16 @@ public sealed record TitleDetails(
     DateTimeOffset? FetchedAt = null,
     TitleFacts? Facts = null);
 
+/// <summary>A person a search found.</summary>
+/// <param name="Department">What TMDB knows them for ("Acting", "Directing").</param>
+public sealed record PersonCandidate(int Id, string Name, string? Department);
+
+/// <summary>Everything a free-text search found.</summary>
+public sealed record SearchEverything(IReadOnlyList<SearchCandidate> Titles, IReadOnlyList<PersonCandidate> People);
+
+/// <summary>A person's movies and shows, most voted first.</summary>
+public sealed record PersonCredits(IReadOnlyList<SearchCandidate> Acting, IReadOnlyList<SearchCandidate> Directing);
+
 public sealed record SeasonDetails(int Season, IReadOnlyList<EpisodeDetails> Episodes);
 
 /// <param name="Rating">TMDB viewers' average, or null while nobody voted on the episode.</param>
