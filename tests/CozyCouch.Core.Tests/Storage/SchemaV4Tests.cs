@@ -22,33 +22,37 @@ public sealed class SchemaV4Tests : IDisposable
     /// Turns an open current-schema database into what a v3 file looked like: the two per-user tables without a user
     /// column, none of the sharing tables, and user_version 3.
     /// </summary>
-    internal static void DowngradeToV3(SqliteConnection connection) => connection.Execute(
-        """
-        DROP TABLE IF EXISTS title_cache;
-        DROP TABLE IF EXISTS season_cache;
-        DROP TABLE IF EXISTS api_usage;
-        DROP TABLE IF EXISTS recent_searches;
-        DROP TABLE progress;
-        DROP TABLE continue_dismissed;
-        DROP TABLE sharing_log;
-        DROP TABLE invites;
-        DROP TABLE devices;
-        DROP TABLE user_folders;
-        DROP TABLE users;
-        CREATE TABLE progress (
-            file_id     INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
-            position_s  REAL    NOT NULL DEFAULT 0,
-            duration_s  REAL    NOT NULL DEFAULT 0,
-            watched     INTEGER NOT NULL DEFAULT 0,
-            last_played TEXT
-        );
-        CREATE INDEX ix_progress_last_played ON progress(last_played);
-        CREATE TABLE continue_dismissed (
-            title_id  INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
-            played_at TEXT    NOT NULL
-        );
-        PRAGMA user_version = 3;
-        """);
+    internal static void DowngradeToV3(SqliteConnection connection)
+    {
+        SchemaV6Tests.DowngradeToV5(connection);
+        connection.Execute(
+            """
+            DROP TABLE IF EXISTS title_cache;
+            DROP TABLE IF EXISTS season_cache;
+            DROP TABLE IF EXISTS api_usage;
+            DROP TABLE IF EXISTS recent_searches;
+            DROP TABLE progress;
+            DROP TABLE continue_dismissed;
+            DROP TABLE sharing_log;
+            DROP TABLE invites;
+            DROP TABLE devices;
+            DROP TABLE user_folders;
+            DROP TABLE users;
+            CREATE TABLE progress (
+                file_id     INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+                position_s  REAL    NOT NULL DEFAULT 0,
+                duration_s  REAL    NOT NULL DEFAULT 0,
+                watched     INTEGER NOT NULL DEFAULT 0,
+                last_played TEXT
+            );
+            CREATE INDEX ix_progress_last_played ON progress(last_played);
+            CREATE TABLE continue_dismissed (
+                title_id  INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
+                played_at TEXT    NOT NULL
+            );
+            PRAGMA user_version = 3;
+            """);
+    }
 
     private void MakeV3File()
     {
@@ -78,7 +82,7 @@ public sealed class SchemaV4Tests : IDisposable
     }
 
     // Tables, columns, keys and indexes, whichever way the text was laid out.
-    private static List<string> ShapeOf(string path)
+    internal static List<string> ShapeOf(string path)
     {
         using var connection = new LibraryDatabase(path).Open();
         return connection
@@ -133,7 +137,7 @@ public sealed class SchemaV4Tests : IDisposable
 
         Assert.Equal(1, LibraryDatabase.OwnerId);
         Assert.Equal((LibraryDatabase.OwnerId, "owner", null, 1L, 0L), owner);
-        Assert.Equal(5, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(6, connection.ExecuteScalar<int>("PRAGMA user_version"));
     }
 
     [Fact]
@@ -143,7 +147,7 @@ public sealed class SchemaV4Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(5, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(6, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM users"));
         var progress = connection.Query<(long UserId, long FileId, double PositionS, double DurationS, long Watched, string? LastPlayed)>(
             "SELECT user_id, file_id, position_s, duration_s, watched, last_played FROM progress ORDER BY file_id").ToList();

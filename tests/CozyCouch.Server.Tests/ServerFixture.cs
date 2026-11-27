@@ -58,7 +58,8 @@ public sealed class ServerFixture : IAsyncDisposable
         var http = new HttpClient(_imageRequests);
         _disposables.Add(http);
         ImagesDir = Path.Combine(_dir, "images");
-        Owner = new LocalLibrary(Db, Provider, shareSnapshots: shareSnapshots);
+        var posters = new CustomPosters(Path.Combine(_dir, "posters"));
+        Owner = new LocalLibrary(Db, Provider, shareSnapshots: shareSnapshots, posters: posters);
         Access = new ViewerAccess(Db, Owner);
         var shared = new SharedLibrary(
             Owner,
@@ -66,7 +67,7 @@ public sealed class ServerFixture : IAsyncDisposable
             Files,
             Progress,
             viewer => new SearchService(Owner.ForViewer(viewer), Provider, Connectivity, Titles, Access, viewer),
-            new ImageCache(http, Connectivity, ImagesDir));
+            new ImageCache(http, Connectivity, ImagesDir, custom: posters));
         Streams = new StreamRegistry(time, new SleepRecorder(), logs?.CreateLogger("Streams"));
         Server = new SharingServer(Service, Accounts, Devices, shared, Streams, Log, logs, time);
     }

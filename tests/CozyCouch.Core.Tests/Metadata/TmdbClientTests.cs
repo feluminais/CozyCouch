@@ -32,6 +32,38 @@ public class TmdbClientTests
 
     // --- mapping ---------------------------------------------------------------------------------
 
+    [Theory]
+    [InlineData(TitleKind.Movie, "/3/movie/5/images")]
+    [InlineData(TitleKind.Show, "/3/tv/5/images")]
+    public async Task Posters_AsksForEnglishAndUntaggedOnes_AndKeepsPlainNames(TitleKind kind, string path)
+    {
+        Uri? asked = null;
+        var rig = Build(new StubHandler((_, request) =>
+        {
+            asked = request.RequestUri;
+            return Json("""
+                {"id":5,"posters":[{"file_path":"/first.jpg"},{"file_path":"/../x.jpg"},{"file_path":null},
+                 {"file_path":"/first.jpg"},{"file_path":"/vector.svg"},{"file_path":"/second.png"}],"backdrops":[{"file_path":"/b.jpg"}]}
+                """);
+        }));
+
+        var posters = await rig.Client.GetPostersAsync(5, kind, Ct);
+
+        Assert.Equal(["/first.jpg", "/second.png"], posters);
+        Assert.Equal(path, asked!.AbsolutePath);
+        Assert.Contains("include_image_language=en%2Cnull", asked.Query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Posters_StopAtSixty_AndATitleWithNoneGivesNone()
+    {
+        var many = string.Join(',', Enumerable.Range(0, 90).Select(i => $$"""{"file_path":"/p{{i}}.jpg"}"""));
+        var rig = Build(new StubHandler((call, _) => call == 1 ? Json($$"""{"posters":[{{many}}]}""") : Json("""{"id":5}""")));
+
+        Assert.Equal(60, (await rig.Client.GetPostersAsync(5, TitleKind.Movie, Ct)).Count);
+        Assert.Empty(await rig.Client.GetPostersAsync(5, TitleKind.Movie, Ct));
+    }
+
     [Fact]
     public async Task Search_MapsCandidates()
     {

@@ -33,6 +33,9 @@ public sealed record DataPaths(string Database, string Settings, string Images, 
     /// <summary>The sharing server's certificate, next to the settings file.</summary>
     public string Certificate => Path.Combine(Path.GetDirectoryName(Settings) ?? ".", "certificate.bin");
 
+    /// <summary>Pictures chosen as posters, next to the settings file. Unlike the image cache, nothing here can be fetched again.</summary>
+    public string Posters => Path.Combine(Path.GetDirectoryName(Settings) ?? ".", "posters");
+
     /// <summary>
     /// A viewer's unsent progress, next to the settings file. It holds bare file ids that mean nothing on another server or
     /// to another account, so each pair has its own file. The name is a hash because an account name can be anything.
@@ -120,8 +123,12 @@ public static class Composition
                 sp.GetRequiredService<TimeProvider>());
         });
         services.AddSingleton<IMetadataProvider>(sp => sp.GetRequiredService<MetadataCache>());
+        // The other posters of a title are looked at once, while choosing one, so they are not cached.
+        services.AddSingleton<IPosterSource>(sp => sp.GetRequiredService<TmdbClient>());
+        services.AddSingleton(_ => new CustomPosters(paths.Posters));
         services.AddSingleton(sp => new ImageCache(
-            sp.GetRequiredService<HttpClient>(), sp.GetRequiredService<Connectivity>(), paths.Images));
+            sp.GetRequiredService<HttpClient>(), sp.GetRequiredService<Connectivity>(), paths.Images,
+            custom: sp.GetRequiredService<CustomPosters>()));
 
         services.AddSingleton(sp =>
         {
@@ -164,7 +171,8 @@ public static class Composition
             sp.GetRequiredService<IMetadataProvider>(),
             timeProvider: sp.GetRequiredService<TimeProvider>(),
             shareSnapshots: true,
-            cache: sp.GetRequiredService<MetadataCacheStore>()));
+            cache: sp.GetRequiredService<MetadataCacheStore>(),
+            posters: sp.GetRequiredService<CustomPosters>()));
         services.AddSingleton<ILibrary>(sp => sp.GetRequiredService<LocalLibrary>());
         services.AddSingleton(sp => new RecentSearchStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ISearchService>(sp => new SearchService(

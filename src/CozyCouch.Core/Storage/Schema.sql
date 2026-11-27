@@ -1,4 +1,4 @@
--- Schema v5 for a new database. Applied once by LibraryDatabase when PRAGMA user_version is 0; an older
+-- Schema v6 for a new database. Applied once by LibraryDatabase when PRAGMA user_version is 0; an older
 -- database is migrated step by step there instead.
 -- Timestamps are ISO 8601 text; booleans are 0/1 integers.
 -- Tables an overrides row can point at use AUTOINCREMENT so a deleted id is never reused (overrides has no foreign key).
@@ -149,12 +149,14 @@ CREATE TABLE continue_dismissed (
 );
 CREATE INDEX ix_continue_dismissed_title ON continue_dismissed(title_id);
 
--- target_id points at a title or a file depending on target_kind, so it has no foreign key.
+-- target_id points at a title or a file depending on target_kind, so it has no foreign key. poster_path is a
+-- title's chosen poster: another TMDB image, or a picture copied into the app's data (see CustomPosters).
 CREATE TABLE overrides (
     target_kind  TEXT    NOT NULL,
     target_id    INTEGER NOT NULL,
     display_name TEXT,
     hidden       INTEGER NOT NULL DEFAULT 0,
+    poster_path  TEXT,
     PRIMARY KEY (target_kind, target_id)
 );
 
@@ -209,3 +211,16 @@ CREATE TABLE recent_searches (
     query     TEXT PRIMARY KEY COLLATE NOCASE,
     last_used TEXT NOT NULL
 );
+
+-- Named groups of titles, shown as folders on the Movies and Shows pages. They live only here: no file moves.
+CREATE TABLE collections (
+    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT    NOT NULL
+);
+
+-- title_id is the key, so a title is in at most one collection.
+CREATE TABLE collection_titles (
+    title_id      INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
+    collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE
+);
+CREATE INDEX ix_collection_titles_collection ON collection_titles(collection_id);

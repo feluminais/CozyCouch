@@ -10,7 +10,7 @@ namespace CozyCouch.Core.Storage;
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 5;
+    private const int CurrentVersion = 6;
     private const string SchemaResource = "Schema.sql";
 
     /// <summary>The person at this PC. The migration creates the row, and it is never removed.</summary>
@@ -106,6 +106,7 @@ public sealed class LibraryDatabase
 
             if (version < 4) MigrateToV4(connection);
             if (version < 5) MigrateToV5(connection);
+            if (version < 6) MigrateToV6(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -259,6 +260,23 @@ public sealed class LibraryDatabase
             query     TEXT PRIMARY KEY COLLATE NOCASE,
             last_used TEXT NOT NULL
         );
+        """);
+
+    // v5 to v6: collections and the poster override. Same text as Schema.sql.
+    private static void MigrateToV6(SqliteConnection connection) => Execute(connection,
+        """
+        ALTER TABLE overrides ADD COLUMN poster_path TEXT;
+
+        CREATE TABLE collections (
+            id   INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT    NOT NULL
+        );
+
+        CREATE TABLE collection_titles (
+            title_id      INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
+            collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE
+        );
+        CREATE INDEX ix_collection_titles_collection ON collection_titles(collection_id);
         """);
 
     private static long ReadVersion(SqliteConnection connection)

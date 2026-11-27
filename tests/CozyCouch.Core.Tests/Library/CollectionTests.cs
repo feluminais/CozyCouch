@@ -1,0 +1,498 @@
+using Dapper;
+using CozyCouch.Core.Activity;
+using CozyCouch.Core.Library;
+using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Scanning;
+using CozyCouch.Core.Storage;
+using CozyCouch.Core.Tests.Support;
+using Microsoft.Data.Sqlite;
+
+namespace CozyCouch.Core.Tests.Library;
+
+/// <summary>Collections, the edits of several titles at once, chosen posters and what a card knows about its title.</summary>
+public sealed class CollectionTests : IDisposable
+{
+    private readonly TempLibrary _lib = new();
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "cozycouch-collections-" + Guid.NewGuid().ToString("N"));
+    private readonly FakeClock _clock = new();
+    private readonly FakeMetadataProvider _tmdb = new();
+    private readonly LibraryDatabase _db;
+    private readonly FileStore _files;
+    private readonly TitleStore _titles;
+    private readonly MatchStore _matches;
+    private readonly LibraryScanner _scanner;
+    private readonly LibraryFolder _folder;
+    private readonly CustomPosters _posters;
+    private readonly List<string> _recycled = [];
+    private readonly LocalLibrary _library;
+    private int _changed;
+
+    public CollectionTests()
+    {
+        Directory.CreateDirectory(_dir);
+        _db = new LibraryDatabase(Path.Combine(_dir, "library.db"));
+        _files = new FileStore(_db);
+        _titles = new TitleStore(_db, _clock);
+        _matches = new MatchStore(_db);
+        _scanner = new LibraryScanner(_db, new ActivityHub(_clock), _clock);
+        _folder = new FolderStore(_db, _clock).Add(_lib.Root);
+        _posters = new CustomPosters(Path.Combine(_dir, "posters"));
+        _library = new LocalLibrary(_db, _tmdb, Recycle, _clock, _ => DriveType.Fixed, posters: _posters);
+        _library.Changed += () => _changed++;
+    }
+
+    public void Dispose()
+    {
+        SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+        _lib.Dispose();
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private RecycleResult Recycle(string path)
+    {
+        _recycled.Add(path);
+        return RecycleResult.Recycled;
+    }
+
+    private async Task<int> Movie(string name, int tmdbId)
+    {
+        var id = _titles.Upsert(new TitleDetails(tmdbId, TitleKind.Movie, name, 2000, null, "About.", 7.0, $"/p{tmdbId}.jpg", 100, []));
+        await Linked($"{name}.mkv", id);
+        return id;
+    }
+
+    private async Task<int> Show(string name, int tmdbId, int episodes)
+    {
+        var id = _titles.Upsert(new TitleDetails(tmdbId, TitleKind.Show, name, 2010, null, "About.", 8.0, $"/p{tmdbId}.jpg", 45, [1]));
+        _titles.UpsertEpisodes(id, new SeasonDetails(
+            1, Enumerable.Range(1, episodes).Select(n => new EpisodeDetails(1, n, $"{name} {n}", 45, null)).ToList()));
+        for (var n = 1; n <= episodes; n++) await Linked($@"{name}\{name}.S01E{n:00}.mkv", id, (1, n));
+        return id;
+    }
+
+    private async Task<int> Linked(string relPath, int titleId, params (int Season, int Number)[] episodes)
+    {
+        _lib.File(relPath, 4096);
+        await _scanner.ScanAsync(_folder, Ct);
+        var file = File(relPath);
+        Assert.True(_matches.SetMatch(file, titleId, _titles.EpisodeIds(titleId, episodes), 1.0, "auto"));
+        return file;
+    }
+
+    private int File(string relPath) => _files.ByFolder(_folder.Id).Single(r => r.RelPath == relPath).Id;
+
+    private T Scalar<T>(string sql, object? args = null)
+    {
+        using var connection = _db.Open();
+        return connection.ExecuteScalar<T>(sql, args)!;
+    }
+
+    private IReadOnlyList<CollectionView> Collections(bool includeHidden = false) => _library.Collections(TitleSort.Name, includeHidden);
+
+    private TitleCard Card(int titleId) =>
+        _library.Titles(TitleKind.Movie, TitleSort.Name, true).Concat(_library.Titles(TitleKind.Show, TitleSort.Name, true))
+            .Single(c => c.TitleId == titleId);
+
+    // ---- Collections ----
+
+    [Fact]
+    public async Task Create_HoldsMoviesAndShows_InTheSortAsked()
+    {
+        var alien = await Movie("Alien", 1);
+        var heat = await Movie("Heat", 2);
+        var show = await Show("Arcane", 3, 2);
+
+        var id = _library.CreateCollection("  Favourites ", [heat, alien, show]);
+
+        var collection = Assert.Single(Collections());
+        Assert.Equal((id, "Favourites"), (collection.Id, collection.Name));
+        Assert.Equal(["Alien", "Arcane", "Heat"], collection.Titles.Select(t => t.Name));
+        Assert.All(collection.Titles, t => Assert.Equal(id, t.State!.CollectionId));
+        Assert.Equal(id, Card(heat).State!.CollectionId);
+        var byYear = Assert.Single(_library.Collections(TitleSort.Year, false));
+        Assert.Equal("Arcane", byYear.Titles[0].Name); // 2010, the newest
+    }
+
+    [Fact]
+    public async Task Collections_AreListedByName()
+    {
+        var a = await Movie("A", 1);
+        var b = await Movie("B", 2);
+
+        _library.CreateCollection("Zulu", [a]);
+        _library.CreateCollection("The Alpha", [b]);
+
+        Assert.Equal(["The Alpha", "Zulu"], Collections().Select(c => c.Name)); // sorted like titles: articles aside
+    }
+
+    [Fact]
+    public async Task ATitle_IsInOneCollection_AndAnEmptiedOneGoes()
+    {
+        var heat = await Movie("Heat", 1);
+        var alien = await Movie("Alien", 2);
+        var first = _library.CreateCollection("First", [heat]);
+        var second = _library.CreateCollection("Second", [alien]);
+
+        _library.AddToCollection(second, [heat]);
+
+        var only = Assert.Single(Collections());
+        Assert.Equal(second, only.Id);
+        Assert.Equal(2, only.Titles.Count);
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM collections WHERE id = @first", new { first }));
+    }
+
+    [Fact]
+    public async Task Remove_ReturnsTitles_AndRemovesTheCollectionWithItsLast()
+    {
+        var heat = await Movie("Heat", 1);
+        var alien = await Movie("Alien", 2);
+        _library.CreateCollection("Both", [heat, alien]);
+
+        _library.RemoveFromCollection([heat]);
+        Assert.Equal(["Alien"], Assert.Single(Collections()).Titles.Select(t => t.Name));
+        Assert.Null(Card(heat).State!.CollectionId);
+
+        _library.RemoveFromCollection([alien]);
+        Assert.Empty(Collections());
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM collections"));
+    }
+
+    [Fact]
+    public async Task RenameAndDelete_ChangeOnlyTheDatabase()
+    {
+        var heat = await Movie("Heat", 1);
+        var id = _library.CreateCollection("Crime", [heat]);
+
+        _library.RenameCollection(id, " Heists ");
+        Assert.Equal("Heists", Assert.Single(Collections()).Name);
+
+        _library.DeleteCollection(id);
+        Assert.Empty(Collections());
+        Assert.NotNull(_library.Title(heat));
+        Assert.True(System.IO.File.Exists(_lib.PathOf("Heat.mkv")));
+        Assert.Empty(_recycled);
+    }
+
+    [Fact]
+    public async Task EachCollectionEdit_RaisesChangedOnce()
+    {
+        var heat = await Movie("Heat", 1);
+        var alien = await Movie("Alien", 2);
+        var changes = new List<int>();
+
+        void Count(Action edit)
+        {
+            _changed = 0;
+            edit();
+            changes.Add(_changed);
+        }
+
+        var id = 0;
+        Count(() => id = _library.CreateCollection("One", [heat]));
+        Count(() => _library.AddToCollection(id, [alien]));
+        Count(() => _library.RenameCollection(id, "Two"));
+        Count(() => _library.RemoveFromCollection([heat, alien]));
+        id = _library.CreateCollection("Three", [heat]);
+        Count(() => _library.DeleteCollection(id));
+
+        Assert.Equal([1, 1, 1, 1, 1], changes);
+    }
+
+    [Fact]
+    public async Task AFailedEdit_LeavesNothingHalfDone()
+    {
+        var heat = await Movie("Heat", 1);
+
+        Assert.Throws<ArgumentException>(() => _library.CreateCollection("  ", [heat]));
+        Assert.Throws<ArgumentException>(() => _library.CreateCollection("Empty", [999]));
+        Assert.Throws<ArgumentException>(() => _library.AddToCollection(999, [heat]));
+        Assert.Throws<ArgumentException>(() => _library.RenameCollection(999, "No"));
+
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM collections"));
+        Assert.Equal(0, _changed);
+    }
+
+    [Fact]
+    public async Task HiddenTitles_LeaveACollectionUnlessAskedFor()
+    {
+        var heat = await Movie("Heat", 1);
+        var alien = await Movie("Alien", 2);
+        _library.CreateCollection("Both", [heat, alien]);
+
+        _library.SetHidden(TargetKind.Title, heat, true);
+        Assert.Single(Assert.Single(Collections()).Titles);
+        Assert.Equal(2, Assert.Single(Collections(includeHidden: true)).Titles.Count);
+
+        _library.SetHidden(TargetKind.Title, alien, true);
+        Assert.Empty(Collections());
+        Assert.Single(Collections(includeHidden: true));
+    }
+
+    [Fact]
+    public async Task AViewer_IsNotToldAboutCollections()
+    {
+        var heat = await Movie("Heat", 1);
+        _library.CreateCollection("Mine", [heat]);
+        var viewer = _library.ForViewer(new Viewer(LibraryDatabase.OwnerId, null, OverNetwork: true));
+
+        Assert.Empty(viewer.Collections(TitleSort.Name, true));
+        var card = Assert.Single(viewer.Titles(TitleKind.Movie, TitleSort.Name, true));
+        Assert.Null(card.State!.CollectionId);
+        Assert.Null(Assert.Single(viewer.RecentlyAdded(10)).State!.CollectionId);
+    }
+
+    [Fact]
+    public async Task SearchLocal_FindsTitlesInsideCollections()
+    {
+        var heat = await Movie("Heat", 1);
+        _library.CreateCollection("Crime", [heat]);
+
+        Assert.Equal(heat, Assert.Single(_library.SearchLocal("heat", 10)).TitleId);
+    }
+
+    [Fact]
+    public async Task FixMatch_KeepsTheTitleInItsCollection()
+    {
+        var wrong = await Movie("Wrong", 1);
+        var collection = _library.CreateCollection("Crime", [wrong]);
+        _tmdb.OnTitle(new TitleDetails(2, TitleKind.Movie, "Right", 1995, null, null, null, "/right.jpg", 100, []));
+
+        await _library.FixMatchAsync(File("Wrong.mkv"), 2, TitleKind.Movie, Ct);
+
+        var inside = Assert.Single(Assert.Single(Collections()).Titles);
+        Assert.Equal("Right", inside.Name);
+        Assert.Equal(collection, inside.State!.CollectionId);
+    }
+
+    [Fact]
+    public async Task AProvisionalTitle_HandsItsPlaceToTheTitleItsLastFileJoins()
+    {
+        _lib.File("a.mkv", 4096);
+        _lib.File("b.mkv", 4096);
+        await _scanner.ScanAsync(_folder, Ct);
+        var provisional = _titles.UpsertProvisional("Unknown", TitleKind.Movie, null);
+        Assert.True(_matches.SetProvisional(File("a.mkv"), provisional));
+        Assert.True(_matches.SetProvisional(File("b.mkv"), provisional));
+        var collection = _library.CreateCollection("Later", [provisional]);
+        var real = _titles.Upsert(new TitleDetails(5, TitleKind.Movie, "Found", 2001, null, null, null, null, 90, []));
+
+        _matches.SetMatch(File("a.mkv"), real, [], 1.0, "auto");
+        Assert.Equal(provisional, Scalar<int>("SELECT title_id FROM collection_titles"));
+
+        _matches.SetMatch(File("b.mkv"), real, [], 1.0, "auto");
+        _titles.DeleteOrphanProvisional();
+
+        Assert.Equal((real, collection), (
+            Scalar<int>("SELECT title_id FROM collection_titles"), Scalar<int>("SELECT collection_id FROM collection_titles")));
+    }
+
+    // ---- Several titles at once ----
+
+    [Fact]
+    public async Task MarkWatched_TakesWholeTitlesAndSingleFiles_AsOneChange()
+    {
+        var movie = await Movie("Heat", 1);
+        var show = await Show("Arcane", 2, 3);
+        var other = await Show("Severance", 3, 2);
+        var one = File(@"Severance\Severance.S01E02.mkv");
+        _changed = 0;
+
+        _library.MarkWatched([movie, show], [one, 9999], watched: true);
+
+        Assert.Equal(1, _changed);
+        Assert.Equal(5, Scalar<int>("SELECT COUNT(*) FROM progress WHERE watched = 1"));
+        Assert.True(Card(movie).State!.AllWatched);
+        Assert.True(Card(show).State!.AllWatched);
+        Assert.Equal((true, false), (Card(other).State!.AnyWatched, Card(other).State!.AllWatched));
+
+        _changed = 0;
+        _library.MarkWatched([show], [], watched: false);
+        Assert.Equal(1, _changed);
+        Assert.False(Card(show).State!.AnyWatched);
+
+        _changed = 0;
+        _library.MarkWatched([show], [], watched: false); // nothing to change
+        Assert.Equal(0, _changed);
+    }
+
+    [Fact]
+    public async Task SetTitlesHidden_IsOneChange()
+    {
+        var heat = await Movie("Heat", 1);
+        var alien = await Movie("Alien", 2);
+        _changed = 0;
+
+        _library.SetTitlesHidden([heat, alien], true);
+
+        Assert.Equal(1, _changed);
+        Assert.Empty(_library.Titles(TitleKind.Movie, TitleSort.Name, false));
+        Assert.True(Card(heat).State!.HiddenByEdit);
+
+        _library.SetTitlesHidden([heat, alien], false);
+        Assert.Equal(2, _library.Titles(TitleKind.Movie, TitleSort.Name, false).Count);
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM overrides"));
+    }
+
+    [Fact]
+    public async Task PreviewDelete_OfSeveralTitles_ListsEveryFile_AndOneDeleteRaisesChangedOnce()
+    {
+        var heat = await Movie("Heat", 1);
+        var show = await Show("Arcane", 2, 2);
+        var gone = await Movie("Gone", 3);
+        System.IO.File.Delete(_lib.PathOf("Gone.mkv"));
+        await _scanner.ScanAsync(_folder, Ct); // its file is missing now
+
+        var preview = _library.PreviewDelete([heat, show, gone, 999]);
+
+        Assert.Equal((0, "2 titles", 3), (preview.TitleId, preview.TitleName, preview.Files.Count));
+        Assert.Equal(3 * 4096, preview.TotalSize);
+
+        _changed = 0;
+        var result = await _library.DeleteFromDiskAsync(preview);
+
+        Assert.Equal(3, result.Deleted.Count);
+        Assert.Equal(1, _changed);
+    }
+
+    [Fact]
+    public async Task PreviewDelete_WhenOnlyOneTitleHasFiles_IsThatTitlesOwn()
+    {
+        var heat = await Movie("Heat", 1);
+
+        var preview = _library.PreviewDelete([heat, heat]);
+
+        Assert.Equal((heat, "Heat", 1), (preview.TitleId, preview.TitleName, preview.Files.Count));
+    }
+
+    // ---- What a card knows ----
+
+    [Fact]
+    public async Task CardState_SaysWhatPlayWouldDo()
+    {
+        var show = await Show("Arcane", 1, 2);
+        var first = File(@"Arcane\Arcane.S01E01.mkv");
+        Assert.Equal((true, false, true), (Card(show).State!.CanPlay, Card(show).State!.Resumes, Card(show).State!.OnDisk));
+
+        new ProgressStore(_db, _clock).Save(LibraryDatabase.OwnerId, first, 120, 2700);
+
+        Assert.True(Card(show).State!.Resumes);
+        var resume = Assert.Single(_library.ContinueWatching(10));
+        Assert.Equal((true, true), (resume.State!.CanPlay, resume.State.Resumes));
+
+        _library.MarkWatched([], [first], true);
+        var next = Assert.Single(_library.ContinueWatching(10));
+        Assert.Equal((true, false), (next.State!.CanPlay, next.State.Resumes));
+    }
+
+    [Fact]
+    public async Task CardState_OfATitleWithNoFileOnDisk_OffersNeitherPlayNorDelete()
+    {
+        var heat = await Movie("Heat", 1);
+        System.IO.File.Delete(_lib.PathOf("Heat.mkv"));
+        await _scanner.ScanAsync(_folder, Ct);
+
+        Assert.Equal((false, false), (Card(heat).State!.CanPlay, Card(heat).State!.OnDisk));
+    }
+
+    // ---- Posters ----
+
+    [Fact]
+    public async Task AChosenPoster_ShowsEverywhereTheTitleDoes_UntilReset()
+    {
+        var heat = await Movie("Heat", 1);
+        var file = File("Heat.mkv");
+        new ProgressStore(_db, _clock).Save(LibraryDatabase.OwnerId, file, 120, 6000);
+        _library.CreateCollection("Crime", [heat]);
+        _changed = 0;
+
+        _library.SetPoster(heat, "/other.jpg");
+
+        Assert.Equal(1, _changed);
+        Assert.Equal("/other.jpg", Card(heat).PosterPath);
+        Assert.Equal("/other.jpg", _library.Title(heat)!.PosterPath);
+        Assert.Equal("/other.jpg", Assert.Single(_library.ContinueWatching(5)).PosterPath);
+        Assert.Equal("/other.jpg", Assert.Single(_library.SearchLocal("heat", 5)).PosterPath);
+        Assert.Equal("/other.jpg", Assert.Single(Assert.Single(Collections()).Titles).PosterPath);
+        var viewer = _library.ForViewer(new Viewer(LibraryDatabase.OwnerId, null, OverNetwork: true));
+        Assert.Equal("/other.jpg", Assert.Single(viewer.Titles(TitleKind.Movie, TitleSort.Name, false)).PosterPath);
+        var state = _library.Poster(heat)!;
+        Assert.Equal(("/other.jpg", "/p1.jpg", true, 1), (state.Path, state.DefaultPath, state.IsChosen, state.TmdbId));
+
+        _library.SetPoster(heat, null);
+
+        Assert.Equal("/p1.jpg", Card(heat).PosterPath);
+        Assert.False(_library.Poster(heat)!.IsChosen);
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM overrides"));
+    }
+
+    [Fact]
+    public async Task ChoosingTmdbsOwnPoster_StoresNoOverride()
+    {
+        var heat = await Movie("Heat", 1);
+
+        _library.SetPoster(heat, "/p1.jpg");
+
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM overrides"));
+    }
+
+    [Fact]
+    public async Task APosterOverride_LivesBesideTheNameAndTheHide()
+    {
+        var heat = await Movie("Heat", 1);
+        _library.Rename(TargetKind.Title, heat, "Mine");
+        _library.SetPoster(heat, "/other.jpg");
+        _library.SetHidden(TargetKind.Title, heat, true);
+
+        _library.Rename(TargetKind.Title, heat, null);
+        _library.SetHidden(TargetKind.Title, heat, false);
+
+        Assert.Equal("/other.jpg", Card(heat).PosterPath);
+        Assert.Equal("Heat", Card(heat).Name);
+    }
+
+    [Fact]
+    public async Task APicture_IsCopied_AndTheCopyGoesWhenThePosterMovesOn()
+    {
+        var heat = await Movie("Heat", 1);
+
+        _library.SetPosterImage(heat, [1, 2, 3]);
+
+        var path = Card(heat).PosterPath!;
+        Assert.True(CustomPosters.IsCustom(path));
+        Assert.True(TmdbImageName.IsValid(path[1..])); // the server and a viewer's PC take it like any poster
+        var first = _posters.PathOf(path)!;
+        Assert.Equal([1, 2, 3], await System.IO.File.ReadAllBytesAsync(first, Ct));
+
+        _library.SetPosterImage(heat, [4]);
+        var second = _posters.PathOf(Card(heat).PosterPath!)!;
+        Assert.False(System.IO.File.Exists(first));
+        Assert.True(System.IO.File.Exists(second));
+
+        _library.SetPoster(heat, null);
+        Assert.False(System.IO.File.Exists(second));
+        Assert.Equal("/p1.jpg", Card(heat).PosterPath);
+    }
+
+    [Theory]
+    [InlineData("poster.jpg")]
+    [InlineData("/../library.db")]
+    [InlineData("/customposter0123456789abcdef0123456789abcdef.png")]
+    [InlineData("/a.gif")]
+    public async Task SetPoster_TakesOnlyATmdbName(string posterPath)
+    {
+        var heat = await Movie("Heat", 1);
+
+        Assert.Throws<ArgumentException>(() => _library.SetPoster(heat, posterPath));
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM overrides"));
+    }
+
+    [Fact]
+    public void APosterForAnUnknownTitle_IsRefused_AndKeepsNoCopy()
+    {
+        Assert.Throws<ArgumentException>(() => _library.SetPosterImage(999, [1]));
+        Assert.Null(_library.Poster(999));
+        Assert.False(Directory.Exists(Path.Combine(_dir, "posters")));
+    }
+}

@@ -11,7 +11,8 @@ namespace CozyCouch.Core.Library;
 /// <see cref="ILibrary"/> over the local database. This half holds the edits and the delete; the queries are in
 /// LocalLibrary.Queries.cs.
 /// <para>
-/// Edits only write to the database. <see cref="DeleteFromDiskAsync"/> is the one call that touches files, and it
+/// Edits only write to the database, apart from the copy of a chosen poster in the app's data.
+/// <see cref="DeleteFromDiskAsync"/> is the one call that touches media files, and it
 /// sends them to the Recycle Bin through the injected function (a file Windows would delete for good, or that
 /// could not be moved, stays and is reported). Their rows are removed from the library at once
 /// rather than left for the next scan to mark missing, so the title is gone as soon as the user confirms.
@@ -34,6 +35,8 @@ public sealed partial class LocalLibrary : ILibrary
     private readonly MatchStore _matches;
     private readonly ProgressStore _progress;
     private readonly OverrideStore _overrides;
+    private readonly CollectionStore _collections;
+    private readonly CustomPosters? _posters;
     private readonly ConcurrentDictionary<int, ScanInfo> _scans;
     private readonly Shared _shared;
     private readonly Viewer _viewer;
@@ -46,11 +49,14 @@ public sealed partial class LocalLibrary : ILibrary
         TimeProvider? timeProvider = null,
         Func<string, DriveType>? driveTypeOf = null,
         bool shareSnapshots = false,
-        MetadataCacheStore? cache = null)
+        MetadataCacheStore? cache = null,
+        CustomPosters? posters = null)
     {
         _db = db;
         _provider = provider;
         _cache = cache;
+        _posters = posters;
+        _collections = new CollectionStore(db);
         _sendToRecycleBin = sendToRecycleBin ?? RecycleBin.Send;
         _driveTypeOf = driveTypeOf ?? DriveTypeOf;
         _files = new FileStore(db);
@@ -78,6 +84,8 @@ public sealed partial class LocalLibrary : ILibrary
         _matches = source._matches;
         _progress = source._progress;
         _overrides = source._overrides;
+        _collections = source._collections;
+        _posters = source._posters;
         _scans = source._scans;
         _shared = source._shared;
         _viewer = viewer;
@@ -184,6 +192,109 @@ public sealed partial class LocalLibrary : ILibrary
         RaiseChanged();
     }
 
+    /// <summary>A title or file that is not in the library, or already that way, is left alone.</summary>
+    public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched)
+    {
+        var snapshot = Snapshot();
+        var named = titleIds.Where(snapshot.Titles.ContainsKey).SelectMany(id => snapshot.FilesByTitle[id])
+            .Concat(fileIds.Where(snapshot.FilesById.ContainsKey).Select(id => snapshot.FilesById[id]));
+        var changing = named.Where(f => f.Watched != watched).Select(f => f.Id).Distinct().ToList();
+        if (changing.Count == 0) return;
+
+        _progress.SetWatched(_viewer.UserId, changing, watched);
+        NotifyProgressChanged();
+    }
+
+    public void SetTitlesHidden(IReadOnlyCollection<int> titleIds, bool hidden)
+    {
+        if (titleIds.Count == 0) return;
+
+        _overrides.SetHidden(TargetKind.Title, titleIds, hidden);
+        RaiseChanged();
+    }
+
+    // ---- Collections ----
+
+    public int CreateCollection(string name, IReadOnlyCollection<int> titleIds)
+    {
+        var id = _collections.Create(name, titleIds);
+        RaiseChanged();
+        return id;
+    }
+
+    public void RenameCollection(int collectionId, string name)
+    {
+        _collections.Rename(collectionId, name);
+        RaiseChanged();
+    }
+
+    public void DeleteCollection(int collectionId)
+    {
+        _collections.Delete(collectionId);
+        RaiseChanged();
+    }
+
+    public void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds)
+    {
+        _collections.Add(collectionId, titleIds);
+        RaiseChanged();
+    }
+
+    public void RemoveFromCollection(IReadOnlyCollection<int> titleIds)
+    {
+        _collections.Remove(titleIds);
+        RaiseChanged();
+    }
+
+    // ---- Posters ----
+
+    public PosterState? Poster(int titleId)
+    {
+        var snapshot = Snapshot();
+        return snapshot.Titles.TryGetValue(titleId, out var title)
+            ? new PosterState(title.Id, title.Kind, title.TmdbId, snapshot.PosterPath(title), title.PosterPath)
+            : null;
+    }
+
+    public void SetPoster(int titleId, string? posterPath)
+    {
+        var title = RequireTitle(titleId);
+        if (posterPath is not null && !(posterPath is ['/', .. var name] && TmdbImageName.IsValid(name) && !CustomPosters.IsCustom(posterPath)))
+            throw new ArgumentException($"\"{posterPath}\" is not a TMDB poster.", nameof(posterPath));
+
+        // TMDB's own poster needs no override, so a newer one TMDB picks later still arrives.
+        ReplacePoster(titleId, posterPath == title.PosterPath ? null : posterPath);
+    }
+
+    public void SetPosterImage(int titleId, byte[] png)
+    {
+        var posters = _posters ?? throw new InvalidOperationException("This library has nowhere to keep pictures.");
+        RequireTitle(titleId);
+        var path = posters.Save(png);
+        try
+        {
+            ReplacePoster(titleId, path);
+        }
+        catch
+        {
+            posters.Delete(path);
+            throw;
+        }
+    }
+
+    // The copy the title showed before belongs to nothing once the override moves on.
+    private void ReplacePoster(int titleId, string? posterPath)
+    {
+        var previous = _overrides.SetPoster(titleId, posterPath);
+        if (previous is not null && previous != posterPath) _posters?.Delete(previous);
+        RaiseChanged();
+    }
+
+    private TitleRow RequireTitle(int titleId) =>
+        Snapshot().Titles.TryGetValue(titleId, out var title)
+            ? title
+            : throw new ArgumentException($"There is no title with id {titleId}.", nameof(titleId));
+
     /// <summary>
     /// Everything TMDB has to say is fetched first and stored after, so a failed lookup leaves the file as it was.
     /// An episode gets a rule for its show folder and parsed title; the match, the rule and the other files of
@@ -262,8 +373,31 @@ public sealed partial class LocalLibrary : ILibrary
     public DeletePreview PreviewDelete(int titleId)
     {
         var snapshot = Snapshot();
-        if (!snapshot.Titles.TryGetValue(titleId, out var title)) return new DeletePreview(titleId, "", []);
+        return snapshot.Titles.TryGetValue(titleId, out var title)
+            ? new DeletePreview(titleId, snapshot.TitleName(title), FilesToDelete(snapshot, titleId))
+            : new DeletePreview(titleId, "", []);
+    }
 
+    /// <summary>
+    /// With one title that has files, the preview is that title's own. With several, it names how many titles they are
+    /// and belongs to none of them (<see cref="DeletePreview.TitleId"/> is 0).
+    /// </summary>
+    public DeletePreview PreviewDelete(IReadOnlyCollection<int> titleIds)
+    {
+        var snapshot = Snapshot();
+        var found = titleIds.Distinct().Where(snapshot.Titles.ContainsKey)
+            .Select(id => (Title: snapshot.Titles[id], Files: FilesToDelete(snapshot, id)))
+            .Where(t => t.Files.Count > 0)
+            .OrderBy(t => SortKey(snapshot.TitleName(t.Title)), StringComparer.Ordinal)
+            .ToList();
+        var files = found.SelectMany(t => t.Files).ToList();
+        return found.Count == 1
+            ? new DeletePreview(found[0].Title.Id, snapshot.TitleName(found[0].Title), files)
+            : new DeletePreview(0, $"{found.Count} titles", files);
+    }
+
+    private List<DeleteFile> FilesToDelete(LibrarySnapshot snapshot, int titleId)
+    {
         var folders = snapshot.Folders.ToDictionary(f => f.Id, f => f.Path);
         var files = new List<DeleteFile>();
         foreach (var file in snapshot.FilesByTitle[titleId].Where(f => !f.Missing).OrderBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase))
@@ -271,7 +405,7 @@ public sealed partial class LocalLibrary : ILibrary
             if (InsideLibrary(folders, file.FolderId, file.RelPath) is { } path) files.Add(new DeleteFile(file.Id, path, file.Size, _driveTypeOf(path) != DriveType.Fixed));
         }
 
-        return new DeletePreview(titleId, snapshot.TitleName(title), files);
+        return files;
     }
 
     /// <summary>

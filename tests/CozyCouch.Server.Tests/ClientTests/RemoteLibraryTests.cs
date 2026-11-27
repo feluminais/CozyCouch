@@ -4,6 +4,7 @@ using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Remote;
 using CozyCouch.Core.Settings;
+using CozyCouch.Core.Storage;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Time.Testing;
 
@@ -24,6 +25,16 @@ public sealed class RemoteLibraryTests
         "MarkNotMedia",
         "PreviewDelete",
         "DeleteFromDisk",
+        "SetTitlesHidden",
+        "CreateCollection",
+        "RenameCollection",
+        "DeleteCollection",
+        "AddToCollection",
+        "RemoveFromCollection",
+        "Poster",
+        "SetPoster",
+        "SetPosterImage",
+        "PreviewDeleteSeveral",
     };
 
     private sealed class World : IAsyncDisposable
@@ -281,10 +292,60 @@ public sealed class RemoteLibraryTests
             "MarkNotMedia" => () => library.MarkNotMedia(1),
             "PreviewDelete" => () => library.PreviewDelete(1),
             "DeleteFromDisk" => () => library.DeleteFromDiskAsync(new DeletePreview(1, "x", [])).GetAwaiter().GetResult(),
+            "SetTitlesHidden" => () => library.SetTitlesHidden([1], hidden: true),
+            "CreateCollection" => () => library.CreateCollection("x", [1]),
+            "RenameCollection" => () => library.RenameCollection(1, "x"),
+            "DeleteCollection" => () => library.DeleteCollection(1),
+            "AddToCollection" => () => library.AddToCollection(1, [1]),
+            "RemoveFromCollection" => () => library.RemoveFromCollection([1]),
+            "Poster" => () => library.Poster(1),
+            "SetPoster" => () => library.SetPoster(1, null),
+            "SetPosterImage" => () => library.SetPosterImage(1, [1]),
+            "PreviewDeleteSeveral" => () => library.PreviewDelete([1, 2]),
             _ => throw new ArgumentOutOfRangeException(nameof(call), call, null),
         };
 
         Assert.Throws<NotSupportedException>(act);
+    }
+
+    [Fact]
+    public async Task AChosenPoster_AndTheCardState_ReachAViewer_WithoutCollections()
+    {
+        await using var world = await World.StartAsync();
+        world.Fixture.Owner.CreateCollection("Mine", [world.Heat]);
+        byte[] picture = [9, 8, 7, 6];
+        world.Fixture.Owner.SetPosterImage(world.Heat, picture);
+        var poster = world.Fixture.Owner.Poster(world.Heat)!.Path!;
+
+        var cards = world.Library.Titles(TitleKind.Movie, TitleSort.Name, includeHidden: false);
+        var heat = cards.Single(c => c.TitleId == world.Heat);
+
+        Assert.Equal(poster, heat.PosterPath);
+        Assert.Equal(poster, world.Library.Title(world.Heat)!.PosterPath);
+        Assert.True(heat.State!.CanPlay);
+        Assert.Null(heat.State.CollectionId);
+        Assert.Empty(world.Library.Collections(TitleSort.Name, includeHidden: false));
+        var images = new RemoteImages(world.Client, world.ImagesDir);
+        var local = await images.GetAsync(poster, 342, Ct);
+        Assert.Equal(picture, await File.ReadAllBytesAsync(local!, Ct));
+        Assert.Equal(0, world.Fixture.ImageRequests); // the picture is the owner's own file: nothing went to TMDB
+    }
+
+    [Fact]
+    public async Task MarkWatched_OnATitle_MarksTheViewersOwnProgress()
+    {
+        await using var world = await World.StartAsync();
+        var changes = 0;
+        world.Library.Changed += () => changes++;
+
+        world.Library.MarkWatched([world.Heat], [], watched: true);
+
+        Assert.True(world.Fixture.Progress.Get(world.Sam.Id, world.HeatFile)!.Watched);
+        Assert.Null(world.Fixture.Progress.Get(LibraryDatabase.OwnerId, world.HeatFile));
+        Assert.True(changes >= 1);
+
+        world.Library.MarkWatched([], [world.HeatFile], watched: false);
+        Assert.False(world.Fixture.Progress.Get(world.Sam.Id, world.HeatFile)!.Watched);
     }
 
     [Fact]

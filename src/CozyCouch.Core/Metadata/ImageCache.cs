@@ -11,7 +11,10 @@ namespace CozyCouch.Core.Metadata;
 /// <param name="imagesDir">The folder.</param>
 /// <param name="time">The clock, or null for the real one.</param>
 /// <param name="maxBytes">Past this the folder has no room for viewers' requests. This PC's own posters still download.</param>
-public sealed class ImageCache(HttpClient http, Connectivity connectivity, string imagesDir, TimeProvider? time = null, long maxBytes = 5L * 1024 * 1024 * 1024)
+/// <param name="custom">The pictures chosen as posters, which are served from their own folder and never downloaded.</param>
+public sealed class ImageCache(
+    HttpClient http, Connectivity connectivity, string imagesDir, TimeProvider? time = null, long maxBytes = 5L * 1024 * 1024 * 1024,
+    CustomPosters? custom = null)
 {
     private const string BaseUrl = "https://image.tmdb.org/t/p/";
     private const int MaxRememberedFailures = 1_000;
@@ -31,7 +34,9 @@ public sealed class ImageCache(HttpClient http, Connectivity connectivity, strin
 
     /// <summary>Whether this poster is on disk already, so handing it out costs nothing.</summary>
     public bool Has(string posterPath, int width) =>
-        LocalName(posterPath, width) is { } name && File.Exists(Path.Combine(imagesDir, name));
+        CustomPosters.IsCustom(posterPath)
+            ? custom?.PathOf(posterPath) is not null
+            : LocalName(posterPath, width) is { } name && File.Exists(Path.Combine(imagesDir, name));
 
     /// <summary>Whether the folder is under its limit. Measured at most once a minute, since it walks every file.</summary>
     public bool HasRoom()
@@ -63,11 +68,14 @@ public sealed class ImageCache(HttpClient http, Connectivity connectivity, strin
     /// The local file for a TMDB poster path such as <c>/abc123.jpg</c>, downloading it when it is missing and
     /// TMDB is reachable. Returns null when the file is missing and cannot be had now: offline, a network
     /// failure, a non-success answer (not asked again for five minutes), or a path that is not a plain file name.
+    /// A chosen picture has one size, whatever width is asked for.
     /// </summary>
     /// <param name="width">342 or 780 for a poster, 300 for an episode still.</param>
     public async Task<string?> GetAsync(string posterPath, int width, CancellationToken ct)
     {
         if (width is not (300 or 342 or 780)) throw new ArgumentOutOfRangeException(nameof(width), width, "Only 300, 342 and 780 are cached.");
+
+        if (CustomPosters.IsCustom(posterPath)) return custom?.PathOf(posterPath);
 
         var name = LocalName(posterPath, width);
         if (name is null) return null;
