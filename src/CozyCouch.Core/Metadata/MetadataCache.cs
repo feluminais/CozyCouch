@@ -8,7 +8,7 @@ public sealed record CacheRefresh(TitleDetails Details, IReadOnlyList<SeasonDeta
 
 /// <summary>
 /// The provider the app talks to: it answers from the database where it can and asks <c>inner</c> (TMDB) where it
-/// cannot. Titles in the library are kept in the <see cref="CacheScope.Library"/> scope and a finished show or a movie
+/// cannot. Titles in the library, or on the watchlist, are kept in the <see cref="CacheScope.Library"/> scope and a finished show or a movie
 /// is never fetched again on its own; an ongoing show is checked once a day. Anything else is in the
 /// <see cref="CacheScope.Search"/> scope and is good for one day. When <c>inner</c> cannot answer, an older copy is
 /// served rather than an error.
@@ -72,6 +72,16 @@ public sealed class MetadataCache(
             return RatingProjection.Apply(entry.Details, source());
         }
     }
+
+    /// <summary>What is stored for the title, however old, without asking the source; null if nothing is.</summary>
+    public TitleDetails? Stored(int tmdbId, TitleKind kind) =>
+        store.GetTitle(ScopeOf(tmdbId, kind), tmdbId, kind) is { } entry ? RatingProjection.Apply(entry.Details, source()) : null;
+
+    /// <summary>The stored season of a show, however old, without asking the source; null if there is none.</summary>
+    public SeasonDetails? StoredSeason(int showTmdbId, int season) =>
+        store.GetSeason(ScopeOf(showTmdbId, TitleKind.Show), showTmdbId, season) is { } entry
+            ? RatingProjection.Apply(entry.Details, source())
+            : null;
 
     /// <summary>
     /// The title with its <see cref="TitleDetails.Facts"/>, fetched once when the stored copy was made before they were

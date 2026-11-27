@@ -25,7 +25,10 @@ public interface ISearchService
     /// </summary>
     Task<SearchResults> SearchAsync(string query, CancellationToken ct);
 
-    /// <summary>The TMDB details of an online hit, or null when TMDB cannot answer.</summary>
+    /// <summary>
+    /// The TMDB details of an online hit, or null when TMDB cannot answer. A title on the watchlist answers offline from
+    /// what is stored.
+    /// </summary>
     Task<TitleDetails?> GetOnlineDetailsAsync(int tmdbId, TitleKind kind, CancellationToken ct);
 
     /// <summary>

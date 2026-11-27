@@ -111,10 +111,11 @@ public static class Composition
         {
             var settings = sp.GetRequiredService<SettingsStore>();
             var titles = sp.GetRequiredService<TitleStore>();
+            var saved = sp.GetRequiredService<WatchlistStore>();
             return new MetadataCache(
                 sp.GetRequiredService<TmdbClient>(),
                 sp.GetRequiredService<MetadataCacheStore>(),
-                (tmdbId, kind) => titles.ByTmdb(tmdbId, kind) is not null,
+                (tmdbId, kind) => titles.ByTmdb(tmdbId, kind) is not null || saved.Contains(tmdbId, kind),
                 () => settings.Load().RatingSource,
                 sp.GetRequiredService<OmdbClient>(),
                 sp.GetRequiredService<TimeProvider>());
@@ -133,6 +134,7 @@ public static class Composition
         services.AddSingleton(sp => new FileStore(sp.GetRequiredService<LibraryDatabase>()));
         services.AddSingleton(sp => new ProgressStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new TitleStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new WatchlistStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
 
         services.AddSingleton(sp => new LibraryScanner(
             sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<ActivityHub>(), sp.GetRequiredService<TimeProvider>()));
@@ -171,6 +173,15 @@ public static class Composition
             shareSnapshots: true,
             cache: sp.GetRequiredService<MetadataCacheStore>()));
         services.AddSingleton<ILibrary>(sp => sp.GetRequiredService<LocalLibrary>());
+        services.AddSingleton<IWatchlist>(sp =>
+        {
+            var images = sp.GetRequiredService<ImageCache>();
+            return new Watchlist(
+                sp.GetRequiredService<WatchlistStore>(),
+                sp.GetRequiredService<MetadataCache>(),
+                sp.GetRequiredService<LocalLibrary>(),
+                (path, ct) => images.GetAsync(path, PosterLoader.CardWidth, ct));
+        });
         services.AddSingleton(sp => new RecentSearchStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ISearchService>(sp => new SearchService(
             sp.GetRequiredService<ILibrary>(),
@@ -178,7 +189,8 @@ public static class Composition
             sp.GetRequiredService<Connectivity>(),
             sp.GetRequiredService<TitleStore>(),
             recents: sp.GetRequiredService<RecentSearchStore>(),
-            refresher: sp.GetRequiredService<MetadataRefresher>()));
+            refresher: sp.GetRequiredService<MetadataRefresher>(),
+            watchlist: sp.GetRequiredService<IWatchlist>()));
 
         services.AddSingleton(sp => new LocalPlaybackSource(
             sp.GetRequiredService<FileStore>(),

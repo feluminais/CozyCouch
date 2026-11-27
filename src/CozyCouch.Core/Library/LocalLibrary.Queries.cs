@@ -5,6 +5,15 @@ using CozyCouch.Core.Storage;
 
 namespace CozyCouch.Core.Library;
 
+/// <summary>A title with files on disk, and when it was last watched or played.</summary>
+/// <param name="Watched">The latest play of a watched file; null if none is.</param>
+/// <param name="Played">The latest play of a watched or half-played file; null if there is none.</param>
+internal sealed record HeldTitle(int TitleId, DateTime? Watched, DateTime? Played)
+{
+    /// <summary>What takes a saved title off the watchlist: a movie watched, a show started.</summary>
+    public DateTime? LastWatchActivity(TitleKind kind) => kind == TitleKind.Movie ? Watched : Played;
+}
+
 public sealed partial class LocalLibrary
 {
     /// <summary>A title's best fuzzy match must score at least this (see <see cref="TitleSimilarity"/>).</summary>
@@ -66,6 +75,28 @@ public sealed partial class LocalLibrary
             _ => cards.OrderBy(c => SortKey(c.Name), StringComparer.Ordinal),
         }).ToList();
     }
+
+    // ---- Watchlist ----
+
+    /// <summary>The TMDB titles with at least one file on disk, for marking watchlist entries.</summary>
+    internal Dictionary<(int TmdbId, TitleKind Kind), HeldTitle> HeldTitles()
+    {
+        var snapshot = Snapshot();
+        var held = new Dictionary<(int, TitleKind), HeldTitle>();
+        foreach (var (titleId, title) in snapshot.Titles)
+        {
+            if (title.TmdbId is not { } tmdbId) continue;
+            var files = snapshot.FilesByTitle[titleId];
+            if (files.All(f => f.Missing)) continue;
+
+            held[(tmdbId, title.Kind)] = new HeldTitle(titleId,
+                LastPlayedOf(files.Where(f => f.Watched)), LastPlayedOf(files.Where(f => f.WasPlayed)));
+        }
+
+        return held;
+    }
+
+    private static DateTime? LastPlayedOf(IEnumerable<FileEntry> files) => files.Max(f => (DateTime?)f.Progress!.LastPlayed);
 
     // ---- Title page ----
 

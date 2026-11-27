@@ -11,7 +11,8 @@ public sealed class SearchService(
     ViewerAccess? access = null,
     Viewer? viewer = null,
     RecentSearchStore? recents = null,
-    MetadataRefresher? refresher = null) : ISearchService
+    MetadataRefresher? refresher = null,
+    IWatchlist? watchlist = null) : ISearchService
 {
     public const int MaxLibraryResults = 10;
     public const int MaxOnlineResults = 10;
@@ -94,7 +95,7 @@ public sealed class SearchService(
 
     public async Task<TitleDetails?> GetOnlineDetailsAsync(int tmdbId, TitleKind kind, CancellationToken ct)
     {
-        if (!connectivity.IsOnline) return null;
+        if (!connectivity.IsOnline) return watchlist?.Saved(tmdbId, kind);
 
         // A title the person already has might have been renewed, and searching for it may be how they check.
         if (CanRefresh && titles.ByTmdb(tmdbId, kind) is not null) await ConfirmTitleAsync(tmdbId, kind, ct).ConfigureAwait(false);
@@ -118,7 +119,8 @@ public sealed class SearchService(
             if (_seasons.TryGetValue(key, out var kept)) return kept;
         }
 
-        if (!connectivity.IsOnline) return null;
+        // Not kept for the run: the next ask, online again, may have a newer one.
+        if (!connectivity.IsOnline) return watchlist?.SavedSeason(tmdbId, season);
 
         try
         {
