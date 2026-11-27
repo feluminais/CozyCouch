@@ -40,7 +40,8 @@ public sealed class ServerFinder(Func<IReadOnlyList<IPEndPoint>>? targets = null
     public async Task<IReadOnlyList<FoundServer>> FindAsync(string? fingerprint, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var to = _targets();
+        // Reading the adapters takes Windows a moment, and the caller may be the UI thread.
+        var to = await Task.Run(_targets, ct);
         if (to.Count == 0) return [];
 
         UdpClient socket;

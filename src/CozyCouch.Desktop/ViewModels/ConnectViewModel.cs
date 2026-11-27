@@ -146,7 +146,7 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
 
     public bool ShowName => Step == ConnectStep.SignIn;
 
-    public bool ShowPassword => Step != ConnectStep.Invite;
+    public bool ShowPassword => Step is ConnectStep.NewPassword or ConnectStep.KnownPassword or ConnectStep.SignIn;
 
     public bool ShowRepeat => Step == ConnectStep.NewPassword;
 
@@ -236,7 +236,8 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
         catch (ServerUnreachableException)
         {
             // With no invite yet there is no server name to give.
-            Say(Step == ConnectStep.Code && _paired is null ? FailureText.NoNearbyAnswer : FailureText.Unreachable(ServerName), canRetry: true);
+            var unpaired = _picked is null ? FailureText.NoAnswerAtAddress : FailureText.NoNearbyAnswer;
+            Say(Step == ConnectStep.Code && _paired is null ? unpaired : FailureText.Unreachable(ServerName), canRetry: true);
         }
         catch (IdentityChangedException)
         {

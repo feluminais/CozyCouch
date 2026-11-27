@@ -645,6 +645,21 @@ public sealed class ConnectViewModelTests
     }
 
     [Fact]
+    public async Task TheListAndTheCode_AskForNoPassword()
+    {
+        await using var room = await Room.OpenAsync();
+        room.Code(room.Person());
+        var connect = room.Connect();
+        await connect.FindCommand.ExecuteAsync(null);
+        Assert.Equal((false, false, false, false), Asks(connect));
+
+        connect.PickCommand.Execute(Assert.Single(connect.Found));
+        Assert.Equal((false, false, false, false), Asks(connect));
+
+        static (bool, bool, bool, bool) Asks(ConnectViewModel c) => (c.ShowPassword, c.ShowRepeat, c.ShowName, c.ShowInvite);
+    }
+
+    [Fact]
     public async Task Nearby_FindPickCodePassword_Connects()
     {
         await using var room = await Room.OpenAsync();
