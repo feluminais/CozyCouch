@@ -14,12 +14,14 @@ namespace CozyCouch.Desktop.ViewModels;
 /// <param name="OpenOnlineTitle">Opens the page of a TMDB title that is not in the library.</param>
 /// <param name="Rescan">Rescans every enabled folder. The task never throws.</param>
 /// <param name="ShowHidden">Shows the grid with "Show hidden" on.</param>
+/// <param name="Browse">Opens the results page of a genre, person or decade; null leaves those out of the palette.</param>
 public sealed record PaletteActions(
     Action<int> OpenTitle,
     Action<int, TitleKind> OpenOnlineTitle,
     Action OpenSettings,
     Func<Task> Rescan,
-    Action ShowHidden);
+    Action ShowHidden,
+    Action<BrowseTarget>? Browse = null);
 
 public enum PaletteRowKind { Header, Note, Item }
 
@@ -63,6 +65,8 @@ public sealed partial class PaletteRow(string key, string text, string? detail, 
 public sealed partial class SearchPaletteViewModel : ObservableObject
 {
     public const string LibraryHeader = "Library";
+    public const string BrowseHeader = "Browse";
+    public const int MaxFacets = 5;
     public const string OnlineHeader = "Online";
     public const string CommandsHeader = "Commands";
     public const string RecentHeader = "Recent";
@@ -86,6 +90,9 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     private readonly Action _close;
     private readonly bool _searchesServer;
     private readonly BackgroundQuery _libraryQuery;
+    private readonly IFacetSearch? _facets;
+    private IReadOnlyList<Facet> _facetHits = [];
+    private IReadOnlyList<PersonCandidate> _peopleHits = [];
 
     private CancellationTokenSource? _onlineCancel;
     private IReadOnlyList<TitleCard> _libraryHits = [];
@@ -104,8 +111,10 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         ActivityHub hub,
         TimeProvider time,
         Action close,
-        AppCapabilities? capabilities = null)
+        AppCapabilities? capabilities = null,
+        IFacetSearch? facets = null)
     {
+        _facets = facets;
         _search = search;
         _library = library;
         _actions = actions;
@@ -184,12 +193,14 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     {
         Cancel();
         _onlineHits = [];
+        _peopleHits = [];
         _onlineState = null;
 
         var trimmed = text.Trim();
         if (trimmed.Length == 0 || trimmed[0] == '>') // nothing typed, or commands: no search runs
         {
             _libraryHits = [];
+            _facetHits = [];
             _libraryPending = false;
             _libraryTask = Task.CompletedTask;
             _onlineTask = Task.CompletedTask;
@@ -216,10 +227,12 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     }
 
     private Task SearchLibraryAsync(string text) => _libraryQuery.RunAsync(
-        () => _library.SearchLocal(text, SearchService.MaxLibraryResults),
+        () => (Titles: _library.SearchLocal(text, SearchService.MaxLibraryResults),
+            Facets: _actions.Browse is null ? [] : _facets?.Find(text, MaxFacets) ?? []),
         hits =>
         {
-            _libraryHits = hits;
+            _libraryHits = hits.Titles;
+            _facetHits = hits.Facets;
             _libraryPending = false;
             Rebuild(keepSelection: false);
         });
@@ -244,6 +257,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
 
             _lastFailure = null;
             _onlineHits = results.Online;
+            _peopleHits = _actions.Browse is null || _searchesServer ? [] : results.People ?? [];
             _onlineState = results.State;
             Rebuild(keepSelection: true);
         }
@@ -272,6 +286,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     private void ShowOffline()
     {
         _onlineHits = [];
+        _peopleHits = [];
         _onlineState = OnlineState.Offline;
         Rebuild(keepSelection: true);
     }
@@ -306,6 +321,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         else if (trimmed.Length > 0)
         {
             AddLibraryGroup(rows);
+            AddBrowseGroup(rows);
             AddOnlineGroup(rows);
             var waiting = _libraryPending || (_searchesServer && _onlineState is null);
             if (rows.Count == 0 && waiting) rows.Add(new PaletteRow("note:searching", SearchingNote, null, PaletteRowKind.Note, null));
@@ -363,6 +379,19 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         rows.AddRange(group);
     }
 
+    // Genres, people and decades of the library and the watchlist.
+    private void AddBrowseGroup(List<PaletteRow> rows)
+    {
+        if (_facetHits.Count == 0 || _actions.Browse is not { } browse) return;
+
+        rows.Add(Header(BrowseHeader));
+        rows.AddRange(_facetHits.Select(facet => Item(
+            $"facet:{facet.Kind}:{facet.PersonId}:{facet.Value}",
+            facet.Value,
+            string.Create(CultureInfo.InvariantCulture, $"{facet.Kind} · {facet.Count}"),
+            Remembering(() => browse(BrowseTarget.Of(facet))))));
+    }
+
     private void AddOnlineGroup(List<PaletteRow> rows)
     {
         switch (_onlineState)
@@ -371,13 +400,16 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
                 // Every hit is listed, library titles too: the library page only has the seasons on disk,
                 // the online page has all of them with their ratings.
                 var hits = _onlineHits.Select(h => h.Candidate).ToList();
-                if (hits.Count == 0) return;
+                if (hits.Count == 0 && _peopleHits.Count == 0) return;
                 rows.Add(Header(OnlineHeader));
                 rows.AddRange(hits.Select(c => Item(
                     $"online:{c.Kind}:{c.TmdbId}",
                     c.Name,
                     Describe(c.Year, c.Kind, c.Rating),
                     Remembering(() => _actions.OpenOnlineTitle(c.TmdbId, c.Kind)))));
+                rows.AddRange(_peopleHits.Select(person => Item(
+                    $"person:{person.Id}", person.Name, "Person",
+                    Remembering(() => _actions.Browse!(BrowseTarget.Of(person))))));
                 break;
             case OnlineState.Offline:
                 rows.Add(Header(OnlineHeader));

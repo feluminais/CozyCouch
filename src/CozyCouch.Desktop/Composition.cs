@@ -345,6 +345,7 @@ public static class Composition
                 sp.GetRequiredService<ShellParts>().IdentifyPending)
             {
                 Capabilities = sp.GetRequiredService<AppCapabilities>(),
+                Watchlist = sp.GetService<IWatchlist>(), // only this PC's own library has one
             };
         });
 

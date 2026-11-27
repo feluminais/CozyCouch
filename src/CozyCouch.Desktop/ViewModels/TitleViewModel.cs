@@ -213,6 +213,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         OnPropertyChanged(nameof(CanRefresh));
         OnPropertyChanged(nameof(UpdatedText));
         StartTicking();
+        _ = SyncWatchlistAsync();
     }
 
     // "Updated 5 min ago" keeps counting while the page is open.
@@ -360,7 +361,8 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     private Task RefreshOnlineAsync()
     {
-        if (_onlineLoaded) return Task.CompletedTask; // the library changing says nothing new about a TMDB title
+        // The library changing says nothing new about a TMDB title; whether it is on the watchlist may have.
+        if (_onlineLoaded) return SyncWatchlistAsync();
 
         return _query.RunAsync(
             () => _s.Search.GetOnlineDetailsAsync(_tmdbId, _onlineKind, CancellationToken.None).GetAwaiter().GetResult(),

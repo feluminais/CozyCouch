@@ -126,6 +126,11 @@ internal sealed class FakeSearch : ISearchService
         return Task.FromResult(new SearchResults([], online, State));
     }
 
+    /// <summary>What GetPersonCreditsAsync answers.</summary>
+    public PersonCredits? Credits { get; set; }
+
+    public Task<PersonCredits?> GetPersonCreditsAsync(int personId, CancellationToken ct) => Task.FromResult(Credits);
+
     /// <summary>Every GetOnlineDetailsAsync call, in order.</summary>
     public List<(int TmdbId, TitleKind Kind)> DetailRequests { get; } = [];
 

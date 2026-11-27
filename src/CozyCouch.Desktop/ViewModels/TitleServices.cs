@@ -22,6 +22,9 @@ public sealed record TitleServices(
     /// <summary>What this run of the app can do, which decides the edits a page offers.</summary>
     public AppCapabilities Capabilities { get; init; } = AppCapabilities.Local;
 
+    /// <summary>The owner's watchlist; null for a viewer, whose pages offer none.</summary>
+    public IWatchlist? Watchlist { get; init; }
+
     /// <summary>The page's clock, for the "Updated 5 min ago" text.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
 }

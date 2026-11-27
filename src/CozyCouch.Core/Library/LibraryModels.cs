@@ -10,6 +10,7 @@ namespace CozyCouch.Core.Library;
 /// <param name="DateAdded">When the most recently added file of the title was first seen, in UTC.</param>
 /// <param name="Facts">Genres and people, for the filters; null until fetched.</param>
 /// <param name="Watched">A watched movie, or a show with every file watched.</param>
+/// <param name="TmdbId">Null for a title TMDB does not know.</param>
 public sealed record TitleCard(
     int TitleId,
     TitleKind Kind,
@@ -23,7 +24,8 @@ public sealed record TitleCard(
     bool Missing,
     DateTime DateAdded,
     TitleFacts? Facts = null,
-    bool Watched = false);
+    bool Watched = false,
+    int? TmdbId = null);
 
 /// <summary>A Continue watching entry: a file left half-way, or the episode that follows a finished one.</summary>
 /// <param name="EpisodeLabel">"S01E04", or "S01E01-E02" for a file that holds several; null for a movie or a file with no episode.</param>

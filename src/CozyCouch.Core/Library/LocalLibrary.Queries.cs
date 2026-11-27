@@ -345,7 +345,7 @@ public sealed partial class LocalLibrary
             yield return new TitleCard(
                 titleId, title.Kind, snapshot.TitleName(title), title.Year, title.EndYear, title.PosterPath, title.Rating,
                 title.TmdbId is null, hidden, files.All(f => f.Missing), files.Max(f => f.FirstSeen), title.Facts,
-                IsTitleWatched(title.Kind, files));
+                IsTitleWatched(title.Kind, files), title.TmdbId);
         }
     }
 
