@@ -67,6 +67,10 @@ public sealed class DiscoveryTests
     [InlineData("{\"app\":\"cozycouch\",\"v\":1,\"nonce\":\"abc\",\"fingerprint\":\"zz\"}")]
     public void ReadProbe_RefusesAnythingElse(string text) => Assert.Null(Discovery.ReadProbe(Encoding.UTF8.GetBytes(text)));
 
+    // Two servers on one network would otherwise answer each other's replies, back and forth.
+    [Fact]
+    public void ReadProbe_RefusesAReply() => Assert.Null(Discovery.ReadProbe(Discovery.Reply("abc", 5000, Print, null)));
+
     [Fact]
     public void ReadReply_RefusesOtherApp_BadFingerprint_BadPort_Oversize()
     {

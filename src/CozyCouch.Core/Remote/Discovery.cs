@@ -2,12 +2,18 @@ using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace CozyCouch.Core.Remote;
 
 /// <summary>"Who is sharing here?"</summary>
 /// <param name="Nonce">Comes back in the reply, so an old or made-up one is told apart.</param>
 /// <param name="Fingerprint">Only the server with this certificate answers, or every server when null.</param>
+/// <remarks>
+/// Nothing else is allowed in it. A reply has every field of a probe, and two servers that took each other's replies for
+/// questions would answer back and forth.
+/// </remarks>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record DiscoveryProbe(string App, int V, string Nonce, string? Fingerprint);
 
 /// <param name="Port">Where the server's HTTPS listens. Its address is whatever the reply came from.</param>

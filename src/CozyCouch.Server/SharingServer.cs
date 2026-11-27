@@ -29,6 +29,18 @@ public sealed record SharingOptions(int Port, X509Certificate2 Certificate)
     /// this leaves room for several devices. A stranger would need 4 addresses to fill the server.
     /// </summary>
     public int ConnectionsPerAddress { get; init; } = 64;
+
+    /// <summary>The library's name, which discovery gives out while a new device is expected.</summary>
+    public string ServerName { get; init; } = "";
+
+    /// <summary>The hosts and ports a new device is told to connect to, asked for as each one joins.</summary>
+    public Func<IReadOnlyList<string>> Addresses { get; init; } = () => [];
+
+    /// <summary>
+    /// The UDP port that answers <see cref="Discovery"/>, or 0 for any free one. The app asks for
+    /// <see cref="Discovery.Port"/>. With <see cref="LoopbackOnly"/> this is ignored and any free one is taken.
+    /// </summary>
+    public int DiscoveryPort { get; init; }
 }
 
 public sealed class PortInUseException(int port, Exception innerException) : Exception($"Port {port} is in use.", innerException)
@@ -60,6 +72,10 @@ public sealed class SharingServer(
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private WebApplication? _app;
+    private DiscoveryResponder? _discovery;
+
+    /// <summary>The UDP port discovery answers on, or null while stopped or when it couldn't be bound.</summary>
+    public int? DiscoveryPort => Volatile.Read(ref _discovery)?.Port;
 
     public bool IsRunning => Volatile.Read(ref _app) is not null;
 
@@ -85,6 +101,7 @@ public sealed class SharingServer(
             }
 
             Volatile.Write(ref _app, app);
+            await StartDiscoveryAsync(options);
         }
         finally
         {
@@ -100,6 +117,12 @@ public sealed class SharingServer(
             if (_app is not { } app) return;
 
             Volatile.Write(ref _app, null);
+            if (_discovery is { } discovery)
+            {
+                Volatile.Write(ref _discovery, null);
+                await discovery.DisposeAsync();
+            }
+
             try
             {
                 using var timeout = new CancellationTokenSource(StopTimeout);
@@ -156,6 +179,20 @@ public sealed class SharingServer(
         });
 
         authenticated.MapFallback("{*path}", () => ApiResults.Error(ApiErrorCode.NotFound));
+    }
+
+    private async Task StartDiscoveryAsync(SharingOptions options)
+    {
+        var fingerprint = CertificateStore.Fingerprint(options.Certificate);
+        var discovery = new DiscoveryResponder(
+            () => (options.Port, fingerprint, null),
+            options.LoopbackOnly ? IPAddress.IsLoopback : DiscoveryResponder.OnThisNetwork(_time),
+            _time);
+        var bound = options.LoopbackOnly
+            ? discovery.TryStart(IPAddress.Loopback, 0)
+            : discovery.TryStart(IPAddress.Any, options.DiscoveryPort);
+        if (bound) Volatile.Write(ref _discovery, discovery);
+        else await discovery.DisposeAsync();
     }
 
     // Once a day per title: a token cycling through files could otherwise push everything else out of the capped log.

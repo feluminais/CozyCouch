@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CozyCouch.Core.Accounts;
 using CozyCouch.Core.Activity;
+using CozyCouch.Core.Remote;
 using CozyCouch.Core.Settings;
 using CozyCouch.Server;
 
@@ -77,6 +78,9 @@ public sealed class SharingController(
     /// <summary>The port in use while on. The saved one can differ: a change waits for the next start.</summary>
     public int? Port => _state.Port;
 
+    /// <summary>The UDP port discovery answers on, or null while it doesn't.</summary>
+    public int? DiscoveryPort => _server?.DiscoveryPort;
+
     /// <summary>Open streams, the same count as the rows of Watching now.</summary>
     public int Watching => streams.Current.Count;
 
@@ -117,12 +121,15 @@ public sealed class SharingController(
     public string CreateInvite(int userId)
     {
         var sharing = settings.Load().Sharing;
-        string[] addresses = [.. new[] { sharing.HomeAddress, sharing.PublicAddress }.Select(a => ConnectAddress(a, sharing.Port)).OfType<string>()];
+        var addresses = TypedAddresses(sharing);
         if (addresses.Length == 0) throw new InvalidOperationException("Set an address before creating an invite.");
 
         var fingerprint = CurrentFingerprint();
         return InviteString.Encode(new InvitePayload(NameOf(sharing), addresses, fingerprint, invites.Create(userId)));
     }
+
+    private static string[] TypedAddresses(SharingSettings sharing) =>
+        [.. new[] { sharing.HomeAddress, sharing.PublicAddress }.Select(a => ConnectAddress(a, sharing.Port)).OfType<string>()];
 
     /// <summary>
     /// Asks the public address for <c>ping</c>, trusting only this server's certificate. Failure proves nothing, since
@@ -272,7 +279,13 @@ public sealed class SharingController(
         try
         {
             _server ??= server();
-            var options = new SharingOptions(sharing.Port, certificate) { LoopbackOnly = loopbackOnly };
+            var options = new SharingOptions(sharing.Port, certificate)
+            {
+                LoopbackOnly = loopbackOnly,
+                ServerName = NameOf(sharing),
+                Addresses = () => TypedAddresses(settings.Load().Sharing),
+                DiscoveryPort = Discovery.Port,
+            };
             await _server.StartAsync(options, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception e)
