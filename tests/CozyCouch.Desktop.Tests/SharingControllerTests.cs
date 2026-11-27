@@ -417,6 +417,33 @@ public sealed class SharingControllerTests
     }
 
     [Fact]
+    public async Task Invite_CarriesThisPcsAddressesFirst_ThenTheTypedOnes_EachOnce()
+    {
+        await using var world = new SharingWorld();
+        world.OpenDatabase();
+        world.LocalAddresses = ["192.168.1.20", "10.0.0.5"];
+        var port = world.Port;
+        world.SetSharing(s => s with { PublicAddress = "media.example.org:5000", HomeAddress = "192.168.1.20" });
+        string[] expected = [$"192.168.1.20:{port}", $"10.0.0.5:{port}", "media.example.org:5000"];
+
+        Assert.Equal(expected, world.Sharing.InviteAddresses());
+        Assert.True(InviteString.TryDecode(world.Sharing.CreateInvite(LibraryDatabase.OwnerId), out var invite));
+        Assert.Equal(expected, invite.Addresses);
+    }
+
+    [Fact]
+    public async Task Invite_NeedsNoTypedAddress_OnANetwork()
+    {
+        await using var world = new SharingWorld();
+        world.OpenDatabase();
+        world.LocalAddresses = ["192.168.1.20"];
+
+        Assert.True(InviteString.TryDecode(world.Sharing.CreateInvite(LibraryDatabase.OwnerId), out var invite));
+
+        Assert.Equal([$"192.168.1.20:{world.Port}"], invite.Addresses);
+    }
+
+    [Fact]
     public async Task Invite_NoAddress_Throws_AndCreatesNoInvite()
     {
         await using var world = new SharingWorld();

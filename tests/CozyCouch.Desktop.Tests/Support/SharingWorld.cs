@@ -53,7 +53,8 @@ internal sealed class SharingWorld : IAsyncDisposable
                     NetworkHangs?.Wait();
                     return NetworkFailure is { } failure ? throw failure : OnPublicNetwork;
                 },
-                loopbackOnly: true));
+                loopbackOnly: true,
+                localAddresses: () => LocalAddresses));
         });
         Settings.Update(s => s with { Sharing = s.Sharing with { Port = Port } });
     }
@@ -65,6 +66,9 @@ internal sealed class SharingWorld : IAsyncDisposable
     public int Port { get; } = FreePort();
 
     public bool OnPublicNetwork { get; set; }
+
+    /// <summary>This PC's addresses on its networks, as the app would read them. None unless a test says.</summary>
+    public IReadOnlyList<string> LocalAddresses { get; set; } = [];
 
     /// <summary>Holds the network check until set.</summary>
     public ManualResetEventSlim? NetworkHangs { get; set; }

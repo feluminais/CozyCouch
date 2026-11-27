@@ -408,6 +408,58 @@ public sealed class SharingViewModelTests
         Assert.Single(page.Activity, line => line.Text.Contains("stopped", StringComparison.Ordinal));
     }
 
+    // ---- This PC's own addresses ----
+
+    [AvaloniaFact]
+    public async Task OnANetwork_AnInviteNeedsNothingTyped_AndThePageShowsTheAddress()
+    {
+        await using var world = new SharingWorld();
+        world.LocalAddresses = ["192.168.1.20", "10.0.0.5"];
+        await world.Sharing.SetOnAsync(true);
+        var owner = new OwnerAtDialogs();
+        string? invite = null;
+        owner.InPanel = async panel =>
+        {
+            var step = (AddPersonStep)panel.Step!;
+            step.Name = "Anna";
+            await step.CreateCommand.ExecuteAsync(null);
+            invite = ((InviteStep)panel.Step!).Invite;
+        };
+        var page = await OpenLoaded(world, owner);
+
+        Assert.Equal("On your network: 192.168.1.20, 10.0.0.5", page.LocalAddressNote);
+        Assert.StartsWith("192.168.1.20 · ", page.StatusDetail, StringComparison.Ordinal);
+
+        await page.AddPersonCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("mb1-", invite);
+        Assert.False(page.IsConnectionOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task ATypedAddress_IsShownAheadOfThisPcsOwn()
+    {
+        await using var world = new SharingWorld();
+        world.LocalAddresses = ["192.168.1.20"];
+        world.SetSharing(s => s with { PublicAddress = Address });
+        await world.Sharing.SetOnAsync(true);
+
+        var page = await OpenLoaded(world);
+
+        Assert.StartsWith($"{Address} · ", page.StatusDetail, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public async Task OffAnyNetwork_ThePageShowsNoLocalAddress()
+    {
+        await using var world = new SharingWorld();
+
+        var page = await OpenLoaded(world);
+
+        Assert.Null(page.LocalAddressNote);
+        Assert.False(page.HasLocalAddressNote);
+    }
+
     // ---- People ----
 
     [AvaloniaFact]

@@ -32,6 +32,7 @@ public enum CheckResult { Reachable, NotConclusive, NoAddress }
 /// <param name="server">Builds the server. Called on the first start.</param>
 /// <param name="isPublicNetwork">Whether Windows treats this PC's connection as Public, or null to ask Windows.</param>
 /// <param name="loopbackOnly">For tests: see <see cref="SharingOptions.LoopbackOnly"/>.</param>
+/// <param name="localAddresses">This PC's addresses on its networks, or null to ask Windows.</param>
 [SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 public sealed class SharingController(
     SettingsStore settings,
@@ -42,7 +43,8 @@ public sealed class SharingController(
     ViewerSearches searches,
     Func<SharingServer> server,
     Func<bool>? isPublicNetwork = null,
-    bool loopbackOnly = false)
+    bool loopbackOnly = false,
+    Func<IReadOnlyList<string>>? localAddresses = null)
 {
     private const string PublicNetworkWarning = "This PC's network is set to Public, so Windows will block connections. Change it to Private in Windows settings.";
     private const string CertificateProblem = "Can't open the sharing certificate. Replace it under Connection. Everyone will need a new invite.";
@@ -51,6 +53,7 @@ public sealed class SharingController(
     private static readonly TimeSpan NetworkProfileLimit = TimeSpan.FromSeconds(2);
 
     private readonly Func<bool> _isPublicNetwork = isPublicNetwork ?? NetworkProfile.IsPublic;
+    private readonly Func<IReadOnlyList<string>> _localAddresses = localAddresses ?? (() => LocalNetwork.Reachable(LocalNetwork.Adapters()));
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile State _state = new(SharingStatus.Off);
     private volatile string? _fingerprint;
@@ -121,15 +124,28 @@ public sealed class SharingController(
     public string CreateInvite(int userId)
     {
         var sharing = settings.Load().Sharing;
-        var addresses = TypedAddresses(sharing);
-        if (addresses.Length == 0) throw new InvalidOperationException("Set an address before creating an invite.");
+        var addresses = InviteAddresses();
+        if (addresses.Count == 0) throw new InvalidOperationException("Set an address before creating an invite.");
 
         var fingerprint = CurrentFingerprint();
         return InviteString.Encode(new InvitePayload(NameOf(sharing), addresses, fingerprint, invites.Create(userId)));
     }
 
-    private static string[] TypedAddresses(SharingSettings sharing) =>
-        [.. new[] { sharing.HomeAddress, sharing.PublicAddress }.Select(a => ConnectAddress(a, sharing.Port)).OfType<string>()];
+    /// <summary>This PC's addresses on the networks it is on. Asks Windows, so call it off the UI thread.</summary>
+    public IReadOnlyList<string> LocalAddresses() => _localAddresses();
+
+    /// <summary>
+    /// What a device is told to connect to, in the order to try: this PC's own addresses on its networks, which need no
+    /// typing and follow the router, then the typed home and public ones. Call it off the UI thread.
+    /// </summary>
+    public IReadOnlyList<string> InviteAddresses()
+    {
+        var sharing = settings.Load().Sharing;
+        // The running server's port: a saved change waits for the next start.
+        var local = LocalAddresses().Select(a => ConnectAddress(a, Port ?? sharing.Port));
+        var typed = new[] { sharing.HomeAddress, sharing.PublicAddress }.Select(a => ConnectAddress(a, sharing.Port));
+        return [.. local.Concat(typed).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
 
     /// <summary>
     /// Asks the public address for <c>ping</c>, trusting only this server's certificate. Failure proves nothing, since
@@ -283,7 +299,7 @@ public sealed class SharingController(
             {
                 LoopbackOnly = loopbackOnly,
                 ServerName = NameOf(sharing),
-                Addresses = () => TypedAddresses(settings.Load().Sharing),
+                Addresses = InviteAddresses,
                 DiscoveryPort = Discovery.Port,
             };
             await _server.StartAsync(options, CancellationToken.None).ConfigureAwait(false);
