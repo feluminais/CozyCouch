@@ -142,8 +142,9 @@ says when requests are possible again.
 ## Sharing
 
 Family can watch your library from their own PC. Sharing is off until you turn it on, the app must stay running (in the tray
-is enough), and both sides run CozyCouch. Each person gets a one-time invite for the folders you choose, and their progress is
-their own. The setup, ports and security details are in [docs/sharing.md](docs/sharing.md).
+is enough), and both sides run CozyCouch. On your own network they join with a 6-digit code, and no internet is needed;
+from elsewhere they paste a one-time invite. Each person sees the folders you choose, and their progress is their own. The
+setup and ports are in [docs/sharing.md](docs/sharing.md).
 
 ## Your data
 
