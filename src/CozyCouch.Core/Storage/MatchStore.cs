@@ -88,9 +88,11 @@ public sealed class MatchStore(LibraryDatabase db)
         IReadOnlyList<int> episodeIds, double confidence, string source)
     {
         var placeholder = PlaceholderOf(connection, transaction, fileId);
+        var previous = TitlesOf(connection, transaction, fileId);
         ClearLinks(connection, transaction, fileId);
         LinkTitle(connection, transaction, fileId, titleId, confidence, source);
         KeepHidden(connection, transaction, fileId, placeholder, titleId);
+        KeepCollection(connection, transaction, previous, titleId);
         foreach (var episodeId in episodeIds)
         {
             connection.Execute(
@@ -120,9 +122,11 @@ public sealed class MatchStore(LibraryDatabase db)
         if (UserDecided(connection, transaction, fileId) || HasAutomaticTmdbLink(connection, transaction, fileId)) return false;
 
         var placeholder = PlaceholderOf(connection, transaction, fileId);
+        var previous = TitlesOf(connection, transaction, fileId);
         ClearLinks(connection, transaction, fileId);
         LinkTitle(connection, transaction, fileId, provisionalTitleId, 0, "auto");
         KeepHidden(connection, transaction, fileId, placeholder, provisionalTitleId);
+        KeepCollection(connection, transaction, previous, provisionalTitleId);
         SetStatus(connection, transaction, fileId, "offline");
         transaction.Commit();
         return true;
@@ -141,9 +145,11 @@ public sealed class MatchStore(LibraryDatabase db)
         if (UserDecided(connection, transaction, fileId)) return false;
 
         var placeholder = PlaceholderOf(connection, transaction, fileId);
+        var previous = TitlesOf(connection, transaction, fileId);
         ClearLinks(connection, transaction, fileId);
         if (provisionalTitleId is { } titleId) LinkTitle(connection, transaction, fileId, titleId, 0, "auto");
         KeepHidden(connection, transaction, fileId, placeholder, provisionalTitleId);
+        if (provisionalTitleId is { } moved) KeepCollection(connection, transaction, previous, moved);
 
         var rank = 0;
         foreach (var c in candidates.Take(ReviewCandidateCount))
@@ -275,6 +281,17 @@ public sealed class MatchStore(LibraryDatabase db)
             ON CONFLICT(target_kind, target_id) DO UPDATE SET hidden = 1
             """,
             new { fileId, from }, transaction);
+    }
+
+    /// <summary>The titles the file is on now.</summary>
+    private static List<int> TitlesOf(SqliteConnection connection, SqliteTransaction transaction, int fileId) =>
+        connection.Query<int>("SELECT title_id FROM file_titles WHERE file_id = @fileId", new { fileId }, transaction).ToList();
+
+    /// <summary>A title the file was the last one of hands its place in a collection to the title the file moved to.</summary>
+    private static void KeepCollection(SqliteConnection connection, SqliteTransaction transaction, List<int> previous, int newTitleId)
+    {
+        foreach (var from in previous.Where(id => id != newTitleId))
+            CollectionStore.Follow(connection, transaction, from, newTitleId);
     }
 
     /// <summary>Takes the write lock up front, so the user-link check and the write cannot be split by another writer.</summary>

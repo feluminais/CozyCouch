@@ -10,9 +10,12 @@ namespace CozyCouch.Core.Metadata.Tmdb;
 /// matching <see cref="ActivityHub"/> state (online, key). Nothing here retries beyond the 429 back-off in
 /// <see cref="RequestQueue"/>, and the API key never reaches a log line or an exception message.
 /// </summary>
-public sealed class TmdbClient : IMetadataProvider
+public sealed class TmdbClient : IMetadataProvider, IPosterSource
 {
     public const string BaseUrl = "https://api.themoviedb.org";
+
+    /// <summary>More than anyone looks through; a popular film has a few hundred.</summary>
+    private const int MaxPosters = 60;
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
@@ -144,6 +147,24 @@ public sealed class TmdbClient : IMetadataProvider
                 NullIfEmpty(e.Overview), RatingOf(e.VoteAverage, e.VoteCount), e.VoteCount, NullIfEmpty(e.StillPath)))
             .ToList();
         return new SeasonDetails(dto.SeasonNumber, episodes);
+    }
+
+    /// <summary>English posters and the ones without a language, in TMDB's order.</summary>
+    public async Task<IReadOnlyList<string>> GetPostersAsync(int tmdbId, TitleKind kind, CancellationToken ct)
+    {
+        var id = tmdbId.ToString(CultureInfo.InvariantCulture);
+        var response = await GetAsync<TmdbImages>(
+            kind == TitleKind.Movie ? $"/3/movie/{id}/images" : $"/3/tv/{id}/images",
+            [new("include_image_language", "en,null")], ct).ConfigureAwait(false);
+
+        // The name goes into a file name and a URL, so anything that is not a plain TMDB image name is left out.
+        return (response.Posters ?? [])
+            .Select(p => p.FilePath)
+            .OfType<string>()
+            .Where(path => path is ['/', .. var name] && TmdbImageName.IsValid(name))
+            .Distinct(StringComparer.Ordinal)
+            .Take(MaxPosters)
+            .ToList();
     }
 
     private async Task<T> GetAsync<T>(string path, List<KeyValuePair<string, string>> query, CancellationToken ct)

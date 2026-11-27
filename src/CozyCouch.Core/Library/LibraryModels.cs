@@ -4,13 +4,14 @@ using CozyCouch.Core.Parsing;
 namespace CozyCouch.Core.Library;
 
 /// <summary>A poster-grid entry.</summary>
-/// <param name="PosterPath">The TMDB poster path; the UI resolves it through the image cache. Null for a title TMDB does not know.</param>
+/// <param name="PosterPath">The poster shown: TMDB's, or the one chosen for the title. The UI resolves it through the image cache. Null when there is none.</param>
 /// <param name="Offline">The title has no TMDB match (yet): it is named after the file and shows as "Not identified (offline)".</param>
 /// <param name="Missing">Every file of the title is missing from disk.</param>
 /// <param name="DateAdded">When the most recently added file of the title was first seen, in UTC.</param>
 /// <param name="Facts">Genres and people, for the filters; null until fetched.</param>
 /// <param name="Watched">A watched movie, or a show with every file watched.</param>
 /// <param name="TmdbId">Null for a title TMDB does not know.</param>
+/// <param name="State">What can be done with the title from its card.</param>
 public sealed record TitleCard(
     int TitleId,
     TitleKind Kind,
@@ -25,12 +26,43 @@ public sealed record TitleCard(
     DateTime DateAdded,
     TitleFacts? Facts = null,
     bool Watched = false,
-    int? TmdbId = null);
+    int? TmdbId = null,
+    CardState? State = null);
+
+/// <summary>What a card's menu needs to know about its title, so it offers only what applies.</summary>
+/// <param name="CanPlay">A file of the title can be started.</param>
+/// <param name="Resumes">Starting it picks up where it was left.</param>
+/// <param name="AnyWatched">A file of the title is watched.</param>
+/// <param name="AllWatched">Every file of the title is watched.</param>
+/// <param name="OnDisk">A file of the title is on disk, so there is something to delete.</param>
+/// <param name="HiddenByEdit">The title itself was hidden. A title can also be out of sight because its folder or files are.</param>
+/// <param name="CollectionId">The collection the title is in, or null. Only this PC's owner is told.</param>
+public sealed record CardState(
+    bool CanPlay,
+    bool Resumes,
+    bool AnyWatched,
+    bool AllWatched,
+    bool OnDisk,
+    bool HiddenByEdit,
+    int? CollectionId);
+
+/// <summary>A collection with the titles of it that the library lists, movies and shows together.</summary>
+public sealed record CollectionView(int Id, string Name, IReadOnlyList<TitleCard> Titles);
+
+/// <summary>The poster of a title, for choosing another one.</summary>
+/// <param name="Path">The poster the title shows.</param>
+/// <param name="DefaultPath">The poster TMDB gave it.</param>
+public sealed record PosterState(int TitleId, TitleKind Kind, int? TmdbId, string? Path, string? DefaultPath)
+{
+    /// <summary>A poster was chosen in place of TMDB's.</summary>
+    public bool IsChosen => Path != DefaultPath;
+}
 
 /// <summary>A Continue watching entry: a file left half-way, or the episode that follows a finished one.</summary>
 /// <param name="EpisodeLabel">"S01E04", or "S01E01-E02" for a file that holds several; null for a movie or a file with no episode.</param>
 /// <param name="IsNext">The file has not been started: it follows an episode that was finished.</param>
 /// <param name="LastPlayed">When the title was last played, in UTC.</param>
+/// <param name="State">What can be done with the title from its card.</param>
 public sealed record ContinueItem(
     int TitleId,
     int FileId,
@@ -43,7 +75,8 @@ public sealed record ContinueItem(
     double DurationS,
     bool IsNext,
     bool Missing,
-    DateTime LastPlayed);
+    DateTime LastPlayed,
+    CardState? State = null);
 
 public sealed record TitleDetailsView(
     int TitleId,

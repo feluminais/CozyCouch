@@ -9,7 +9,7 @@ public enum TitleSort { Name, Year, DateAdded }
 /// <summary>
 /// The one interface the UI talks to for library data. Everything it returns is display-ready: overrides are
 /// applied (a display name wins over the TMDB name) and hidden items are left out unless asked for. Edits only
-/// change the database; <see cref="DeleteFromDiskAsync"/> is the one call that touches files.
+/// change the app's own data; <see cref="DeleteFromDiskAsync"/> is the one call that touches media files.
 /// </summary>
 public interface ILibrary
 {
@@ -26,6 +26,12 @@ public interface ILibrary
     IReadOnlyList<TitleCard> RecentlyAdded(int limit);
 
     IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden);
+
+    /// <summary>
+    /// The collections that list at least one title, by name, each with its titles in <paramref name="sort"/> order.
+    /// Collections belong to this PC's owner: a viewer gets none.
+    /// </summary>
+    IReadOnlyList<CollectionView> Collections(TitleSort sort, bool includeHidden);
 
     /// <summary>The title page, or null when the title has no file in the library.</summary>
     TitleDetailsView? Title(int titleId);
@@ -67,7 +73,46 @@ public interface ILibrary
     /// <summary>The file is not a movie or show: it leaves the lists and is not identified again.</summary>
     void MarkNotMedia(int fileId);
 
+    // ---- Several titles at once: each call is one change, and all of it or none of it lands in the database. ----
+
+    /// <summary>Marks every file of these titles, and the files named besides, watched or not.</summary>
+    void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched);
+
+    void SetTitlesHidden(IReadOnlyCollection<int> titleIds, bool hidden);
+
+    // ---- Collections ----
+
+    /// <summary>Makes a collection holding these titles, which leave the collections they were in. Returns its id.</summary>
+    int CreateCollection(string name, IReadOnlyCollection<int> titleIds);
+
+    void RenameCollection(int collectionId, string name);
+
+    /// <summary>Removes the collection. Its titles stay in the library and no file is touched.</summary>
+    void DeleteCollection(int collectionId);
+
+    /// <summary>Moves the titles into the collection. A collection left with no title is removed.</summary>
+    void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds);
+
+    /// <summary>Takes the titles out of their collections. A collection left with no title is removed.</summary>
+    void RemoveFromCollection(IReadOnlyCollection<int> titleIds);
+
+    // ---- Posters ----
+
+    /// <summary>The poster the title shows and TMDB's; null for a title that isn't in the library.</summary>
+    PosterState? Poster(int titleId);
+
+    /// <summary>Shows another TMDB poster for the title; null goes back to TMDB's own.</summary>
+    void SetPoster(int titleId, string? posterPath);
+
+    /// <summary>Keeps a copy of the picture (PNG) in the app's data and shows it as the title's poster.</summary>
+    void SetPosterImage(int titleId, byte[] png);
+
+    // ---- Delete from disk ----
+
     DeletePreview PreviewDelete(int titleId);
+
+    /// <summary>The files of several titles in one preview, for one confirmation.</summary>
+    DeletePreview PreviewDelete(IReadOnlyCollection<int> titleIds);
 
     /// <summary>Sends the previewed files to the Recycle Bin. Call only after the user confirmed the preview.</summary>
     Task<DeleteResult> DeleteFromDiskAsync(DeletePreview preview);

@@ -744,64 +744,22 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     private string? ConnectionProblem() => MatchProblems.Of(_s.Hub.Current);
 
-    // The library fixes one file at a time, so every file of the title is moved, one after the other. The first
-    // failure stops the run; what already moved stays moved, and the page says how many did.
+    // Every file of the title is moved to the pick.
     private async Task PickMatchAsync(SearchCandidate choice)
     {
         Picker = null;
         var fileIds = _files.Select(f => f.FileId).ToList();
         if (fileIds.Count == 0) return;
 
-        var moved = 0;
-        string? problem = null;
-        try
-        {
-            await Task.Run(async () =>
-            {
-                foreach (var fileId in fileIds)
-                {
-                    await _s.Library.FixMatchAsync(fileId, choice.TmdbId, choice.Kind, CancellationToken.None);
-                    moved++;
-                }
-            });
-        }
-        catch (MetadataUnavailableException e)
-        {
-            problem = MatchProblems.Of(e.Reason);
-        }
-        catch (Exception e)
-        {
-            _s.Hub.Log(ActivityLevel.Error, $"Couldn't fix the match: {e.Message}");
-            problem = $"Couldn't fix the match: {e.Message}";
-        }
-
+        var (moved, problem) = await MatchMover.MoveAsync(_s.Library, _s.Hub, fileIds, choice);
         if (problem is not null)
         {
-            Notice = moved == 0
-                ? problem
-                : $"{problem.TrimEnd('.')}. Moved {moved} of {Plural.Of(fileIds.Count, "file")}.";
+            Notice = problem;
             if (moved == 0) return;
         }
 
-        _ = IdentifyAsync();
+        _ = MatchMover.IdentifyRestAsync(_s);
         await ShowFixedMatchAsync(choice);
-    }
-
-    // The fix stores the match and requeues the folder's other files; the new matches show up as identification
-    // finishes and the library announces it.
-    private async Task IdentifyAsync()
-    {
-        try
-        {
-            await _s.IdentifyPending();
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception e)
-        {
-            _s.Hub.Log(ActivityLevel.Warning, $"Couldn't identify the rest: {e.Message}");
-        }
     }
 
     // The file moved to the title TMDB's pick stands for. This page is still there when other files stay on it;
@@ -870,39 +828,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         if (preview.Files.Count == 0)
         {
-            DeleteSummary = ["No files on disk to delete."];
+            DeleteSummary = [DiskDelete.NothingToDelete];
             return;
         }
 
         if (!await _s.ConfirmDelete(preview)) return;
 
-        DeleteResult result;
-        try
-        {
-            result = await _s.Library.DeleteFromDiskAsync(preview);
-        }
-        catch (Exception e)
-        {
-            _s.Hub.Log(ActivityLevel.Error, $"Couldn't delete the files: {e.Message}");
-            DeleteSummary = [$"Couldn't delete the files: {e.Message}"];
-            return;
-        }
-
-        var summary = new List<string>();
-        if (result.Deleted.Count > 0)
-        {
-            summary.Add($"Deleted {Plural.Of(result.Deleted.Count, "file")}.");
-            _s.Hub.Log(ActivityLevel.Info, $"Deleted {Plural.Of(result.Deleted.Count, "file")} of {preview.TitleName}.");
-        }
-
-        foreach (var failure in result.Failed)
-        {
-            var line = $"Kept {Path.GetFileName(failure.Path)}: {failure.Reason}";
-            summary.Add(line);
-            _s.Hub.Log(ActivityLevel.Warning, line);
-        }
-
-        DeleteSummary = summary;
+        (DeleteSummary, _) = await DiskDelete.RunAsync(_s.Library, _s.Hub, preview);
         await RefreshAsync();
         if (NotFound) _nav.Back();
     }

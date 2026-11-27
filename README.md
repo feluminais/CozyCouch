@@ -103,11 +103,26 @@ rules are in [docs/identification.md](docs/identification.md).
   rating of a show outside your library. Type `>` for commands such as *Rescan library*. With nothing typed it lists your
   last 20 searches.
 - A show's page has an episode graph: its seasons as a grid, coloured by TMDB rating or by how far you got.
-- Rename, hide, fix a wrong match, mark watched or unwatched.
+- Right-click a poster (or press the Menu key or `Shift+F10`) to play, mark watched or unwatched, rename, change the
+  poster, fix a wrong match, hide or delete a title without opening its page.
+- A new poster can be another one from TMDB or a picture from your PC. The app keeps its own copy of the picture, and
+  people watching your shared library see it too.
+- To act on several titles at once, `Ctrl+click` one or hold the mouse button on it. Further clicks add and remove
+  titles, `Shift+click` takes a range, `Ctrl+A` takes everything shown and `Escape` ends the selection.
 
 <p align="center">
   <img src="docs/screenshots/show.png" alt="A show's page: poster, description, a Play button for the next episode, and the episode graph with watched, not watched and missing episodes" width="860">
 </p>
+
+## Collections
+
+Collections group titles that belong together, such as a film series and its spin-off show. Make one with
+**Add to collection** on a title or a selection. It appears as a folder at the top of **Movies** and **Shows**, wherever
+it holds a title of that kind, and its titles move inside it. A title is in one collection at most.
+
+Collections live in CozyCouch's database, so no file is moved or renamed, and deleting a collection puts its titles
+back on the page. The page's filter and `Ctrl+F` find titles inside collections. People watching your shared library
+don't see collections.
 
 ## Ratings and fresh data
 
@@ -136,7 +151,8 @@ says when requests are possible again.
   changed and removed files while the app is open.
 - If a drive is unplugged or a file moves, the title keeps its progress and edits and recovers when the file returns. A file
   with the same name and size that turns up elsewhere in a library folder is relinked automatically.
-- **Delete from disk** is a separate, explicit action. It names the files and sends them to the Recycle Bin.
+- **Delete from disk** is a separate, explicit action, for one title or a selection. It names the files, asks first and
+  sends them to the Recycle Bin.
 - The status bar shows what the app is doing, such as scanning, identifying, offline or key missing.
 
 ## Sharing
@@ -147,8 +163,9 @@ their own. The setup, ports and security details are in [docs/sharing.md](docs/s
 
 ## Your data
 
-Everything is under `%LOCALAPPDATA%\CozyCouch`: the SQLite library (with the stored title data and your search history), cached
-posters and the settings file, which holds your TMDB and OMDb keys.
+Everything is under `%LOCALAPPDATA%\CozyCouch`: the SQLite library (with the stored title data, your collections and your
+search history), cached posters, the pictures you chose as posters and the settings file, which holds your TMDB and
+OMDb keys.
 
 ## Development
 

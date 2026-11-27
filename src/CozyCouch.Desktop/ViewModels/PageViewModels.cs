@@ -67,7 +67,7 @@ public sealed record PageActions(Action<int> OpenTitle, Action<int> PlayFile, Ac
 /// Home: the "Continue watching" and "Recently added" rows, the first-run prompts when there is no folder ("Add a
 /// folder", and "Add TMDB key" while there is no key), or why the library can't be opened. Nothing shows until the first load, which runs once the database is open.
 /// </summary>
-public sealed partial class HomeViewModel : PageViewModel, IServerPage
+public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPage
 {
     public const int RowLimit = 20;
 
@@ -78,9 +78,12 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage
     private readonly Action _addKey;
     private readonly BackgroundQuery _query;
     private readonly ActivityHub _hub;
+    private readonly CardMenu? _menu;
     private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
 
-    public HomeViewModel(ILibrary library, ActivityHub hub, PosterLoader posters, PageActions actions, Action addFolder, Action addKey, AppCapabilities? capabilities = null)
+    public HomeViewModel(
+        ILibrary library, ActivityHub hub, PosterLoader posters, PageActions actions, Action addFolder, Action addKey,
+        AppCapabilities? capabilities = null, CardMenu? menu = null)
         : base("Home")
     {
         _library = library;
@@ -89,9 +92,22 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage
         _actions = actions;
         _addFolder = addFolder;
         _addKey = addKey;
+        _menu = menu;
         _query = new BackgroundQuery(hub, "Home", NoteLoadFailed, capabilities);
         SyncStatus(hub.Current);
         _ = new StatusFeed(hub, SyncStatus);
+    }
+
+    public event Action<string?, int>? FocusRequested;
+
+    public async Task AfterEditAsync(IReadOnlyList<PosterItemViewModel> items)
+    {
+        var from = items.Count > 0 ? items[0] : null;
+        var place = from is PosterCardViewModel card
+            ? Math.Max(ContinueWatching.ToList().IndexOf(card), RecentlyAdded.ToList().IndexOf(card))
+            : 0;
+        await RefreshAsync();
+        FocusRequested?.Invoke(from?.Key, place);
     }
 
     [ObservableProperty]
@@ -191,11 +207,17 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage
         if (_library.Folders().Count == 0) return new HomeData(true, [], []);
 
         var playing = PosterCards.Build(_library.ContinueWatching(RowLimit), known,
-            item => PosterCardViewModel.For(item, _posters, card => _actions.PlayFile(card.FileId!.Value),
-                card => PosterCards.Dismiss(_library, _hub, card.TitleId), card => _actions.OpenTitle(card.TitleId)));
+            item => WithMenu(PosterCardViewModel.For(item, _posters, card => _actions.PlayFile(card.FileId!.Value),
+                card => PosterCards.Dismiss(_library, _hub, card.TitleId), card => _actions.OpenTitle(card.TitleId))));
         var added = PosterCards.Build(_library.RecentlyAdded(RowLimit), known,
-            card => PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId)));
+            card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId))));
         return new HomeData(false, playing, added);
+    }
+
+    private PosterCardViewModel WithMenu(PosterCardViewModel card)
+    {
+        if (_menu is { } menu) card.Menu = () => menu.ForCard(card, this);
+        return card;
     }
 
     private sealed record HomeData(bool NoFolders, IReadOnlyList<PosterCardViewModel> ContinueWatching, IReadOnlyList<PosterCardViewModel> RecentlyAdded);

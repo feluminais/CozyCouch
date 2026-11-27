@@ -24,14 +24,15 @@ public sealed class SchemaV5Tests : IDisposable
         .Query<string>("SELECT name FROM sqlite_master WHERE type = 'table'")
         .ToList();
 
-    // A v4 file is a current one without the tables v5 added.
+    // A v4 file is a current one without what v5 and later added.
     private void MakeV4File()
     {
         using (var connection = new LibraryDatabase(DbPath).Open())
         {
             connection.Execute("INSERT INTO titles(kind, name) VALUES ('show', 'Show')");
+            SchemaV6Tests.DowngradeToV5(connection);
             connection.Execute(
-                "DROP TABLE title_cache; DROP TABLE season_cache; DROP TABLE api_usage; DROP TABLE recent_searches; DROP TABLE watchlist; ALTER TABLE titles DROP COLUMN facts; PRAGMA user_version = 4;");
+                "DROP TABLE title_cache; DROP TABLE season_cache; DROP TABLE api_usage; DROP TABLE recent_searches; PRAGMA user_version = 4;");
         }
 
         SqliteConnection.ClearAllPools();

@@ -3,9 +3,12 @@
              xmlns:vm="using:CozyCouch.Desktop.ViewModels"
              xmlns:views="using:CozyCouch.Desktop.Views"
              x:Class="CozyCouch.Desktop.Views.ListView"
-             x:DataType="vm:ListViewModel">
+             x:DataType="vm:ListViewModel"
+             Classes.selecting="{Binding Selection.IsActive}">
     <DockPanel>
         <TextBlock DockPanel.Dock="Top" Classes="pageTitle" Text="{Binding Title}" Margin="0,0,0,20" />
+
+        <views:SelectionBar DockPanel.Dock="Bottom" DataContext="{Binding Selection}" />
 
         <Panel>
             <StackPanel IsVisible="{Binding ShowEmpty}" Spacing="6"

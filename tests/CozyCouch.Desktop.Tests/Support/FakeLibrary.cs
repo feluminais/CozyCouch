@@ -41,7 +41,8 @@ internal sealed class FakeLibrary : ILibrary
 
     public static TitleCard Card(int id, string name, TitleKind kind = TitleKind.Movie, int? year = 2000, string? poster = null,
         DateTime? added = null, bool hidden = false, bool offline = false) =>
-        new(id, kind, name, year, null, poster, null, offline, hidden, false, added ?? new DateTime(2026, 1, 1).AddMinutes(id));
+        new(id, kind, name, year, null, poster, null, offline, hidden, false, added ?? new DateTime(2026, 1, 1).AddMinutes(id),
+            State: new CardState(CanPlay: true, Resumes: false, AnyWatched: false, AllWatched: false, OnDisk: true, HiddenByEdit: hidden, null));
 
     public static ContinueItem Resume(int titleId, string name, string? episode = null, string? poster = null, double position = 600, double duration = 6000) =>
         new(titleId, titleId * 10, TitleKind.Movie, name, episode, null, poster, position, duration, false, false, new DateTime(2026, 2, 1).AddMinutes(titleId));
@@ -157,16 +158,24 @@ internal sealed class FakeLibrary : ILibrary
 
     public int? NextEpisodeFileId(int titleId) => Next.GetValueOrDefault(titleId);
 
-    public void Rename(TargetKind kind, int id, string? displayName) => Edit($"rename:{kind}:{id}:{displayName}", d => kind switch
+    public void Rename(TargetKind kind, int id, string? displayName)
     {
-        TargetKind.Title => d.TitleId == id ? d with { Name = displayName ?? "Original" } : d,
-        TargetKind.Season => d with { Seasons = d.Seasons.Select(s => s.Id == id ? s with { Name = displayName ?? $"Season {s.Number}" } : s).ToList() },
-        TargetKind.Episode => d with
+        Edit($"rename:{kind}:{id}:{displayName}", d => kind switch
         {
-            Seasons = d.Seasons.Select(s => s with { Episodes = s.Episodes.Select(e => e.EpisodeId == id ? e with { Name = displayName ?? "Original" } : e).ToList() }).ToList(),
-        },
-        _ => d,
-    });
+            TargetKind.Title => d.TitleId == id ? d with { Name = displayName ?? "Original" } : d,
+            TargetKind.Season => d with { Seasons = d.Seasons.Select(s => s.Id == id ? s with { Name = displayName ?? $"Season {s.Number}" } : s).ToList() },
+            TargetKind.Episode => d with
+            {
+                Seasons = d.Seasons.Select(s => s with { Episodes = s.Episodes.Select(e => e.EpisodeId == id ? e with { Name = displayName ?? "Original" } : e).ToList() }).ToList(),
+            },
+            _ => d,
+        });
+        if (kind == TargetKind.Title)
+        {
+            var index = TitleCards.FindIndex(c => c.TitleId == id);
+            if (index >= 0) TitleCards[index] = TitleCards[index] with { Name = displayName ?? "Original" };
+        }
+    }
 
     public void SetHidden(TargetKind kind, int id, bool hidden)
     {
@@ -247,9 +256,158 @@ internal sealed class FakeLibrary : ILibrary
 
     public DeletePreview PreviewDelete(int titleId) => Preview ?? new DeletePreview(titleId, "", []);
 
+    public DeletePreview PreviewDelete(IReadOnlyCollection<int> titleIds)
+    {
+        Log($"preview:{Ids(titleIds)}");
+        return Preview ?? new DeletePreview(0, "", []);
+    }
+
     public Task<DeleteResult> DeleteFromDiskAsync(DeletePreview preview)
     {
         lock (Edits) Edits.Add("delete");
         return Task.FromResult(DeleteResult);
+    }
+
+    // ---- Collections, bulk edits and posters. Edits are logged and applied to the lists the pages read. ----
+
+    /// <summary>The collections, as the id, the name and the ids of the member titles in <see cref="TitleCards"/>.</summary>
+    public List<(int Id, string Name, int[] TitleIds)> CollectionRows { get; } = [];
+
+    /// <summary>Thrown by the next edit that goes through <see cref="Log"/>.</summary>
+    public Exception? EditFailure { get; set; }
+
+    /// <summary>The poster of each title, for <see cref="Poster"/>.</summary>
+    public Dictionary<int, PosterState> Posters { get; } = [];
+
+    public IReadOnlyList<CollectionView> Collections(TitleSort sort, bool includeHidden)
+    {
+        OnQuery?.Invoke(nameof(Collections));
+        lock (CollectionRows)
+        {
+            return CollectionRows
+                .Select(c => new CollectionView(c.Id, c.Name, TitleCards
+                    .Where(t => c.TitleIds.Contains(t.TitleId) && (includeHidden || !t.Hidden))
+                    .OrderBy(t => t.Name, StringComparer.Ordinal).ToList()))
+                .Where(c => c.Titles.Count > 0)
+                .OrderBy(c => c.Name, StringComparer.Ordinal)
+                .ToList();
+        }
+    }
+
+    public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched)
+    {
+        Log($"markwatched:{Ids(titleIds)}:{Ids(fileIds)}:{watched}");
+        RaiseChanged();
+    }
+
+    public void SetTitlesHidden(IReadOnlyCollection<int> titleIds, bool hidden)
+    {
+        Log($"titleshidden:{Ids(titleIds)}:{hidden}");
+        foreach (var id in titleIds)
+        {
+            var at = TitleCards.FindIndex(c => c.TitleId == id);
+            if (at >= 0) TitleCards[at] = TitleCards[at] with { Hidden = hidden, State = TitleCards[at].State! with { HiddenByEdit = hidden } };
+        }
+
+        RaiseChanged();
+    }
+
+    public int CreateCollection(string name, IReadOnlyCollection<int> titleIds)
+    {
+        Log($"create:{name}:{Ids(titleIds)}");
+        int id;
+        lock (CollectionRows)
+        {
+            id = CollectionRows.Count == 0 ? 1 : CollectionRows.Max(c => c.Id) + 1;
+            CollectionRows.Add((id, name, []));
+        }
+
+        Move(id, titleIds);
+        RaiseChanged();
+        return id;
+    }
+
+    public void RenameCollection(int collectionId, string name)
+    {
+        Log($"renamecollection:{collectionId}:{name}");
+        lock (CollectionRows)
+        {
+            var at = CollectionRows.FindIndex(c => c.Id == collectionId);
+            CollectionRows[at] = CollectionRows[at] with { Name = name };
+        }
+
+        RaiseChanged();
+    }
+
+    public void DeleteCollection(int collectionId)
+    {
+        Log($"deletecollection:{collectionId}");
+        var members = CollectionRows.Single(c => c.Id == collectionId).TitleIds;
+        Move(null, members);
+        RaiseChanged();
+    }
+
+    public void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds)
+    {
+        Log($"add:{collectionId}:{Ids(titleIds)}");
+        Move(collectionId, titleIds);
+        RaiseChanged();
+    }
+
+    public void RemoveFromCollection(IReadOnlyCollection<int> titleIds)
+    {
+        Log($"remove:{Ids(titleIds)}");
+        Move(null, titleIds);
+        RaiseChanged();
+    }
+
+    public PosterState? Poster(int titleId) => Posters.GetValueOrDefault(titleId);
+
+    public void SetPoster(int titleId, string? posterPath)
+    {
+        Log($"poster:{titleId}:{posterPath}");
+        RaiseChanged();
+    }
+
+    public void SetPosterImage(int titleId, byte[] png)
+    {
+        Log($"posterimage:{titleId}:{png.Length}");
+        RaiseChanged();
+    }
+
+    private void Log(string edit)
+    {
+        if (EditFailure is { } failure)
+        {
+            EditFailure = null;
+            throw failure;
+        }
+
+        lock (Edits) Edits.Add(edit);
+    }
+
+    private static string Ids(IEnumerable<int> ids) => string.Join(',', ids);
+
+    // Puts the titles in the collection (null for none), drops collections left empty and tells the cards.
+    private void Move(int? collectionId, IReadOnlyCollection<int> titleIds)
+    {
+        lock (CollectionRows)
+        {
+            for (var i = 0; i < CollectionRows.Count; i++)
+            {
+                var row = CollectionRows[i];
+                var members = row.TitleIds.Except(titleIds).ToList();
+                if (row.Id == collectionId) members.AddRange(titleIds);
+                CollectionRows[i] = row with { TitleIds = [.. members] };
+            }
+
+            CollectionRows.RemoveAll(c => c.TitleIds.Length == 0);
+        }
+
+        foreach (var id in titleIds)
+        {
+            var at = TitleCards.FindIndex(c => c.TitleId == id);
+            if (at >= 0 && TitleCards[at].State is { } state) TitleCards[at] = TitleCards[at] with { State = state with { CollectionId = collectionId } };
+        }
     }
 }

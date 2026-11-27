@@ -5,8 +5,9 @@ using CozyCouch.Core.Storage;
 namespace CozyCouch.Core.Library;
 
 /// <summary>
-/// What a snapshot holds that no viewer's own data changes: the folders, files with their episodes and hides, titles
-/// and overrides. Read-only once built. Progress and the dismissed list are the viewer's and never come from here.
+/// What a snapshot holds that no viewer's own data changes: the folders, files with their episodes and hides, titles,
+/// overrides and collections. Read-only once built. Progress and the dismissed list are the viewer's and never come
+/// from here.
 /// </summary>
 internal sealed class LibraryBase
 {
@@ -14,12 +15,15 @@ internal sealed class LibraryBase
 
     private LibraryBase(
         IReadOnlyList<LibraryFolder> folders, List<FileEntry> files, Dictionary<int, TitleRow> titles,
-        Dictionary<(TargetKind, int), OverrideRow> overrides)
+        Dictionary<(TargetKind, int), OverrideRow> overrides, IReadOnlyList<CollectionRow> collections,
+        IReadOnlyDictionary<int, int> collectionByTitle)
     {
         Folders = folders;
         Files = files;
         Titles = titles;
         Overrides = overrides;
+        Collections = collections;
+        CollectionByTitle = collectionByTitle;
     }
 
     public IReadOnlyList<LibraryFolder> Folders { get; }
@@ -29,6 +33,11 @@ internal sealed class LibraryBase
     public Dictionary<int, TitleRow> Titles { get; }
 
     public Dictionary<(TargetKind, int), OverrideRow> Overrides { get; }
+
+    public IReadOnlyList<CollectionRow> Collections { get; }
+
+    /// <summary>The collection of every title that is in one.</summary>
+    public IReadOnlyDictionary<int, int> CollectionByTitle { get; }
 
     /// <summary>
     /// The files a link brings into their folder. Worked out once per base and only when asked, because it reads the disk,
@@ -100,7 +109,8 @@ internal sealed class LibraryBase
                           || (overrides.TryGetValue((TargetKind.File, file.Id), out var o) && o.Hidden);
         }
 
-        return new LibraryBase(folders, files, titles, overrides);
+        var collections = new CollectionStore(db);
+        return new LibraryBase(folders, files, titles, overrides, collections.All(), collections.Members());
     }
 
     private sealed class FolderRowDto

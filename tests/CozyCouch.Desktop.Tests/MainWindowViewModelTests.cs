@@ -262,8 +262,8 @@ public partial class MainWindowViewModelTests
 
         _library.RaiseChanged();
         Flush();
-        // Three queries read the library and fail: the review count, Home and Folders.
-        await WaitUntil(() => _hub.Recent.Count(e => e.Level == ActivityLevel.Error) == 3);
+        // Four queries read the library and fail: the review count, the collections, Home and Folders.
+        await WaitUntil(() => _hub.Recent.Count(e => e.Level == ActivityLevel.Error) == 4);
 
         var error = _hub.Recent.First(e => e.Level == ActivityLevel.Error);
         Assert.Contains("database is locked", error.Message);

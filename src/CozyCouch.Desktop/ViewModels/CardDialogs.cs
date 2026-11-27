@@ -1,0 +1,28 @@
+using CozyCouch.Core.Metadata;
+
+namespace CozyCouch.Desktop.ViewModels;
+
+/// <summary>The dialogs a card's menu opens. Each is a seam, so a test needs no window.</summary>
+/// <param name="AskName">The name typed (trimmed), or null when cancelled.</param>
+/// <param name="Confirm">Asks a question about something that removes; the second text is the button that goes ahead.</param>
+/// <param name="ChoosePoster">Shows the poster picker; the task ends when it has closed.</param>
+/// <param name="ChooseMatch">The "Fix match" search for a title (its name and kind): the title picked, or null.</param>
+/// <param name="Message">Tells the viewer something; the task ends when it has been read.</param>
+/// <param name="PickImage">A picture from this PC as PNG, or null when none was picked. Throws <see cref="InvalidDataException"/> for a file that is no picture.</param>
+public sealed record CardDialogs(
+    Func<NamePrompt, Task<string?>> AskName,
+    Func<string, string, Task<bool>> Confirm,
+    Func<PosterPickerViewModel, Task> ChoosePoster,
+    Func<string, TitleKind, Task<SearchCandidate?>> ChooseMatch,
+    Func<string, Task> Message,
+    Func<Task<byte[]?>> PickImage)
+{
+    /// <summary>No window to ask in: every question goes unanswered.</summary>
+    public static CardDialogs None { get; } = new(
+        _ => Task.FromResult<string?>(null),
+        (_, _) => Task.FromResult(false),
+        _ => Task.CompletedTask,
+        (_, _) => Task.FromResult<SearchCandidate?>(null),
+        _ => Task.CompletedTask,
+        () => Task.FromResult<byte[]?>(null));
+}

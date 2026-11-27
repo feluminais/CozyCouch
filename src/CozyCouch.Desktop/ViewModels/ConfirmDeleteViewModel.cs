@@ -19,6 +19,14 @@ public sealed class ConfirmDeleteViewModel(DeletePreview preview)
 
     public string SizeText { get; } = FormatSize(preview.TotalSize);
 
+    /// <summary>
+    /// For several titles, how many of the files Windows may delete for good, said above the list so it is read without
+    /// scrolling; null otherwise (each such file says so beside its path).
+    /// </summary>
+    public string? PermanentText { get; } = preview.TitleId == 0 && preview.Files.Count(f => f.MayDeletePermanently) is > 0 and var count
+        ? $"{Plural.Of(count, "file")} may be deleted permanently"
+        : null;
+
     private static string FormatSize(long bytes)
     {
         string[] units = ["B", "KB", "MB", "GB", "TB"];

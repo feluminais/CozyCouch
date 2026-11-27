@@ -65,6 +65,9 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
         }
     }
 
+    // Collections belong to the owner's PC and are not shared.
+    public IReadOnlyList<CollectionView> Collections(TitleSort sort, bool includeHidden) => [];
+
     public IReadOnlyList<ReviewItem> NeedsReview() => [];
 
     public int NeedsReviewCount() => 0;
@@ -108,7 +111,45 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
 
     public void MarkNotMedia(int fileId) => throw new NotSupportedException();
 
+    /// <summary>The server marks one title at a time, with the files its title page lists.</summary>
+    public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched)
+    {
+        foreach (var titleId in titleIds)
+        {
+            if (Title(titleId) is not { } title) continue;
+
+            var changing = title.Seasons.SelectMany(s => s.Episodes)
+                .Where(e => e.FileId is not null && e.Watched != watched).Select(e => e.FileId!.Value)
+                .Concat(title.Files.Where(f => f.Watched != watched).Select(f => f.FileId))
+                .Distinct().ToList();
+            if (changing.Count > 0) SetTitleWatched(titleId, changing, watched);
+        }
+
+        foreach (var fileId in fileIds) SetWatched(fileId, watched);
+        Changed?.Invoke();
+    }
+
+    public void SetTitlesHidden(IReadOnlyCollection<int> titleIds, bool hidden) => throw new NotSupportedException();
+
+    public int CreateCollection(string name, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
+
+    public void RenameCollection(int collectionId, string name) => throw new NotSupportedException();
+
+    public void DeleteCollection(int collectionId) => throw new NotSupportedException();
+
+    public void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
+
+    public void RemoveFromCollection(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
+
+    public PosterState? Poster(int titleId) => throw new NotSupportedException();
+
+    public void SetPoster(int titleId, string? posterPath) => throw new NotSupportedException();
+
+    public void SetPosterImage(int titleId, byte[] png) => throw new NotSupportedException();
+
     public DeletePreview PreviewDelete(int titleId) => throw new NotSupportedException();
+
+    public DeletePreview PreviewDelete(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
 
     public Task<DeleteResult> DeleteFromDiskAsync(DeletePreview preview) => throw new NotSupportedException();
 

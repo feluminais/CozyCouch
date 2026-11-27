@@ -399,6 +399,18 @@ public sealed class SearchServiceTests : IDisposable
         public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => throw new NotSupportedException();
         public void MarkNotMedia(int fileId) => throw new NotSupportedException();
         public DeletePreview PreviewDelete(int titleId) => throw new NotSupportedException();
+        public DeletePreview PreviewDelete(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
         public Task<DeleteResult> DeleteFromDiskAsync(DeletePreview preview) => throw new NotSupportedException();
+        public IReadOnlyList<CollectionView> Collections(TitleSort sort, bool includeHidden) => throw new NotSupportedException();
+        public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched) => throw new NotSupportedException();
+        public void SetTitlesHidden(IReadOnlyCollection<int> titleIds, bool hidden) => throw new NotSupportedException();
+        public int CreateCollection(string name, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
+        public void RenameCollection(int collectionId, string name) => throw new NotSupportedException();
+        public void DeleteCollection(int collectionId) => throw new NotSupportedException();
+        public void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
+        public void RemoveFromCollection(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
+        public PosterState? Poster(int titleId) => throw new NotSupportedException();
+        public void SetPoster(int titleId, string? posterPath) => throw new NotSupportedException();
+        public void SetPosterImage(int titleId, byte[] png) => throw new NotSupportedException();
     }
 }

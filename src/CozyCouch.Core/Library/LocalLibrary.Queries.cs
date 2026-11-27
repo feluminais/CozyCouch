@@ -67,13 +67,7 @@ public sealed partial class LocalLibrary
     public IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden)
     {
         var snapshot = Snapshot();
-        var cards = Cards(snapshot, includeHidden).Where(c => c.Kind == kind);
-        return (sort switch
-        {
-            TitleSort.Year => cards.OrderByDescending(c => c.Year ?? int.MinValue).ThenBy(c => SortKey(c.Name), StringComparer.Ordinal),
-            TitleSort.DateAdded => cards.OrderByDescending(c => c.DateAdded).ThenBy(c => SortKey(c.Name), StringComparer.Ordinal),
-            _ => cards.OrderBy(c => SortKey(c.Name), StringComparer.Ordinal),
-        }).ToList();
+        return Sorted(Cards(snapshot, includeHidden).Where(c => c.Kind == kind), sort).ToList();
     }
 
     // ---- Watchlist ----
@@ -97,6 +91,30 @@ public sealed partial class LocalLibrary
     }
 
     private static DateTime? LastPlayedOf(IEnumerable<FileEntry> files) => files.Max(f => (DateTime?)f.Progress!.LastPlayed);
+
+    // ---- Collections ----
+
+    public IReadOnlyList<CollectionView> Collections(TitleSort sort, bool includeHidden)
+    {
+        // One small query first: a library without collections isn't read whole to say so.
+        if (!_viewer.SeesHidden || _collections.All().Count == 0) return [];
+
+        var snapshot = Snapshot();
+        var members = Sorted(Cards(snapshot, includeHidden).Where(c => c.State!.CollectionId is not null), sort)
+            .ToLookup(c => c.State!.CollectionId!.Value);
+        return snapshot.Library.Collections
+            .Where(c => members.Contains(c.Id))
+            .OrderBy(c => SortKey(c.Name), StringComparer.Ordinal).ThenBy(c => c.Id)
+            .Select(c => new CollectionView(c.Id, c.Name, members[c.Id].ToList()))
+            .ToList();
+    }
+
+    private static IEnumerable<TitleCard> Sorted(IEnumerable<TitleCard> cards, TitleSort sort) => sort switch
+    {
+        TitleSort.Year => cards.OrderByDescending(c => c.Year ?? int.MinValue).ThenBy(c => SortKey(c.Name), StringComparer.Ordinal),
+        TitleSort.DateAdded => cards.OrderByDescending(c => c.DateAdded).ThenBy(c => SortKey(c.Name), StringComparer.Ordinal),
+        _ => cards.OrderBy(c => SortKey(c.Name), StringComparer.Ordinal),
+    };
 
     // ---- Title page ----
 
@@ -140,7 +158,7 @@ public sealed partial class LocalLibrary
 
         return new TitleDetailsView(
             title.Id, title.Kind, snapshot.TitleName(title), title.TmdbId, title.Year, title.EndYear, title.Overview,
-            title.Rating, title.PosterPath, title.TmdbId is null, snapshot.IsTitleHidden(titleId), files.All(f => f.Missing),
+            title.Rating, snapshot.PosterPath(title), title.TmdbId is null, snapshot.IsTitleHidden(titleId), files.All(f => f.Missing),
             seasons, loose, UpdatedOf(title));
     }
 
@@ -238,8 +256,12 @@ public sealed partial class LocalLibrary
         var snapshot = Snapshot();
         if (!snapshot.Titles.TryGetValue(titleId, out var title)) return null;
 
-        var all = snapshot.FilesByTitle[titleId];
-        if (ResumePoint(title, all) is { File.Missing: false } point) return point.File.Id;
+        return NextToPlay(title, snapshot.FilesByTitle[titleId])?.Id;
+    }
+
+    private static FileEntry? NextToPlay(TitleRow title, List<FileEntry> all)
+    {
+        if (ResumePoint(title, all) is { File.Missing: false } point) return point.File;
 
         // Nothing started, or what was started leads nowhere: the first episode not watched yet, else the first
         // one again. Specials only count when the title has nothing else.
@@ -247,7 +269,15 @@ public sealed partial class LocalLibrary
         var regular = playable.Where(f => !f.OnlySpecials).ToList();
         if (regular.Count == 0) regular = playable;
         var watched = WatchedEpisodes(all);
-        return (regular.FirstOrDefault(f => !IsWatched(f, watched)) ?? regular.FirstOrDefault())?.Id;
+        return regular.FirstOrDefault(f => !IsWatched(f, watched)) ?? regular.FirstOrDefault();
+    }
+
+    private static CardState StateOf(LibrarySnapshot snapshot, TitleRow title, FileEntry? next, bool resumes)
+    {
+        var files = snapshot.FilesByTitle[title.Id];
+        return new CardState(
+            next is not null, resumes, files.Any(f => f.Watched), files.All(f => f.Watched), files.Any(f => !f.Missing),
+            snapshot.IsHidden(TargetKind.Title, title.Id), snapshot.CollectionOf(title.Id));
     }
 
     private readonly record struct Resume(FileEntry File, bool IsNext, DateTime LastPlayed);
@@ -311,10 +341,11 @@ public sealed partial class LocalLibrary
             ? string.Join(" & ", episodes.Select(e => EpisodeName(snapshot, e)))
             : title.Kind == TitleKind.Show ? snapshot.NameOverride(TargetKind.File, file.Id) ?? file.Name : null;
 
+        // The card plays the file it shows, so that file decides whether it plays and resumes.
         return new ContinueItem(
-            title.Id, file.Id, title.Kind, snapshot.TitleName(title), EpisodeLabel(episodes), episodeName, title.PosterPath,
+            title.Id, file.Id, title.Kind, snapshot.TitleName(title), EpisodeLabel(episodes), episodeName, snapshot.PosterPath(title),
             point.IsNext ? 0 : file.Progress?.PositionS ?? 0, file.Progress?.DurationS ?? 0, point.IsNext, file.Missing,
-            point.LastPlayed);
+            point.LastPlayed, StateOf(snapshot, title, file.Missing ? null : file, !point.IsNext));
     }
 
     private static string EpisodeName(LibrarySnapshot snapshot, EpisodeRef episode) =>
@@ -342,10 +373,11 @@ public sealed partial class LocalLibrary
             var hidden = snapshot.IsTitleHidden(titleId);
             if (hidden && !includeHidden) continue;
 
+            var next = NextToPlay(title, files);
             yield return new TitleCard(
-                titleId, title.Kind, snapshot.TitleName(title), title.Year, title.EndYear, title.PosterPath, title.Rating,
+                titleId, title.Kind, snapshot.TitleName(title), title.Year, title.EndYear, snapshot.PosterPath(title), title.Rating,
                 title.TmdbId is null, hidden, files.All(f => f.Missing), files.Max(f => f.FirstSeen), title.Facts,
-                IsTitleWatched(title.Kind, files), title.TmdbId);
+                IsTitleWatched(title.Kind, files), title.TmdbId, StateOf(snapshot, title, next, next is { InProgress: true }));
         }
     }
 

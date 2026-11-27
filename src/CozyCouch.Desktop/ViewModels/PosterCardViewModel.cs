@@ -4,48 +4,43 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
+using CozyCouch.Core.Metadata;
 
 namespace CozyCouch.Desktop.ViewModels;
 
 /// <summary>
-/// One poster card: a title in a grid or row, or a Continue watching entry. The poster is found only when the card is
-/// shown (<see cref="RequestPoster"/>) and the request is dropped when the card goes away (<see cref="CancelPoster"/>).
+/// One poster card: a title in a grid or row, a Continue watching entry, or a picture to choose. The poster is found
+/// only when the card is shown (<see cref="RequestPoster"/>) and the request is dropped when the card goes away
+/// (<see cref="CancelPoster"/>).
 /// </summary>
 [SuppressMessage("Design", "CA1001", Justification = "ResolveAsync disposes the cancellation source it is given.")]
-public sealed partial class PosterCardViewModel : ObservableObject
+public sealed partial class PosterCardViewModel : PosterItemViewModel
 {
     private readonly PosterLoader _loader;
     private readonly Action<PosterCardViewModel> _open;
     private readonly Action<PosterCardViewModel>? _remove;
     private readonly Action<PosterCardViewModel>? _openTitle;
+    private readonly bool _isDimmed;
     private CancellationTokenSource? _request;
 
     private PosterCardViewModel(
         object source, string key, int titleId, int? fileId, string name, string? subtitle, string? detail,
         string? posterPath, double progress, bool isDimmed, PosterLoader loader, Action<PosterCardViewModel> open,
         Action<PosterCardViewModel>? remove = null, Action<PosterCardViewModel>? openTitle = null)
+        : base(source, key, name)
     {
         _remove = remove;
         _openTitle = openTitle;
-        Source = source;
-        Key = key;
         TitleId = titleId;
         FileId = fileId;
-        Name = name;
         Subtitle = subtitle;
         Detail = detail;
         PosterPath = posterPath;
         Progress = progress;
-        IsDimmed = isDimmed;
+        _isDimmed = isDimmed;
         _loader = loader;
         _open = open;
     }
-
-    /// <summary>The library record this card shows; two refreshes that read equal records can keep the same card.</summary>
-    public object Source { get; }
-
-    /// <summary>Identifies the card across refreshes.</summary>
-    public string Key { get; }
 
     public int TitleId { get; }
 
@@ -55,7 +50,13 @@ public sealed partial class PosterCardViewModel : ObservableObject
     /// <summary>A click starts a file rather than opening the title page.</summary>
     public bool CanPlay => FileId is not null;
 
-    public string Name { get; }
+    public TitleKind Kind { get; private init; }
+
+    /// <summary>What can be done with the title, for the menu.</summary>
+    public CardState State { get; private init; } = new(false, false, false, false, false, false, null);
+
+    /// <summary>The title is listed only because hidden titles are shown.</summary>
+    public bool IsHidden { get; private init; }
 
     public string? Subtitle { get; }
 
@@ -68,10 +69,9 @@ public sealed partial class PosterCardViewModel : ObservableObject
     public double Progress { get; }
 
     /// <summary>Hidden or missing: drawn faded.</summary>
-    public bool IsDimmed { get; }
+    public override bool IsDimmed => _isDimmed;
 
-    /// <summary>A poster lookup is queued or running for this card.</summary>
-    public bool IsLookingForPoster => _request is not null;
+    public override bool IsLookingForPoster => _request is not null;
 
     public bool HasProgress => Progress > 0;
 
@@ -83,12 +83,15 @@ public sealed partial class PosterCardViewModel : ObservableObject
     [ObservableProperty]
     public partial string? PosterLocalPath { get; private set; }
 
+    /// <summary>Part of the page's selection (or the chosen picture of a picker).</summary>
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+
     /// <summary>A Continue watching card can be taken off the list.</summary>
     public bool CanRemove => _remove is not null;
 
     /// <summary>Clicking the poster: starts the file on a Continue watching card, opens the title page on any other.</summary>
-    [RelayCommand]
-    private void Open() => _open(this);
+    protected override void OnOpen() => _open(this);
 
     /// <summary>Clicking the name and subtitle: always the title page, as if the title were opened from Movies or Shows.</summary>
     [RelayCommand]
@@ -98,16 +101,34 @@ public sealed partial class PosterCardViewModel : ObservableObject
     [RelayCommand]
     private void Remove() => _remove?.Invoke(this);
 
+    public override IReadOnlyList<MenuEntry> MenuEntries() =>
+        Menu is not null ? Menu()
+        : CanRemove ? [new MenuEntry(CardMenu.RemoveFromList, () => { RemoveCommand.Execute(null); return Task.CompletedTask; })]
+        : [];
+
     public static PosterCardViewModel For(TitleCard card, PosterLoader loader, Action<PosterCardViewModel> open, bool withDate = false) =>
         new(card, $"t{card.TitleId}", card.TitleId, null, card.Name, TitleSubtitle(card),
             withDate ? "Added " + card.DateAdded.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture) : null,
-            card.PosterPath, 0, card.Hidden || card.Missing, loader, open);
+            card.PosterPath, 0, card.Hidden || card.Missing, loader, open)
+        {
+            Kind = card.Kind,
+            IsHidden = card.Hidden,
+            State = card.State ?? new CardState(!card.Missing, false, false, false, !card.Missing, false, null),
+        };
 
     public static PosterCardViewModel For(
         ContinueItem item, PosterLoader loader, Action<PosterCardViewModel> open, Action<PosterCardViewModel>? remove = null,
         Action<PosterCardViewModel>? openTitle = null) =>
         new(item, $"f{item.FileId}", item.TitleId, item.FileId, item.TitleName, ContinueSubtitle(item), null,
-            item.PosterPath, item.IsNext ? 0 : StartedProgress(item), item.Missing, loader, open, remove, openTitle);
+            item.PosterPath, item.IsNext ? 0 : StartedProgress(item), item.Missing, loader, open, remove, openTitle)
+        {
+            Kind = item.Kind,
+            State = item.State ?? new CardState(!item.Missing, !item.IsNext, false, false, !item.Missing, false, null),
+        };
+
+    /// <summary>A poster to choose, with a few words under it.</summary>
+    public static PosterCardViewModel Picture(string posterPath, string? caption, PosterLoader loader, Action<PosterCardViewModel> choose) =>
+        new(posterPath, "p" + posterPath, 0, null, caption ?? "", null, null, posterPath, 0, false, loader, choose);
 
     /// <summary>The least a started file's bar shows, so a file opened for a moment (or with no known length) still looks started.</summary>
     internal const double MinStartedProgress = 0.03;
@@ -118,11 +139,7 @@ public sealed partial class PosterCardViewModel : ObservableObject
         return Math.Clamp(ratio, MinStartedProgress, 1);
     }
 
-    /// <summary>
-    /// Starts finding the poster unless it is found, being found, or there is none to find. Call when the card is
-    /// shown. Safe to call again: a card that got no answer (offline) tries again the next time it is shown.
-    /// </summary>
-    public void RequestPoster()
+    public override void RequestPoster()
     {
         if (PosterPath is null || PosterLocalPath is not null || _request is not null) return;
 
@@ -130,8 +147,7 @@ public sealed partial class PosterCardViewModel : ObservableObject
         _ = ResolveAsync(PosterPath, request);
     }
 
-    /// <summary>The card went away (scrolled off, or the page closed): stop looking.</summary>
-    public void CancelPoster()
+    public override void CancelPoster()
     {
         _request?.Cancel();
         _request = null;
@@ -211,8 +227,8 @@ internal static class PosterCards
         return cards;
     }
 
-    /// <summary>The same cards in the same order.</summary>
-    public static bool SameCards(IReadOnlyList<PosterCardViewModel> a, IReadOnlyList<PosterCardViewModel> b)
+    /// <summary>The same items in the same order.</summary>
+    public static bool SameCards(IReadOnlyList<PosterItemViewModel> a, IReadOnlyList<PosterItemViewModel> b)
     {
         if (a.Count != b.Count) return false;
         for (var i = 0; i < a.Count; i++)
