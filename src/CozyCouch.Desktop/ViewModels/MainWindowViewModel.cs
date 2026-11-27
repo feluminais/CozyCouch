@@ -48,6 +48,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private readonly HomeViewModel _home;
     private readonly BackgroundQuery _reviewCount;
     private readonly Dictionary<string, PageViewModel> _pages;
+    private readonly CardMenu _cards;
     private int _refreshQueued;
 
     public MainWindowViewModel(
@@ -74,6 +75,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _rescanAll = rescanAll;
         _titleNavigation = new TitleNavigation(GoBack, () => Navigate(SettingsPage), ReplaceTitle);
         _actions = new PageActions(OpenTitle, PlayFile, OpenList);
+        _cards = new CardMenu(titles, () => Navigate(SettingsPage));
         _home = new HomeViewModel(
             library,
             hub,
@@ -85,7 +87,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 folders?.AddFolderCommand.Execute(null); // the picker opens at once
             },
             addKey: () => Navigate(SettingsPage),
-            _capabilities);
+            _capabilities,
+            _cards);
         _reviewCount = new BackgroundQuery(hub, "the review count");
         StatusBar = statusBar;
         Activity = activity;
@@ -101,8 +104,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _pages = new Dictionary<string, PageViewModel>
         {
             [HomePage] = _home,
-            [MoviesPage] = new TitleGridViewModel(TitleKind.Movie, library, hub, posters, _actions, _capabilities),
-            [ShowsPage] = new TitleGridViewModel(TitleKind.Show, library, hub, posters, _actions, _capabilities),
+            [MoviesPage] = new TitleGridViewModel(TitleKind.Movie, library, hub, posters, _actions, _capabilities, _cards),
+            [ShowsPage] = new TitleGridViewModel(TitleKind.Show, library, hub, posters, _actions, _capabilities, _cards),
             [SettingsPage] = settings,
         };
         var sidebar = new List<NavItem> { new(HomePage, "Home"), new(MoviesPage, "Movies"), new(ShowsPage, "Shows") };
@@ -182,6 +185,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (!_pages.TryGetValue(page, out var target)) return;
 
         _back.Clear();
+        (target as TitleGridViewModel)?.CloseCollection(); // the sidebar opens the page, not what was open inside it
         CurrentPage = target;
         foreach (var item in NavItems) item.IsSelected = item.Key == page;
         ReviewItem.IsSelected = ReviewItem.Key == page;
@@ -249,7 +253,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     // A Home row's arrow. The list reads the library once it is open and again whenever the library changes.
     private void OpenList(ListKind kind)
     {
-        var list = new ListViewModel(kind, _library, _hub, _posters, _actions, _capabilities);
+        var list = new ListViewModel(kind, _library, _hub, _posters, _actions, _capabilities, _cards);
         CurrentPage = list;
         _ = list.RefreshAsync();
     }
@@ -339,6 +343,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void Refresh()
     {
         if (_capabilities.ManagesFolders) _ = _reviewCount.RunAsync(_library.NeedsReviewCount, count => ReviewCount = count);
+        _ = _cards.RefreshCollectionsAsync();
         foreach (var page in _pages.Values)
         {
             if (page.RefreshesWhileHidden || ReferenceEquals(page, CurrentPage)) _ = page.RefreshAsync();

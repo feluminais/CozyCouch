@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CozyCouch.Desktop.ViewModels"
+             x:Class="CozyCouch.Desktop.Views.SelectionBar"
+             x:DataType="vm:CardSelection">
+    <!-- What the selection of a page of cards can do. It sits under the cards, so selecting the first one moves none
+         of them. The buttons are made in code from the selection's actions. -->
+    <Border Classes="panel" Padding="12,8,4,4" Margin="0,8,0,12" IsVisible="{Binding IsActive}">
+        <WrapPanel x:Name="Bar">
+            <TextBlock x:Name="CountText" Text="{Binding CountText}" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Margin="0,0,16,4" />
+            <Button x:Name="CancelButton" Content="Cancel" Classes="small" Margin="8,0,8,4" VerticalAlignment="Center"
+                    Command="{Binding ClearCommand}" />
+        </WrapPanel>
+    </Border>
+</UserControl>

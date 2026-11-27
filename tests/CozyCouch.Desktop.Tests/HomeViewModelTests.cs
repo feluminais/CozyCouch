@@ -123,15 +123,15 @@ public class HomeViewModelTests : IDisposable
         var window = new Window { Content = view };
         window.Show();
         var buttons = view.GetVisualDescendants().OfType<Button>().ToList();
-        var menuOwner = view.GetVisualDescendants().OfType<Control>().First(c => c.ContextMenu is not null);
         Assert.Equal(2, buttons.Count); // the poster and the text
 
         foreach (var button in buttons)
         {
             button.RaiseEvent(new ContextRequestedEventArgs());
 
-            Assert.Equal(continueCard, menuOwner.ContextMenu!.IsOpen);
-            menuOwner.ContextMenu.Close();
+            Assert.Equal(continueCard, view.ContextMenu!.IsOpen);
+            if (continueCard) Assert.Equal(["Remove from list"], view.ContextMenu.Items.OfType<MenuItem>().Select(i => i.Header));
+            view.ContextMenu.Close();
         }
     }
 

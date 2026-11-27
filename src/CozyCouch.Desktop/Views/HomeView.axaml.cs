@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using CozyCouch.Desktop.Controls;
+using CozyCouch.Desktop.ViewModels;
 
 namespace CozyCouch.Desktop.Views;
 
@@ -16,6 +18,16 @@ public partial class HomeView : UserControl
         InitializeComponent();
         // Tunnel, so the row sees the wheel before the page's own scroll viewer does.
         AddHandler(PointerWheelChangedEvent, OnWheel, RoutingStrategies.Tunnel);
+        _ = new CardGestures(this, Locate);
+    }
+
+    // Where the focus goes after an edit: the card with the key, else the one at its place in a row, else the page.
+    private Control? Locate(string? key, int place)
+    {
+        var cards = this.GetVisualDescendants().OfType<PosterCard>().Where(c => c.IsEffectivelyVisible).ToList();
+        return cards.FirstOrDefault(c => (c.DataContext as PosterCardViewModel)?.Key == key)
+               ?? (Control?)cards.ElementAtOrDefault(Math.Clamp(place, 0, Math.Max(0, cards.Count - 1)))
+               ?? this;
     }
 
     // The wheel scrolls the page; a row only takes over once the page has run out of room below,

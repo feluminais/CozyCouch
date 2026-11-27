@@ -112,14 +112,24 @@ public partial class MainWindow : Window
     }
 
     // Escape closes the palette when focus is not in it (inside, the palette takes the key first). A bubbling handler,
-    // not a KeyBinding: a binding would run before every handler below the window.
+    // not a KeyBinding: a binding would run before every handler below the window. A page with a selection takes
+    // Escape and Ctrl+A even with the focus outside it, such as on the sidebar button that opened it.
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || _vm is not { IsSearchOpen: true }) return;
+        if (e.Handled || _vm is null) return;
 
-        _vm.CloseSearchCommand.Execute(null);
-        e.Handled = true;
+        if (_vm.IsSearchOpen)
+        {
+            if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
+
+            _vm.CloseSearchCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (!_vm.IsPageCovered && _vm.CurrentPage is ISelectionPage page)
+        {
+            e.Handled = page.Selection.HandleKey(e.Key, e.KeyModifiers);
+        }
     }
 
     // Only a click on the dimmed area itself closes the palette, not one that bubbled up from the palette.

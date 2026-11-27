@@ -1,0 +1,348 @@
+using CozyCouch.Core.Activity;
+using CozyCouch.Core.Library;
+using CozyCouch.Core.Metadata;
+
+namespace CozyCouch.Desktop.ViewModels;
+
+/// <summary>A page that shows cards a menu can edit.</summary>
+public interface ICardPage
+{
+    /// <summary>
+    /// After an edit made to these items from a menu or the selection bar: drops the selection, shows what changed and
+    /// keeps the focus near the first of them.
+    /// </summary>
+    Task AfterEditAsync(IReadOnlyList<PosterItemViewModel> items);
+
+    /// <summary>Raised to put the focus back on a card: the one with this key, else the one at this place. It moves only if the focus was lost.</summary>
+    event Action<string?, int>? FocusRequested;
+}
+
+public sealed record CollectionName(int Id, string Name);
+
+/// <summary>
+/// What the right-click menu of a card and the selection bar offer, and what each entry does. Only entries that apply
+/// are offered; a viewer of a shared library gets no entry that edits it. One serves every page of cards.
+/// </summary>
+public sealed class CardMenu
+{
+    public const string RemoveFromList = "Remove from list";
+
+    private const string NameUsed = "Name already used";
+    private const int MaxCollectionName = 100;
+    private const int MaxMenuName = 48;
+
+    private readonly TitleServices _s;
+    private readonly Action _openSettings;
+    private readonly BackgroundQuery _query;
+
+    public CardMenu(TitleServices services, Action openSettings)
+    {
+        _s = services;
+        _openSettings = openSettings;
+        _query = new BackgroundQuery(services.Hub, "the collections");
+    }
+
+    private bool CanEdit => _s.Capabilities.CanEditLibrary;
+
+    private CardDialogs Dialogs => _s.Dialogs;
+
+    /// <summary>Every collection, for "Add to collection".</summary>
+    public IReadOnlyList<CollectionName> Collections { get; private set; } = [];
+
+    /// <summary>Reads the collections again. Call on the UI thread when the library changes.</summary>
+    public Task RefreshCollectionsAsync() => !CanEdit
+        ? Task.CompletedTask
+        : _query.RunAsync(
+            () => _s.Library.Collections(TitleSort.Name, includeHidden: true).Select(c => new CollectionName(c.Id, c.Name)).ToList(),
+            found => Collections = found);
+
+    /// <summary>The menu of one title card.</summary>
+    public IReadOnlyList<MenuEntry> ForCard(PosterCardViewModel card, ICardPage page)
+    {
+        IReadOnlyList<PosterCardViewModel> cards = [card];
+        var entries = new List<MenuEntry>
+        {
+            new("Open", () =>
+            {
+                card.OpenTitleCommand.Execute(null);
+                return Task.CompletedTask;
+            }),
+        };
+        if (card.State.CanPlay) entries.Add(new MenuEntry(card.State.Resumes ? "Resume" : "Play", () => PlayAsync(card)));
+        entries.AddRange(WatchedEntries(cards, page, one: true));
+
+        if (CanEdit)
+        {
+            entries.Add(MenuEntry.Separator);
+            entries.Add(new MenuEntry("Rename", () => RenameAsync(card, page)));
+            entries.Add(new MenuEntry("Change poster", () => ChangePosterAsync(card, page)));
+            entries.Add(new MenuEntry("Fix match", () => FixMatchAsync(card, page)));
+            entries.Add(MenuEntry.Separator);
+            entries.AddRange(CollectionEntries(cards, page));
+            entries.AddRange(HideEntries(cards, page));
+        }
+
+        var remove = new List<MenuEntry>();
+        // A viewer may take a card off their own list too.
+        if (card.CanRemove)
+        {
+            remove.Add(new MenuEntry(RemoveFromList, () => EditAsync(
+                "remove it from Continue watching", library => library.DismissContinue(card.TitleId), cards, page)));
+        }
+
+        if (CanEdit) remove.AddRange(DeleteEntries(cards, page));
+        if (remove.Count > 0)
+        {
+            entries.Add(MenuEntry.Separator);
+            entries.AddRange(remove);
+        }
+
+        return entries;
+    }
+
+    /// <summary>What can be done with several title cards at once: the selection bar, and the menu inside a selection.</summary>
+    public IReadOnlyList<MenuEntry> ForSelection(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    {
+        if (!CanEdit || cards.Count == 0) return [];
+
+        return
+        [
+            .. CollectionEntries(cards, page),
+            .. WatchedEntries(cards, page, one: false),
+            .. HideEntries(cards, page),
+            .. DeleteEntries(cards, page),
+        ];
+    }
+
+    /// <summary>The menu of a collection's tile.</summary>
+    public IReadOnlyList<MenuEntry> ForCollection(CollectionTileViewModel tile, ICardPage page) => !CanEdit
+        ? []
+        :
+        [
+            new MenuEntry("Open", () =>
+            {
+                tile.OpenCommand.Execute(null);
+                return Task.CompletedTask;
+            }),
+            MenuEntry.Separator,
+            new MenuEntry("Rename", () => RenameCollectionAsync(tile.Id, tile.Name, [tile], page)),
+            new MenuEntry("Delete collection", () => DeleteCollectionAsync(tile.Id, tile.Name, [tile], page)) { IsDanger = true },
+        ];
+
+    public async Task RenameCollectionAsync(int id, string name, IReadOnlyList<PosterItemViewModel> items, ICardPage page)
+    {
+        var typed = await Dialogs.AskName(new NamePrompt("Rename collection", name, "Save")
+        {
+            MaxLength = MaxCollectionName,
+            Check = text => IsNameUsed(text, id) ? NameUsed : null,
+        });
+        if (string.IsNullOrWhiteSpace(typed) || typed == name) return;
+
+        await EditAsync("rename the collection", library => library.RenameCollection(id, typed), items, page);
+    }
+
+    public async Task DeleteCollectionAsync(int id, string name, IReadOnlyList<PosterItemViewModel> items, ICardPage page)
+    {
+        var question = $"Delete the collection \"{name}\"? Its titles stay in the library. Files stay on disk.";
+        if (!await Dialogs.Confirm(question, "Delete")) return;
+
+        await EditAsync("delete the collection", library => library.DeleteCollection(id), items, page);
+    }
+
+    private IEnumerable<MenuEntry> WatchedEntries(IReadOnlyList<PosterCardViewModel> cards, ICardPage page, bool one)
+    {
+        // A Continue watching card stands for one file, so it is that file the entry marks, never the whole show. It is
+        // listed because it isn't watched yet.
+        var episodes = cards.All(c => c.FileId is not null) && cards.Any(c => c.Kind == TitleKind.Show);
+        var noun = !episodes ? "" : one ? "episode " : "episodes ";
+        if (cards.Any(c => c.FileId is not null || !c.State.AllWatched))
+            yield return new MenuEntry($"Mark {noun}watched", () => MarkAsync(cards, true, page));
+        if (cards.Any(c => c.FileId is null && c.State.AnyWatched))
+            yield return new MenuEntry("Mark unwatched", () => MarkAsync(cards.Where(c => c.FileId is null).ToList(), false, page));
+    }
+
+    private Task MarkAsync(IReadOnlyList<PosterCardViewModel> cards, bool watched, ICardPage page)
+    {
+        var titles = cards.Where(c => c.FileId is null).Select(c => c.TitleId).Distinct().ToList();
+        var files = cards.Where(c => c.FileId is not null).Select(c => c.FileId!.Value).Distinct().ToList();
+        return EditAsync("change the watched state", library => library.MarkWatched(titles, files, watched), cards, page);
+    }
+
+    private IEnumerable<MenuEntry> CollectionEntries(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    {
+        yield return new MenuEntry("Add to collection") { Submenu = () => AddEntries(cards, page) };
+        if (cards.Any(c => c.State.CollectionId is not null))
+            yield return new MenuEntry("Remove from collection", () => EditAsync(
+                "remove from the collection", library => library.RemoveFromCollection(IdsOf(cards)), cards, page));
+    }
+
+    // The collections the cards could go into, then a new one.
+    private IReadOnlyList<MenuEntry> AddEntries(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    {
+        var entries = Collections
+            .Where(c => cards.Any(card => card.State.CollectionId != c.Id))
+            .Select(c => new MenuEntry(Shorten(c.Name), () => EditAsync(
+                "add to the collection", library => library.AddToCollection(c.Id, IdsOf(cards)), cards, page)))
+            .ToList();
+        if (entries.Count > 0) entries.Add(MenuEntry.Separator);
+        entries.Add(new MenuEntry("New collection", () => NewCollectionAsync(cards, page)));
+        return entries;
+    }
+
+    private async Task NewCollectionAsync(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    {
+        var name = await Dialogs.AskName(new NamePrompt("New collection", "", "Create")
+        {
+            MaxLength = MaxCollectionName,
+            Check = text => IsNameUsed(text, null) ? NameUsed : null,
+        });
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        await EditAsync("create the collection", library => library.CreateCollection(name, IdsOf(cards)), cards, page);
+    }
+
+    private bool IsNameUsed(string name, int? except) =>
+        Collections.Any(c => c.Id != except && string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    private IEnumerable<MenuEntry> HideEntries(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    {
+        // A title out of sight because of its folder or files is neither: hiding it again or showing it changes nothing.
+        if (cards.Any(c => !c.IsHidden && !c.State.HiddenByEdit))
+            yield return new MenuEntry("Hide", () => EditAsync("hide", library => library.SetTitlesHidden(IdsOf(cards), true), cards, page));
+        if (cards.Any(c => c.State.HiddenByEdit))
+            yield return new MenuEntry("Show", () => EditAsync("show", library => library.SetTitlesHidden(IdsOf(cards), false), cards, page));
+    }
+
+    private IEnumerable<MenuEntry> DeleteEntries(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    {
+        if (cards.Any(c => c.State.OnDisk))
+            yield return new MenuEntry("Delete from disk", () => DeleteAsync(cards, page)) { IsDanger = true };
+    }
+
+    private async Task DeleteAsync(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    {
+        DeletePreview preview;
+        try
+        {
+            var ids = IdsOf(cards);
+            preview = await Task.Run(() => _s.Library.PreviewDelete(ids));
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Error, $"Couldn't load the files to delete: {e.Message}");
+            return;
+        }
+
+        if (preview.Files.Count == 0)
+        {
+            await Dialogs.Message(DiskDelete.NothingToDelete);
+            return;
+        }
+
+        // Nothing is ever deleted without this answer.
+        if (!await _s.ConfirmDelete(preview)) return;
+
+        var (lines, anyKept) = await DiskDelete.RunAsync(_s.Library, _s.Hub, preview);
+        await page.AfterEditAsync([.. cards]);
+        if (anyKept) await Dialogs.Message(string.Join(Environment.NewLine, lines));
+    }
+
+    private async Task PlayAsync(PosterCardViewModel card)
+    {
+        try
+        {
+            // Finding the player and the next file can touch a slow drive.
+            var (player, file) = await Task.Run(() => (_s.PlayerName(), card.FileId ?? _s.Library.NextEpisodeFileId(card.TitleId)));
+            if (player is null) _openSettings();
+            else if (file is { } id) await _s.Launcher.PlayAsync(id);
+            else await Dialogs.Message("Nothing to play");
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Error, $"Couldn't start playback: {e.Message}");
+        }
+    }
+
+    private async Task RenameAsync(PosterCardViewModel card, ICardPage page)
+    {
+        var typed = await Dialogs.AskName(new NamePrompt("Rename", card.Name, "Save")
+        {
+            AllowEmpty = true,
+            Hint = "Leave empty for the original name",
+        });
+        if (typed is null || typed == card.Name) return;
+
+        await EditAsync("rename", library => library.Rename(TargetKind.Title, card.TitleId, typed.Length == 0 ? null : typed), [card], page);
+    }
+
+    private async Task ChangePosterAsync(PosterCardViewModel card, ICardPage page)
+    {
+        PosterState? state;
+        try
+        {
+            state = await Task.Run(() => _s.Library.Poster(card.TitleId));
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Error, $"Couldn't load the poster: {e.Message}");
+            return;
+        }
+
+        if (state is null) return;
+
+        var picker = new PosterPickerViewModel(card.Name, state, _s.Library, _s.PosterSource, _s.Posters, _s.Hub, Dialogs.PickImage);
+        await Dialogs.ChoosePoster(picker);
+        if (picker.Changed) await page.AfterEditAsync([card]);
+    }
+
+    private async Task FixMatchAsync(PosterCardViewModel card, ICardPage page)
+    {
+        if (MatchProblems.Of(_s.Hub.Current) is { } unreachable)
+        {
+            await Dialogs.Message(unreachable);
+            return;
+        }
+
+        try
+        {
+            if (await Task.Run(() => _s.Library.Title(card.TitleId)) is not { } title) return;
+
+            var files = MatchMover.FilesOf(title);
+            if (files.Count == 0 || await Dialogs.ChooseMatch(title.Name, title.Kind) is not { } choice) return;
+
+            var (moved, problem) = await MatchMover.MoveAsync(_s.Library, _s.Hub, files, choice);
+            if (moved > 0)
+            {
+                _ = MatchMover.IdentifyRestAsync(_s);
+                await page.AfterEditAsync([card]);
+            }
+
+            if (problem is not null) await Dialogs.Message(problem);
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Error, $"Couldn't fix the match: {e.Message}");
+        }
+    }
+
+    // On the thread pool, then the page catches up. A failed edit is logged and the page stays as it is.
+    private async Task EditAsync(string what, Action<ILibrary> edit, IReadOnlyList<PosterItemViewModel> items, ICardPage page)
+    {
+        try
+        {
+            await Task.Run(() => edit(_s.Library));
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Error, $"Couldn't {what}: {e.Message}");
+            return;
+        }
+
+        await RefreshCollectionsAsync();
+        await page.AfterEditAsync(items);
+    }
+
+    private static List<int> IdsOf(IReadOnlyList<PosterCardViewModel> cards) => cards.Select(c => c.TitleId).Distinct().ToList();
+
+    private static string Shorten(string name) => name.Length <= MaxMenuName ? name : name[..(MaxMenuName - 1)].TrimEnd() + "…";
+}

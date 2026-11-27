@@ -1,0 +1,24 @@
+<views:PosterHost xmlns="https://github.com/avaloniaui"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:vm="using:CozyCouch.Desktop.ViewModels"
+                  xmlns:views="using:CozyCouch.Desktop.Views"
+                  xmlns:controls="using:CozyCouch.Desktop.Controls"
+                  x:Class="CozyCouch.Desktop.Views.PosterChoice"
+                  x:DataType="vm:PosterCardViewModel"
+                  Width="{DynamicResource PosterWidth}">
+    <!-- One poster to choose: the one in use is ticked, and says so underneath. -->
+    <StackPanel Spacing="6" VerticalAlignment="Top" Classes.selected="{Binding IsSelected}">
+        <Button Classes="card" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Name}">
+            <Panel Width="{DynamicResource PosterWidth}" Height="{DynamicResource PosterHeight}">
+                <Border CornerRadius="8" ClipToBounds="True">
+                    <controls:PosterImage LocalPath="{Binding PosterLocalPath}" DecodeWidth="{DynamicResource PosterDecodeWidth}" />
+                </Border>
+                <Border Classes="frame" CornerRadius="8" IsHitTestVisible="False" />
+                <Border Classes="pick" Margin="8" IsHitTestVisible="False">
+                    <Path Data="M3.5,9.5 L7.5,13 L14,5.5" />
+                </Border>
+            </Panel>
+        </Button>
+        <TextBlock Classes="muted" Text="{Binding Name}" FontSize="{DynamicResource SmallFontSize}" HorizontalAlignment="Center" />
+    </StackPanel>
+</views:PosterHost>

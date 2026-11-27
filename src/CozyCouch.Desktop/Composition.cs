@@ -333,6 +333,23 @@ public static class Composition
                 sp.GetRequiredService<ShellParts>().IdentifyPending)
             {
                 Capabilities = sp.GetRequiredService<AppCapabilities>(),
+                PosterSource = sp.GetService<IPosterSource>(),
+                Dialogs = new CardDialogs(
+                    dialogs.AskNameAsync,
+                    (question, yes) => dialogs.ConfirmAsync(question, yes, danger: true),
+                    dialogs.ChoosePosterAsync,
+                    (name, kind) => dialogs.ChooseMatchAsync(
+                        picked => new FixMatchPickerViewModel(
+                            sp.GetRequiredService<ISearchService>(), sp.GetRequiredService<ActivityHub>(), name, kind,
+                            choice =>
+                            {
+                                picked(choice);
+                                return Task.CompletedTask;
+                            },
+                            () => picked(null)),
+                        name),
+                    dialogs.ShowMessageAsync,
+                    dialogs.PickImageAsync),
             };
         });
 

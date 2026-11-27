@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using CozyCouch.Desktop.Controls;
@@ -8,14 +9,15 @@ using CozyCouch.Desktop.ViewModels;
 namespace CozyCouch.Desktop.Views;
 
 /// <summary>
-/// Base of the views that show a <see cref="PosterCardViewModel"/>. A card looks for its poster only while its view is
+/// Base of the views that show a <see cref="PosterItemViewModel"/>. An item looks for its poster only while its view is
 /// shown: attached to a window, visible, and not parked in a panel's recycle pool. A panel that recycles views may keep
 /// them in the tree (an <c>ItemsRepeater</c> pool, a hidden container), so leaving the tree is not the only signal;
 /// the grid calls <see cref="Park"/>, <see cref="Unpark"/> and <see cref="SetOffScreen"/>.
+/// <para>The right-click menu (also the Menu key and Shift+F10) is the item's, built each time it opens.</para>
 /// </summary>
 public abstract class PosterHost : UserControl
 {
-    private PosterCardViewModel? _watching;
+    private PosterItemViewModel? _watching;
     private bool _attached;
     private bool _parked;
     private bool _offScreen;
@@ -27,11 +29,29 @@ public abstract class PosterHost : UserControl
             if (e.Property.Name == nameof(IsEffectivelyVisible)) Update();
         };
 
-        // Only a Continue watching card has a menu (to remove it); a right-click on any other card opens nothing.
+        var menu = new ContextMenu();
+        ContextMenu = menu;
+        // Tunnel, so the entries are in place before the menu opens; with none, nothing opens.
         AddHandler(ContextRequestedEvent, (_, e) =>
         {
-            if (DataContext is not PosterCardViewModel { CanRemove: true }) e.Handled = true;
+            if (e.Handled) return;
+
+            var entries = (DataContext as PosterItemViewModel)?.MenuEntries() ?? [];
+            menu.ItemsSource = MenuViews.Items(entries);
+            if (entries.Count == 0) e.Handled = true;
         }, RoutingStrategies.Tunnel);
+
+        // Avalonia opens a menu for the Menu key. Shift+F10 is Windows' other way to ask, unless the platform's own list
+        // of menu keys has it already.
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || e.Key != Key.F10 || e.KeyModifiers != KeyModifiers.Shift || e.Source is not Control focused) return;
+            if (Application.Current?.PlatformSettings?.HotkeyConfiguration.OpenContextMenu.Any(g => g.Matches(e)) == true) return;
+
+            var request = new ContextRequestedEventArgs();
+            focused.RaiseEvent(request);
+            e.Handled = request.Handled;
+        });
     }
 
     private bool Shown => _attached && !_parked && !_offScreen && IsEffectivelyVisible;
@@ -80,11 +100,11 @@ public abstract class PosterHost : UserControl
 
     private void Update()
     {
-        var card = Shown ? DataContext as PosterCardViewModel : null;
-        if (ReferenceEquals(_watching, card)) return;
+        var item = Shown ? DataContext as PosterItemViewModel : null;
+        if (ReferenceEquals(_watching, item)) return;
 
         _watching?.CancelPoster();
-        _watching = card;
-        card?.RequestPoster();
+        _watching = item;
+        item?.RequestPoster();
     }
 }

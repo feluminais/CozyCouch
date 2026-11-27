@@ -15,6 +15,8 @@
             <TextBlock Text="{Binding Heading}" FontSize="{DynamicResource DialogTitleFontSize}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Intro}" TextWrapping="Wrap" />
             <TextBlock Classes="muted" Text="{Binding SizeText}" />
+            <TextBlock x:Name="PermanentText" Foreground="{DynamicResource WarningTextBrush}" Text="{Binding PermanentText}"
+                       TextWrapping="Wrap" IsVisible="{Binding PermanentText, Converter={x:Static ObjectConverters.IsNotNull}}" />
             <ScrollViewer MaxHeight="220" HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl ItemsSource="{Binding Paths}">
                     <ItemsControl.ItemsPanel>

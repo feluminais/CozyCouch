@@ -1,9 +1,10 @@
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
+using CozyCouch.Core.Metadata;
 
 namespace CozyCouch.Desktop.ViewModels;
 
-/// <summary>What a title page needs from the rest of the app. Every dialog and every call into the shell is a seam, so a test needs no window.</summary>
+/// <summary>What a title page and a card's menu need from the rest of the app. Every dialog and every call into the shell is a seam, so a test needs no window.</summary>
 /// <param name="PlayerName">The player the Play button names, or null when none is installed or chosen. Slow and it logs: a page asks once.</param>
 /// <param name="ConfirmDelete">Shows the files that would go to the Recycle Bin; true when the viewer confirmed.</param>
 /// <param name="ConfirmNotMedia">Asks whether to mark a title (named) as not a movie or show; true when the viewer confirmed.</param>
@@ -24,6 +25,12 @@ public sealed record TitleServices(
 
     /// <summary>The page's clock, for the "Updated 5 min ago" text.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
+
+    /// <summary>The dialogs a card's menu opens.</summary>
+    public CardDialogs Dialogs { get; init; } = CardDialogs.None;
+
+    /// <summary>Where "Change poster" finds other posters; null where the owner's PC isn't this one.</summary>
+    public IPosterSource? PosterSource { get; init; }
 }
 
 /// <summary>What a title page can ask the shell to do. All run on the UI thread.</summary>

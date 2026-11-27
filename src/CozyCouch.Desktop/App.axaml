@@ -66,6 +66,8 @@
                     <SolidColorBrush x:Key="AccentTextBrush" Color="{DynamicResource SystemAccentColorDark1}" />
                     <SolidColorBrush x:Key="OverlayBrush" Color="#66000000" />
                     <SolidColorBrush x:Key="PosterPlaceholderBrush" Color="#E3D9F6" />
+                    <!-- A collection's folder: a step deeper than a poster placeholder, so its empty places show. -->
+                    <SolidColorBrush x:Key="FolderBrush" Color="#CBBBEE" />
 
                     <!-- Fluent's own keys, pointed at the same palette so stock controls match. -->
                     <SolidColorBrush x:Key="ButtonBackground" Color="#FFFFFF" />
@@ -128,6 +130,7 @@
                     <SolidColorBrush x:Key="AccentTextBrush" Color="{DynamicResource SystemAccentColorLight2}" />
                     <SolidColorBrush x:Key="OverlayBrush" Color="#B3000000" />
                     <SolidColorBrush x:Key="PosterPlaceholderBrush" Color="#1C1030" />
+                    <SolidColorBrush x:Key="FolderBrush" Color="#2E1F4D" />
 
                     <SolidColorBrush x:Key="ButtonBackground" Color="#1A1028" />
                     <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#251638" />
@@ -317,6 +320,65 @@
         </Style>
         <Style Selector="StackPanel.dimmed, DockPanel.dimmed, Grid.dimmed">
             <Setter Property="Opacity" Value="0.5" />
+        </Style>
+
+        <!-- Selection: while a page is selecting, every card shows a round mark; a selected one is tinted and ticked.
+             The accent ring stays the keyboard focus cue. -->
+        <Style Selector="DockPanel.row">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="DockPanel.row.selected">
+            <Setter Property="Background" Value="{DynamicResource SelectedNavBrush}" />
+        </Style>
+        <Style Selector="Border.tint">
+            <Setter Property="IsVisible" Value="False" />
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Opacity" Value="0.3" />
+        </Style>
+        <Style Selector=".selected Border.tint">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="Border.pick">
+            <Setter Property="IsVisible" Value="False" />
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderBrush" Value="White" />
+            <Setter Property="Background" Value="#80000000" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+        </Style>
+        <Style Selector="Border.pick Path">
+            <Setter Property="IsVisible" Value="False" />
+            <Setter Property="Width" Value="18" />
+            <Setter Property="Height" Value="18" />
+            <Setter Property="Stretch" Value="None" />
+            <Setter Property="Stroke" Value="{DynamicResource OnAccentBrush}" />
+            <Setter Property="StrokeThickness" Value="2" />
+            <Setter Property="StrokeLineCap" Value="Round" />
+            <Setter Property="StrokeJoin" Value="Round" />
+        </Style>
+        <Style Selector=".selecting Border.pick, .selected Border.pick">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector=".selected Border.pick">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector=".selected Border.pick Path">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+
+        <!-- While selecting, a click toggles a card, so a Continue watching card stops offering to play. -->
+        <Style Selector=".selecting Button.card Border.playOverlay">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+
+        <Style Selector="Border.folder">
+            <Setter Property="Background" Value="{DynamicResource FolderBrush}" />
+        </Style>
+        <Style Selector="MenuItem.danger /template/ ContentPresenter#PART_HeaderPresenter">
+            <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
         </Style>
 
         <!-- Surfaces: a panel, and a flat group that sits inside a panel without a second border. -->

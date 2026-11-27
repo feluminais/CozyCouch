@@ -5,6 +5,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using CozyCouch.Core.Library;
+using CozyCouch.Core.Metadata;
 using CozyCouch.Desktop.Controls;
 using CozyCouch.Desktop.ViewModels;
 using CozyCouch.Desktop.Views;
@@ -12,12 +13,16 @@ using CozyCouch.Desktop.Views;
 namespace CozyCouch.Desktop;
 
 /// <summary>
-/// The system dialogs the pages need: folder and program pickers, yes or no questions (including the delete confirmation and "did you finish?"), and the default browser.
+/// The system dialogs the pages need: folder, program and picture pickers, yes or no questions (including the delete confirmation and "did you finish?"), the dialogs of a card's menu, and the default browser.
 /// The main window sets <see cref="Owner"/> once it exists; until then (and in tests) every dialog answers "no".
 /// </summary>
 public sealed class Dialogs
 {
     private static readonly FilePickerFileType Programs = new("Programs") { Patterns = ["*.exe"] };
+    private static readonly FilePickerFileType Pictures = new("Pictures") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp"] };
+
+    // The dialog a file picker opens over, while one is open.
+    private Window? _front;
 
     public Window? Owner { get; set; }
 
@@ -139,6 +144,100 @@ public sealed class Dialogs
 
         DialogFrame.Apply(dialog, "CozyCouch");
         return await dialog.ShowDialog<bool>(owner);
+    }
+
+    /// <summary>Asks for a name; null when cancelled (or no window).</summary>
+    public async Task<string?> AskNameAsync(NamePrompt prompt)
+    {
+        if (ShownOwner() is not { } owner) return null;
+
+        return await new NameDialog(prompt).ShowDialog<string?>(owner);
+    }
+
+    /// <summary>Shows "Change poster"; finishes when it has closed.</summary>
+    public async Task ChoosePosterAsync(PosterPickerViewModel picker)
+    {
+        if (ShownOwner() is not { } owner) return;
+
+        var dialog = new PosterDialog(picker);
+        _front = dialog;
+        try
+        {
+            await dialog.ShowDialog(owner);
+        }
+        finally
+        {
+            _front = null;
+        }
+    }
+
+    /// <summary>The "Fix match" search for a title; the TMDB title picked, or null.</summary>
+    public async Task<SearchCandidate?> ChooseMatchAsync(Func<Action<SearchCandidate?>, FixMatchPickerViewModel> search, string name)
+    {
+        if (ShownOwner() is not { } owner) return null;
+
+        return await new FixMatchDialog(search, name).ShowDialog<SearchCandidate?>(owner);
+    }
+
+    /// <summary>A picture the user picked, as the PNG kept for a poster; null when they cancelled.</summary>
+    /// <exception cref="InvalidDataException">The file is no picture.</exception>
+    public async Task<byte[]?> PickImageAsync()
+    {
+        if ((_front ?? Owner)?.StorageProvider is not { } storage) return null;
+
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Choose a poster",
+            AllowMultiple = false,
+            FileTypeFilter = [Pictures],
+        });
+        if (files.Count == 0) return null;
+        if (files[0].TryGetLocalPath() is not { } path) throw new InvalidDataException("Pick a picture saved on this PC.");
+
+        return await Task.Run(() => PosterImport.ToPng(path));
+    }
+
+    /// <summary>Says something; finishes when the user has closed it.</summary>
+    public async Task ShowMessageAsync(string message)
+    {
+        if (ShownOwner() is not { } owner) return;
+
+        var dialog = new Window
+        {
+            Title = "CozyCouch",
+            Width = 480,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        var close = new Button { Content = "OK", MinWidth = 88, Classes = { "accent" }, IsDefault = true, IsCancel = true };
+        close.Click += (_, _) => dialog.Close();
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(24, 4, 24, 24),
+            Spacing = 20,
+            Children =
+            {
+                // Many files can stay behind: the text scrolls inside its own box.
+                new ScrollViewer
+                {
+                    MaxHeight = 320,
+                    HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    Content = new SelectableTextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsTabStop = false },
+                },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Children = { close },
+                },
+            },
+        };
+        dialog.Opened += (_, _) => close.Focus();
+
+        DialogFrame.Apply(dialog, "CozyCouch");
+        await dialog.ShowDialog(owner);
     }
 
     /// <summary>Lists the files that would go to the Recycle Bin; true when the user pressed Delete.</summary>
