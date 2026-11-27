@@ -15,7 +15,7 @@ even when you opened the player yourself.
 
 ## Why CozyCouch
 
-- One desktop app that runs while you have it open. [Sharing](#sharing) is the one feature that needs it to keep running.
+- Only [Sharing](#sharing) needs the app to keep running.
 - Rename titles, hide them and fix matches in the app. The edits live in CozyCouch's database, so torrents keep seeding.
 - It starts the player you already use and reads the position from it.
 - Browsing, playback and progress work offline. Titles are identified when the connection returns.
@@ -137,8 +137,7 @@ says when requests are possible again.
 - If a drive is unplugged or a file moves, the title keeps its progress and edits and recovers when the file returns. A file
   with the same name and size that turns up elsewhere in a library folder is relinked automatically.
 - **Delete from disk** is a separate, explicit action. It names the files and sends them to the Recycle Bin.
-- The status bar shows what the app is doing, such as scanning, identifying, offline or key missing. Each error in the
-  activity panel says what to do.
+- The status bar shows what the app is doing, such as scanning, identifying, offline or key missing.
 
 ## Sharing
 

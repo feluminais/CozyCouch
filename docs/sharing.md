@@ -12,9 +12,9 @@ the app must stay running, in the tray at least, for people to connect. It works
    port on your router.
 3. Choose **Add person**, pick the folders they may see, and create an invite. It already carries your addresses, so just
    send it. An invite lasts 24 hours and works once.
-4. They run CozyCouch, choose **Connect to a server**, paste the invite and pick a password. Any Windows PC can run
-   the zip that `scripts/Publish.ps1` builds: a self-contained win-x64 folder, written to `artifacts\` by default. The script
-   needs all changes committed first.
+4. They install CozyCouch from the [latest release](https://github.com/feluminais/CozyCouch/releases), choose
+   **Connect to a server**, paste the invite and pick a password. Windows SmartScreen warns once, because the installer is
+   unsigned.
 
 ## What they get
 
@@ -23,5 +23,3 @@ out, and signing back in takes the password.
 Files that a symbolic link or junction brings into a folder are skipped, and the Sharing page counts them. Replacing your
 certificate means everyone needs a new invite. If this PC connects to someone else's server for a while, sharing comes back
 on when you switch back to your own library.
-
-Windows SmartScreen warns once on first start, because the app is unsigned.

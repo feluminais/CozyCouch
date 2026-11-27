@@ -5,22 +5,14 @@ stopped.
 
 | Player | Started from CozyCouch | Opened by you |
 | --- | --- | --- |
-| MPC-HC | Live | Live, with its web interface on |
-| MPC-BE | Live | Live, with its web interface on |
-| mpv | Live | Live, with `input-ipc-server` set |
-| VLC | Live | Live, with its web interface and Lua password set |
-| Any other program | Asks whether you finished | Not followed |
+| MPC-HC | Live, in slave mode through its remote-control messages. Default settings work. | Live, with its web interface on |
+| MPC-BE | Live, the same way as MPC-HC, which it is a fork of | Live, with its web interface on |
+| mpv | Live, through JSON IPC over a named pipe | Live, with `input-ipc-server` set |
+| VLC | Live, through its web interface on localhost | Live, with its web interface and Lua password set |
+| Any other program | Opens the file, then asks whether you finished when it closes | Not followed |
 
 Live means position is saved while you watch. [Following a player you opened yourself](#following-a-player-you-opened-yourself)
 has the setup.
-
-| Player | How progress is tracked |
-| --- | --- |
-| MPC-HC | CozyCouch starts it in slave mode and talks to it through its remote-control messages. It works with the player's default settings. |
-| MPC-BE | The same adapter, since MPC-BE is a fork of MPC-HC. |
-| mpv | JSON IPC over a named pipe: live position, duration, pause and end. |
-| VLC | Its web interface on localhost, polled for position and length. |
-| Any other program | Launched with the file. When it closes, CozyCouch asks whether you finished. |
 
 Players are found in the standard install folders, the registry's uninstall entries and `PATH`. You install the player
 yourself, and the status bar tells you if none is found.
@@ -44,4 +36,4 @@ The player has to be set up to listen:
 - **VLC:** turn on *Web* under *Interface › Main interfaces* (show all settings), set its Lua password, and enter the port
   (default 8080) and password in Settings.
 
-CozyCouch records the files that belong to your library.
+Only files in your library are recorded.
