@@ -1,24 +1,15 @@
-using CommunityToolkit.Mvvm.ComponentModel;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
 
 namespace CozyCouch.Desktop.ViewModels;
 
-public enum WatchlistSort { Added, Name, Year, Rating }
-
-public sealed record WatchlistSortOption(WatchlistSort Sort, string Label);
-
 /// <summary>The Watchlist page: saved movies and shows in one poster grid, read from the database alone.</summary>
-public sealed partial class WatchlistViewModel : PageViewModel
+public sealed class WatchlistViewModel : CardPageViewModel
 {
-    private static readonly WatchlistSortOption[] Sorts =
-    [
-        new(WatchlistSort.Added, "Date added"),
-        new(WatchlistSort.Name, "Name"),
-        new(WatchlistSort.Year, "Year"),
-        new(WatchlistSort.Rating, "Rating"),
-    ];
+    public const string RemoveEntry = "Remove from Watchlist";
+
+    private static readonly string[] Sorts = ["Date added", "Name", "Year", "Rating"];
 
     private readonly IWatchlist _watchlist;
     private readonly ActivityHub _hub;
@@ -26,12 +17,14 @@ public sealed partial class WatchlistViewModel : PageViewModel
     private readonly Action<int> _openTitle;
     private readonly Action<int, TitleKind> _openOnline;
     private readonly BackgroundQuery _query;
+    private readonly FilterBarViewModel _filter = new(showType: true, showDownloaded: true);
     private IReadOnlyList<PosterCardViewModel> _all = [];
     private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
+    private int _sort;
 
     public WatchlistViewModel(
         IWatchlist watchlist, ActivityHub hub, PosterLoader posters, Action<int> openTitle, Action<int, TitleKind> openOnline)
-        : base("Watchlist")
+        : base("Watchlist", canSelect: true)
     {
         _watchlist = watchlist;
         _hub = hub;
@@ -39,29 +32,30 @@ public sealed partial class WatchlistViewModel : PageViewModel
         _openTitle = openTitle;
         _openOnline = openOnline;
         _query = new BackgroundQuery(hub, "the watchlist", NoteLoadFailed);
-        Filter.Changed += ApplyFilter;
+        _filter.Changed += ApplyFilter;
     }
 
-    public FilterBarViewModel Filter { get; } = new(showType: true, showDownloaded: true);
+    public override FilterBarViewModel Filter => _filter;
 
-    public IReadOnlyList<WatchlistSortOption> SortOptions => Sorts;
+    public override IReadOnlyList<string> SortLabels => Sorts;
 
-    [ObservableProperty]
-    public partial WatchlistSortOption SelectedSort { get; set; } = Sorts[0];
+    /// <summary>Index into <see cref="CardPageViewModel.SortLabels"/>: newest first, name, year, rating.</summary>
+    public override int SortIndex
+    {
+        get => _sort;
+        set
+        {
+            if (value < 0 || value == _sort) return; // a list reports -1 while it is rebuilt
 
-    public BulkObservableCollection<PosterCardViewModel> Items { get; } = new();
+            _sort = value;
+            OnPropertyChanged();
+            _ = RefreshAsync();
+        }
+    }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowEmpty), nameof(EmptyTitle), nameof(EmptyHint), nameof(HasEmptyHint))]
-    public partial bool IsLoaded { get; private set; }
+    public override string EmptyTitle => _all.Count > 0 ? "Nothing matches" : "Nothing saved yet";
 
-    public bool ShowEmpty => IsLoaded && Items.Count == 0;
-
-    public string EmptyTitle => _all.Count > 0 ? "Nothing matches" : "Nothing saved yet";
-
-    public string EmptyHint => _all.Count > 0 ? "" : "Press Ctrl+F, open a title and add it.";
-
-    public bool HasEmptyHint => EmptyHint.Length > 0;
+    public override string EmptyHint => _all.Count > 0 ? "" : "Press Ctrl+F, open a title and add it.";
 
     public override bool RefreshesWhileHidden => false;
 
@@ -69,38 +63,60 @@ public sealed partial class WatchlistViewModel : PageViewModel
 
     public override Task RefreshAsync()
     {
-        var sort = SelectedSort.Sort;
+        var sort = _sort;
         var known = _known;
         return _query.RunAsync(() => Load(sort, known), data =>
         {
             _known = PosterCards.Index(data.Cards);
-            Filter.Offer(data.Options);
-            if (!IsLoaded || !PosterCards.SameCards(_all, data.Cards))
-            {
-                _all = data.Cards;
-                ApplyFilter();
-            }
-
+            _filter.Offer(data.Options);
+            _all = data.Cards;
             IsLoaded = true;
+            ApplyFilter();
         });
     }
 
-    partial void OnSelectedSortChanged(WatchlistSortOption value) => _ = RefreshAsync();
+    protected override IReadOnlyList<MenuEntry> SelectionEntries(IReadOnlyList<PosterCardViewModel> cards) =>
+    [
+        new MenuEntry(RemoveEntry, async () =>
+        {
+            foreach (var entry in cards.Select(c => (WatchlistEntry)c.Source).ToList()) await RemoveAsync(entry);
+            await AfterEditAsync([.. cards]);
+        }),
+    ];
 
     // Thread pool.
     private (IReadOnlyList<PosterCardViewModel> Cards, FilterOptions Options) Load(
-        WatchlistSort sort, IReadOnlyDictionary<string, PosterCardViewModel> known)
+        int sort, IReadOnlyDictionary<string, PosterCardViewModel> known)
     {
         var entries = _watchlist.Entries(); // newest first
         var sorted = sort switch
         {
-            WatchlistSort.Name => entries.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
-            WatchlistSort.Year => entries.OrderByDescending(e => e.Year ?? int.MinValue).ToList(),
-            WatchlistSort.Rating => entries.OrderByDescending(e => e.Rating ?? double.MinValue).ToList(),
+            1 => entries.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
+            2 => entries.OrderByDescending(e => e.Year ?? int.MinValue).ToList(),
+            3 => entries.OrderByDescending(e => e.Rating ?? double.MinValue).ToList(),
             _ => entries,
         };
-        var cards = PosterCards.Build(sorted, known, entry => PosterCardViewModel.For(entry, _posters, _ => Open(entry), _ => Remove(entry)));
+        var cards = PosterCards.Build(sorted, known, Card);
         return (cards, FilterOptions.From(sorted.Select(FilterSubject.Of)));
+    }
+
+    private PosterCardViewModel Card(WatchlistEntry entry)
+    {
+        var card = PosterCardViewModel.For(entry, _posters, _ => Open(entry), removed => _ = RemoveAsync(entry));
+        // Inside a selection of several, the menu acts on all of them.
+        card.Menu = () => Selection.Count > 1 && Selection.Contains(card)
+            ? SelectionEntries(Selection.Selected())
+            :
+            [
+                new MenuEntry("Open", () =>
+                {
+                    Open(entry);
+                    return Task.CompletedTask;
+                }),
+                MenuEntry.Separator,
+                new MenuEntry(RemoveEntry, () => RemoveAsync(entry)),
+            ];
+        return card;
     }
 
     private void Open(WatchlistEntry entry)
@@ -109,8 +125,8 @@ public sealed partial class WatchlistViewModel : PageViewModel
         else _openOnline(entry.TmdbId, entry.Kind);
     }
 
-    // The library's change event reloads the page; nothing waits for the write.
-    private void Remove(WatchlistEntry entry) => _ = Task.Run(() =>
+    // The library's change event reloads the page.
+    private Task RemoveAsync(WatchlistEntry entry) => Task.Run(() =>
     {
         try
         {
@@ -124,12 +140,7 @@ public sealed partial class WatchlistViewModel : PageViewModel
 
     private void ApplyFilter()
     {
-        var filter = Filter.Current;
-        var shown = _all.Where(c => filter.Matches(c.Subject!)).ToList();
-        if (!PosterCards.SameCards(Items, shown)) CollectionUpdate.Apply(Items, shown);
-        OnPropertyChanged(nameof(ShowEmpty));
-        OnPropertyChanged(nameof(EmptyTitle));
-        OnPropertyChanged(nameof(EmptyHint));
-        OnPropertyChanged(nameof(HasEmptyHint));
+        var filter = _filter.Current;
+        Show(_all.Where(c => filter.Matches(c.Subject!)).ToList());
     }
 }

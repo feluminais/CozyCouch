@@ -224,7 +224,7 @@ public class CardGestureTests
     {
         var (grid, view, window) = await ShownGrid();
         grid.Selection.Toggle(grid.Card("Film 001"));
-        var box = view.FindControl<TextBox>("FilterBox")!;
+        var box = view.FindControl<FilterBar>("Filters")!.FindControl<TextBox>("FilterBox")!;
         box.Focus();
         box.Text = "Film";
         Settle(window);

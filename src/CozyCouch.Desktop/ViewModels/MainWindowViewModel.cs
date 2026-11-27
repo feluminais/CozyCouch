@@ -31,6 +31,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public const string HomePage = "Home";
     public const string MoviesPage = "Movies";
     public const string ShowsPage = "Shows";
+    public const string WatchlistPage = "Watchlist";
     public const string ReviewPage = "Review";
     public const string FoldersPage = "Folders";
     public const string SharingPage = "Sharing";
@@ -64,7 +65,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         TimeProvider? timeProvider = null,
         SharingViewModel? sharing = null,
         AppCapabilities? capabilities = null,
-        ConnectionPanelViewModel? connection = null)
+        ConnectionPanelViewModel? connection = null,
+        IFacetSearch? facets = null)
     {
         _capabilities = capabilities ?? AppCapabilities.Local;
         Connection = connection;
@@ -95,11 +97,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Search = new SearchPaletteViewModel(
             titles.Search,
             library,
-            new PaletteActions(OpenTitleFromSearch, OpenOnlineTitle, () => Navigate(SettingsPage), RescanAsync, ShowHiddenItems),
+            new PaletteActions(OpenTitleFromSearch, OpenOnlineTitle, () => Navigate(SettingsPage), RescanAsync, ShowHiddenItems,
+                facets is null ? null : OpenBrowse),
             hub,
             timeProvider ?? TimeProvider.System,
             () => IsSearchOpen = false,
-            _capabilities);
+            _capabilities,
+            facets);
 
         _pages = new Dictionary<string, PageViewModel>
         {
@@ -109,6 +113,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
             [SettingsPage] = settings,
         };
         var sidebar = new List<NavItem> { new(HomePage, "Home"), new(MoviesPage, "Movies"), new(ShowsPage, "Shows") };
+        if (_capabilities.CanEditLibrary && titles.Watchlist is { } watchlist)
+        {
+            _pages[WatchlistPage] = new WatchlistViewModel(watchlist, hub, posters, OpenTitle, OpenOnlineTitle);
+            sidebar.Add(new NavItem(WatchlistPage, "Watchlist"));
+        }
+
         if (_capabilities.ManagesFolders && folders is not null)
         {
             _pages[ReviewPage] = new ReviewViewModel(titles);
@@ -215,6 +225,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (CurrentPage is PageViewModel current) _back.Push(current);
         Show(TitleViewModel.Online(tmdbId, kind, _titles, _titleNavigation));
+    }
+
+    /// <summary>Opens the results page of a genre, person or decade picked in the search.</summary>
+    public void OpenBrowse(BrowseTarget target)
+    {
+        if (CurrentPage is PageViewModel current) _back.Push(current);
+        var page = new BrowseViewModel(target, _titles, _cards, OpenTitle, OpenOnlineTitle, GoBack);
+        CurrentPage = page;
+        _ = page.RefreshAsync();
     }
 
     private void ReplaceTitle(int titleId) => ShowTitle(titleId);

@@ -1,5 +1,3 @@
-using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
@@ -22,68 +20,43 @@ public sealed record BrowseTarget(string Name, IReadOnlyList<TitleFilter> Filter
 /// The page behind a genre, person or decade picked in the search: library titles first, then the watchlist, then, for a
 /// person, what TMDB lists that is in neither.
 /// </summary>
-public sealed partial class BrowseViewModel : PageViewModel
+public sealed class BrowseViewModel : CardPageViewModel
 {
     public const string LoadingNote = "Loading from TMDB…";
-    public const string UnavailableNote = "TMDB couldn't be reached.";
+    public const string UnavailableNote = "TMDB didn't answer";
+    public const string AddEntry = "Add to Watchlist";
 
     private readonly BrowseTarget _target;
-    private readonly ILibrary _library;
-    private readonly IWatchlist? _watchlist;
-    private readonly ISearchService _search;
-    private readonly ActivityHub _hub;
-    private readonly PosterLoader _posters;
+    private readonly TitleServices _s;
+    private readonly CardMenu? _menu;
     private readonly Action<int> _openTitle;
     private readonly Action<int, TitleKind> _openOnline;
-    private readonly Action _back;
     private readonly BackgroundQuery _query;
     private IReadOnlyList<SearchCandidate>? _credits;
     private Task? _creditsTask;
     private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
 
     public BrowseViewModel(
-        BrowseTarget target, ILibrary library, IWatchlist? watchlist, ISearchService search, ActivityHub hub, PosterLoader posters,
-        Action<int> openTitle, Action<int, TitleKind> openOnline, Action back)
-        : base(target.Name)
+        BrowseTarget target, TitleServices services, CardMenu? menu, Action<int> openTitle, Action<int, TitleKind> openOnline,
+        Action back)
+        : base(target.Name, back: back)
     {
         _target = target;
-        _library = library;
-        _watchlist = watchlist;
-        _search = search;
-        _hub = hub;
-        _posters = posters;
+        _s = services;
+        _menu = menu;
         _openTitle = openTitle;
         _openOnline = openOnline;
-        _back = back;
-        _query = new BackgroundQuery(hub, "the results", NoteLoadFailed);
-    }
-
-    public BulkObservableCollection<PosterCardViewModel> Items { get; } = new();
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowEmpty))]
-    public partial bool IsLoaded { get; private set; }
-
-    /// <summary>"Loading from TMDB…" or why a person's other titles are missing; null otherwise.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasNote), nameof(ShowEmpty))]
-    public partial string? Note { get; private set; }
-
-    public bool HasNote => Note is not null;
-
-    public bool ShowEmpty => IsLoaded && Items.Count == 0 && Note is null;
-
-    [RelayCommand]
-    private void Back() => _back();
-
-    public override Task RefreshAsync()
-    {
-        if (_target.PersonId > 0) _creditsTask ??= LoadCreditsAsync();
-        return ReloadAsync();
+        _query = new BackgroundQuery(services.Hub, "the results", NoteLoadFailed);
     }
 
     /// <summary>Completes when the TMDB part has arrived or failed.</summary>
     public Task CreditsTask => _creditsTask ?? Task.CompletedTask;
+
+    public override Task RefreshAsync()
+    {
+        if (_target.PersonId > 0 && _credits is null && _creditsTask is not { IsCompleted: false }) _creditsTask = LoadCreditsAsync();
+        return ReloadAsync();
+    }
 
     private Task ReloadAsync()
     {
@@ -92,9 +65,8 @@ public sealed partial class BrowseViewModel : PageViewModel
         return _query.RunAsync(() => Load(known, credits), cards =>
         {
             _known = PosterCards.Index(cards);
-            if (!PosterCards.SameCards(Items, cards)) CollectionUpdate.Apply(Items, cards);
             IsLoaded = true;
-            OnPropertyChanged(nameof(ShowEmpty));
+            Show(cards);
         });
     }
 
@@ -103,10 +75,11 @@ public sealed partial class BrowseViewModel : PageViewModel
         Note = LoadingNote;
         try
         {
-            if (await _search.GetPersonCreditsAsync(_target.PersonId, CancellationToken.None) is not { } credits)
+            // On the thread pool: counting the request writes to the database before anything is awaited.
+            var asked = await Task.Run(() => _s.Search.GetPersonCreditsAsync(_target.PersonId, CancellationToken.None));
+            if (asked is not { } credits)
             {
-                Note = UnavailableNote;
-                _creditsTask = null; // the next refresh tries again
+                Note = UnavailableNote; // the next refresh tries again
                 return;
             }
 
@@ -120,7 +93,7 @@ public sealed partial class BrowseViewModel : PageViewModel
         catch (Exception e)
         {
             Note = UnavailableNote;
-            _hub.Log(ActivityLevel.Warning, $"Couldn't load {_target.Name}'s titles: {e.Message}");
+            _s.Hub.Log(ActivityLevel.Warning, $"Couldn't load {_target.Name}'s titles: {e.Message}");
         }
     }
 
@@ -130,35 +103,79 @@ public sealed partial class BrowseViewModel : PageViewModel
     {
         bool Matches(FilterSubject subject) => _target.Filters.Any(f => f.Matches(subject));
 
-        var library = _library.RecentlyAdded(int.MaxValue);
+        var library = _s.Library.RecentlyAdded(int.MaxValue);
         var cards = PosterCards.Build(library.Where(c => Matches(FilterSubject.Of(c))).OrderByDescending(c => c.Year ?? 0).ToList(),
-            known, card => PosterCardViewModel.For(card, _posters, c => _openTitle(c.TitleId)));
+            known, LibraryCard);
 
-        var saved = _watchlist?.Entries() ?? [];
+        var saved = _s.Watchlist?.Entries() ?? [];
         cards.AddRange(PosterCards.Build(
-            saved.Where(e => e.LibraryTitleId is null && Matches(FilterSubject.Of(e))).ToList(), known,
-            entry => PosterCardViewModel.For(entry, _posters, _ => _openOnline(entry.TmdbId, entry.Kind),
-                _ => Remove(entry), listed: true)));
+            saved.Where(e => e.LibraryTitleId is null && Matches(FilterSubject.Of(e))).ToList(), known, SavedCard));
 
         if (credits is null) return cards;
 
         var held = library.Where(c => c.TmdbId is not null).Select(c => (c.TmdbId!.Value, c.Kind))
             .Concat(saved.Select(e => (e.TmdbId, e.Kind)))
             .ToHashSet();
-        cards.AddRange(PosterCards.Build(credits.Where(c => !held.Contains((c.TmdbId, c.Kind))).ToList(), known,
-            candidate => PosterCardViewModel.For(candidate, _posters, _ => _openOnline(candidate.TmdbId, candidate.Kind))));
+        cards.AddRange(PosterCards.Build(credits.Where(c => !held.Contains((c.TmdbId, c.Kind))).ToList(), known, OnlineCard));
         return cards;
     }
 
-    private void Remove(WatchlistEntry entry) => _ = Task.Run(() =>
+    private PosterCardViewModel LibraryCard(TitleCard title)
     {
+        var card = PosterCardViewModel.For(title, _s.Posters, c => _openTitle(c.TitleId));
+        if (_menu is { } menu) card.Menu = () => menu.ForCard(card, this);
+        return card;
+    }
+
+    private PosterCardViewModel SavedCard(WatchlistEntry entry)
+    {
+        var card = PosterCardViewModel.For(entry, _s.Posters, _ => _openOnline(entry.TmdbId, entry.Kind), _ => { }, listed: true);
+        card.Menu = () =>
+        [
+            OpenEntry(entry.TmdbId, entry.Kind),
+            MenuEntry.Separator,
+            new MenuEntry(WatchlistViewModel.RemoveEntry, () => ChangeWatchlistAsync(list =>
+            {
+                list.Remove(entry.TmdbId, entry.Kind);
+                return Task.CompletedTask;
+            })),
+        ];
+        return card;
+    }
+
+    private PosterCardViewModel OnlineCard(SearchCandidate candidate)
+    {
+        var card = PosterCardViewModel.For(candidate, _s.Posters, _ => _openOnline(candidate.TmdbId, candidate.Kind));
+        card.Menu = () => _s.Watchlist is null
+            ? [OpenEntry(candidate.TmdbId, candidate.Kind)]
+            :
+            [
+                OpenEntry(candidate.TmdbId, candidate.Kind),
+                MenuEntry.Separator,
+                new MenuEntry(AddEntry,
+                    () => ChangeWatchlistAsync(list => list.AddAsync(candidate.TmdbId, candidate.Kind, CancellationToken.None))),
+            ];
+        return card;
+    }
+
+    private MenuEntry OpenEntry(int tmdbId, TitleKind kind) => new("Open", () =>
+    {
+        _openOnline(tmdbId, kind);
+        return Task.CompletedTask;
+    });
+
+    // The library's change event reloads the page.
+    private async Task ChangeWatchlistAsync(Func<IWatchlist, Task> change)
+    {
+        if (_s.Watchlist is not { } watchlist) return;
+
         try
         {
-            _watchlist!.Remove(entry.TmdbId, entry.Kind);
+            await Task.Run(() => change(watchlist));
         }
         catch (Exception e)
         {
-            _hub.Log(ActivityLevel.Error, $"Couldn't remove it from the watchlist: {e.Message}");
+            _s.Hub.Log(ActivityLevel.Error, $"Couldn't change the watchlist: {e.Message}");
         }
-    });
+    }
 }

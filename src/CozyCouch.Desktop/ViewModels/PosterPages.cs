@@ -183,6 +183,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         _actions = actions;
         _capabilities = capabilities ?? AppCapabilities.Local;
         _menu = menu;
+        Filter.Changed += ApplyFilter;
         Selection = new CardSelection(
             () => Items.OfType<PosterCardViewModel>(), _capabilities.CanEditLibrary, cards => _menu?.ForSelection(cards, this) ?? []);
         _query = new BackgroundQuery(hub, Title, NoteLoadFailed, _capabilities);
@@ -200,8 +201,15 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
     [ObservableProperty]
     public partial SortOption SelectedSort { get; set; } = Sorts[0];
 
-    [ObservableProperty]
-    public partial string FilterText { get; set; } = "";
+    /// <summary>The filter box and the Filters panel.</summary>
+    public FilterBarViewModel Filter { get; } = new(showUnwatched: true);
+
+    /// <summary>What the filter box holds.</summary>
+    public string FilterText
+    {
+        get => Filter.Text ?? "";
+        set => Filter.Text = value;
+    }
 
     /// <summary>Also list the titles the user hid; they are drawn faded.</summary>
     [ObservableProperty]
@@ -272,6 +280,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         {
             _known = PosterCards.Index(data.Folders.SelectMany(f => f.Titles).Concat(data.Titles));
             _tiles = data.Folders.ToDictionary(f => f.Tile.Id, f => f.Tile);
+            Filter.Offer(data.Options);
             if (!IsLoaded || !Same(data))
             {
                 _all = data.Titles;
@@ -340,8 +349,6 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
 
     partial void OnShowHiddenChanged(bool value) => _ = RefreshAsync();
 
-    partial void OnFilterTextChanged(string value) => ApplyFilter();
-
     // Sets the filter and shows what goes with it, once.
     private void ShowAnew(string filter)
     {
@@ -370,7 +377,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         IReadOnlyDictionary<int, CollectionTileViewModel> tiles)
     {
         var titles = PosterCards.Build(_library.Titles(_kind, sort, includeHidden), known, Card);
-        if (!_capabilities.CanEditLibrary) return new GridData(titles, []);
+        if (!_capabilities.CanEditLibrary) return new GridData(titles, [], OptionsOf(titles));
 
         // A title listed on the grid and inside a collection is one card.
         var cards = new Dictionary<string, PosterCardViewModel>(known);
@@ -382,8 +389,12 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
                 PosterCards.Build(collection.Titles, cards, Card),
                 collection.Titles.Any(t => t.Kind == _kind)))
             .ToList();
-        return new GridData(titles, folders);
+        return new GridData(titles, folders, OptionsOf(titles.Concat(folders.SelectMany(f => f.Titles))));
     }
+
+    // A collection also holds the other kind, so its titles offer their values too.
+    private static FilterOptions OptionsOf(IEnumerable<PosterCardViewModel> cards) =>
+        FilterOptions.From(cards.Distinct().Select(c => c.Subject!));
 
     private PosterCardViewModel Card(TitleCard title)
     {
@@ -414,8 +425,13 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
 
     private void ApplyFilter()
     {
-        var text = (FilterText ?? "").Trim();
-        bool Matches(PosterItemViewModel item) => text.Length == 0 || item.Name.Contains(text, StringComparison.OrdinalIgnoreCase);
+        var filter = Filter.Current;
+        var text = FilterText.Trim();
+        var filtering = text.Length > 0 || Filter.HasActive;
+        bool Matches(PosterCardViewModel card) => filter.Matches(card.Subject!);
+        // A collection has a name and nothing else a filter could ask about.
+        bool TileMatches(PosterItemViewModel tile) =>
+            !Filter.HasActive && (text.Length == 0 || tile.Name.Contains(text, StringComparison.OrdinalIgnoreCase));
 
         IEnumerable<PosterItemViewModel> shown;
         if (_openId is { } id)
@@ -425,8 +441,8 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         else
         {
             // Without a filter a title in a collection is only inside it; a filter looks everywhere.
-            var inside = text.Length > 0 ? [] : _folders.SelectMany(f => f.Titles).Select(c => c.TitleId).ToHashSet();
-            shown = _folders.Where(f => f.Listed).Select(f => (PosterItemViewModel)f.Tile).Where(Matches)
+            var inside = filtering ? [] : _folders.SelectMany(f => f.Titles).Select(c => c.TitleId).ToHashSet();
+            shown = _folders.Where(f => f.Listed).Select(f => (PosterItemViewModel)f.Tile).Where(TileMatches)
                 .Concat(_all.Where(c => Matches(c) && !inside.Contains(c.TitleId)));
         }
 
@@ -447,5 +463,6 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
     /// <param name="Listed">It holds a title of this page's kind, so its tile is on the grid.</param>
     private sealed record Folder(CollectionTileViewModel Tile, IReadOnlyList<PosterCardViewModel> Titles, bool Listed);
 
-    private sealed record GridData(IReadOnlyList<PosterCardViewModel> Titles, IReadOnlyList<Folder> Folders);
+    private sealed record GridData(
+        IReadOnlyList<PosterCardViewModel> Titles, IReadOnlyList<Folder> Folders, FilterOptions Options);
 }

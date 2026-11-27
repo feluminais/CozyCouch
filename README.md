@@ -102,6 +102,10 @@ rules are in [docs/identification.md](docs/identification.md).
 - `Ctrl+F` opens one search box over your library (instant, works offline) and over TMDB, so you can read the description and
   rating of a show outside your library. Type `>` for commands such as *Rescan library*. With nothing typed it lists your
   last 20 searches.
+- `Ctrl+F` also finds genres, actors, directors and decades ("90s") among your titles and your watchlist, and picking
+  one lists what has it. A person found online lists their films and shows.
+- **Movies**, **Shows** and the **Watchlist** filter by name, and under **Filters** by genre, actor, director or
+  creator, decade, rating, length and language. Movies and shows can be narrowed to unwatched ones.
 - A show's page has an episode graph: its seasons as a grid, coloured by TMDB rating or by how far you got.
 - Right-click a poster (or press the Menu key or `Shift+F10`) to play, mark watched or unwatched, rename, change the
   poster, fix a wrong match, hide or delete a title without opening its page.
@@ -113,6 +117,16 @@ rules are in [docs/identification.md](docs/identification.md).
 <p align="center">
   <img src="docs/screenshots/show.png" alt="A show's page: poster, description, a Play button for the next episode, and the episode graph with watched, not watched and missing episodes" width="860">
 </p>
+
+## Watchlist
+
+The **Watchlist** keeps films and shows you want to get or watch later. Find one with `Ctrl+F`, open its page and choose
+**Add to Watchlist**. Its description, rating, poster, seasons, genres and cast are stored, so the list works offline.
+
+A title whose files are in your library is marked **Downloaded**. It leaves the list once you watch the film, or start
+the show, after adding it. People watching your shared library don't have a watchlist.
+
+A saved film's data stays as it was fetched; **Refresh** on its page fetches it again.
 
 ## Collections
 
@@ -132,7 +146,8 @@ and forth needs no new requests. Search results show an IMDb rating only for tit
 
 **What is kept and when it is checked.**
 
-- Everything fetched about a title is stored: description, poster, ratings, seasons and episodes.
+- Everything fetched about a title is stored: description, poster, ratings, genres, cast, seasons and episodes. A library
+  from an earlier version gets genres and cast once in the background, one request per title.
 - A movie or a finished show is fetched once. An ongoing show is checked at most once a day, and only when you open it.
 - Titles you only looked at through search are kept for one day.
 - Opening a show from search that is already in your library fetches it again first, so you can confirm it was not renewed.
@@ -164,7 +179,7 @@ their own. The setup, ports and security details are in [docs/sharing.md](docs/s
 ## Your data
 
 Everything is under `%LOCALAPPDATA%\CozyCouch`: the SQLite library (with the stored title data, your collections and your
-search history), cached posters, the pictures you chose as posters and the settings file, which holds your TMDB and
+search history and watchlist), cached posters, the pictures you chose as posters and the settings file, which holds your TMDB and
 OMDb keys.
 
 ## Development

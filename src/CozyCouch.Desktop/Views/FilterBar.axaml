@@ -30,7 +30,7 @@
                                          PlaceholderText="Any actor" AutomationProperties.Name="Actor" />
                         <AutoCompleteBox Classes="filter" ItemsSource="{Binding DirectorNames}" Text="{Binding Director, Mode=TwoWay}"
                                          FilterMode="Contains" MinimumPrefixLength="1" MaxDropDownHeight="240"
-                                         PlaceholderText="Any director or creator" AutomationProperties.Name="Director or creator" />
+                                         PlaceholderText="Any director" AutomationProperties.Name="Director or creator" />
                         <ComboBox Classes="filter" ItemsSource="{Binding Decades}" SelectedItem="{Binding SelectedDecade}"
                                   AutomationProperties.Name="Decade" />
                         <ComboBox Classes="filter" ItemsSource="{Binding Ratings}" SelectedItem="{Binding SelectedRating}"

@@ -223,7 +223,7 @@ public class FocusAndScaleTests
         var window = new Window { Width = 1000, Height = 700, Content = view };
         window.Show();
         Settle(window);
-        var box = view.FindControl<TextBox>("FilterBox")!;
+        var box = view.FindControl<FilterBar>("Filters")!.FindControl<TextBox>("FilterBox")!;
         box.Focus();
         box.Text = "Film 0003";
         Settle(window);

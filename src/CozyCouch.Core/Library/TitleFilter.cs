@@ -54,10 +54,10 @@ public sealed record TitleFilter(
         if (Runtime is { } band && !InBand(subject.Facts?.RuntimeMin, band)) return false;
 
         if (string.IsNullOrWhiteSpace(Text)) return true;
+        if (subject.Name.Contains(Text.Trim(), StringComparison.OrdinalIgnoreCase)) return true;
+
         var typed = TitleNormalizer.Normalize(Text);
-        return typed.Length == 0
-            ? subject.Name.Contains(Text.Trim(), StringComparison.CurrentCultureIgnoreCase)
-            : TitleNormalizer.Normalize(subject.Name).Contains(typed, StringComparison.Ordinal);
+        return typed.Length > 0 && TitleNormalizer.Normalize(subject.Name).Contains(typed, StringComparison.Ordinal);
     }
 
     public static int? DecadeOf(int? year) => year is { } y ? y / 10 * 10 : null;

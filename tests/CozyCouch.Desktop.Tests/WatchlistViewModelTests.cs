@@ -20,7 +20,14 @@ public class WatchlistViewModelTests
         new(_watchlist, _hub, Posters.None(), _opened.Add, (id, kind) => _online.Add((id, kind)));
 
     private BrowseViewModel Browse(BrowseTarget target) =>
-        new(target, _library, _watchlist, _search, _hub, Posters.None(), _opened.Add, (id, kind) => _online.Add((id, kind)), () => { });
+        new(target, Services(), null, _opened.Add, (id, kind) => _online.Add((id, kind)), () => { });
+
+    private TitleServices Services() => new(
+        _library, _search, _hub, Posters.None(), new PlaybackLauncher(new FakePlayback(), _hub, _ => Task.FromResult<bool?>(false)),
+        () => null, _ => Task.FromResult(false), _ => Task.FromResult(false), () => Task.CompletedTask)
+    {
+        Watchlist = _watchlist,
+    };
 
     [AvaloniaFact]
     public async Task Watchlist_MarksDownloadedTitles_AndOpensTheRightPage()
@@ -32,7 +39,7 @@ public class WatchlistViewModelTests
         await page.RefreshAsync();
         foreach (var card in page.Items) card.OpenCommand.Execute(null);
 
-        Assert.Equal(["Downloaded · 2000 · Movie", "2000 · Show"], page.Items.Select(i => i.Subtitle));
+        Assert.Equal(["Downloaded · 2000 · Movie", "2000 · Show"], page.Items.Cast<PosterCardViewModel>().Select(i => i.Subtitle));
         Assert.Equal([7], _opened);
         Assert.Equal([(2, TitleKind.Show)], _online);
     }
@@ -82,9 +89,10 @@ public class WatchlistViewModelTests
         var page = Watchlist();
         await page.RefreshAsync();
 
-        page.Items[0].RemoveCommand.Execute(null);
+        var remove = page.Items[0].MenuEntries().Single(e => e.Header == WatchlistViewModel.RemoveEntry);
+        await remove.Run!();
 
-        await Ui.WaitUntil(() => _watchlist.Entries().Count == 0);
+        Assert.Empty(_watchlist.Entries());
     }
 
     [AvaloniaFact]
@@ -101,7 +109,7 @@ public class WatchlistViewModelTests
         await page.CreditsTask;
 
         Assert.Equal(["Owned", "Saved", "Other"], page.Items.Select(i => i.Name));
-        Assert.Equal("Watchlist · 2000 · Movie", page.Items[1].Subtitle);
+        Assert.Equal("Watchlist · 2000 · Movie", ((PosterCardViewModel)page.Items[1]).Subtitle);
         Assert.Null(page.Note);
     }
 

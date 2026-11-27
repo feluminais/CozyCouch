@@ -381,6 +381,11 @@
             <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
         </Style>
 
+        <Style Selector="FlyoutPresenter">
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+        </Style>
+
         <!-- Surfaces: a panel, and a flat group that sits inside a panel without a second border. -->
         <Style Selector="Border.panel">
             <Setter Property="Padding" Value="16" />

@@ -19,8 +19,7 @@
         <!-- The controls sit beside the heading, or under it when the window leaves the heading too little room. -->
         <DockPanel x:Name="Header" DockPanel.Dock="Top" Margin="0,0,0,20">
             <WrapPanel x:Name="HeaderControls" DockPanel.Dock="Right" VerticalAlignment="Center">
-                <TextBox x:Name="FilterBox" Width="200" Margin="0,0,12,0" PlaceholderText="Filter" Text="{Binding FilterText}"
-                         KeyDown="OnFilterKeyDown" />
+                <views:FilterBar x:Name="Filters" DataContext="{Binding Filter}" Margin="0,0,12,0" />
                 <TextBlock Classes="muted" Text="Sort" Margin="0,0,12,0" VerticalAlignment="Center" />
                 <ComboBox MinWidth="120" Margin="0,0,12,0" VerticalAlignment="Center" ItemsSource="{Binding SortOptions}"
                           SelectedItem="{Binding SelectedSort}">

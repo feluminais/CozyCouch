@@ -392,7 +392,8 @@ public static class Composition
                 sp.GetRequiredService<TimeProvider>(),
                 parts.Sharing,
                 sp.GetRequiredService<AppCapabilities>(),
-                sp.GetService<ConnectionPanelViewModel>());
+                sp.GetService<ConnectionPanelViewModel>(),
+                sp.GetService<IFacetSearch>());
         });
     }
 
