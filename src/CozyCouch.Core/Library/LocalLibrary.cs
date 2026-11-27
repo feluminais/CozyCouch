@@ -318,7 +318,7 @@ public sealed partial class LocalLibrary : ILibrary
                         gone.Add(file.Id);
                         break;
                     case RecycleOutcome.Declined:
-                        failed.Add(new DeleteFailure(path, "Not deleted: this file cannot go to the Recycle Bin and you chose not to delete it for good.", Declined: true));
+                        failed.Add(new DeleteFailure(path, "It can't go to the Recycle Bin.", Declined: true));
                         break;
                     default:
                         failed.Add(new DeleteFailure(path, result.Detail ?? "Windows could not move the file to the Recycle Bin."));

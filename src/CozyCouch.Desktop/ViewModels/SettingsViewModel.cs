@@ -128,22 +128,26 @@ public sealed partial class SettingsViewModel : PageViewModel
         var saved = Update(s => s with { TmdbKey = key.Length == 0 ? null : key });
 
         TmdbKey = key;
-        KeyStatus = _readFailed ? UnreadableMessage
-            : !saved ? "Couldn't save the key. See the activity panel."
-            : key.Length == 0 ? "Key removed"
-            : "Saved";
+        KeyStatus = KeyStatusAfter(key, saved);
     }
 
     [RelayCommand]
-    private void OpenHelpLink()
+    private void OpenHelpLink() => OpenInBrowser(HelpUrl);
+
+    private string KeyStatusAfter(string key, bool saved) => _readFailed ? UnreadableMessage
+        : !saved ? "Couldn't save the key. See the activity panel."
+        : key.Length == 0 ? "Key removed"
+        : "Saved";
+
+    private void OpenInBrowser(string url)
     {
         try
         {
-            _openUrl(HelpUrl);
+            _openUrl(url);
         }
         catch (Exception e)
         {
-            _hub.Log(ActivityLevel.Warning, $"Couldn't open the browser: {e.Message}", $"Open {HelpUrl} yourself.");
+            _hub.Log(ActivityLevel.Warning, $"Couldn't open the browser: {e.Message}", $"Open {url} yourself.");
         }
     }
 
@@ -182,24 +186,11 @@ public sealed partial class SettingsViewModel : PageViewModel
         var saved = Update(s => s with { OmdbKey = key.Length == 0 ? null : key });
 
         OmdbKey = key;
-        OmdbKeyStatus = _readFailed ? UnreadableMessage
-            : !saved ? "Couldn't save the key. See the activity panel."
-            : key.Length == 0 ? "Key removed"
-            : "Saved";
+        OmdbKeyStatus = KeyStatusAfter(key, saved);
     }
 
     [RelayCommand]
-    private void OpenOmdbHelp()
-    {
-        try
-        {
-            _openUrl(OmdbHelpUrl);
-        }
-        catch (Exception e)
-        {
-            _hub.Log(ActivityLevel.Warning, $"Couldn't open the browser: {e.Message}", $"Open {OmdbHelpUrl} yourself.");
-        }
-    }
+    private void OpenOmdbHelp() => OpenInBrowser(OmdbHelpUrl);
 
     public bool ShowImdbCredit => ImdbRatings;
 
@@ -293,9 +284,9 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public string MpvLine => @"input-ipc-server=\\.\pipe\" + PlayerWatcher.MpvPipeName;
 
-    public string MpcHint => "MPC-HC and MPC-BE: turn on the web interface under Options, Player, and enter its port here.";
+    public string MpcHint => "MPC-HC and MPC-BE: enable Options › Player › Web interface, then enter its port.";
 
-    public string VlcHint => "VLC: turn on Web under Interface, Main interfaces (show all settings), set its Lua password, and enter the port and password here.";
+    public string VlcHint => "VLC: in all settings, enable Interface › Main interfaces › Web and set a Lua password. Enter the port and password here.";
 
     [ObservableProperty]
     public partial bool FollowOtherPlayers { get; set; }
@@ -336,9 +327,9 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     private bool TryReadPort(string text, out int port)
     {
-        if (int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out port) && port is >= 1 and <= 65535) return true;
+        if (PortNumber.TryRead(text, out port)) return true;
 
-        FollowStatus = "The port is a number from 1 to 65535.";
+        FollowStatus = PortNumber.Problem;
         return false;
     }
 

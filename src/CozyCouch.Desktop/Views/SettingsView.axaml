@@ -75,7 +75,7 @@
                 <ToggleSwitch x:Name="ImdbRatingsSwitch" IsChecked="{Binding ImdbRatings}" OnContent="Use IMDb ratings"
                               OffContent="Use IMDb ratings" AutomationProperties.Name="Use IMDb ratings" />
                 <StackPanel Spacing="10" IsVisible="{Binding ShowOmdbKey}">
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="IMDb ratings come through OMDb. Needs a free OMDb key." />
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="Needs a free OMDb key." />
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
                                 Command="{Binding SaveOmdbKeyCommand}" />
@@ -169,7 +169,6 @@
             <Border Classes="panel" IsVisible="{Binding CanConnectToServer}">
             <StackPanel Spacing="10">
                 <TextBlock Classes="rowTitle" Text="Someone else's library" />
-                <TextBlock Classes="muted" TextWrapping="Wrap" Text="Watch what someone shared with you. Your own library stays as it is." />
                 <Button Content="Connect to a server" Command="{Binding ConnectToServerCommand}" />
                 <TextBlock Text="{Binding ConnectMessage}" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}"
                            IsVisible="{Binding HasConnectMessage}" />

@@ -6,11 +6,9 @@ namespace CozyCouch.Desktop.ViewModels;
 /// <param name="Note">Set when Windows may delete the file for good instead of using the Recycle Bin.</param>
 public sealed record PathRow(string Path, string? Note);
 
-/// <summary>What the "Delete from disk" confirmation says: every path, the size, and the warnings.</summary>
+/// <summary>What the "Delete from disk" confirmation says: the size, and every path with its note.</summary>
 public sealed class ConfirmDeleteViewModel(DeletePreview preview)
 {
-    public const string SeedingWarning = "Torrent clients seeding these files will lose them.";
-
     public string Heading { get; } = $"Delete {Plural.Of(preview.Files.Count, "file")} of {preview.TitleName}?";
 
     public string Intro => "These files go to the Recycle Bin.";
@@ -20,15 +18,6 @@ public sealed class ConfirmDeleteViewModel(DeletePreview preview)
         .ToList();
 
     public string SizeText { get; } = FormatSize(preview.TotalSize);
-
-    public string Seeding => SeedingWarning;
-
-    /// <summary>Null unless a file is on a network or removable drive.</summary>
-    public string? PermanentWarning { get; } = preview.AnyMayDeletePermanently
-        ? "Files on a network or removable drive may be deleted permanently."
-        : null;
-
-    public bool HasPermanentWarning => PermanentWarning is not null;
 
     private static string FormatSize(long bytes)
     {

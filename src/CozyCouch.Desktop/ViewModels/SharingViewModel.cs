@@ -62,7 +62,7 @@ public sealed record SharingDialogs(
 [SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 public sealed partial class SharingViewModel : PageViewModel
 {
-    public const string OffLine = "Sharing is off. Nothing can connect.";
+    public const string OffLine = "Sharing is off";
 
     private const int MostFailedAddresses = 5;
     private const int ActivityLimit = 50;
@@ -112,11 +112,7 @@ public sealed partial class SharingViewModel : PageViewModel
 
     // ---- The switch ----
 
-    public string FirewallNote => "The first time sharing starts, Windows asks about the firewall. Allow Private networks.";
-
-    public string ListeningWarning =>
-        "While sharing is on, it listens on every network this PC is connected to, and anyone on those networks can try to " +
-        "sign in. In the firewall, allow Private networks only.";
+    public string ListeningWarning => "Anyone on an allowed network can try to sign in. In the firewall, allow Private networks only.";
 
     /// <summary>Starts or stops sharing when the owner flips it. Follows the controller otherwise.</summary>
     [ObservableProperty]
@@ -143,9 +139,6 @@ public sealed partial class SharingViewModel : PageViewModel
     public partial string? Warning { get; private set; }
 
     public bool HasWarning => Warning is not null;
-
-    [ObservableProperty]
-    public partial bool ShowFirewallNote { get; private set; }
 
     // ---- Connection ----
 
@@ -179,6 +172,8 @@ public sealed partial class SharingViewModel : PageViewModel
 
     [ObservableProperty]
     public partial IReadOnlyList<string> RouterSteps { get; private set; } = [];
+
+    public string AddressNote => "If your public address changes, use a dynamic DNS name.";
 
     /// <summary>What Check connection found; null until it's run.</summary>
     [ObservableProperty]
@@ -411,7 +406,6 @@ public sealed partial class SharingViewModel : PageViewModel
             : "";
         Problem = controller.Problem;
         Warning = controller.Warning;
-        ShowFirewallNote = status is SharingStatus.Off or SharingStatus.Failed;
     }
 
     private string ShownAddress() =>
@@ -514,9 +508,9 @@ public sealed partial class SharingViewModel : PageViewModel
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task SaveConnectionAsync()
     {
-        if (!int.TryParse(PortText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535)
+        if (!PortNumber.TryRead(PortText, out var port))
         {
-            ConnectionMessage = "The port is a number from 1 to 65535.";
+            ConnectionMessage = PortNumber.Problem;
             return;
         }
 
@@ -570,9 +564,9 @@ public sealed partial class SharingViewModel : PageViewModel
 
     private static string[] StepsFor(int port) =>
     [
-        "On your router, give this PC a fixed address. Routers often call this a DHCP reservation.",
+        "Give this PC a fixed address on your router (DHCP reservation).",
         string.Create(CultureInfo.InvariantCulture, $"Forward TCP port {port} to this PC."),
-        "Enter your public address above. A dynamic DNS name keeps working if the address changes.",
+        "Enter your public address above.",
     ];
 
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -604,7 +598,7 @@ public sealed partial class SharingViewModel : PageViewModel
             {
                 Sharing.CheckResult.Reachable => "Reached this PC. The port forward looks right.",
                 Sharing.CheckResult.NoAddress => "Enter a public address first.",
-                _ => "No answer, which proves little: many routers can't loop back to themselves. If a person's last seen updates, it works.",
+                _ => "No answer. Your router may block this test. If a person's last seen time updates, it works.",
             };
         }
         catch (Exception e)
@@ -623,7 +617,7 @@ public sealed partial class SharingViewModel : PageViewModel
     {
         ConnectionMessage = null;
         if (!await _dialogs.Confirm(
-                "Replace the certificate? Every device stops connecting and everyone needs a new invite. Invites not used yet stop working.",
+                "Replace the certificate? Everyone is disconnected and needs a new invite.",
                 "Replace",
                 true))
         {
@@ -869,7 +863,7 @@ public sealed partial class SharingViewModel : PageViewModel
     private Task ToggleDisabledAsync(PersonRow? row) => row is not { CanManage: true } ? Task.CompletedTask : ActAsync(row, async () =>
     {
         var disable = !row.IsDisabled;
-        var question = $"Disable {row.Name}? Their devices sign out and their streams stop. After you enable them, they'll need to sign in again. Nothing is deleted.";
+        var question = $"Disable {row.Name}? They're signed out and their streams stop. Nothing is deleted.";
         if (disable && !await _dialogs.Confirm(question, "Disable", true)) return;
 
         await InTurnAsync(() => _s.Accounts.Disable(row.Id, disable));
@@ -946,9 +940,9 @@ public sealed partial class SharingViewModel : PageViewModel
 
     private InviteStep InviteFor(string name, bool isOwner, string invite)
     {
-        var life = "It works once, within 24 hours. You won't see it again, but you can make another.";
+        var life = "Works once, for 24 hours. Copy it now; it's shown only once.";
         if (SwitchedOnButNotRunning) life += " Sharing isn't running, so it won't work until sharing starts.";
-        else if (_s.Controller.Status != SharingStatus.On) life += " Sharing is off, so it won't work until you turn it on.";
+        else if (_s.Controller.Status != SharingStatus.On) life += " Turn sharing on before it's used.";
         return isOwner
             ? new InviteStep("Invite for your other PC", $"Paste this into CozyCouch on your other PC. {life}", invite, _dialogs.Copy)
             : new InviteStep($"Invite for {name}", $"Send this to {name}. {life}", invite, _dialogs.Copy);
@@ -981,10 +975,10 @@ public sealed partial class SharingViewModel : PageViewModel
     private static string? LinksLine(int files) => files switch
     {
         0 => null,
-        1 => "1 file sits behind a link, so people you share with can't see it. Share the folder it lives in instead.",
+        1 => "1 file is behind a link and isn't shared. Add its real folder to share it.",
         _ => string.Create(
             CultureInfo.InvariantCulture,
-            $"{files} files sit behind links, so people you share with can't see them. Share the folders they live in instead."),
+            $"{files} files are behind links and aren't shared. Add their real folders to share them."),
     };
 
     private static string? FailuresLine(IReadOnlyList<FailedSignIns> failures) => failures.Count == 0
@@ -1034,14 +1028,8 @@ public sealed partial class SharingViewModel : PageViewModel
         _ => "Not seen yet",
     };
 
-    private string SeenAgo(DateTime utc)
-    {
-        var ago = _s.Time.GetUtcNow().UtcDateTime - DateTime.SpecifyKind(utc, DateTimeKind.Utc);
-        if (ago < TimeSpan.FromMinutes(1)) return "Seen just now";
-        if (ago < TimeSpan.FromHours(1)) return string.Create(CultureInfo.InvariantCulture, $"Seen {(int)ago.TotalMinutes} min ago");
-        if (ago < TimeSpan.FromDays(1)) return string.Create(CultureInfo.InvariantCulture, $"Seen {(int)ago.TotalHours} h ago");
-        return "Seen " + Local(utc).ToString("d MMM yyyy", CultureInfo.InvariantCulture);
-    }
+    private string SeenAgo(DateTime utc) =>
+        "Seen " + RelativeTime.Format(new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)), _s.Time.GetUtcNow());
 
     private string DeviceText(Device device) =>
         device.LastAddress is { } address ? $"{DeviceSeen(device)} · {address}" : DeviceSeen(device);

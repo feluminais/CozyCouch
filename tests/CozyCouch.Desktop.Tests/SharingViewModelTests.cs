@@ -140,13 +140,13 @@ public sealed class SharingViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task Off_SaysNothingCanConnect()
+    public async Task Off_SaysSharingIsOff()
     {
         await using var world = new SharingWorld();
 
         var page = Open(world);
 
-        Assert.Equal("Sharing is off. Nothing can connect.", page.StatusLine);
+        Assert.Equal("Sharing is off", page.StatusLine);
         Assert.False(page.HasProblem);
     }
 
@@ -237,26 +237,10 @@ public sealed class SharingViewModelTests
         Assert.Contains(Address, page.StatusDetail);
     }
 
-    [AvaloniaFact]
-    public async Task FirstStart_MentionsFirewallPrompt()
-    {
-        await using var world = new SharingWorld();
-        var page = Open(world);
-
-        Assert.True(page.ShowFirewallNote);
-        Assert.Contains("firewall", page.FirewallNote, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Private networks", page.FirewallNote);
-
-        await world.Sharing.SetOnAsync(true);
-        await Ui.WaitUntil(() => page.StatusLine.StartsWith("Sharing on", StringComparison.Ordinal));
-
-        Assert.False(page.ShowFirewallNote);
-    }
-
     [AvaloniaTheory]
     [InlineData(0, null)]
-    [InlineData(1, "1 file sits behind a link")]
-    [InlineData(3, "3 files sit behind links")]
+    [InlineData(1, "1 file is behind a link")]
+    [InlineData(3, "3 files are behind links")]
     public async Task FilesBehindLinks_AreCountedOnThePage(int files, string? expected)
     {
         await using var world = new SharingWorld();
@@ -726,8 +710,7 @@ public sealed class SharingViewModelTests
 
         var question = Assert.Single(owner.Asked);
         Assert.Contains("Anna", question);
-        Assert.Contains("devices sign out", question);
-        Assert.Contains("sign in again", question); // enabling doesn't bring the sessions back
+        Assert.Contains("signed out", question);
         Assert.False(People(world).Get(anna.Id)!.Disabled);
 
         owner.Answer = true;
@@ -866,11 +849,11 @@ public sealed class SharingViewModelTests
         var row = await OpenRow(page, "Anna");
 
         await page.NewInviteCommand.ExecuteAsync(row);
-        Assert.Contains("won't work until you turn it on", note);
+        Assert.Contains("Turn sharing on", note);
 
         await world.Sharing.SetOnAsync(true);
         await page.NewInviteCommand.ExecuteAsync(row);
-        Assert.DoesNotContain("turn it on", note);
+        Assert.DoesNotContain("Turn sharing on", note);
     }
 
     [AvaloniaFact]
@@ -1494,7 +1477,7 @@ public sealed class SharingViewModelTests
 
         world.SetSharing(s => s with { PublicAddress = $"127.0.0.1:{SharingWorld.FreePort()}" });
         await page.CheckConnectionCommand.ExecuteAsync(null);
-        Assert.Contains("loop back", page.CheckResult);
+        Assert.Contains("router may block", page.CheckResult);
     }
 
     [AvaloniaFact]

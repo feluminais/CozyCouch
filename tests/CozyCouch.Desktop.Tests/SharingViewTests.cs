@@ -83,7 +83,7 @@ public sealed class SharingViewTests
     }
 
     [AvaloniaFact]
-    public async Task EveryNetworkWarning_ShowsWithSharingOffAndOn()
+    public async Task ListeningWarning_ShowsWithSharingOffAndOn()
     {
         await using var world = new SharingWorld();
         var page = SharingViewModelTests.Build(world);
@@ -91,7 +91,7 @@ public sealed class SharingViewTests
         var window = await Show(page);
 
         var warning = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ListeningWarning");
-        Assert.Contains("every network", warning.Text, StringComparison.Ordinal);
+        Assert.Contains("allowed network", warning.Text, StringComparison.Ordinal);
         Assert.Contains("Private networks only", warning.Text, StringComparison.Ordinal);
         Assert.True(warning.IsEffectivelyVisible);
 

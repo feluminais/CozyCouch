@@ -139,8 +139,8 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
         {
             OnlineState.Ok => "No matches",
             OnlineState.Offline => "Connect to the internet to search",
-            OnlineState.NoKey => "Add a TMDB key in Settings",
-            OnlineState.KeyRejected => "TMDB rejected the key. Check it in Settings.",
+            OnlineState.NoKey => MatchProblems.NoKey,
+            OnlineState.KeyRejected => MatchProblems.KeyRejected,
             _ => "Type to search",
         };
     }

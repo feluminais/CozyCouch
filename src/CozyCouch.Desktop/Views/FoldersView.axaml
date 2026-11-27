@@ -14,7 +14,7 @@
                    Text="{Binding Message}" IsVisible="{Binding HasMessage}"
                    Foreground="{DynamicResource ErrorTextBrush}" />
 
-        <TextBlock Classes="muted" Text="No folders yet. Add one to see your films and shows."
+        <TextBlock Classes="muted" Text="No folders yet. Add one to see your movies and shows."
                    IsVisible="{Binding ShowEmpty}" TextWrapping="Wrap" TextAlignment="Center"
                    HorizontalAlignment="Center" VerticalAlignment="Center" />
 

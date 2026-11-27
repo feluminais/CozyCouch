@@ -128,8 +128,6 @@ public sealed record DeleteFile(int FileId, string Path, long Size, bool MayDele
 public sealed record DeletePreview(int TitleId, string TitleName, IReadOnlyList<DeleteFile> Files)
 {
     public long TotalSize => Files.Sum(f => f.Size);
-
-    public bool AnyMayDeletePermanently => Files.Any(f => f.MayDeletePermanently);
 }
 
 /// <param name="Declined">Windows asked whether to delete the file for good (no Recycle Bin for it) and the answer was no.</param>

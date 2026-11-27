@@ -152,8 +152,8 @@ public sealed class FoldersViewModelTests : IDisposable
 
         Assert.Equal(2, _confirmations.Count);
         Assert.Equal(
-            "Remove \"Movies\" from the library? Your files aren't touched, but CozyCouch forgets its watch progress and " +
-            "your edits, such as renames and hidden items. To keep those, use Disable instead, or Locate… if the folder moved.",
+            "Remove \"Movies\"? Watch progress, renames and hidden items are deleted. Files stay on disk. " +
+            "To keep progress and edits, use Disable, or Locate… if the folder moved.",
             _confirmations[0]);
         Assert.Empty(_stack.Library.Folders());
         Assert.Empty(vm.Folders);

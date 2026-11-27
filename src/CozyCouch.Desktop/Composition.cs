@@ -321,7 +321,7 @@ public static class Composition
                 () => detector.Resolve(settings.Load())?.Name,
                 dialogs.ConfirmDeleteAsync,
                 name => dialogs.ConfirmAsync(
-                    $"Mark \"{name}\" as not a movie or show? It leaves the library and isn't identified again. Your files aren't touched.", "Mark"),
+                    $"Mark \"{name}\" as not a movie or show? It leaves the library for good. Files stay on disk.", "Mark"),
                 sp.GetRequiredService<ShellParts>().IdentifyPending)
             {
                 Capabilities = sp.GetRequiredService<AppCapabilities>(),

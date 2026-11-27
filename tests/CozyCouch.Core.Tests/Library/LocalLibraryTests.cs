@@ -1222,15 +1222,13 @@ public sealed class LocalLibraryTests : IDisposable
 
         var local = _library.PreviewDelete(movie);
         Assert.False(Assert.Single(local.Files).MayDeletePermanently);
-        Assert.False(local.AnyMayDeletePermanently);
 
         _driveType = DriveType.Network;
         var network = _library.PreviewDelete(movie);
         Assert.True(Assert.Single(network.Files).MayDeletePermanently);
-        Assert.True(network.AnyMayDeletePermanently);
 
         _driveType = DriveType.Removable;
-        Assert.True(_library.PreviewDelete(movie).AnyMayDeletePermanently);
+        Assert.True(Assert.Single(_library.PreviewDelete(movie).Files).MayDeletePermanently);
     }
 
     [Fact]

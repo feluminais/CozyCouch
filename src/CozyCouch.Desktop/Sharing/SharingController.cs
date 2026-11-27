@@ -44,7 +44,7 @@ public sealed class SharingController(
     bool loopbackOnly = false)
 {
     private const string PublicNetworkWarning = "This PC's network is set to Public, so Windows will block connections. Change it to Private in Windows settings.";
-    private const string CertificateProblem = "Can't open the sharing certificate. It may belong to another Windows account. If you replace it, everyone needs a new invite.";
+    private const string CertificateProblem = "Can't open the sharing certificate. Replace it under Connection. Everyone will need a new invite.";
 
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan NetworkProfileLimit = TimeSpan.FromSeconds(2);

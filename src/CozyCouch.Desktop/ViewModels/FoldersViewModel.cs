@@ -249,8 +249,8 @@ public sealed partial class FoldersViewModel : PageViewModel
     private Task RemoveAsync(FolderItem? item) => item is null ? Task.CompletedTask : ActAsync(async () =>
     {
         // Removing forgets the folder's rows, and with them its watch progress and overrides (FolderStore.Remove cascades).
-        var question = $"Remove \"{item.Name}\" from the library? Your files aren't touched, but CozyCouch forgets its watch progress and " +
-                       "your edits, such as renames and hidden items. To keep those, use Disable instead, or Locate… if the folder moved.";
+        var question = $"Remove \"{item.Name}\"? Watch progress, renames and hidden items are deleted. Files stay on disk. " +
+                       "To keep progress and edits, use Disable, or Locate… if the folder moved.";
         if (!await _confirm(question)) return FolderOutcome.Done;
 
         item.IsRemoving = true;

@@ -3,7 +3,6 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CozyCouch.Core.Accounts;
 using CozyCouch.Core.Library;
-using CozyCouch.Core.Storage;
 using CozyCouch.Server;
 
 namespace CozyCouch.Desktop.ViewModels;
@@ -34,14 +33,8 @@ public sealed partial class WatchingRow(StreamSession session) : ObservableObjec
 
     internal void Apply(StreamSession now)
     {
-        Position = now.DurationS > 0 ? $"{Clock(now.PositionS)} of {Clock(now.DurationS)}" : Clock(now.PositionS);
+        Position = now.DurationS > 0 ? $"{TimeText.Format(now.PositionS)} of {TimeText.Format(now.DurationS)}" : TimeText.Format(now.PositionS);
         Speed = string.Create(CultureInfo.InvariantCulture, $"{now.MbitPerSecond:0.0} Mbit/s");
-    }
-
-    private static string Clock(double seconds)
-    {
-        var time = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, ProgressEntry.MaxSeconds));
-        return time.ToString(time.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);
     }
 }
 

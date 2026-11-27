@@ -33,9 +33,6 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
-            <TextBlock Text="{Binding Seeding}" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}" />
-            <TextBlock Text="{Binding PermanentWarning}" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}"
-                       IsVisible="{Binding HasPermanentWarning}" />
         </StackPanel>
     </DockPanel>
 </Window>

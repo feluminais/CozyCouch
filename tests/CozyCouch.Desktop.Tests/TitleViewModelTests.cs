@@ -790,7 +790,7 @@ public class TitleViewModelTests
     private static DeletePreview PreviewOf(params DeleteFile[] files) => new(1, "Klaus", files);
 
     [AvaloniaFact]
-    public async Task Delete_ShowsFilesAndSeedingWarning_RequiresConfirm()
+    public async Task Delete_ShowsFiles_RequiresConfirm()
     {
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
         _library.Preview = PreviewOf(new DeleteFile(10, @"D:\Movies\Klaus.mkv", 4_000_000_000), new DeleteFile(11, @"D:\Movies\Klaus (2).mkv", 1_000));
@@ -810,7 +810,7 @@ public class TitleViewModelTests
     }
 
     [AvaloniaFact]
-    public void ConfirmDeleteDialog_ListsEveryPath_AndWarnsAboutSeeding()
+    public void ConfirmDeleteDialog_ListsEveryPath()
     {
         var preview = PreviewOf(new DeleteFile(10, @"D:\Movies\Klaus.mkv", 4_000_000_000), new DeleteFile(11, @"D:\Movies\Klaus (2).mkv", 1_000));
         var dialog = new ConfirmDeleteDialog(preview);
@@ -821,17 +821,16 @@ public class TitleViewModelTests
 
         Assert.Contains(@"D:\Movies\Klaus.mkv", texts);
         Assert.Contains(@"D:\Movies\Klaus (2).mkv", texts);
-        Assert.Contains("Torrent clients seeding these files will lose them.", texts);
         Assert.Contains("These files go to the Recycle Bin.", texts);
         Assert.Contains("Delete 2 files of Klaus?", texts);
-        Assert.DoesNotContain(texts, t => t is not null && t.Contains("deleted permanently"));
+        Assert.DoesNotContain("May be deleted permanently", texts);
         Assert.Contains("Delete", buttons);
         Assert.Contains("Cancel", buttons);
         dialog.Close();
     }
 
     [AvaloniaFact]
-    public void ConfirmDeleteDialog_WarnsWhenAFileMayBeDeletedPermanently()
+    public void ConfirmDeleteDialog_NotesAFileThatMayBeDeletedPermanently()
     {
         var preview = PreviewOf(new DeleteFile(10, @"\\nas\movies\Klaus.mkv", 1, MayDeletePermanently: true));
         var dialog = new ConfirmDeleteDialog(preview);
@@ -840,7 +839,7 @@ public class TitleViewModelTests
         var texts = dialog.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
 
         Assert.Contains("Delete 1 file of Klaus?", texts);
-        Assert.Contains("Files on a network or removable drive may be deleted permanently.", texts);
+        Assert.Contains("May be deleted permanently", texts);
         dialog.Close();
     }
 
