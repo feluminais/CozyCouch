@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -30,6 +31,7 @@ public enum CheckResult { Reachable, NotConclusive, NoAddress }
 /// <param name="server">Builds the server. Called on the first start.</param>
 /// <param name="isPublicNetwork">Whether Windows treats this PC's connection as Public, or null to ask Windows.</param>
 /// <param name="loopbackOnly">For tests: see <see cref="SharingOptions.LoopbackOnly"/>.</param>
+[SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 public sealed class SharingController(
     SettingsStore settings,
     CertificateStore certificates,

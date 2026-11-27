@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Playback;
 using CozyCouch.Core.Remote;
@@ -11,6 +12,7 @@ namespace CozyCouch.Desktop.Remote;
 /// the player here, because a player left without its stream goes on to report the file as finished.
 /// </summary>
 /// <param name="time">Times the grace after losing the server.</param>
+[SuppressMessage("Design", "CA1001", Justification = "A cancellation source with no timer or linked token holds nothing to release.")]
 public sealed class RemoteHost(
     ActivityHub hub,
     ConnectionMonitor monitor,

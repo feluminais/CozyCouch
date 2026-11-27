@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -140,6 +141,7 @@ public static class VlcPlaylist
 }
 
 /// <summary>Fetches <c>/requests/status.json</c> and <c>/requests/playlist.json</c> from a VLC listening on 127.0.0.1.</summary>
+[SuppressMessage("Design", "CA1001", Justification = "One client is shared for as long as the app runs.")]
 public sealed class VlcStatusClient
 {
     private readonly HttpClient _http;

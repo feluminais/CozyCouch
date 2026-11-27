@@ -20,6 +20,8 @@ dotnet_diagnostic.CA1822.severity = none
 dotnet_diagnostic.CA1859.severity = none
 dotnet_diagnostic.CA1716.severity = none
 dotnet_diagnostic.CA1826.severity = none
+# CA5392: P/Invokes say where their DLL is loaded from. Off by default.
+dotnet_diagnostic.CA5392.severity = warning
 
 # Backlog: real signal with existing findings. Fix them, then delete the line so the rule guards new code.
 # MA0009: Regex without a timeout (ReDoS on file names)
@@ -30,10 +32,6 @@ dotnet_diagnostic.MA0011.severity = suggestion
 dotnet_diagnostic.MA0002.severity = suggestion
 # CA1305: culture-sensitive formatting or parsing
 dotnet_diagnostic.CA1305.severity = suggestion
-# CA1001: owns a disposable field but is not disposable
-dotnet_diagnostic.CA1001.severity = suggestion
-# MA0134: task not observed
-dotnet_diagnostic.MA0134.severity = suggestion
 dotnet_diagnostic.MA0147.severity = suggestion
 # CA1068: CancellationToken should be the last parameter
 dotnet_diagnostic.CA1068.severity = suggestion

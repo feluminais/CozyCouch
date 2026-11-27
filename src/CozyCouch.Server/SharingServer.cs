@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
@@ -40,6 +41,7 @@ public sealed class PortInUseException(int port, Exception innerException) : Exc
 /// </summary>
 /// <param name="logs">Where the host's warnings and errors go, or null for nowhere.</param>
 /// <param name="time">The clock, or null for the real one.</param>
+[SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 public sealed class SharingServer(
     AccountService service, AccountStore accounts, DeviceStore devices, SharedLibrary library, StreamRegistry streams, SharingLog log,
     ILoggerProvider? logs = null, TimeProvider? time = null)

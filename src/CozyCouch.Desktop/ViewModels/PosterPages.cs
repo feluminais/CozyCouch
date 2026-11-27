@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
@@ -12,6 +13,7 @@ public enum ListKind { ContinueWatching, RecentlyAdded }
 /// The list behind a Home row's arrow: every in-progress item, or the whole library newest first. Rows are virtualized,
 /// so a library of thousands costs one screenful of controls.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "Closed disposes the feed.")]
 public sealed partial class ListViewModel : PageViewModel, IServerPage
 {
     private readonly ListKind _kind;

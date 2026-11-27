@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using CozyCouch.Core.Storage;
 using Microsoft.Data.Sqlite;
 
@@ -31,6 +32,7 @@ internal sealed record PasswordWork(Func<string, string> Hash, Func<string, stri
 /// alone: a write transaction first confirms the account still has the checked hash and is not disabled.
 /// </para>
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 public sealed class AccountService(
     LibraryDatabase db, AccountStore accounts, DeviceStore devices, InviteStore invites, SignInGuard guard, SharingLog log)
 {

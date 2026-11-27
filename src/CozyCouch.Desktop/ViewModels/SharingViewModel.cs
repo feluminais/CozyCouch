@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Data;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Cryptography;
 using Avalonia.Threading;
@@ -58,6 +59,7 @@ public sealed record SharingDialogs(
 /// Commands never throw, and everything that touches the disk runs off the UI thread. Owner actions run one at a time
 /// and in order (see <see cref="InTurnAsync{T}(Func{T})"/>).
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 public sealed partial class SharingViewModel : PageViewModel
 {
     public const string OffLine = "Sharing is off. Nothing can connect.";

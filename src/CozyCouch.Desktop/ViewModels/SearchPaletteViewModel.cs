@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -58,6 +59,7 @@ public sealed partial class PaletteRow(string key, string text, string? detail, 
 /// is a server away, so for a viewer nothing goes out until the pause. Then both go at once, each filling its own group,
 /// so library hits still don't wait for TMDB.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "A cancellation source with no timer or linked token holds nothing to release.")]
 public sealed partial class SearchPaletteViewModel : ObservableObject
 {
     public const string LibraryHeader = "Library";

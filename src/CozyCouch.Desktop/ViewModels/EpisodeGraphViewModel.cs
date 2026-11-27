@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -63,6 +64,7 @@ public sealed record LibraryEpisode(
 /// descriptions and stills from the same seasons when it can reach them. A season that did not arrive is listed in
 /// <see cref="Status"/> and <see cref="LoadCommand"/> asks for only those again.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "LoadAsync disposes the cancellation source it creates.")]
 public sealed partial class EpisodeGraphViewModel : ObservableObject
 {
     private readonly int _tmdbId;
@@ -254,6 +256,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
 /// The hover card: what to say about the episode under the pointer, and its still frame, which is fetched only once
 /// the pointer has rested on the cell for a moment, so sweeping across a thousand cells downloads nothing.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "A cancellation source with no timer or linked token holds nothing to release.")]
 public sealed partial class EpisodeCardViewModel(Func<string, CancellationToken, Task<string?>> loadStill) : ObservableObject
 {
     private static readonly TimeSpan StillDelay = TimeSpan.FromMilliseconds(250);

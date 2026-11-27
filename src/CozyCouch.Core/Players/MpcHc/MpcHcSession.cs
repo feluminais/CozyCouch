@@ -132,7 +132,7 @@ public sealed class MpcHcSession : IPlayerSession
         }
 
         lock (_gate) _process = process;
-        process.Exited.ContinueWith(_ => OnProcessExited(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        _ = process.Exited.ContinueWith(_ => OnProcessExited(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         return Task.CompletedTask;
     }
 

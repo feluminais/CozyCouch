@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Headers;
 
@@ -9,6 +10,7 @@ namespace CozyCouch.Core.Metadata.Tmdb;
 /// gives up with <see cref="UnavailableReason.ServerError"/>. The back-off holds the queue, so other
 /// callers wait too. Pacing and back-off both run on the injected <see cref="TimeProvider"/>.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 internal sealed class RequestQueue(TimeProvider? timeProvider = null)
 {
     public const int MaxPerSecond = 20;

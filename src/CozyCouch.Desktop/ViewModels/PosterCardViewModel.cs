@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -10,6 +11,7 @@ namespace CozyCouch.Desktop.ViewModels;
 /// One poster card: a title in a grid or row, or a Continue watching entry. The poster is found only when the card is
 /// shown (<see cref="RequestPoster"/>) and the request is dropped when the card goes away (<see cref="CancelPoster"/>).
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "ResolveAsync disposes the cancellation source it is given.")]
 public sealed partial class PosterCardViewModel : ObservableObject
 {
     private readonly PosterLoader _loader;

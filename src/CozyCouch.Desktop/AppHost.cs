@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Identification;
 using CozyCouch.Core.Library;
@@ -17,6 +18,7 @@ namespace CozyCouch.Desktop;
 /// followed by an identification run, the watcher and the lookout for players started outside the app, then one metadata refresh.
 /// <see cref="StopAsync"/> undoes it in reverse.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "A cancellation source with no timer or linked token holds nothing to release.")]
 public sealed class AppHost(
     ActivityHub hub,
     SettingsStore settings,

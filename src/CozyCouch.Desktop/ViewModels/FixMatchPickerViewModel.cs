@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -33,6 +34,7 @@ public sealed class MatchChoice(SearchCandidate candidate)
 /// after the last keystroke, through a <see cref="BackgroundQuery"/>. Picking a result hands it to the page; the
 /// kind filter only narrows the hits already found.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "A cancellation source with no timer or linked token holds nothing to release.")]
 public sealed partial class FixMatchPickerViewModel : ObservableObject
 {
     public const int TypingPauseMs = 300;

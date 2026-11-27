@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace CozyCouch.Desktop.ViewModels;
 
 /// <summary>
@@ -5,6 +7,7 @@ namespace CozyCouch.Desktop.ViewModels;
 /// screen, so a library of thousands never queues thousands of downloads; a card that scrolls away cancels its request
 /// and that request leaves the queue unless it already started.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 public sealed class PosterLoader
 {
     /// <summary>The width the image cache holds for cards and rows.</summary>

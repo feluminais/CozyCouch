@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -70,6 +71,7 @@ public readonly record struct MpcWebStatus(string FilePath, MpcWebState? State, 
 public delegate Task<string> MpcWebFetcher(int port, CancellationToken ct);
 
 /// <summary>Fetches <c>/variables.html</c> from an MPC-HC web interface listening on 127.0.0.1.</summary>
+[SuppressMessage("Design", "CA1001", Justification = "One client is shared for as long as the app runs.")]
 public sealed class MpcWebClient
 {
     private readonly HttpClient _http;
