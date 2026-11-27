@@ -10,6 +10,12 @@ public static class FailureText
     public const string InviteDead = "This invite no longer works. Ask for a new one.";
     public const string Locked = "Too many tries. Wait 15 minutes.";
     public const string Busy = "The server is busy. Try again in a moment.";
+    public const string WrongCode = "Wrong code. Check it and try again.";
+    public const string NewCode = "Get a new code.";
+    public const string NoNearbyAnswer = "Can't reach that PC. Check the address and that both devices are on the same network.";
+    public const string NotVerified = "Couldn't verify that PC. Get a new code and try again.";
+    public const string NothingFound =
+        "No library found. Check that both devices are on the same network, not a guest Wi-Fi, and that a code is showing on the other PC.";
     public const string FileMissing = "File missing";
     public const string NothingShared = "Nothing is shared with you yet.";
     public const string LoadFailed = "Couldn't load this page.";

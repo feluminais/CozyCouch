@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Security.Cryptography;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -5,13 +6,14 @@ using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Accounts;
 using CozyCouch.Core.Remote;
 using CozyCouch.Core.Settings;
+using CozyCouch.Desktop.Sharing;
 
 namespace CozyCouch.Desktop.ViewModels;
 
-public enum ConnectStep { Invite, NewPassword, KnownPassword, SignIn }
+public enum ConnectStep { Invite, NewPassword, KnownPassword, SignIn, Find, Code }
 
 /// <summary>
-/// Joining a server with an invite, or signing a saved device back in. The requests go through an <see cref="ApiClient"/>
+/// Joining a server with an invite or with the code it shows on this network, or signing a saved device back in. The requests go through an <see cref="ApiClient"/>
 /// of this screen's own, one per server, since the app's composition doesn't exist yet. A password stays in its field
 /// only until the server has answered, and goes nowhere else. Success saves the connection and restarts into it.
 /// </summary>
@@ -19,6 +21,7 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
 {
     private const string RedeemRoute = "invites/redeem";
     private const string SignInRoute = "sign-in";
+    private const int CodeDigits = 6;
 
     private readonly SettingsStore _settings;
     private readonly string _deviceName;
@@ -26,6 +29,15 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
     private readonly StoredConnection? _saved;
     private readonly Action? _onSaved;
     private readonly CancellationTokenSource _closing = new();
+    private readonly IServerFinder _finder;
+    private CancellationTokenSource? _search;
+
+    // The server picked from the list, or null when the address is typed.
+    private FoundServer? _picked;
+
+    // What a code got us, until the server has taken it: the code itself is spent by then.
+    private InvitePayload? _paired;
+    private bool _joinedByCode;
     private ServerEndpoint? _endpoint;
     private ApiClient? _client;
     private ServerEndpoint? _clientEndpoint;
@@ -39,8 +51,12 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
     /// <param name="restart">Restarts the app into the saved connection. False when it couldn't.</param>
     /// <param name="saved">The server of a signed-out device, or null.</param>
     /// <param name="onSaved">Runs once the connection is saved, even when the window has just closed.</param>
-    public ConnectViewModel(SettingsStore settings, string deviceName, Func<bool> restart, StoredConnection? saved = null, Action? onSaved = null)
+    /// <param name="finder">What looks for servers on this network, or null for the real one.</param>
+    public ConnectViewModel(
+        SettingsStore settings, string deviceName, Func<bool> restart, StoredConnection? saved = null, Action? onSaved = null,
+        IServerFinder? finder = null)
     {
+        _finder = finder ?? new ServerFinder();
         _settings = settings;
         _deviceName = deviceName;
         _restart = restart;
@@ -65,7 +81,35 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Heading), nameof(Note), nameof(ActionLabel), nameof(ShowInvite), nameof(ShowName), nameof(ShowPassword), nameof(ShowRepeat), nameof(ShowUseInvite))]
+    [NotifyPropertyChangedFor(nameof(ShowFind), nameof(ShowCode), nameof(ShowAddress), nameof(ShowAction), nameof(NothingFound))]
     public partial ConnectStep Step { get; private set; }
+
+    /// <summary>The servers on this network that wait for a new device.</summary>
+    public ObservableCollection<FoundServer> Found { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NothingFound))]
+    public partial bool IsSearching { get; private set; }
+
+    /// <summary>The address typed in place of picking a server.</summary>
+    [ObservableProperty]
+    public partial string AddressText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string CodeText { get; set; } = "";
+
+    public bool ShowFind => Step == ConnectStep.Find;
+
+    public bool ShowCode => Step == ConnectStep.Code;
+
+    public bool ShowAddress => ShowCode && _picked is null;
+
+    /// <summary>The main button. On the list of servers, picking one is what goes on.</summary>
+    public bool ShowAction => Step != ConnectStep.Find;
+
+    public bool NothingFound => ShowFind && !IsSearching && Found.Count == 0;
+
+    public string NothingFoundText => FailureText.NothingFound;
 
     [ObservableProperty]
     public partial string InviteText { get; set; } = "";
@@ -110,6 +154,8 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
         ConnectStep.NewPassword => "Choose a password",
         ConnectStep.KnownPassword => "Enter your password",
         ConnectStep.SignIn => "Sign in",
+        ConnectStep.Find => "Find on this network",
+        ConnectStep.Code => "Enter the code",
         _ => "Connect to a server",
     };
 
@@ -118,6 +164,8 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
         ConnectStep.NewPassword => $"For {ServerName}. {TooShortText}",
         ConnectStep.KnownPassword => $"You already have an account on {ServerName}.",
         ConnectStep.SignIn => ServerName,
+        ConnectStep.Find => "On the other PC, choose Add nearby device.",
+        ConnectStep.Code => _picked is { Name: { } name } ? $"Shown on {name}." : "Shown on the other PC.",
         _ => "Paste the invite you were sent.",
     };
 
@@ -126,7 +174,7 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
         get
         {
             if (CanRetry) return "Retry";
-            return Step == ConnectStep.Invite ? "Continue" : "Connect";
+            return Step is ConnectStep.Invite or ConnectStep.Code ? "Continue" : "Connect";
         }
     }
 
@@ -142,6 +190,7 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _closing.Cancel();
+        StopSearching();
         Forget();
         _client?.Dispose();
         _client = null;
@@ -155,6 +204,9 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
         ApiErrorCode.Busy => FailureText.Busy,
         ApiErrorCode.Disabled => "This account is disabled. Ask the person who invited you.",
         ApiErrorCode.PasswordTooShort => TooShortText,
+        ApiErrorCode.WrongCode => FailureText.WrongCode,
+        // The code ran out, was used or was cancelled.
+        ApiErrorCode.NotFound when step == ConnectStep.Code => FailureText.NewCode,
         ApiErrorCode.WrongPassword when step == ConnectStep.SignIn => "Wrong name or password.",
         ApiErrorCode.WrongPassword => "Wrong password. Try again.",
         _ => "The server turned this down. Try again.",
@@ -175,15 +227,17 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
         {
             ClearPasswords();
             if (e.Code == ApiErrorCode.InviteDead) Step = ConnectStep.Invite;
+            if (e.Code == ApiErrorCode.WrongCode) CodeText = "";
             Say(RefusalText(e.Code, Step));
         }
         catch (ServerUnreachableException)
         {
-            Say(FailureText.Unreachable(ServerName), canRetry: true);
+            // With no invite yet there is no server name to give.
+            Say(Step == ConnectStep.Code && _paired is null ? FailureText.NoNearbyAnswer : FailureText.Unreachable(ServerName), canRetry: true);
         }
         catch (IdentityChangedException)
         {
-            Say(FailureText.IdentityChanged, canRetry: true);
+            Say(Step == ConnectStep.Code ? FailureText.NotVerified : FailureText.IdentityChanged, canRetry: true);
         }
         catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException && _closing.IsCancellationRequested)
         {
@@ -202,6 +256,17 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
         ClearPasswords();
         if (Step is ConnectStep.NewPassword or ConnectStep.KnownPassword)
         {
+            // A code is spent by now, so the way back is to the list, for a new one.
+            Step = _joinedByCode ? ConnectStep.Find : ConnectStep.Invite;
+        }
+        else if (Step == ConnectStep.Code)
+        {
+            _paired = null;
+            Step = ConnectStep.Find;
+        }
+        else if (Step == ConnectStep.Find)
+        {
+            StopSearching();
             Step = ConnectStep.Invite;
         }
         else if (Step == ConnectStep.Invite && _saved is not null)
@@ -222,15 +287,107 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
         Step = ConnectStep.Invite;
     }
 
+    /// <summary>Shows the list of servers on this network and fills it. Run again, it searches again.</summary>
+    [RelayCommand(CanExecute = nameof(CanLeave), AllowConcurrentExecutions = true)]
+    private async Task FindAsync()
+    {
+        Say(null);
+        StopSearching();
+        var search = _search = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        Found.Clear();
+        IsSearching = true;
+        Step = ConnectStep.Find;
+        OnPropertyChanged(nameof(NothingFound));
+        try
+        {
+            var found = await _finder.FindAsync(null, search.Token);
+
+            // The viewer may have moved on, or asked again, while this one listened.
+            if (search.IsCancellationRequested) return;
+
+            foreach (var server in found.Where(s => s.Name is not null).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase))
+                Found.Add(server);
+        }
+        catch (OperationCanceledException) when (search.IsCancellationRequested)
+        {
+            return;
+        }
+        finally
+        {
+            if (ReferenceEquals(_search, search))
+            {
+                _search = null;
+                IsSearching = false;
+            }
+
+            search.Dispose();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanLeave))]
+    private void Pick(FoundServer? server)
+    {
+        if (server is not null) AskForCode(server);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanLeave))]
+    private void TypeAddress() => AskForCode(null);
+
+    private void AskForCode(FoundServer? server)
+    {
+        Say(null);
+        StopSearching();
+        _picked = server;
+        _paired = null;
+        CodeText = "";
+        Step = ConnectStep.Code;
+        OnPropertyChanged(nameof(ShowAddress));
+        OnPropertyChanged(nameof(Note));
+    }
+
+    private void StopSearching()
+    {
+        var search = _search;
+        _search = null;
+        search?.Cancel();
+        IsSearching = false;
+    }
+
+    private async Task PairAsync()
+    {
+        if (_paired is null)
+        {
+            var address = _picked?.Address ?? SharingController.ConnectAddress(AddressText, new SharingSettings().Port);
+            if (address is null)
+            {
+                Say("That address can't be used. Enter a name or IP address, like 192.168.1.20.");
+                return;
+            }
+
+            // The code is shown in two halves, and may be typed that way.
+            var code = string.Concat(CodeText.Where(c => !char.IsWhiteSpace(c)));
+            if (code.Length != CodeDigits || !code.All(char.IsAsciiDigit))
+            {
+                Say("Enter the 6-digit code.");
+                return;
+            }
+
+            _paired = await PairingClient.PairAsync(address, code, _closing.Token);
+        }
+
+        _joinedByCode = true;
+        await JoinAsync(_paired);
+    }
+
     private Task AskServerAsync() => Step switch
     {
         ConnectStep.NewPassword => SetPasswordAsync(),
         ConnectStep.KnownPassword => EnterPasswordAsync(),
         ConnectStep.SignIn => SignInAsync(),
+        ConnectStep.Code => PairAsync(),
         _ => ReadInviteAsync(),
     };
 
-    /// <summary>A redeem with no password asks which form to show, and the server's answer is the refusal.</summary>
     private async Task ReadInviteAsync()
     {
         if (!InviteString.TryDecode(InviteText, out var invite))
@@ -239,6 +396,13 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
             return;
         }
 
+        _joinedByCode = false;
+        await JoinAsync(invite);
+    }
+
+    /// <summary>A redeem with no password asks which form to show, and the server's answer is the refusal.</summary>
+    private async Task JoinAsync(InvitePayload invite)
+    {
         Use(new ServerEndpoint(invite.ServerName, invite.Addresses, invite.Fingerprint));
         _code = invite.Code;
         try
@@ -362,6 +526,8 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
     {
         ClearPasswords();
         InviteText = "";
+        CodeText = "";
+        _paired = null;
         _code = null;
         _token = null;
         _accountName = null;
@@ -372,6 +538,14 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
     partial void OnInviteTextChanged(string value) => Typed();
 
     partial void OnNameChanged(string value) => Typed();
+
+    partial void OnCodeTextChanged(string value) => Typed();
+
+    partial void OnAddressTextChanged(string value)
+    {
+        _paired = null;
+        Typed();
+    }
 
     partial void OnPasswordChanged(string value) => Typed();
 

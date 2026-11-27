@@ -204,7 +204,7 @@ public sealed class SharingController(
     }
 
     /// <summary>The host and port a device connects to, from what the owner typed, or null if nothing usable was typed.</summary>
-    private static string? ConnectAddress(string? typed, int port)
+    public static string? ConnectAddress(string? typed, int port)
     {
         if (string.IsNullOrWhiteSpace(typed)) return null;
 

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CozyCouch.Desktop.ViewModels;
 
 namespace CozyCouch.Desktop.Views;
@@ -35,19 +36,27 @@ public partial class ConnectView : UserControl
         base.OnDataContextChanged(e);
     }
 
-    private TextBox? NextField() => _vm?.Step switch
+    private InputElement? NextField() => _vm?.Step switch
     {
         ConnectStep.Invite => InviteBox,
         ConnectStep.NewPassword or ConnectStep.KnownPassword => PasswordBox,
         ConnectStep.SignIn => string.IsNullOrEmpty(_vm.Name) ? NameBox : PasswordBox,
+        // The first server found, or the way to look again while there is none.
+        ConnectStep.Find => FoundList.GetVisualDescendants().OfType<Button>().FirstOrDefault() ?? SearchButton,
+        ConnectStep.Code => _vm.ShowAddress && _vm.AddressText.Length == 0 ? AddressBox : CodeBox,
         _ => null,
     };
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // A pressed button is disabled during the request, which leaves the focus nowhere.
-        if (e.PropertyName == nameof(ConnectViewModel.Step) || (e.PropertyName == nameof(ConnectViewModel.IsBusy) && _vm is { IsBusy: false }))
+        // A pressed button is disabled during the request, which leaves the focus nowhere. The end of a search brings the
+        // servers to pick from.
+        if (e.PropertyName == nameof(ConnectViewModel.Step)
+            || (e.PropertyName == nameof(ConnectViewModel.IsBusy) && _vm is { IsBusy: false })
+            || (e.PropertyName == nameof(ConnectViewModel.IsSearching) && _vm is { IsSearching: false, Step: ConnectStep.Find }))
+        {
             FocusField();
+        }
     }
 
     private void OnInviteKeyDown(object? sender, KeyEventArgs e)

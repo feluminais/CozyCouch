@@ -89,13 +89,19 @@ public sealed class ConnectViewModelTests
             return account;
         }
 
-        public ConnectViewModel Connect(StoredConnection? saved = null)
+        /// <summary>The code the sharing PC would show for this person.</summary>
+        public string Code(Account account) => World.Services.GetRequiredService<PairingCodes>().Start(account.Id).Code;
+
+        public ConnectViewModel Connect(StoredConnection? saved = null, IServerFinder? finder = null)
         {
+            // Asks the server's own discovery port on loopback, where a real one would broadcast.
+            finder ??= new ServerFinder(
+                () => [new IPEndPoint(IPAddress.Loopback, World.Sharing.DiscoveryPort!.Value)], TimeSpan.FromMilliseconds(700));
             var connect = new ConnectViewModel(Viewer, "Laptop", () =>
             {
                 Restarts++;
                 return RestartWorks;
-            }, saved);
+            }, saved, finder: finder);
             _opened.Add(connect);
             return connect;
         }
@@ -591,6 +597,247 @@ public sealed class ConnectViewModelTests
         Assert.Equal(ConnectStep.Invite, connect.Step);
         Assert.Equal("", connect.Password);
         Assert.Equal("", connect.Repeat);
+    }
+
+    // ---- On this network ----
+
+    private static string Spaced(string code) => $" {code[..3]} {code[3..]} ";
+
+    private static string Wrong(string code) => code == "000000" ? "000001" : "000000";
+
+    private static async Task<ConnectViewModel> OnCodeStep(Room room, ConnectViewModel? connect = null)
+    {
+        connect ??= room.Connect();
+        await connect.FindCommand.ExecuteAsync(null);
+        connect.PickCommand.Execute(Assert.Single(connect.Found));
+        return connect;
+    }
+
+    private static Task SubmitCode(ConnectViewModel connect, string code)
+    {
+        connect.CodeText = code;
+        return connect.ContinueCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task Find_ListsOnlyServersShowingACode()
+    {
+        await using var room = await Room.OpenAsync();
+        var account = room.Person();
+        var connect = room.Connect();
+
+        await connect.FindCommand.ExecuteAsync(null);
+
+        Assert.Equal(ConnectStep.Find, connect.Step);
+        Assert.Empty(connect.Found);
+        Assert.True(connect.NothingFound);
+        Assert.False(connect.IsSearching);
+        Assert.False(connect.ShowAction);
+
+        room.Code(account);
+        await connect.FindCommand.ExecuteAsync(null);
+
+        var found = Assert.Single(connect.Found);
+        Assert.Equal(room.Address, found.Address);
+        Assert.False(string.IsNullOrEmpty(found.Name));
+        Assert.False(connect.NothingFound);
+    }
+
+    [Fact]
+    public async Task Nearby_FindPickCodePassword_Connects()
+    {
+        await using var room = await Room.OpenAsync();
+        var account = room.Person();
+        var code = room.Code(account);
+        var connect = await OnCodeStep(room);
+        Assert.Equal(ConnectStep.Code, connect.Step);
+        Assert.False(connect.ShowAddress);
+
+        await SubmitCode(connect, Spaced(code));
+
+        Assert.Equal(ConnectStep.NewPassword, connect.Step);
+        Assert.Null(connect.Message);
+
+        await SubmitPassword(connect, Password);
+
+        Assert.Equal(1, room.Restarts);
+        var saved = room.Viewer.Load().Connection!;
+        Assert.Equal(("Sam", room.Address), (saved.AccountName, saved.Endpoint.Addresses[0]));
+        Assert.NotNull(saved.ProtectedToken);
+    }
+
+    [Fact]
+    public async Task Nearby_KnownAccount_AsksThePassword()
+    {
+        await using var room = await Room.OpenAsync();
+        var account = room.KnownPerson();
+        var code = room.Code(account);
+        var connect = await OnCodeStep(room);
+
+        await SubmitCode(connect, code);
+
+        Assert.Equal(ConnectStep.KnownPassword, connect.Step);
+    }
+
+    [Fact]
+    public async Task WrongCode_StaysOnTheCodeStep_AndEmptiesIt()
+    {
+        await using var room = await Room.OpenAsync();
+        var code = room.Code(room.Person());
+        var connect = await OnCodeStep(room);
+
+        await SubmitCode(connect, Wrong(code));
+
+        Assert.Equal(ConnectStep.Code, connect.Step);
+        Assert.Equal("Wrong code. Check it and try again.", connect.Message);
+        Assert.Equal("", connect.CodeText);
+        Assert.False(connect.CanRetry);
+
+        await SubmitCode(connect, code);
+
+        Assert.Equal(ConnectStep.NewPassword, connect.Step);
+    }
+
+    [Fact]
+    public async Task DeadCode_SaysGetANewOne()
+    {
+        await using var room = await Room.OpenAsync();
+        var code = room.Code(room.Person());
+        var connect = await OnCodeStep(room);
+        room.World.Services.GetRequiredService<PairingCodes>().StopAll();
+
+        await SubmitCode(connect, code);
+
+        Assert.Equal(ConnectStep.Code, connect.Step);
+        Assert.Equal("Get a new code.", connect.Message);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("12345")]
+    [InlineData("1234567")]
+    [InlineData("12345a")]
+    [InlineData("１２３４５６")]
+    public async Task ACodeThatIsNotSixDigits_IsNotSent(string typed)
+    {
+        await using var room = await Room.OpenAsync();
+        room.Code(room.Person());
+        var connect = await OnCodeStep(room);
+
+        // Three of these sent would have killed the code.
+        for (var i = 0; i < 4; i++) await SubmitCode(connect, typed);
+
+        Assert.Equal("Enter the 6-digit code.", connect.Message);
+        Assert.NotNull(room.World.Services.GetRequiredService<PairingCodes>().Active);
+    }
+
+    [Fact]
+    public async Task TypedAddress_PairsWithoutDiscovery()
+    {
+        await using var room = await Room.OpenAsync();
+        var code = room.Code(room.Person());
+        var connect = room.Connect(finder: new HeldFinder());
+        _ = connect.FindCommand.ExecuteAsync(null);
+
+        connect.TypeAddressCommand.Execute(null);
+
+        Assert.Equal(ConnectStep.Code, connect.Step);
+        Assert.True(connect.ShowAddress);
+        connect.AddressText = $"  {room.Address} ";
+        await SubmitCode(connect, code);
+
+        Assert.Equal(ConnectStep.NewPassword, connect.Step);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not an address")]
+    public async Task AnUnusableAddress_SaysSo(string typed)
+    {
+        await using var room = await Room.OpenAsync();
+        var connect = room.Connect();
+        connect.TypeAddressCommand.Execute(null);
+        connect.AddressText = typed;
+
+        await SubmitCode(connect, "123456");
+
+        Assert.Equal("That address can't be used. Enter a name or IP address, like 192.168.1.20.", connect.Message);
+    }
+
+    [Fact]
+    public async Task NobodyAtTheAddress_SaysSo_AndOffersARetry()
+    {
+        await using var room = await Room.OpenAsync();
+        await room.World.Sharing.SetOnAsync(false);
+        var connect = room.Connect(finder: new HeldFinder());
+        connect.TypeAddressCommand.Execute(null);
+        connect.AddressText = room.Address;
+
+        await SubmitCode(connect, "123456");
+
+        Assert.Equal("Can't reach that PC. Check the address and that both devices are on the same network.", connect.Message);
+        Assert.True(connect.CanRetry);
+        Assert.Equal("123456", connect.CodeText);
+    }
+
+    [Fact]
+    public async Task Back_WalksTheNearbyStepsInReverse()
+    {
+        await using var room = await Room.OpenAsync();
+        var code = room.Code(room.Person());
+        var connect = await OnCodeStep(room);
+        await SubmitCode(connect, code);
+
+        connect.BackCommand.Execute(null);
+        Assert.Equal(ConnectStep.Find, connect.Step);
+
+        connect.BackCommand.Execute(null);
+        Assert.Equal(ConnectStep.Invite, connect.Step);
+    }
+
+    [Fact]
+    public async Task LeavingTheSearch_DropsWhatItFinds()
+    {
+        await using var room = await Room.OpenAsync();
+        var finder = new HeldFinder();
+        var connect = room.Connect(finder: finder);
+        var search = connect.FindCommand.ExecuteAsync(null);
+        Assert.True(connect.IsSearching);
+        Assert.False(connect.NothingFound);
+
+        connect.BackCommand.Execute(null);
+        finder.Answer(new FoundServer(room.Address, new string('a', 64), "Late", ApiVersion.Current));
+        await search;
+
+        Assert.Equal(ConnectStep.Invite, connect.Step);
+        Assert.Empty(connect.Found);
+        Assert.False(connect.IsSearching);
+        Assert.True(finder.Cancelled);
+    }
+
+    [Theory]
+    [InlineData("192.168.1.20", "192.168.1.20:47880")]
+    [InlineData("den.local:5000", "den.local:5000")]
+    [InlineData("https://den.local/", "den.local:47880")]
+    [InlineData("  ", null)]
+    public void ATypedAddress_GetsTheDefaultPort(string typed, string? expected) =>
+        Assert.Equal(expected, SharingController.ConnectAddress(typed, new SharingSettings().Port));
+
+    /// <summary>A search that answers when the test says, whether or not it was cancelled meanwhile.</summary>
+    private sealed class HeldFinder : IServerFinder
+    {
+        private readonly TaskCompletionSource<IReadOnlyList<FoundServer>> _answer = new();
+        private CancellationToken _token;
+
+        public bool Cancelled => _token.IsCancellationRequested;
+
+        public void Answer(params FoundServer[] found) => _answer.TrySetResult(found);
+
+        public Task<IReadOnlyList<FoundServer>> FindAsync(string? fingerprint, CancellationToken ct)
+        {
+            _token = ct;
+            return _answer.Task;
+        }
     }
 
     [Fact]

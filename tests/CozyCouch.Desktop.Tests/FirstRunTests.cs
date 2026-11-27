@@ -171,6 +171,30 @@ public sealed class FirstRunTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void Connect_Nearby_TheFocusFollowsEachStep()
+    {
+        var model = Model();
+        var window = Show(model);
+        model.ConnectToServerCommand.Execute(null);
+        Settle(window);
+        Assert.Contains("Find on this network", ShownButtons(window));
+
+        // The step changes at once; the search itself is not waited for.
+        _ = model.Connect.FindCommand.ExecuteAsync(null);
+        Settle(window);
+        Assert.Equal("SearchButton", Assert.IsType<Button>(Focused(window)).Name);
+
+        model.Connect.TypeAddressCommand.Execute(null);
+        Settle(window);
+        Assert.Equal("AddressBox", Assert.IsType<TextBox>(Focused(window)).Name);
+
+        model.Connect.BackCommand.Execute(null);
+        model.Connect.PickCommand.Execute(new FoundServer("192.168.1.20:47880", new string('a', 64), "Den", ApiVersion.Current));
+        Settle(window);
+        Assert.Equal("CodeBox", Assert.IsType<TextBox>(Focused(window)).Name);
+    }
+
+    [AvaloniaFact]
     public void SignedOutDevice_TheCaretWaitsForThePassword_WithInviteOffered()
     {
         var saved = new StoredConnection(Saved, "Sam", "Laptop", null);
