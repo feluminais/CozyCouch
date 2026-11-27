@@ -74,7 +74,7 @@ public sealed class LibraryDatabase
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
         using var connection = OpenConnection();
-        BackUpV3(connection);
+        BackUpBeforeUpgrade(connection);
         // Not deferred: BEGIN IMMEDIATE takes the write lock up front, so two instances
         // opening a new file cannot both apply the schema.
         using var transaction = connection.BeginTransaction(deferred: false);
@@ -113,17 +113,23 @@ public sealed class LibraryDatabase
     }
 
     /// <summary>
-    /// v3 to v4 moves every progress row to another table, so the database is backed up first, once, and the backup
-    /// is never replaced. The SQLite backup API reads through the connection, so commits that are still only in the
-    /// WAL are included. It writes to a .tmp name and moves it into place, so an interrupted backup is never mistaken
-    /// for a finished one. A failure here stops the migration, which then retries on the next launch.
+    /// An upgrade can't be undone, so an older database is backed up first, once, and the backup is never replaced:
+    /// library.v3.bak for versions 1 to 3, library.v4.bak for version 4. The SQLite backup API reads through the
+    /// connection, so commits that are still only in the WAL are included. It writes to a .tmp name and moves it into
+    /// place, so an interrupted backup is never mistaken for a finished one. A failure here stops the migration, which
+    /// then retries on the next launch.
     /// </summary>
-    private void BackUpV3(SqliteConnection connection)
+    private void BackUpBeforeUpgrade(SqliteConnection connection)
     {
-        var version = ReadVersion(connection);
-        if (version is < 1 or > 3) return;
+        var name = ReadVersion(connection) switch
+        {
+            >= 1 and <= 3 => "library.v3.bak",
+            4 => "library.v4.bak",
+            _ => null,
+        };
+        if (name is null) return;
 
-        var backup = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(FilePath))!, "library.v3.bak");
+        var backup = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(FilePath))!, name);
         if (File.Exists(backup)) return;
 
         var temp = backup + ".tmp";
