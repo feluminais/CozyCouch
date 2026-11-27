@@ -35,6 +35,27 @@ public sealed class DiscoveryTests
     public void IsOnSubnet_AnEmptyMask_MatchesNothing() =>
         Assert.False(LocalNetwork.IsOnSubnet(IPAddress.Parse("93.178.212.2"), [Adapter("192.168.1.20", "0.0.0.0")]));
 
+    [Theory]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("10.20.30.40", true)]
+    [InlineData("172.16.0.1", true)]
+    [InlineData("172.31.255.254", true)]
+    [InlineData("192.168.50.7", true)]
+    [InlineData("169.254.9.9", true)]
+    [InlineData("::ffff:192.168.1.5", true)]
+    [InlineData("::1", true)]
+    [InlineData("fe80::1", true)]
+    [InlineData("fd00::7", true)]
+    [InlineData("172.32.0.1", false)]
+    [InlineData("172.15.0.1", false)]
+    [InlineData("192.169.0.1", false)]
+    [InlineData("100.64.0.1", false)]
+    [InlineData("93.178.212.2", false)]
+    [InlineData("::ffff:93.178.212.2", false)]
+    [InlineData("2001:db8::1", false)]
+    public void IsPrivate_OnlyAddressesThatStayOffTheInternet(string address, bool expected) =>
+        Assert.Equal(expected, LocalNetwork.IsPrivate(IPAddress.Parse(address)));
+
     [Fact]
     public void Reachable_SkipsVirtualAndGatewayless() =>
         Assert.Equal(["192.168.1.20"], LocalNetwork.Reachable(

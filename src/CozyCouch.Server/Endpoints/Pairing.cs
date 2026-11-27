@@ -9,7 +9,7 @@ namespace CozyCouch.Server.Endpoints;
 
 /// <summary>
 /// The three routes a new device joins through with the code on the owner's screen. They need no token, and answer
-/// 404 while no code is shown. A body is read only after that check.
+/// 404 while no code is shown, and to any caller that isn't nearby. A body is read only after those checks.
 /// </summary>
 internal static class Pairing
 {
@@ -17,10 +17,12 @@ internal static class Pairing
         IEndpointRouteBuilder api, PairingCodes codes, ServerIdentity identity, AccountStore accounts, InviteStore invites, SharingLog log)
     {
         var sessions = new PairingSessions(codes);
+        bool Closed(HttpContext context) =>
+            codes.Active is null || context.Connection.RemoteIpAddress is not { } caller || !identity.IsNearby(caller);
 
         api.MapPost("pair/round1", async (HttpContext context) =>
         {
-            if (codes.Active is null) return ApiResults.Error(ApiErrorCode.NotFound);
+            if (Closed(context)) return ApiResults.Error(ApiErrorCode.NotFound);
 
             var body = await ApiResults.ReadJson<PairRound1Request>(context);
             if (body is not { Round1: { } round }) return ApiResults.Error(ApiErrorCode.BadRequest);
@@ -33,7 +35,7 @@ internal static class Pairing
 
         api.MapPost("pair/round2", async (HttpContext context) =>
         {
-            if (codes.Active is null) return ApiResults.Error(ApiErrorCode.NotFound);
+            if (Closed(context)) return ApiResults.Error(ApiErrorCode.NotFound);
 
             var body = await ApiResults.ReadJson<PairRound2Request>(context);
             if (body is not { Session: { } session, Round2: { } round }) return ApiResults.Error(ApiErrorCode.BadRequest);
@@ -45,7 +47,7 @@ internal static class Pairing
 
         api.MapPost("pair/confirm", async (HttpContext context) =>
         {
-            if (codes.Active is null) return ApiResults.Error(ApiErrorCode.NotFound);
+            if (Closed(context)) return ApiResults.Error(ApiErrorCode.NotFound);
 
             var body = await ApiResults.ReadJson<PairConfirmRequest>(context);
             if (body is not { Session: { } session, Tag: { } tag }) return ApiResults.Error(ApiErrorCode.BadRequest);

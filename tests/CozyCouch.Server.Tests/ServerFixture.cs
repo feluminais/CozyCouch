@@ -75,7 +75,10 @@ public sealed class ServerFixture : IAsyncDisposable
     public PairingCodes Pairing { get; }
 
     /// <summary>Who the server says it is on TestHost, where there is no certificate or socket.</summary>
-    public ServerIdentity Identity { get; } = new(ServerName, new string('a', 64), () => ["192.168.1.20:47880"]);
+    public ServerIdentity Identity => new(ServerName, new string('a', 64), () => ["192.168.1.20:47880"], address => Nearby(address));
+
+    /// <summary>Which callers count as nearby on TestHost, whose addresses are made up.</summary>
+    public Func<IPAddress, bool> Nearby { get; set; } = _ => true;
 
     public LibraryDatabase Db { get; }
 

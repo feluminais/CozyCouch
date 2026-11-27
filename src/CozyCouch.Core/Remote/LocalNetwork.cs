@@ -50,6 +50,16 @@ public static class LocalNetwork
         });
     }
 
+    /// <summary>Whether an address is of a kind the internet doesn't route: this PC, a home or office network, a link.</summary>
+    public static bool IsPrivate(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (IPAddress.IsLoopback(address)) return true;
+        if (address.AddressFamily != AddressFamily.InterNetwork) return address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal;
+
+        return address.GetAddressBytes() is [10, ..] or [172, >= 16 and <= 31, ..] or [192, 168, ..] or [169, 254, ..];
+    }
+
     /// <summary>The addresses another device on a router's network can connect to.</summary>
     public static IReadOnlyList<string> Reachable(IReadOnlyList<LocalAdapter> adapters) =>
         [.. adapters.Where(a => a is { IsPhysical: true, HasGateway: true }).Select(a => a.Address.ToString()).Distinct(StringComparer.Ordinal)];

@@ -51,7 +51,9 @@ public sealed class PortInUseException(int port, Exception innerException) : Exc
 /// <summary>Who the server tells a new device it is.</summary>
 /// <param name="Fingerprint">The SHA-256 of the certificate it serves.</param>
 /// <param name="Addresses">Where to connect to it, asked for as each device joins.</param>
-public sealed record ServerIdentity(string Name, string Fingerprint, Func<IReadOnlyList<string>> Addresses);
+/// <param name="IsNearby">Whether a caller's address is near enough to join with a code.</param>
+public sealed record ServerIdentity(
+    string Name, string Fingerprint, Func<IReadOnlyList<string>> Addresses, Func<IPAddress, bool> IsNearby);
 
 /// <summary>
 /// The HTTPS server inside the desktop app. It listens only between <see cref="StartAsync"/> and <see cref="StopAsync"/>.
@@ -265,7 +267,11 @@ public sealed class SharingServer(
         });
 
         var app = builder.Build();
-        MapTo(app, new ServerIdentity(options.ServerName, CertificateStore.Fingerprint(options.Certificate), options.Addresses));
+        // A private address, or one on a subnet of this PC's own where the network hands out public ones.
+        var onThisNetwork = DiscoveryResponder.OnThisNetwork(_time);
+        MapTo(app, new ServerIdentity(
+            options.ServerName, CertificateStore.Fingerprint(options.Certificate), options.Addresses,
+            address => LocalNetwork.IsPrivate(address) || onThisNetwork(address)));
         return app;
     }
 }

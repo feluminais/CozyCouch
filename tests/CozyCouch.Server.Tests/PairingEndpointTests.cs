@@ -112,6 +112,30 @@ public sealed class PairingEndpointTests
         }
     }
 
+    // The port may be forwarded to the internet, and a code is for a device in the room.
+    [Fact]
+    public async Task ACallerFromFarAway_404_AndCostsTheCodeNothing()
+    {
+        await using var fixture = await ServerFixture.StartTestHostAsync();
+        var ticket = fixture.Pairing.Start(fixture.NewPerson().Id);
+        fixture.Nearby = address => !address.Equals(IPAddress.Parse("198.51.100.77"));
+        var near = Device.For(fixture, ticket.Code);
+        await near.Round1Async();
+        await near.Round2Async();
+
+        fixture.RemoteAddress = IPAddress.Parse("198.51.100.77");
+        var far = Device.For(fixture, ticket.Code);
+
+        for (var i = 0; i < 40; i++) await AssertCode(ApiErrorCode.NotFound, await far.Round1Async());
+        await AssertCode(ApiErrorCode.NotFound, await far.Round2Async());
+        await AssertCode(ApiErrorCode.NotFound, await far.PostAsync("pair/confirm", new PairConfirmRequest("any", "tag")));
+        await AssertCode(ApiErrorCode.NotFound, await near.ConfirmAsync());
+
+        Assert.Same(ticket, fixture.Pairing.Active);
+        fixture.RemoteAddress = IPAddress.Parse("203.0.113.5");
+        Assert.Equal(HttpStatusCode.OK, (await near.ConfirmAsync()).StatusCode);
+    }
+
     [Fact]
     public async Task Expired_404()
     {
