@@ -96,7 +96,8 @@ public sealed class ConnectViewModelTests
         {
             // Asks the server's own discovery port on loopback, where a real one would broadcast.
             finder ??= new ServerFinder(
-                () => [new IPEndPoint(IPAddress.Loopback, World.Sharing.DiscoveryPort!.Value)], TimeSpan.FromMilliseconds(700));
+                () => World.Sharing.DiscoveryPort is { } port ? [new IPEndPoint(IPAddress.Loopback, port)] : [],
+                TimeSpan.FromMilliseconds(700));
             var connect = new ConnectViewModel(Viewer, "Laptop", () =>
             {
                 Restarts++;
@@ -813,6 +814,21 @@ public sealed class ConnectViewModelTests
         Assert.Empty(connect.Found);
         Assert.False(connect.IsSearching);
         Assert.True(finder.Cancelled);
+    }
+
+    [Fact]
+    public async Task SignedOutDevice_WhoseServerMoved_SignsIn_AndSavesTheNewAddress()
+    {
+        await using var room = await Room.OpenAsync();
+        room.KnownPerson();
+        var saved = room.SignedOut();
+        saved = saved with { Endpoint = saved.Endpoint with { Addresses = [$"127.0.0.1:{SharingWorld.FreePort()}"] } };
+        var connect = room.Connect(saved);
+
+        await SubmitPassword(connect, Password);
+
+        Assert.Equal(1, room.Restarts);
+        Assert.Equal(room.Address, room.Viewer.Load().Connection!.Endpoint.Addresses[0]);
     }
 
     [Theory]

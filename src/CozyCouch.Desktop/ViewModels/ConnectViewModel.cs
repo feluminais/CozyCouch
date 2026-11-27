@@ -41,6 +41,9 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
     private ServerEndpoint? _endpoint;
     private ApiClient? _client;
     private ServerEndpoint? _clientEndpoint;
+
+    // Where a search found the server, when none of its addresses worked.
+    private string? _located;
     private string? _code;
     private string? _token;
     private string? _accountName;
@@ -485,7 +488,13 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var connection = new StoredConnection(_endpoint!, _accountName!, _deviceName, RemoteSession.Protect(_token!));
+            var endpoint = _located is null
+                ? _endpoint!
+                : _endpoint! with
+                {
+                    Addresses = [_located, .. _endpoint.Addresses.Where(a => !string.Equals(a, _located, StringComparison.OrdinalIgnoreCase))],
+                };
+            var connection = new StoredConnection(endpoint, _accountName!, _deviceName, RemoteSession.Protect(_token!));
             _settings.Update(s => s with { Mode = AppMode.Server, Connection = connection });
             return true;
         }
@@ -507,7 +516,9 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
 
         // Nothing here listens to the connection: a failure comes back from the request that met it. Requests here are
         // sign-ins, so none carries a token.
-        _client = new ApiClient(endpoint, () => null, _ => { });
+        _located = null;
+        var locator = new ServerLocator(_finder, endpoint.Fingerprint, address => _located = address);
+        _client = new ApiClient(endpoint, () => null, _ => { }, locator: locator);
     }
 
     private void Say(string? message, bool canRetry = false)
