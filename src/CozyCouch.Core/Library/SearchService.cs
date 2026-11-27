@@ -118,7 +118,8 @@ public sealed class SearchService(
             if (_seasons.TryGetValue(key, out var kept)) return kept;
         }
 
-        if (!connectivity.IsOnline) return null;
+        // Not kept here, so the first look with a connection fetches it again.
+        if (!connectivity.IsOnline) return (provider as MetadataCache)?.StoredSeason(tmdbId, season);
 
         try
         {

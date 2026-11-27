@@ -340,6 +340,26 @@ public sealed class SearchServiceTests : IDisposable
         Assert.Null(await _service.GetOnlineSeasonAsync(1399, 1, Ct));
     }
 
+    // With no internet the episode list still has its descriptions and stills, which were stored while there was one.
+    [Fact]
+    public async Task OnlineSeason_Offline_AnswersWhatIsStored_WithoutAsking()
+    {
+        var wired = WireWithRefresher();
+        _titles.Upsert(Show(1399, ongoing: true, 1));
+        _tmdb.OnTitle(Show(1399, ongoing: true, 1));
+        _tmdb.OnSeason(1399, new SeasonDetails(1, [new EpisodeDetails(1, 1, "Pilot", null, null, StillPath: "/s.jpg")]));
+        await wired.Cache.GetSeasonAsync(1399, 1, Ct);
+        _tmdb.SeasonFetches.Clear();
+        _clock.Advance(TimeSpan.FromDays(30));
+        _connectivity.ReportOffline();
+
+        var stored = await wired.Service.GetOnlineSeasonAsync(1399, 1, Ct);
+
+        Assert.Equal("/s.jpg", Assert.Single(stored!.Episodes).StillPath);
+        Assert.Null(await wired.Service.GetOnlineSeasonAsync(1399, 2, Ct));
+        Assert.Empty(_tmdb.SeasonFetches);
+    }
+
     [Fact]
     public async Task OnlineSeason_AFailureIsNotKept()
     {

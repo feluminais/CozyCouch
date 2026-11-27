@@ -176,6 +176,7 @@ public sealed class SharingServer(
             watch.Start();
             events.Start();
             streams.Started += LogStarted;
+            _ = library.Prefetch?.KeepAsync(app.Lifetime.ApplicationStopping);
         });
         // Kestrel waits for open requests while it stops, and a stream would use up the whole timeout.
         app.Lifetime.ApplicationStopping.Register(() =>

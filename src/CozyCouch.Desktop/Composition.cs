@@ -394,7 +394,14 @@ public static class Composition
             sp.GetRequiredService<FileStore>(),
             sp.GetRequiredService<ProgressStore>(),
             sp.GetRequiredService<ViewerSearches>().For,
-            sp.GetRequiredService<ImageCache>()));
+            sp.GetRequiredService<ImageCache>(),
+            new ImagePrefetch(
+                sp.GetRequiredService<LocalLibrary>(),
+                sp.GetRequiredService<TitleStore>(),
+                sp.GetRequiredService<MetadataCacheStore>(),
+                sp.GetRequiredService<ImageCache>(),
+                sp.GetRequiredService<Connectivity>(),
+                sp.GetRequiredService<TimeProvider>())));
         services.AddSingleton(sp => new SharingServer(
             sp.GetRequiredService<AccountService>(),
             sp.GetRequiredService<AccountStore>(),

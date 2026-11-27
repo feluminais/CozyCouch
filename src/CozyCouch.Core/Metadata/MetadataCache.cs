@@ -73,6 +73,12 @@ public sealed class MetadataCache(
         }
     }
 
+    /// <summary>The season as it was last fetched, however long ago, or null. Asks nobody.</summary>
+    public SeasonDetails? StoredSeason(int showTmdbId, int season) =>
+        store.GetSeason(ScopeOf(showTmdbId, TitleKind.Show), showTmdbId, season) is { } entry
+            ? RatingProjection.Apply(entry.Details, source())
+            : null;
+
     public async Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct)
     {
         var scope = ScopeOf(showTmdbId, TitleKind.Show);
