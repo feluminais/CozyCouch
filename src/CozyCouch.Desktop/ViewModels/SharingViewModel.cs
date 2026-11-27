@@ -30,6 +30,7 @@ namespace CozyCouch.Desktop.ViewModels;
 /// <param name="StartWithWindows">The Start with Windows option.</param>
 /// <param name="Hub">Where failures are logged.</param>
 /// <param name="Time">The clock, and the page's timers.</param>
+/// <param name="Pairing">The code a device on this network types to join.</param>
 public sealed record SharingServices(
     SharingController Controller,
     AccountService Accounts,
@@ -43,7 +44,8 @@ public sealed record SharingServices(
     SettingsStore Settings,
     StartWithWindows StartWithWindows,
     ActivityHub Hub,
-    TimeProvider Time);
+    TimeProvider Time,
+    PairingCodes Pairing);
 
 /// <summary>The page's seams to the windowing system, so a test needs no window.</summary>
 /// <param name="Confirm">Asks the question with the given yes button, marked as dangerous when the last argument is true; true when the owner agreed.</param>
@@ -787,8 +789,23 @@ public sealed partial class SharingViewModel : PageViewModel
             return;
         }
 
-        panel.Step = InviteFor(name, isOwner: false, invite);
+        panel.Step = InviteFor(panel, account.Id, name, isOwner: false, invite);
     }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task NearbyDeviceAsync(PersonRow? row) => row is not { CanInvite: true } ? Task.CompletedTask : ActAsync(row, async () =>
+    {
+        // A code is typed against a running server, and ends with it.
+        if (_s.Controller.Status != SharingStatus.On)
+        {
+            row.Message = "Turn sharing on first.";
+            return;
+        }
+
+        await ShowAsync(new SharingPanel { Step = NewPairing(row.Id) });
+    });
+
+    private PairingStep NewPairing(int userId) => new(_s.Pairing, userId, _s.Time);
 
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task NewInviteAsync(PersonRow? row) => row is not { CanInvite: true } ? Task.CompletedTask : ActAsync(row, async () =>
@@ -934,18 +951,20 @@ public sealed partial class SharingViewModel : PageViewModel
 
     private async Task ShowInviteAsync(PersonRow row, string invite)
     {
-        var panel = new SharingPanel { Step = InviteFor(row.Name, row.IsOwner, invite) };
+        var panel = new SharingPanel();
+        panel.Step = InviteFor(panel, row.Id, row.Name, row.IsOwner, invite);
         await ShowAsync(panel);
     }
 
-    private InviteStep InviteFor(string name, bool isOwner, string invite)
+    private InviteStep InviteFor(SharingPanel panel, int userId, string name, bool isOwner, string invite)
     {
+        Action? nearby = _s.Controller.Status == SharingStatus.On ? () => panel.Step = NewPairing(userId) : null;
         var life = "Works once, for 24 hours. Copy it now; it's shown only once.";
         if (SwitchedOnButNotRunning) life += " Sharing isn't running, so it won't work until sharing starts.";
         else if (_s.Controller.Status != SharingStatus.On) life += " Turn sharing on before it's used.";
         return isOwner
-            ? new InviteStep("Invite for your other PC", $"Paste this into CozyCouch on your other PC. {life}", invite, _dialogs.Copy)
-            : new InviteStep($"Invite for {name}", $"Send this to {name}. {life}", invite, _dialogs.Copy);
+            ? new InviteStep("Invite for your other PC", $"Paste this into CozyCouch on your other PC. {life}", invite, _dialogs.Copy, nearby)
+            : new InviteStep($"Invite for {name}", $"Send this to {name}. {life}", invite, _dialogs.Copy, nearby);
     }
 
     // An invite can't be read back, so it goes when the panel does.
@@ -957,6 +976,8 @@ public sealed partial class SharingViewModel : PageViewModel
         }
         finally
         {
+            // A code on show ends with its panel.
+            (panel.Step as IDisposable)?.Dispose();
             panel.Step = null;
         }
     }
@@ -1004,6 +1025,7 @@ public sealed partial class SharingViewModel : PageViewModel
             SharingEvent.Disabled => $"{who} was disabled",
             SharingEvent.PasswordReset => $"{whose} password was reset",
             SharingEvent.Removed => $"{entry.Detail} was removed",
+            SharingEvent.WrongPairingCode => $"Wrong pairing code from {entry.Detail}",
             _ => who,
         };
     }

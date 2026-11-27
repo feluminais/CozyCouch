@@ -220,7 +220,8 @@ public static class Composition
                     sp.GetRequiredService<SettingsStore>(),
                     sp.GetRequiredService<StartWithWindows>(),
                     sp.GetRequiredService<ActivityHub>(),
-                    sp.GetRequiredService<TimeProvider>()),
+                    sp.GetRequiredService<TimeProvider>(),
+                    sp.GetRequiredService<PairingCodes>()),
                 new SharingDialogs(dialogs.ConfirmAsync, dialogs.ShowSharingPanelAsync, dialogs.CopyAsync));
         });
 

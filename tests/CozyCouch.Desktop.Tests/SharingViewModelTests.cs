@@ -82,7 +82,8 @@ public sealed class SharingViewModelTests
                 world.Settings,
                 services.GetRequiredService<StartWithWindows>(),
                 world.Hub,
-                clock ?? TimeProvider.System),
+                clock ?? TimeProvider.System,
+                services.GetRequiredService<PairingCodes>()),
             (owner ?? new OwnerAtDialogs()).Dialogs);
     }
 

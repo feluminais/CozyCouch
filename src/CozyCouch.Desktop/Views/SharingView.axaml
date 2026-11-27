@@ -117,6 +117,10 @@
                             ToolTip.Tip="Adds a device. Existing users also enter their password."
                             Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).NewInviteCommand}"
                             CommandParameter="{Binding Row}" />
+                    <Button Classes="small" Content="Add nearby device" IsVisible="{Binding Row.CanInvite}"
+                            ToolTip.Tip="Shows a code to type on a device on this network."
+                            Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).NearbyDeviceCommand}"
+                            CommandParameter="{Binding Row}" />
                     <Button Classes="small" Content="Cancel invites" IsVisible="{Binding Row.HasPendingInvites}"
                             ToolTip.Tip="{Binding Row.PendingInvites}"
                             Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).CancelInvitesCommand}"

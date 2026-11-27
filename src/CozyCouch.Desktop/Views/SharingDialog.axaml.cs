@@ -12,6 +12,7 @@ namespace CozyCouch.Desktop.Views;
 public partial class SharingDialog : Window
 {
     private readonly SharingPanel _panel;
+    private PairingStep? _pairing;
 
     public SharingDialog()
         : this(new SharingPanel())
@@ -26,6 +27,7 @@ public partial class SharingDialog : Window
         DataContext = panel;
         panel.CloseRequested += Close;
         panel.PropertyChanged += OnPanelChanged;
+        Follow(panel.Step);
         Opened += (_, _) => FocusStep();
         // Only the owner's own close: the app quitting or the PC shutting down doesn't wait on a panel.
         Closing += (_, e) =>
@@ -36,12 +38,36 @@ public partial class SharingDialog : Window
         {
             panel.CloseRequested -= Close;
             panel.PropertyChanged -= OnPanelChanged;
+            Follow(null);
         };
     }
 
     private void OnPanelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SharingPanel.Step) && _panel.Step is not null) FocusStep();
+        if (e.PropertyName != nameof(SharingPanel.Step)) return;
+
+        Follow(_panel.Step);
+        if (_panel.Step is not null) FocusStep();
+    }
+
+    private void Follow(object? step)
+    {
+        if (_pairing is not null) _pairing.PropertyChanged -= OnPairingChanged;
+        _pairing = step as PairingStep;
+        if (_pairing is not null) _pairing.PropertyChanged += OnPairingChanged;
+    }
+
+    // A code that ends or renews swaps the buttons. A focus left on one that went would be lost.
+    private void OnPairingChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(PairingStep.CanRenew)) return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            UpdateLayout();
+            if (FocusManager?.GetFocusedElement() is not InputElement { IsEffectivelyVisible: true } focused || ReferenceEquals(focused, Root))
+                FocusStep();
+        }, DispatcherPriority.Loaded);
     }
 
     private void OnRootPressed(object? sender, PointerPressedEventArgs e)
