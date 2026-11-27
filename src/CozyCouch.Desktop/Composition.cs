@@ -177,7 +177,8 @@ public static class Composition
             sp.GetRequiredService<IMetadataProvider>(),
             sp.GetRequiredService<Connectivity>(),
             sp.GetRequiredService<TitleStore>(),
-            recents: sp.GetRequiredService<RecentSearchStore>()));
+            recents: sp.GetRequiredService<RecentSearchStore>(),
+            refresher: sp.GetRequiredService<MetadataRefresher>()));
 
         services.AddSingleton(sp => new LocalPlaybackSource(
             sp.GetRequiredService<FileStore>(),

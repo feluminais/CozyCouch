@@ -23,7 +23,7 @@ public sealed class CompositionTests : IDisposable
 
         Assert.NotNull(services.GetRequiredService<MainWindowViewModel>());
         Assert.NotNull(services.GetRequiredService<AppHost>());
-        Assert.NotNull(services.GetRequiredService<ISearchService>());
+        Assert.True(services.GetRequiredService<ISearchService>().CanRefresh); // or the Refresh button never shows
         Assert.NotNull(services.GetRequiredService<IPlaybackService>());
 
         // Everyone reads through one cache, which has the one TMDB client behind it, so request pacing holds app-wide.
