@@ -195,6 +195,23 @@ public sealed class FirstRunTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Connect_AProblem_ShowsEachStepOnItsOwnLine()
+    {
+        var model = Model();
+        var window = Show(model);
+        model.ConnectToServerCommand.Execute(null);
+        model.Connect.TypeAddressCommand.Execute(null);
+        model.Connect.AddressText = "not an address";
+
+        await model.Connect.ContinueCommand.ExecuteAsync(null);
+        Settle(window);
+
+        var shown = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+        Assert.Contains("That address can't be used", shown);
+        Assert.Contains("Enter a name or IP address, like 192.168.1.20.", shown);
+    }
+
+    [AvaloniaFact]
     public void SignedOutDevice_TheCaretWaitsForThePassword_WithInviteOffered()
     {
         var saved = new StoredConnection(Saved, "Sam", "Laptop", null);

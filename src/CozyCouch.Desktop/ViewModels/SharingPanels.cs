@@ -250,6 +250,10 @@ public sealed partial class PairingStep : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string Status { get; private set; } = "";
 
+    /// <summary>What explains <see cref="Status"/>, or what to do next.</summary>
+    [ObservableProperty]
+    public partial string Detail { get; private set; } = "";
+
     /// <summary>The code can still be typed.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DoneLabel))]
@@ -290,13 +294,14 @@ public sealed partial class PairingStep : ObservableObject, IDisposable
         var state = _codes.StateOf(_ticket);
         var left = TimeSpan.FromSeconds(Math.Ceiling(_codes.Left(_ticket).TotalSeconds));
         Code = $"{_ticket.Code[..3]} {_ticket.Code[3..]}";
-        Status = state switch
+        (Status, Detail) = state switch
         {
-            PairingState.Waiting => string.Create(CultureInfo.InvariantCulture, $"Expires in {(int)left.TotalMinutes}:{left.Seconds:00}"),
-            PairingState.Paired => "Code accepted. Finish on the other device.",
-            PairingState.Expired => "The code expired.",
-            PairingState.TooManyTries => "Too many wrong tries.",
-            _ => "This code no longer works.",
+            PairingState.Waiting =>
+                (string.Create(CultureInfo.InvariantCulture, $"Expires in {(int)left.TotalMinutes}:{left.Seconds:00}"), "The code works once."),
+            PairingState.Paired => ("Code accepted", "Finish signing in on the other PC."),
+            PairingState.Expired => ("Code expired", "A code lasts 10 minutes."),
+            PairingState.TooManyTries => ("Too many wrong tries", "A code allows 3 tries."),
+            _ => ("Code cancelled", "Sharing stopped, or the account changed."),
         };
         IsWaiting = state == PairingState.Waiting;
         CanRenew = state is not (PairingState.Waiting or PairingState.Paired);

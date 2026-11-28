@@ -632,6 +632,15 @@ public sealed class ConnectViewModelTests
         Assert.Equal(ConnectStep.Find, connect.Step);
         Assert.Empty(connect.Found);
         Assert.True(connect.NothingFound);
+        Assert.Equal("No library found", connect.NothingFoundHelp.Title);
+        Assert.Equal(
+            [
+                "Check that the code is still showing.",
+                "Connect both PCs to the same network.",
+                "Allow CozyCouch on Private networks in the other PC's firewall.",
+            ],
+            connect.NothingFoundHelp.Steps);
+        Assert.Equal("A guest Wi-Fi keeps devices apart.", connect.NothingFoundHelp.Why);
         Assert.False(connect.IsSearching);
         Assert.False(connect.ShowAction);
 
@@ -705,7 +714,9 @@ public sealed class ConnectViewModelTests
         await SubmitCode(connect, Wrong(code));
 
         Assert.Equal(ConnectStep.Code, connect.Step);
-        Assert.Equal("Wrong code. Check it and try again.", connect.Message);
+        Assert.Equal("Wrong code", connect.Message);
+        Assert.Equal(["Type the 6 digits shown on the other PC."], connect.Steps);
+        Assert.Null(connect.Why);
         Assert.Equal("", connect.CodeText);
         Assert.False(connect.CanRetry);
 
@@ -725,7 +736,17 @@ public sealed class ConnectViewModelTests
         await SubmitCode(connect, code);
 
         Assert.Equal(ConnectStep.Code, connect.Step);
-        Assert.Equal("Get a new code.", connect.Message);
+        Assert.Equal("This code no longer works", connect.Message);
+        Assert.Equal(["Get a new code on the other PC."], connect.Steps);
+        Assert.Equal("A code lasts 10 minutes, works once and allows 3 tries.", connect.Why);
+
+        connect.CodeText = "1";
+
+        Assert.Null(connect.Message);
+        Assert.Empty(connect.Steps);
+        Assert.Null(connect.Why);
+        Assert.False(connect.HasSteps);
+        Assert.False(connect.HasWhy);
     }
 
     [Theory]
@@ -777,7 +798,8 @@ public sealed class ConnectViewModelTests
 
         await SubmitCode(connect, "123456");
 
-        Assert.Equal("That address can't be used. Enter a name or IP address, like 192.168.1.20.", connect.Message);
+        Assert.Equal("That address can't be used", connect.Message);
+        Assert.Equal(["Enter a name or IP address, like 192.168.1.20."], connect.Steps);
     }
 
     [Fact]
@@ -791,7 +813,9 @@ public sealed class ConnectViewModelTests
 
         await SubmitCode(connect, "123456");
 
-        Assert.Equal("Can't reach that PC. Check the address and that both devices are on the same network.", connect.Message);
+        Assert.Equal("Can't reach that PC", connect.Message);
+        Assert.Equal(
+            ["Check the address.", "Connect both PCs to the same network.", "Keep CozyCouch open on the other PC."], connect.Steps);
         Assert.True(connect.CanRetry);
         Assert.Equal("123456", connect.CodeText);
     }

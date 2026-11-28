@@ -40,6 +40,7 @@ public sealed class NearbyDeviceTests
         Assert.Equal(7, ticket.UserId);
         Assert.Equal($"{ticket.Code[..3]} {ticket.Code[3..]}", step.Code);
         Assert.Equal("Expires in 10:00", step.Status);
+        Assert.Equal("The code works once.", step.Detail);
         Assert.True(step.IsWaiting);
         Assert.False(step.CanRenew);
         Assert.Equal("Cancel", step.DoneLabel);
@@ -60,7 +61,8 @@ public sealed class NearbyDeviceTests
         clock.Advance(PairingCodes.Life);
         Dispatcher.UIThread.RunJobs();
 
-        Assert.Equal("The code expired.", step.Status);
+        Assert.Equal("Code expired", step.Status);
+        Assert.Equal("A code lasts 10 minutes.", step.Detail);
         Assert.False(step.IsWaiting);
         Assert.True(step.CanRenew);
         Assert.Equal("Done", step.DoneLabel);
@@ -81,7 +83,8 @@ public sealed class NearbyDeviceTests
 
         codes.TryRedeem(codes.Active!, matched: true);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("Code accepted. Finish on the other device.", step.Status);
+        Assert.Equal("Code accepted", step.Status);
+        Assert.Equal("Finish signing in on the other PC.", step.Detail);
         Assert.False(step.CanRenew);
         Assert.Equal("Done", step.DoneLabel);
 
@@ -89,13 +92,15 @@ public sealed class NearbyDeviceTests
         var ticket = codes.Active!;
         for (var i = 0; i < PairingCodes.MaxTries; i++) codes.TryRedeem(ticket, matched: false);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("Too many wrong tries.", step.Status);
+        Assert.Equal("Too many wrong tries", step.Status);
+        Assert.Equal("A code allows 3 tries.", step.Detail);
         Assert.True(step.CanRenew);
 
         step.RenewCommand.Execute(null);
         codes.StopAll();
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("This code no longer works.", step.Status);
+        Assert.Equal("Code cancelled", step.Status);
+        Assert.Equal("Sharing stopped, or the account changed.", step.Detail);
         Assert.True(step.CanRenew);
     }
 
@@ -164,7 +169,7 @@ public sealed class NearbyDeviceTests
             if (what == "off") await world.Sharing.SetOnAsync(false);
             else if (what == "disable") world.Accounts.Disable(anna.Id, true);
             else world.Accounts.Remove(anna.Id);
-            await Ui.WaitUntil(() => step.Status == "This code no longer works.");
+            await Ui.WaitUntil(() => step.Status == "Code cancelled");
         };
 
         await page.NearbyDeviceCommand.ExecuteAsync(anna);

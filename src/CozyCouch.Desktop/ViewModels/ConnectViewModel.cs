@@ -112,7 +112,7 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
 
     public bool NothingFound => ShowFind && !IsSearching && Found.Count == 0;
 
-    public string NothingFoundText => FailureText.NothingFound;
+    public Guidance NothingFoundHelp => FailureText.NothingFound;
 
     [ObservableProperty]
     public partial string InviteText { get; set; } = "";
@@ -140,7 +140,21 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
     [NotifyCanExecuteChangedFor(nameof(ContinueCommand), nameof(BackCommand), nameof(UseInviteCommand))]
     public partial bool IsBusy { get; private set; }
 
+    /// <summary>What to do about <see cref="Message"/>, when that takes saying.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSteps))]
+    public partial IReadOnlyList<string> Steps { get; private set; } = [];
+
+    /// <summary>What explains <see cref="Message"/>, or null.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWhy))]
+    public partial string? Why { get; private set; }
+
     public bool HasMessage => Message is not null;
+
+    public bool HasSteps => Steps.Count > 0;
+
+    public bool HasWhy => Why is not null;
 
     public bool ShowInvite => Step == ConnectStep.Invite;
 
@@ -207,9 +221,7 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
         ApiErrorCode.Busy => FailureText.Busy,
         ApiErrorCode.Disabled => "This account is disabled. Ask the person who invited you.",
         ApiErrorCode.PasswordTooShort => TooShortText,
-        ApiErrorCode.WrongCode => FailureText.WrongCode,
-        // The code ran out, was used or was cancelled.
-        ApiErrorCode.NotFound when step == ConnectStep.Code => FailureText.NewCode,
+
         ApiErrorCode.WrongPassword when step == ConnectStep.SignIn => "Wrong name or password.",
         ApiErrorCode.WrongPassword => "Wrong password. Try again.",
         _ => "The server turned this down. Try again.",
@@ -231,17 +243,23 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
             ClearPasswords();
             if (e.Code == ApiErrorCode.InviteDead) Step = ConnectStep.Invite;
             if (e.Code == ApiErrorCode.WrongCode) CodeText = "";
-            Say(RefusalText(e.Code, Step));
+            if (e.Code == ApiErrorCode.WrongCode) Explain(FailureText.WrongCode);
+            // The code ran out, was used or was cancelled.
+            else if (e.Code == ApiErrorCode.NotFound && Step == ConnectStep.Code) Explain(FailureText.DeadCode);
+            else Say(RefusalText(e.Code, Step));
         }
         catch (ServerUnreachableException)
         {
             // With no invite yet there is no server name to give.
-            var unpaired = _picked is null ? FailureText.NoAnswerAtAddress : FailureText.NoNearbyAnswer;
-            Say(Step == ConnectStep.Code && _paired is null ? unpaired : FailureText.Unreachable(ServerName), canRetry: true);
+            if (Step == ConnectStep.Code && _paired is null)
+                Explain(_picked is null ? FailureText.NoAnswerAtAddress : FailureText.NoNearbyAnswer, canRetry: true);
+            else
+                Say(FailureText.Unreachable(ServerName), canRetry: true);
         }
         catch (IdentityChangedException)
         {
-            Say(Step == ConnectStep.Code ? FailureText.NotVerified : FailureText.IdentityChanged, canRetry: true);
+            if (Step == ConnectStep.Code) Explain(FailureText.NotVerified, canRetry: true);
+            else Say(FailureText.IdentityChanged, canRetry: true);
         }
         catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException && _closing.IsCancellationRequested)
         {
@@ -364,7 +382,7 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
             var address = _picked?.Address ?? SharingController.ConnectAddress(AddressText, new SharingSettings().Port);
             if (address is null)
             {
-                Say("That address can't be used. Enter a name or IP address, like 192.168.1.20.");
+                Explain(FailureText.BadAddress);
                 return;
             }
 
@@ -525,7 +543,16 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
     private void Say(string? message, bool canRetry = false)
     {
         Message = message;
+        Steps = [];
+        Why = null;
         CanRetry = canRetry;
+    }
+
+    private void Explain(Guidance guidance, bool canRetry = false)
+    {
+        Say(guidance.Title, canRetry);
+        Steps = guidance.Steps;
+        Why = guidance.Why;
     }
 
     private void ClearPasswords()

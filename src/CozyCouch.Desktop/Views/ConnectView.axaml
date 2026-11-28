@@ -4,6 +4,15 @@
              xmlns:remote="clr-namespace:CozyCouch.Core.Remote;assembly=CozyCouch.Core"
              x:Class="CozyCouch.Desktop.Views.ConnectView"
              x:DataType="vm:ConnectViewModel">
+    <UserControl.Resources>
+        <!-- One action of a message that lists what to do. -->
+        <DataTemplate x:Key="Step" x:DataType="x:String">
+            <DockPanel Margin="0,1">
+                <TextBlock DockPanel.Dock="Left" Text="&#x2022;" Margin="4,0,8,0" />
+                <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+            </DockPanel>
+        </DataTemplate>
+    </UserControl.Resources>
     <StackPanel Spacing="16">
         <StackPanel Spacing="4">
             <TextBlock Classes="emptyTitle" Text="{Binding Heading}" TextWrapping="Wrap" />
@@ -22,7 +31,11 @@
 
         <StackPanel Spacing="8" IsVisible="{Binding ShowFind}">
             <TextBlock Classes="muted" Text="Searching…" IsVisible="{Binding IsSearching}" />
-            <TextBlock Text="{Binding NothingFoundText}" IsVisible="{Binding NothingFound}" TextWrapping="Wrap" />
+            <StackPanel Spacing="6" IsVisible="{Binding NothingFound}">
+                <TextBlock Text="{Binding NothingFoundHelp.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding NothingFoundHelp.Steps}" ItemTemplate="{StaticResource Step}" />
+                <TextBlock Classes="muted" Text="{Binding NothingFoundHelp.Why}" TextWrapping="Wrap" />
+            </StackPanel>
             <!-- Bounded: whoever is on the network decides how many answer. -->
             <ScrollViewer MaxHeight="220" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                 <ItemsControl x:Name="FoundList" ItemsSource="{Binding Found}">
@@ -77,8 +90,12 @@
                      PasswordChar="&#x2022;" IsUndoEnabled="False" AutomationProperties.Name="Password again" />
         </StackPanel>
 
-        <TextBlock x:Name="MessageText" Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
-                   Foreground="{DynamicResource ErrorTextBrush}" />
+        <StackPanel Spacing="6" IsVisible="{Binding HasMessage}">
+            <TextBlock x:Name="MessageText" Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
+                       Foreground="{DynamicResource ErrorTextBrush}" />
+            <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource Step}" IsVisible="{Binding HasSteps}" />
+            <TextBlock Classes="muted" Text="{Binding Why}" IsVisible="{Binding HasWhy}" TextWrapping="Wrap" />
+        </StackPanel>
 
         <!-- The room is kept, so the buttons don't jump when a request starts. -->
         <Panel Height="4">

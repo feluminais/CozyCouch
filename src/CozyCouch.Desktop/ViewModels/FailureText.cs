@@ -10,13 +10,29 @@ public static class FailureText
     public const string InviteDead = "This invite no longer works. Ask for a new one.";
     public const string Locked = "Too many tries. Wait 15 minutes.";
     public const string Busy = "The server is busy. Try again in a moment.";
-    public const string WrongCode = "Wrong code. Check it and try again.";
-    public const string NewCode = "Get a new code.";
-    public const string NoNearbyAnswer = "Can't reach that PC. Check that both devices are on the same network.";
-    public const string NoAnswerAtAddress = "Can't reach that PC. Check the address and that both devices are on the same network.";
-    public const string NotVerified = "Couldn't verify that PC. Get a new code and try again.";
-    public const string NothingFound =
-        "No library found. Check that both devices are on the same network, not a guest Wi-Fi, and that a code is showing on the other PC.";
+    private const string SameNetwork = "Connect both PCs to the same network.";
+    private const string KeepOpen = "Keep CozyCouch open on the other PC.";
+    private const string NoAnswer = "Can't reach that PC";
+
+    public static Guidance WrongCode { get; } = new("Wrong code", ["Type the 6 digits shown on the other PC."]);
+
+    public static Guidance DeadCode { get; } = new(
+        "This code no longer works", ["Get a new code on the other PC."], "A code lasts 10 minutes, works once and allows 3 tries.");
+
+    public static Guidance NoNearbyAnswer { get; } = new(NoAnswer, [SameNetwork, KeepOpen]);
+
+    public static Guidance NoAnswerAtAddress { get; } = new(NoAnswer, ["Check the address.", SameNetwork, KeepOpen]);
+
+    public static Guidance NotVerified { get; } = new(
+        "Couldn't verify that PC", ["Get a new code on the other PC.", "Try again."],
+        "Another device on the network may have answered in its place.");
+
+    public static Guidance BadAddress { get; } = new("That address can't be used", ["Enter a name or IP address, like 192.168.1.20."]);
+
+    public static Guidance NothingFound { get; } = new(
+        "No library found",
+        ["Check that the code is still showing.", SameNetwork, "Allow CozyCouch on Private networks in the other PC's firewall."],
+        "A guest Wi-Fi keeps devices apart.");
     public const string FileMissing = "File missing";
     public const string NothingShared = "Nothing is shared with you yet.";
     public const string LoadFailed = "Couldn't load this page.";

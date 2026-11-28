@@ -91,13 +91,21 @@
             <StackPanel Spacing="12">
                 <TextBlock Text="Add nearby device" FontSize="{DynamicResource DialogTitleFontSize}" FontWeight="SemiBold" />
                 <StackPanel Spacing="12" IsVisible="{Binding IsWaiting}">
-                    <TextBlock Text="On the other device, choose Find on this network and enter this code." TextWrapping="Wrap" />
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="On the other PC:" TextWrapping="Wrap" />
+                        <TextBlock Text="1. Choose Connect to a server." TextWrapping="Wrap" Margin="4,0,0,0" />
+                        <TextBlock Text="2. Choose Find on this network." TextWrapping="Wrap" Margin="4,0,0,0" />
+                        <TextBlock Text="3. Pick this library and enter the code." TextWrapping="Wrap" Margin="4,0,0,0" />
+                    </StackPanel>
                     <Border Classes="panel" Padding="12">
                         <TextBlock Text="{Binding Code}" FontFamily="Consolas" FontSize="{DynamicResource PageTitleFontSize}"
                                    HorizontalAlignment="Center" AutomationProperties.Name="Code" />
                     </Border>
                 </StackPanel>
-                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+                <StackPanel Spacing="2">
+                    <TextBlock Text="{Binding Status}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Classes="muted" Text="{Binding Detail}" TextWrapping="Wrap" />
+                </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
                     <Button Content="New code" MinWidth="88" Classes="accent" IsVisible="{Binding CanRenew}" Command="{Binding RenewCommand}" />
                     <Button Content="{Binding DoneLabel}" MinWidth="88" IsCancel="True"
