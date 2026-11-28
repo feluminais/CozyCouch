@@ -29,12 +29,31 @@ public sealed record SharingOptions(int Port, X509Certificate2 Certificate)
     /// this leaves room for several devices. A stranger would need 4 addresses to fill the server.
     /// </summary>
     public int ConnectionsPerAddress { get; init; } = 64;
+
+    /// <summary>The library's name, which discovery gives out while a new device is expected.</summary>
+    public string ServerName { get; init; } = "";
+
+    /// <summary>The hosts and ports a new device is told to connect to, asked for as each one joins.</summary>
+    public Func<IReadOnlyList<string>> Addresses { get; init; } = () => [];
+
+    /// <summary>
+    /// The UDP port that answers <see cref="Discovery"/>, or 0 for any free one. The app asks for
+    /// <see cref="Discovery.Port"/>. With <see cref="LoopbackOnly"/> this is ignored and any free one is taken.
+    /// </summary>
+    public int DiscoveryPort { get; init; }
 }
 
 public sealed class PortInUseException(int port, Exception innerException) : Exception($"Port {port} is in use.", innerException)
 {
     public int Port { get; } = port;
 }
+
+/// <summary>Who the server tells a new device it is.</summary>
+/// <param name="Fingerprint">The SHA-256 of the certificate it serves.</param>
+/// <param name="Addresses">Where to connect to it, asked for as each device joins.</param>
+/// <param name="IsNearby">Whether a caller's address is near enough to join with a code.</param>
+public sealed record ServerIdentity(
+    string Name, string Fingerprint, Func<IReadOnlyList<string>> Addresses, Func<IPAddress, bool> IsNearby);
 
 /// <summary>
 /// The HTTPS server inside the desktop app. It listens only between <see cref="StartAsync"/> and <see cref="StopAsync"/>.
@@ -44,7 +63,7 @@ public sealed class PortInUseException(int port, Exception innerException) : Exc
 [SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 public sealed class SharingServer(
     AccountService service, AccountStore accounts, DeviceStore devices, SharedLibrary library, StreamRegistry streams, SharingLog log,
-    ILoggerProvider? logs = null, TimeProvider? time = null)
+    PairingCodes pairing, InviteStore invites, ILoggerProvider? logs = null, TimeProvider? time = null)
 {
     private const int MaxBodyBytes = 64 * 1024;
     private const int MaxConnections = 256;
@@ -60,6 +79,10 @@ public sealed class SharingServer(
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private WebApplication? _app;
+    private DiscoveryResponder? _discovery;
+
+    /// <summary>The UDP port discovery answers on, or null while stopped or when it couldn't be bound.</summary>
+    public int? DiscoveryPort => Volatile.Read(ref _discovery)?.Port;
 
     public bool IsRunning => Volatile.Read(ref _app) is not null;
 
@@ -85,6 +108,7 @@ public sealed class SharingServer(
             }
 
             Volatile.Write(ref _app, app);
+            await StartDiscoveryAsync(options);
         }
         finally
         {
@@ -100,6 +124,14 @@ public sealed class SharingServer(
             if (_app is not { } app) return;
 
             Volatile.Write(ref _app, null);
+            // A code shown now could never be typed anywhere.
+            pairing.StopAll();
+            if (_discovery is { } discovery)
+            {
+                Volatile.Write(ref _discovery, null);
+                await discovery.DisposeAsync();
+            }
+
             try
             {
                 using var timeout = new CancellationTokenSource(StopTimeout);
@@ -122,11 +154,12 @@ public sealed class SharingServer(
     /// Maps every route. Anything not public lands in the authenticated group, and the fallback there answers whatever
     /// no route matched, so a stranger learns nothing about what exists.
     /// </summary>
-    public void MapTo(WebApplication app)
+    public void MapTo(WebApplication app, ServerIdentity identity)
     {
         app.Use(AnswerBadBodies);
 
         Public.Map(app.MapGroup(Api), service, accounts);
+        Endpoints.Pairing.Map(app.MapGroup(Api), pairing, identity, accounts, invites, log);
 
         var auth = new DeviceAuth(devices, accounts, log, _time);
         var authenticated = app.MapGroup("").AddEndpointFilter(auth).WithMetadata(auth);
@@ -145,6 +178,7 @@ public sealed class SharingServer(
             watch.Start();
             events.Start();
             streams.Started += LogStarted;
+            _ = library.Prefetch?.KeepAsync(app.Lifetime.ApplicationStopping);
         });
         // Kestrel waits for open requests while it stops, and a stream would use up the whole timeout.
         app.Lifetime.ApplicationStopping.Register(() =>
@@ -156,6 +190,21 @@ public sealed class SharingServer(
         });
 
         authenticated.MapFallback("{*path}", () => ApiResults.Error(ApiErrorCode.NotFound));
+    }
+
+    private async Task StartDiscoveryAsync(SharingOptions options)
+    {
+        var fingerprint = CertificateStore.Fingerprint(options.Certificate);
+        var discovery = new DiscoveryResponder(
+            // The name goes out only while the owner is waiting for a device: the default one holds a Windows user name.
+            () => (options.Port, fingerprint, pairing.Active is null ? null : options.ServerName),
+            options.LoopbackOnly ? IPAddress.IsLoopback : DiscoveryResponder.OnThisNetwork(_time),
+            _time);
+        var bound = options.LoopbackOnly
+            ? discovery.TryStart(IPAddress.Loopback, 0)
+            : discovery.TryStart(IPAddress.Any, options.DiscoveryPort);
+        if (bound) Volatile.Write(ref _discovery, discovery);
+        else await discovery.DisposeAsync();
     }
 
     // Once a day per title: a token cycling through files could otherwise push everything else out of the capped log.
@@ -218,7 +267,11 @@ public sealed class SharingServer(
         });
 
         var app = builder.Build();
-        MapTo(app);
+        // A private address, or one on a subnet of this PC's own where the network hands out public ones.
+        var onThisNetwork = DiscoveryResponder.OnThisNetwork(_time);
+        MapTo(app, new ServerIdentity(
+            options.ServerName, CertificateStore.Fingerprint(options.Certificate), options.Addresses,
+            address => LocalNetwork.IsPrivate(address) || onThisNetwork(address)));
         return app;
     }
 }

@@ -136,7 +136,8 @@ public sealed class SearchService(
         }
 
         // Not kept for the run: the next ask, online again, may have a newer one.
-        if (!connectivity.IsOnline) return watchlist?.SavedSeason(tmdbId, season);
+        if (!connectivity.IsOnline)
+            return watchlist?.SavedSeason(tmdbId, season) ?? (provider as MetadataCache)?.StoredSeason(tmdbId, season);
 
         try
         {

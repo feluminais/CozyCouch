@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Accounts;
@@ -16,7 +17,10 @@ public sealed partial class SharingPanel : ObservableObject
     /// <summary>Raised when a step is done, or the owner pressed a closing button.</summary>
     public event Action? CloseRequested;
 
-    /// <summary>An <see cref="AddPersonStep"/>, <see cref="SetPasswordStep"/>, <see cref="InviteStep"/> or <see cref="ActivityStep"/>.</summary>
+    /// <summary>
+    /// An <see cref="AddPersonStep"/>, <see cref="SetPasswordStep"/>, <see cref="InviteStep"/>, <see cref="PairingStep"/>
+    /// or <see cref="ActivityStep"/>.
+    /// </summary>
     [ObservableProperty]
     public partial object? Step { get; set; }
 
@@ -149,7 +153,8 @@ public sealed partial class SetPasswordStep(Func<SetPasswordStep, Task> save) : 
 /// <param name="note">What to do with it.</param>
 /// <param name="invite">The invite.</param>
 /// <param name="copy">Puts text on the clipboard.</param>
-public sealed partial class InviteStep(string heading, string note, string invite, Func<string, Task> copy) : ObservableObject
+/// <param name="nearby">Moves on to a code for a device on this network, or null when none could join now.</param>
+public sealed partial class InviteStep(string heading, string note, string invite, Func<string, Task> copy, Action? nearby = null) : ObservableObject
 {
     private bool _copied;
     private bool _warned;
@@ -172,6 +177,11 @@ public sealed partial class InviteStep(string heading, string note, string invit
     public partial string? Message { get; private set; }
 
     public bool HasMessage => Message is not null;
+
+    public bool HasNearby => nearby is not null;
+
+    [RelayCommand]
+    private void Nearby() => nearby?.Invoke();
 
     /// <summary>The first try to close an invite that wasn't copied says so, and the next goes ahead.</summary>
     internal bool MayClose()
@@ -202,6 +212,95 @@ public sealed partial class InviteStep(string heading, string note, string invit
             CopyLabel = "Copy";
             Message = "Couldn't copy. Select the text and press Ctrl+C.";
         }
+    }
+}
+
+/// <summary>
+/// Shows the code a device on this network types to join, until it is used or ends. Making the step makes the code,
+/// and disposing it ends a code nobody used, so none outlives the panel.
+/// </summary>
+public sealed partial class PairingStep : ObservableObject, IDisposable
+{
+    private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);
+
+    private readonly PairingCodes _codes;
+    private readonly int _userId;
+    private readonly ITimer _countdown;
+    private PairingTicket _ticket;
+    private bool _disposed;
+
+    /// <param name="codes">Where the code lives.</param>
+    /// <param name="userId">Who the new device signs in as.</param>
+    /// <param name="time">The countdown's timer.</param>
+    public PairingStep(PairingCodes codes, int userId, TimeProvider time)
+    {
+        _codes = codes;
+        _userId = userId;
+        _ticket = codes.Start(userId);
+        _countdown = time.CreateTimer(_ => Dispatcher.UIThread.Post(Refresh), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        codes.Changed += OnCodesChanged;
+        Refresh();
+    }
+
+    /// <summary>The six digits, in two halves.</summary>
+    [ObservableProperty]
+    public partial string Code { get; private set; } = "";
+
+    /// <summary>The time left, or what became of the code.</summary>
+    [ObservableProperty]
+    public partial string Status { get; private set; } = "";
+
+    /// <summary>The code can still be typed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DoneLabel))]
+    public partial bool IsWaiting { get; private set; }
+
+    /// <summary>The code ended with nobody joining, so a new one makes sense.</summary>
+    [ObservableProperty]
+    public partial bool CanRenew { get; private set; }
+
+    public string DoneLabel => IsWaiting ? "Cancel" : "Done";
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+
+        _disposed = true;
+        _codes.Changed -= OnCodesChanged;
+        _countdown.Dispose();
+        _codes.Stop(_ticket);
+    }
+
+    [RelayCommand]
+    private void Renew()
+    {
+        if (_disposed) return;
+
+        _ticket = _codes.Start(_userId);
+        Refresh();
+    }
+
+    // Any thread.
+    private void OnCodesChanged() => Dispatcher.UIThread.Post(Refresh);
+
+    private void Refresh()
+    {
+        if (_disposed) return;
+
+        var state = _codes.StateOf(_ticket);
+        var left = TimeSpan.FromSeconds(Math.Ceiling(_codes.Left(_ticket).TotalSeconds));
+        Code = $"{_ticket.Code[..3]} {_ticket.Code[3..]}";
+        Status = state switch
+        {
+            PairingState.Waiting => string.Create(CultureInfo.InvariantCulture, $"Expires in {(int)left.TotalMinutes}:{left.Seconds:00}"),
+            PairingState.Paired => "Code accepted. Finish on the other device.",
+            PairingState.Expired => "The code expired.",
+            PairingState.TooManyTries => "Too many wrong tries.",
+            _ => "This code no longer works.",
+        };
+        IsWaiting = state == PairingState.Waiting;
+        CanRenew = state is not (PairingState.Waiting or PairingState.Paired);
+        _countdown.Change(IsWaiting ? Tick : Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 }
 

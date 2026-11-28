@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Routing;
 
 namespace CozyCouch.Server.Tests;
 
-/// <summary>Every route but the three public ones answers to a live device token and nothing else.</summary>
+/// <summary>Every route but the public ones answers to a live device token and nothing else.</summary>
 public sealed class AccessTableTests
 {
     /// <summary>Covers any path and any method, so it has no row: <see cref="Unknown_Route_NeedsAuth"/> tests it.</summary>
@@ -18,6 +18,10 @@ public sealed class AccessTableTests
         ("GET", "/api/v1/ping"),
         ("POST", "/api/v1/invites/redeem"),
         ("POST", "/api/v1/sign-in"),
+        // Open only while the owner shows a pairing code, and answer 404 otherwise: see PairingEndpointTests.
+        ("POST", "/api/v1/pair/round1"),
+        ("POST", "/api/v1/pair/round2"),
+        ("POST", "/api/v1/pair/confirm"),
     ];
 
     // Method, route; {f} = forbidden id.

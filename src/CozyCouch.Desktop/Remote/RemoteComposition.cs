@@ -29,7 +29,18 @@ public static class RemoteComposition
 
         Composition.AddBasics(services, paths, restart);
 
-        services.AddSingleton(sp => Link.Open(connection, sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IServerFinder>(_ => new ServerFinder());
+        services.AddSingleton<IServerLocator>(sp =>
+        {
+            var settings = sp.GetRequiredService<SettingsStore>();
+            var fingerprint = connection.Endpoint.Fingerprint;
+            return new ServerLocator(
+                sp.GetRequiredService<IServerFinder>(),
+                fingerprint,
+                address => ConnectionAddresses.Remember(settings, fingerprint, address),
+                sp.GetRequiredService<TimeProvider>());
+        });
+        services.AddSingleton(sp => Link.Open(connection, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IServerLocator>()));
         services.AddSingleton(sp => sp.GetRequiredService<Link>().Client);
         services.AddSingleton(sp => sp.GetRequiredService<Link>().Monitor);
         services.AddSingleton(sp => sp.GetRequiredService<Link>().Token);
@@ -96,11 +107,11 @@ public static class RemoteComposition
     /// <summary>The client reports to the monitor, which listens through the client, so the two are made together.</summary>
     private sealed record Link(ApiClient Client, ConnectionMonitor Monitor, DeviceToken Token)
     {
-        public static Link Open(StoredConnection connection, TimeProvider time)
+        public static Link Open(StoredConnection connection, TimeProvider time, IServerLocator locator)
         {
             var token = new DeviceToken(connection.ProtectedToken);
             ConnectionMonitor? monitor = null;
-            var client = new ApiClient(connection.Endpoint, token.Read, happened => monitor?.Report(happened), time);
+            var client = new ApiClient(connection.Endpoint, token.Read, happened => monitor?.Report(happened), time, locator);
             monitor = new ConnectionMonitor(client, time);
             return new Link(client, monitor, token);
         }

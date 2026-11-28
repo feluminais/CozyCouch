@@ -30,6 +30,7 @@ namespace CozyCouch.Desktop.ViewModels;
 /// <param name="StartWithWindows">The Start with Windows option.</param>
 /// <param name="Hub">Where failures are logged.</param>
 /// <param name="Time">The clock, and the page's timers.</param>
+/// <param name="Pairing">The code a device on this network types to join.</param>
 public sealed record SharingServices(
     SharingController Controller,
     AccountService Accounts,
@@ -43,7 +44,8 @@ public sealed record SharingServices(
     SettingsStore Settings,
     StartWithWindows StartWithWindows,
     ActivityHub Hub,
-    TimeProvider Time);
+    TimeProvider Time,
+    PairingCodes Pairing);
 
 /// <summary>The page's seams to the windowing system, so a test needs no window.</summary>
 /// <param name="Confirm">Asks the question with the given yes button, marked as dangerous when the last argument is true; true when the owner agreed.</param>
@@ -66,7 +68,7 @@ public sealed partial class SharingViewModel : PageViewModel
 
     private const int MostFailedAddresses = 5;
     private const int ActivityLimit = 50;
-    private const string NoAddressPrompt = "Invites need an address. Enter one here and save.";
+    private const string NoAddressPrompt = "Invites need an address. Join a network, or enter one here and save.";
     private const string ActionFailed = "That didn't work. See the activity panel.";
     private const string Checking = "Checking…";
 
@@ -79,6 +81,7 @@ public sealed partial class SharingViewModel : PageViewModel
     private readonly UiThrottle _watching;
     private readonly SemaphoreSlim _turn = new(1, 1);
     private SharingSettings _saved = new();
+    private IReadOnlyList<string> _local = [];
     private IReadOnlyList<FolderRow> _folders = [];
     private ITimer? _reloadTimer;
     private volatile bool _open;
@@ -174,6 +177,13 @@ public sealed partial class SharingViewModel : PageViewModel
     public partial IReadOnlyList<string> RouterSteps { get; private set; } = [];
 
     public string AddressNote => "If your public address changes, use a dynamic DNS name.";
+
+    /// <summary>The addresses invites carry with nothing typed, or null off any network.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLocalAddressNote))]
+    public partial string? LocalAddressNote { get; private set; }
+
+    public bool HasLocalAddressNote => LocalAddressNote is not null;
 
     /// <summary>What Check connection found; null until it's run.</summary>
     [ObservableProperty]
@@ -274,7 +284,8 @@ public sealed partial class SharingViewModel : PageViewModel
             ReadActivity(accounts, ActivityLimit),
             openRows.ToDictionary(id => id, _s.Devices.ForUser),
             _s.Settings.Load().Sharing,
-            _s.Library.FilesBehindLinks());
+            _s.Library.FilesBehindLinks(),
+            _s.Controller.LocalAddresses());
     }
 
     private List<(SharingLogEntry Entry, string? Name)> ReadActivity(IReadOnlyList<Account> accounts, int limit)
@@ -287,6 +298,8 @@ public sealed partial class SharingViewModel : PageViewModel
     {
         _folders = data.Folders;
         _saved = data.Sharing;
+        _local = data.LocalAddresses;
+        LocalAddressNote = _local.Count > 0 ? $"On your network: {string.Join(", ", _local)}" : null;
         RouterSteps = StepsFor(data.Sharing.Port);
         if (!_fieldsFilled) FillFields(data.Sharing);
 
@@ -409,7 +422,8 @@ public sealed partial class SharingViewModel : PageViewModel
     }
 
     private string ShownAddress() =>
-        new[] { _saved.PublicAddress, _saved.HomeAddress }.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)) ?? "No address yet";
+        new[] { _saved.PublicAddress, _saved.HomeAddress, _local.Count > 0 ? _local[0] : null }.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a))
+        ?? "No address yet";
 
     private static string WatchingCount(int count) =>
         count == 0 ? "Nobody watching" : string.Create(CultureInfo.InvariantCulture, $"{count} watching");
@@ -450,7 +464,8 @@ public sealed partial class SharingViewModel : PageViewModel
     // The switch reads on through a start and a failed resume, so "turn it on" would make no sense.
     private bool SwitchedOnButNotRunning => _s.Controller.Status == SharingStatus.Starting || _s.Controller.ComesBackAtLaunch;
 
-    private bool HasAddress => !string.IsNullOrWhiteSpace(_saved.PublicAddress) || !string.IsNullOrWhiteSpace(_saved.HomeAddress);
+    private bool HasAddress =>
+        _local.Count > 0 || !string.IsNullOrWhiteSpace(_saved.PublicAddress) || !string.IsNullOrWhiteSpace(_saved.HomeAddress);
 
     partial void OnPublicAddressChanged(string value)
     {
@@ -787,8 +802,23 @@ public sealed partial class SharingViewModel : PageViewModel
             return;
         }
 
-        panel.Step = InviteFor(name, isOwner: false, invite);
+        panel.Step = InviteFor(panel, account.Id, name, isOwner: false, invite);
     }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task NearbyDeviceAsync(PersonRow? row) => row is not { CanInvite: true } ? Task.CompletedTask : ActAsync(row, async () =>
+    {
+        // A code is typed against a running server, and ends with it.
+        if (_s.Controller.Status != SharingStatus.On)
+        {
+            row.Message = "Turn sharing on first.";
+            return;
+        }
+
+        await ShowAsync(new SharingPanel { Step = NewPairing(row.Id) });
+    });
+
+    private PairingStep NewPairing(int userId) => new(_s.Pairing, userId, _s.Time);
 
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task NewInviteAsync(PersonRow? row) => row is not { CanInvite: true } ? Task.CompletedTask : ActAsync(row, async () =>
@@ -934,18 +964,20 @@ public sealed partial class SharingViewModel : PageViewModel
 
     private async Task ShowInviteAsync(PersonRow row, string invite)
     {
-        var panel = new SharingPanel { Step = InviteFor(row.Name, row.IsOwner, invite) };
+        var panel = new SharingPanel();
+        panel.Step = InviteFor(panel, row.Id, row.Name, row.IsOwner, invite);
         await ShowAsync(panel);
     }
 
-    private InviteStep InviteFor(string name, bool isOwner, string invite)
+    private InviteStep InviteFor(SharingPanel panel, int userId, string name, bool isOwner, string invite)
     {
+        Action? nearby = _s.Controller.Status == SharingStatus.On ? () => panel.Step = NewPairing(userId) : null;
         var life = "Works once, for 24 hours. Copy it now; it's shown only once.";
         if (SwitchedOnButNotRunning) life += " Sharing isn't running, so it won't work until sharing starts.";
         else if (_s.Controller.Status != SharingStatus.On) life += " Turn sharing on before it's used.";
         return isOwner
-            ? new InviteStep("Invite for your other PC", $"Paste this into CozyCouch on your other PC. {life}", invite, _dialogs.Copy)
-            : new InviteStep($"Invite for {name}", $"Send this to {name}. {life}", invite, _dialogs.Copy);
+            ? new InviteStep("Invite for your other PC", $"Paste this into CozyCouch on your other PC. {life}", invite, _dialogs.Copy, nearby)
+            : new InviteStep($"Invite for {name}", $"Send this to {name}. {life}", invite, _dialogs.Copy, nearby);
     }
 
     // An invite can't be read back, so it goes when the panel does.
@@ -957,6 +989,8 @@ public sealed partial class SharingViewModel : PageViewModel
         }
         finally
         {
+            // A code on show ends with its panel.
+            (panel.Step as IDisposable)?.Dispose();
             panel.Step = null;
         }
     }
@@ -1004,6 +1038,7 @@ public sealed partial class SharingViewModel : PageViewModel
             SharingEvent.Disabled => $"{who} was disabled",
             SharingEvent.PasswordReset => $"{whose} password was reset",
             SharingEvent.Removed => $"{entry.Detail} was removed",
+            SharingEvent.WrongPairingCode => $"Wrong pairing code from {entry.Detail}",
             _ => who,
         };
     }
@@ -1105,5 +1140,6 @@ public sealed partial class SharingViewModel : PageViewModel
         List<(SharingLogEntry Entry, string? Name)> Activity,
         Dictionary<int, IReadOnlyList<Device>> Devices,
         SharingSettings Sharing,
-        int FilesBehindLinks);
+        int FilesBehindLinks,
+        IReadOnlyList<string> LocalAddresses);
 }

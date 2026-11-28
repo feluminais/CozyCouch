@@ -67,6 +67,27 @@ public sealed class HostTests
     }
 
     [Fact]
+    public async Task Discovery_AnswersWithTheCertificate_OnlyWhileStarted()
+    {
+        await using var fixture = new ServerFixture();
+        Assert.Null(fixture.Server.DiscoveryPort);
+        var port = ServerFixture.FreePort();
+        var options = Options(fixture, port) with { LoopbackOnly = true };
+        await fixture.Server.StartAsync(options, Ct);
+        var discovery = new IPEndPoint(IPAddress.Loopback, fixture.Server.DiscoveryPort!.Value);
+
+        var found = await new ServerFinder(() => [discovery], TimeSpan.FromSeconds(1)).FindAsync(null, Ct);
+        await fixture.Server.StopAsync();
+
+        var server = Assert.Single(found);
+        Assert.Equal($"127.0.0.1:{port}", server.Address);
+        Assert.Equal(CertificateStore.Fingerprint(options.Certificate), server.Fingerprint);
+        Assert.Null(server.Name);
+        Assert.Null(fixture.Server.DiscoveryPort);
+        Assert.Empty(await new ServerFinder(() => [discovery], TimeSpan.FromMilliseconds(500)).FindAsync(null, Ct));
+    }
+
+    [Fact]
     public async Task Start_DoesNotServePlainHttp()
     {
         await using var fixture = new ServerFixture();

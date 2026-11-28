@@ -21,6 +21,7 @@ public sealed class ApiException(ApiErrorCode code) : Exception(PlainWords(code)
         ApiErrorCode.WrongPassword => "Wrong password.",
         ApiErrorCode.Locked => "Too many tries.",
         ApiErrorCode.Busy => "The server is busy.",
+        ApiErrorCode.WrongCode => "Wrong code.",
         ApiErrorCode.Disabled => "This account is disabled.",
         ApiErrorCode.PasswordTooShort => "That password is too short.",
         ApiErrorCode.FileMissing => "The file is missing.",
@@ -47,7 +48,13 @@ public sealed class IdentityChangedException() : Exception("This server's identi
 /// <param name="token">The device token, asked for per request, or null for none.</param>
 /// <param name="report">Told what requests learn about the connection, on whichever thread made them.</param>
 /// <param name="time">The clock, or null for the real one.</param>
-public sealed class ApiClient(ServerEndpoint endpoint, Func<string?> token, Action<ConnectionEvent> report, TimeProvider? time = null) : IDisposable
+/// <param name="locator">
+/// Searches for the server when no address works, or null to keep to the endpoint's. Only calls that can await search:
+/// all but <see cref="Get{T}"/> and <see cref="Send"/>.
+/// </param>
+public sealed class ApiClient(
+    ServerEndpoint endpoint, Func<string?> token, Action<ConnectionEvent> report, TimeProvider? time = null, IServerLocator? locator = null)
+    : IDisposable
 {
     private const string EventField = "event:";
 
@@ -66,8 +73,7 @@ public sealed class ApiClient(ServerEndpoint endpoint, Func<string?> token, Acti
     private readonly HttpClient _http = NewHttp(Convert.FromHexString(endpoint.Fingerprint));
 
     // A malformed address can only come from a bad invite, and the others may still work.
-    private readonly List<string> _roots =
-        [.. endpoint.Addresses.Where(address => Uri.TryCreate($"https://{address}", UriKind.Absolute, out _)).Select(address => $"https://{address}/api/v1/")];
+    private readonly List<string> _roots = [.. endpoint.Addresses.Select(RootOf).OfType<string>()];
 
     private string? _working;
     private int _listening;
@@ -212,6 +218,10 @@ public sealed class ApiClient(ServerEndpoint endpoint, Func<string?> token, Acti
 
     public void Dispose() => _http.Dispose();
 
+    // A malformed address gives null.
+    private static string? RootOf(string address) =>
+        Uri.TryCreate($"https://{address}", UriKind.Absolute, out _) ? $"https://{address}/api/v1/" : null;
+
     private static HttpClient NewHttp(byte[] pin)
     {
         var handler = new SocketsHttpHandler
@@ -296,24 +306,68 @@ public sealed class ApiClient(ServerEndpoint endpoint, Func<string?> token, Acti
     /// Running out of time proves nothing, and a slow route must not look like a dead server. Two addresses that drop
     /// packets end that way too, because together they use up the time, so a server that has really gone is found by the
     /// end of the events connection, its silence limit or the monitor's own ping.
+    /// <para>
+    /// With a locator, a failure then searches for the server and tries what it finds, under a timeout of its own. That
+    /// is for a request that never arrived, or a read, which may be asked twice.
+    /// </para>
     /// </summary>
     private async Task<HttpResponseMessage> ExchangeAsync(
         Func<string, HttpRequestMessage> build, HttpCompletionOption completion, bool blocking, CancellationToken ct, TimeSpan? within = null)
     {
+        var saved = await TryAsync(InTryOrder(), build, completion, blocking, ct, within, found: false);
+        if (saved.Response is { } response) return response;
+
+        if (locator is not null && !blocking && (!saved.ServerMayBeUp || saved.IsRead))
+        {
+            var addresses = await locator.LocateAsync(ct);
+            var again = await TryAsync(addresses.Select(RootOf).OfType<string>(), build, completion, blocking, ct, within, found: true);
+            if (again.Response is { } found) return found;
+
+            // A found address that reaches something slow says as little as a saved one that does. Its certificate being
+            // wrong says nothing: anyone on the network can answer a search.
+            if (again.ServerMayBeUp) throw new ServerUnreachableException(again.Failure);
+        }
+
+        if (saved.ServerMayBeUp) throw new ServerUnreachableException(saved.Failure);
+
+        // A dead address says nothing either way. Invites list the home address first, so away from home one is always
+        // dead, and waiting for it to agree would keep a viewer from ever hearing that the certificate was replaced.
+        // The price is a false alarm from a stranger on that port at the home address while the real server is down.
+        // A call that couldn't search leaves the verdict to one that can: the address may just be someone else's now.
+        if (saved.WrongIdentity && (locator is null || (!blocking && !saved.ServerMayBeUp)))
+        {
+            report(ConnectionEvent.IdentityChanged);
+            throw new IdentityChangedException();
+        }
+
+        report(ConnectionEvent.Unreachable);
+        throw new ServerUnreachableException(saved.Failure);
+    }
+
+    /// <summary>One pass over some addresses. A refusal by a server that answered is thrown.</summary>
+    /// <param name="found">These came from a search, so one that answers is kept.</param>
+    private async Task<Attempt> TryAsync(
+        IEnumerable<string> roots, Func<string, HttpRequestMessage> build, HttpCompletionOption completion, bool blocking,
+        CancellationToken ct, TimeSpan? within, bool found)
+    {
         using var timeout = new CancellationTokenSource(within ?? RequestTimeout, _time);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
-        Exception? failure = null;
-        var serverMayBeUp = false;
-        var wrongIdentity = false;
+        var attempt = new Attempt();
 
-        foreach (var root in InTryOrder())
+        foreach (var root in roots)
         {
             using var request = build(root);
+            attempt.IsRead = request.Method == HttpMethod.Get;
             try
             {
                 var response = blocking ? _http.Send(request, completion, limit.Token) : await _http.SendAsync(request, completion, limit.Token);
                 Volatile.Write(ref _working, root);
-                if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable) return response;
+                if (found) Keep(root);
+                if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+                {
+                    attempt.Response = response;
+                    return attempt;
+                }
 
                 using (response)
                 {
@@ -323,34 +377,47 @@ public sealed class ApiClient(ServerEndpoint endpoint, Func<string?> token, Acti
             }
             catch (Exception e) when (e is HttpRequestException || (e is OperationCanceledException && !ct.IsCancellationRequested))
             {
-                failure = e;
-                wrongIdentity |= IsWrongIdentity(e);
+                attempt.Failure = e;
+                attempt.WrongIdentity |= IsWrongIdentity(e);
 
                 // After a timeout nobody can tell: the request may have been waiting for an answer or still connecting.
-                serverMayBeUp = timeout.IsCancellationRequested || !NeverReachedTheServer(e);
-                if (serverMayBeUp) break;
+                attempt.ServerMayBeUp = timeout.IsCancellationRequested || !NeverReachedTheServer(e);
+                if (attempt.ServerMayBeUp) break;
             }
         }
 
-        if (serverMayBeUp) throw new ServerUnreachableException(failure);
+        return attempt;
+    }
 
-        // A dead address says nothing either way. Invites list the home address first, so away from home one is always
-        // dead, and waiting for it to agree would keep a viewer from ever hearing that the certificate was replaced.
-        // The price is a false alarm from a stranger on that port at the home address while the real server is down.
-        if (wrongIdentity)
+    // First from now on, and the locator is told, so it can be saved. It answered, so the pin has passed.
+    private void Keep(string root)
+    {
+        lock (_roots)
         {
-            report(ConnectionEvent.IdentityChanged);
-            throw new IdentityChangedException();
+            _roots.Remove(root);
+            _roots.Insert(0, root);
         }
 
-        report(ConnectionEvent.Unreachable);
-        throw new ServerUnreachableException(failure);
+        locator!.Reached(new Uri(root).Authority);
     }
 
     private IEnumerable<string> InTryOrder()
     {
         var working = Volatile.Read(ref _working);
-        return _roots.OrderBy(root => root != working);
+        lock (_roots) return [.. _roots.OrderBy(root => root != working)];
+    }
+
+    private sealed class Attempt
+    {
+        public HttpResponseMessage? Response { get; set; }
+
+        public Exception? Failure { get; set; }
+
+        public bool ServerMayBeUp { get; set; }
+
+        public bool WrongIdentity { get; set; }
+
+        public bool IsRead { get; set; }
     }
 
     /// <summary>What a buffered error answer means.</summary>

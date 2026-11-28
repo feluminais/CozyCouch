@@ -197,7 +197,7 @@ public sealed class SharingViewTests
         await page.ToggleRowCommand.ExecuteAsync(page.People[0]);
         Settle(window);
 
-        Assert.Equal(["New invite", "Set password"], Actions(window, page.People[0]));
+        Assert.Equal(["New invite", "Add nearby device", "Set password"], Actions(window, page.People[0]));
         Assert.DoesNotContain(window.GetVisualDescendants().OfType<CheckBox>(), box => box.IsEffectivelyVisible);
 
         world.Services.GetRequiredService<DeviceStore>().Issue(LibraryDatabase.OwnerId, "Laptop", "198.51.100.2");
@@ -205,7 +205,7 @@ public sealed class SharingViewTests
         await page.RefreshAsync();
         Settle(window);
 
-        Assert.Equal(["Sign out", "New invite", "Cancel invites", "Set password"], Actions(window, page.People[0]));
+        Assert.Equal(["Sign out", "New invite", "Add nearby device", "Cancel invites", "Set password"], Actions(window, page.People[0]));
         window.Close();
     }
 
@@ -222,7 +222,7 @@ public sealed class SharingViewTests
         await Ui.WaitUntil(() => row.Detail!.Devices.Count == 1);
         Settle(window);
 
-        Assert.Equal(["Sign out", "New invite", "Reset password", "Disable", "Remove"], Actions(window, row));
+        Assert.Equal(["Sign out", "New invite", "Add nearby device", "Reset password", "Disable", "Remove"], Actions(window, row));
         window.Close();
     }
 

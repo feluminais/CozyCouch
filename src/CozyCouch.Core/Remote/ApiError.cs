@@ -24,6 +24,9 @@ public enum ApiErrorCode
     /// <summary>Too many sign-ins at once. Nothing is wrong with the name or the password, so a moment later it can work.</summary>
     Busy,
 
+    /// <summary>The pairing code typed isn't the one shown.</summary>
+    WrongCode,
+
     /// <summary>Never sent: what a viewer's proxy reports when a stream broke and no answer said why.</summary>
     Unreachable,
 }
