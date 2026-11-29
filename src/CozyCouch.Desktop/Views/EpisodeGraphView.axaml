@@ -87,7 +87,7 @@
         <Panel x:Name="Host">
             <controls:EpisodeGraph x:Name="Graph" Seasons="{Binding Seasons}" Mode="{Binding Mode}" SelectedSeason="{Binding SelectedSeason}"
                                    IsChoosable="{Binding IsLibrary}" IsCompact="{Binding IsLibrary}" HorizontalAlignment="Stretch" />
-            <Border x:Name="CardBox" Classes="panel" Padding="10" Width="380" HorizontalAlignment="Left" VerticalAlignment="Top"
+            <Border x:Name="CardBox" Classes="floating" Width="380" HorizontalAlignment="Left" VerticalAlignment="Top"
                     IsHitTestVisible="False" ZIndex="1" DataContext="{Binding Card}" x:DataType="vm:EpisodeCardViewModel"
                     IsVisible="{Binding IsVisible}">
                 <StackPanel Spacing="8">

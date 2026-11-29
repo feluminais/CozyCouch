@@ -73,7 +73,7 @@
                 <TextBlock Text="{Binding Heading}" FontSize="{DynamicResource DialogTitleFontSize}" FontWeight="SemiBold"
                            TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Note}" TextWrapping="Wrap" />
-                <Border Classes="panel" Padding="12">
+                <Border Classes="well">
                     <SelectableTextBlock Text="{Binding Invite}" FontFamily="Consolas" TextWrapping="Wrap" IsTabStop="False" />
                 </Border>
                 <TextBlock Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
@@ -97,7 +97,7 @@
                         <TextBlock Text="2. Choose Find on this network." TextWrapping="Wrap" Margin="4,0,0,0" />
                         <TextBlock Text="3. Pick this library and enter the code." TextWrapping="Wrap" Margin="4,0,0,0" />
                     </StackPanel>
-                    <Border Classes="panel" Padding="12">
+                    <Border Classes="well">
                         <TextBlock Text="{Binding Code}" FontFamily="Consolas" FontSize="{DynamicResource PageTitleFontSize}"
                                    HorizontalAlignment="Center" AutomationProperties.Name="Code" />
                     </Border>

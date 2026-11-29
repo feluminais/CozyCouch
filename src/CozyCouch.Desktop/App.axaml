@@ -386,18 +386,24 @@
             <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
         </Style>
 
-        <!-- Surfaces: a panel, and a flat group that sits inside a panel without a second border. -->
-        <Style Selector="Border.panel">
-            <Setter Property="Padding" Value="16" />
+        <!-- Pages are flat: headings and space group them, and a hairline splits repeated rows. A surface is only for
+             what floats over the page (a hover card) or holds a value to copy (a well). -->
+        <Style Selector="Border.listRow">
+            <Setter Property="Padding" Value="0,12" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="Border.floating">
+            <Setter Property="Padding" Value="10" />
             <Setter Property="CornerRadius" Value="{StaticResource PanelRadius}" />
             <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
-        <Style Selector="Border.panel Border.panel">
-            <Setter Property="Padding" Value="0,4,0,0" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
+        <Style Selector="Border.well">
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="CornerRadius" Value="{StaticResource PanelRadius}" />
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
         </Style>
         <Style Selector="Border.tag">
             <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />

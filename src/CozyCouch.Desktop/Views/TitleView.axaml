@@ -151,22 +151,20 @@
                                     <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}"
                                                IsVisible="{Binding HasNotice}" />
 
-                                    <Border Classes="panel" Padding="12" IsVisible="{Binding HasDeleteSummary}">
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Right" Content="Dismiss" Classes="small" VerticalAlignment="Top"
-                                                    Command="{Binding DismissSummaryCommand}" />
-                                            <ItemsControl ItemsSource="{Binding DeleteSummary}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="x:String">
-                                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" />
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </DockPanel>
-                                    </Border>
+                                    <DockPanel IsVisible="{Binding HasDeleteSummary}">
+                                        <Button DockPanel.Dock="Right" Content="Dismiss" Classes="small" VerticalAlignment="Top"
+                                                Command="{Binding DismissSummaryCommand}" />
+                                        <ItemsControl ItemsSource="{Binding DeleteSummary}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="x:String">
+                                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </DockPanel>
 
                                     <!-- Fix match -->
-                                    <Panel IsVisible="{Binding HasPicker}">
+                                    <Panel Margin="0,12,0,0" IsVisible="{Binding HasPicker}">
                                         <views:FixMatchPickerView DataContext="{Binding Picker}" />
                                     </Panel>
                                 </StackPanel>

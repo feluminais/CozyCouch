@@ -144,20 +144,21 @@
         </DataTemplate>
     </UserControl.DataTemplates>
 
-    <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
-        <!-- A column, not a width on the panel: the panels keep one width whatever is open in them, and still narrow with the window. -->
+    <!-- The 4 px let a row's hover shade reach past its text without being cut off at the page edge. -->
+    <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" Margin="-4,0,0,0">
+        <!-- A column, not a width on the stack: the sections keep one width whatever is open in them, and still narrow with the window. -->
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" MaxWidth="{DynamicResource ReadingWidth}" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-        <StackPanel Spacing="16" Margin="0,0,12,16">
-            <TextBlock Classes="pageTitle" Text="{Binding Title}" Margin="0,0,0,4" />
+        <StackPanel Spacing="20" Margin="4,0,12,16">
+            <TextBlock Classes="pageTitle" Text="{Binding Title}" />
             <TextBlock Text="{Binding LoadProblem}" IsVisible="{Binding HasLoadProblem}" TextWrapping="Wrap"
                        Foreground="{DynamicResource ErrorTextBrush}" />
 
-            <!-- The switch, and the connection settings behind it. -->
-            <Border Classes="panel">
+            <StackPanel Spacing="40">
+                <!-- The switch, and the connection settings behind it. -->
                 <StackPanel Spacing="10">
                     <DockPanel>
                         <ToggleSwitch x:Name="Switch" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,-12,0"
@@ -233,10 +234,8 @@
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>
-            </Border>
 
-            <!-- Watching now -->
-            <Border Classes="panel">
+                <!-- Watching now -->
                 <StackPanel Spacing="8">
                     <TextBlock Classes="rowTitle" Text="Watching now" />
                     <TextBlock Classes="muted" Text="{Binding NobodyWatching}" IsVisible="{Binding IsNobodyWatching}" />
@@ -270,10 +269,8 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </StackPanel>
-            </Border>
 
-            <!-- People -->
-            <Border Classes="panel">
+                <!-- People -->
                 <StackPanel Spacing="8">
                     <DockPanel>
                         <Button x:Name="AddPersonButton" DockPanel.Dock="Right" Classes="accent" Content="Add person" VerticalAlignment="Center"
@@ -327,10 +324,8 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </StackPanel>
-            </Border>
 
-            <!-- Activity -->
-            <Border Classes="panel">
+                <!-- Activity -->
                 <StackPanel Spacing="8">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Classes="textLink" VerticalAlignment="Center"
@@ -360,7 +355,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </StackPanel>
-            </Border>
+            </StackPanel>
         </StackPanel>
         </Grid>
     </ScrollViewer>

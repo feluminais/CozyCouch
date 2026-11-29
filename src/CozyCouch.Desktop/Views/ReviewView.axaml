@@ -26,13 +26,13 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.DataTemplates>
                     <DataTemplate DataType="vm:ReviewGroup">
-                        <DockPanel Margin="0,16,0,8">
+                        <DockPanel Margin="0,24,0,4">
                             <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding CountText}" VerticalAlignment="Center" />
                             <TextBlock Classes="rowTitle" Text="{Binding Header}" TextTrimming="CharacterEllipsis" />
                         </DockPanel>
                     </DataTemplate>
                     <DataTemplate DataType="vm:ReviewRowViewModel">
-                        <Border Classes="panel" Margin="0,0,0,10">
+                        <Border Classes="listRow">
                             <StackPanel Spacing="10">
                                 <DockPanel>
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
@@ -64,7 +64,7 @@
                                 </ItemsControl>
 
                                 <TextBlock Classes="muted" Text="{Binding Notice}" IsVisible="{Binding HasNotice}" />
-                                <Panel IsVisible="{Binding HasPicker}">
+                                <Panel Margin="0,12,0,0" IsVisible="{Binding HasPicker}">
                                     <views:FixMatchPickerView DataContext="{Binding Picker}" />
                                 </Panel>
                             </StackPanel>

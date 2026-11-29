@@ -22,7 +22,7 @@
             <ItemsControl ItemsSource="{Binding Folders}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:FolderItem">
-                        <Border Classes="panel" Margin="0,0,0,10" Padding="16,14">
+                        <Border Classes="listRow">
                             <StackPanel Spacing="10">
                                 <DockPanel>
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8"
