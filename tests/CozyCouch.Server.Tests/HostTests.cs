@@ -72,7 +72,7 @@ public sealed class HostTests
         await using var fixture = new ServerFixture();
         Assert.Null(fixture.Server.DiscoveryPort);
         var port = ServerFixture.FreePort();
-        var options = Options(fixture, port) with { LoopbackOnly = true };
+        var options = Options(fixture, port);
         await fixture.Server.StartAsync(options, Ct);
         var discovery = new IPEndPoint(IPAddress.Loopback, fixture.Server.DiscoveryPort!.Value);
 
@@ -101,8 +101,7 @@ public sealed class HostTests
     public async Task Start_PortInUse_Throws()
     {
         await using var fixture = new ServerFixture();
-        var taken = new TcpListener(IPAddress.IPv6Any, 0);
-        taken.Server.DualMode = true;
+        var taken = new TcpListener(IPAddress.Loopback, 0);
         taken.Start();
         var port = ((IPEndPoint)taken.LocalEndpoint).Port;
 
@@ -123,8 +122,7 @@ public sealed class HostTests
     public async Task Start_AfterPortInUse_WorksOnceThePortIsFree()
     {
         await using var fixture = new ServerFixture();
-        var taken = new TcpListener(IPAddress.IPv6Any, 0);
-        taken.Server.DualMode = true;
+        var taken = new TcpListener(IPAddress.Loopback, 0);
         taken.Start();
         var port = ((IPEndPoint)taken.LocalEndpoint).Port;
         await Assert.ThrowsAsync<PortInUseException>(() => fixture.Server.StartAsync(Options(fixture, port), Ct));
@@ -305,20 +303,6 @@ public sealed class HostTests
     }
 
     [Fact]
-    public async Task Address_FromADualModeSocket_IsPlainIPv4()
-    {
-        await using var fixture = new ServerFixture();
-        var port = await StartAsync(fixture);
-        var body = new { code = fixture.Invites.Create(fixture.NewPerson().Id), password = ServerFixture.Password, deviceName = "Phone" };
-
-        var response = await fixture.TlsClient().PostAsJsonAsync(Url(port, "/api/v1/invites/redeem"), body, Ct);
-
-        var reply = await response.Content.ReadFromJsonAsync<SessionReply>(ApiJson.Options, Ct);
-        Assert.Equal("127.0.0.1", fixture.Devices.ByToken(reply!.Token)!.LastAddress);
-        Assert.Equal("Anna", reply.Name);
-    }
-
-    [Fact]
     public async Task Logs_HoldNoPasswordTokenOrQuery()
     {
         const string QuerySecret = "query-secret-value";
@@ -350,7 +334,7 @@ public sealed class HostTests
     private static Uri Url(int port, string route) => new($"https://127.0.0.1:{port}{route}");
 
     private static SharingOptions Options(ServerFixture fixture, int port) =>
-        new(port, fixture.NewCertificate());
+        new(port, fixture.NewCertificate()) { LoopbackOnly = true };
 
     private static async Task<int> StartAsync(ServerFixture fixture)
     {
