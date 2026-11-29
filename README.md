@@ -47,7 +47,7 @@ Then:
 3. Pick a player in **Settings**, or leave the detected one.
 4. Optional: turn on **Use IMDb ratings** in **Settings** and add an OMDb key.
 
-Building also keeps a CozyCouch shortcut on your desktop pointed at the latest build. Set `CozyCouchNoShortcut=true` to skip it.
+Building also keeps a CozyCouch shortcut on your desktop pointed at the latest build. A build in a linked git worktree leaves the shortcut alone. Set `CozyCouchNoShortcut=true` to skip it everywhere.
 
 <p align="center">
   <img src="docs/screenshots/library.png" alt="The Movies page: a grid of posters with year, a filter box and a sort menu" width="860">
