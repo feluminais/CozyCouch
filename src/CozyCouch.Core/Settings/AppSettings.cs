@@ -38,6 +38,9 @@ public sealed record AppSettings
     /// <summary>The key guide has opened by itself once.</summary>
     public bool KeyGuideShown { get; init; }
 
+    /// <summary>Ask GitHub once a day whether a newer release exists.</summary>
+    public bool CheckForUpdates { get; init; } = true;
+
     public string? DefaultPlayerId { get; init; }
 
     public string? CustomPlayerPath { get; init; }

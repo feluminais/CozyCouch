@@ -7,6 +7,9 @@ public enum FolderScanState { Waiting, Scanning }
 /// <summary>Where one folder's scan is. <paramref name="Total"/> is 0 until the scan has listed the folder.</summary>
 public sealed record FolderScan(FolderScanState State, int Done, int Total);
 
+/// <summary>A release newer than this app, and its page.</summary>
+public sealed record AvailableUpdate(string Version, string Url);
+
 /// <summary>Everything the status bar shows. Immutable: each change produces a new snapshot.</summary>
 public sealed record StatusSnapshot
 {
@@ -37,6 +40,9 @@ public sealed record StatusSnapshot
 
     /// <summary>"Sharing: 2 watching" while sharing is on, or null.</summary>
     public string? Sharing { get; init; }
+
+    /// <summary>A newer release, or null.</summary>
+    public AvailableUpdate? Update { get; init; }
 
     public IReadOnlyList<string> UnavailableFolders { get; init; } = [];
 

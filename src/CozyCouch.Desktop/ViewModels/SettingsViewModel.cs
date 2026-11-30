@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
@@ -77,6 +76,7 @@ public sealed partial class SettingsViewModel : PageViewModel
                 ?? UiSizeOptions.First(o => o.Percent == 100);
             SelectedPosterSize = PosterSizeOptions.First(o => o.Size == saved.PosterSize);
             GrowWithWindow = saved.GrowWithWindow;
+            CheckForUpdates = saved.CheckForUpdates;
         }
         finally
         {
@@ -472,21 +472,20 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public string AppName => "CozyCouch";
 
-    public string Version { get; } = ReadVersion();
+    public string Version { get; } = $"Version {AppVersion.Running}";
 
     /// <summary>Stands in for the TMDB logo.</summary>
     public string TmdbMark => "TMDB";
 
     public string TmdbAttribution => Attribution;
 
-    private static string ReadVersion()
+    /// <summary>Ask GitHub once a day whether a newer release exists.</summary>
+    [ObservableProperty]
+    public partial bool CheckForUpdates { get; set; }
+
+    partial void OnCheckForUpdatesChanged(bool value)
     {
-        var assembly = typeof(SettingsViewModel).Assembly;
-        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? assembly.GetName().Version?.ToString(3)
-            ?? "1.0.0";
-        var plus = version.IndexOf('+'); // drops the commit hash the SDK appends
-        return $"Version {(plus > 0 ? version[..plus] : version)}";
+        if (!_applying) Update(s => s with { CheckForUpdates = value });
     }
 
     // ---- Saving ----
