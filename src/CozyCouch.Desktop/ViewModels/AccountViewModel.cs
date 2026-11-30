@@ -77,6 +77,7 @@ public sealed partial class AccountViewModel : ObservableObject
         ApiErrorCode.Locked => FailureText.Locked,
         ApiErrorCode.Busy => FailureText.Busy,
         ApiErrorCode.PasswordTooShort => TooShort,
+        ApiErrorCode.PasswordTooEasy => FailureText.EasyPassword,
         _ => "The server turned this down. Try again.",
     };
 

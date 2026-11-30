@@ -126,6 +126,20 @@ public sealed class PublicEndpointTests
         Assert.Equal(ApiErrorCode.PasswordTooShort, await ServerFixture.CodeOf(response));
     }
 
+    // A viewer from before this refusal knows only PasswordTooShort, and would read a code it doesn't know as a server
+    // it can't reach.
+    [Fact]
+    public async Task Redeem_EasyPassword_KeepsTheOldCode_AndMarksIt()
+    {
+        await using var fixture = await ServerFixture.StartTestHostAsync();
+        var person = fixture.NewPerson();
+
+        var response = await Post(fixture, Redeem, new { code = fixture.Invites.Create(person.Id), password = "password123", deviceName = "Phone" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("""{"code":"PasswordTooShort","tooEasy":true}""", await response.Content.ReadAsStringAsync(Ct));
+    }
+
     [Fact]
     public async Task SignIn_Works()
     {

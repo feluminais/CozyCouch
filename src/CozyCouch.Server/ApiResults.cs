@@ -8,7 +8,7 @@ internal static class ApiResults
 {
     public static IResult Ok<T>(T value) => Results.Json(value, ApiJson.Options);
 
-    public static IResult Error(ApiErrorCode code) => Results.Json(new ApiErrorBody(code), ApiJson.Options, statusCode: StatusOf(code));
+    public static IResult Error(ApiErrorCode code) => Results.Json(ApiErrorBody.For(code), ApiJson.Options, statusCode: StatusOf(code));
 
     /// <returns>Null for a body that isn't the JSON of a <typeparamref name="T"/>.</returns>
     /// <exception cref="BadHttpRequestException">The body broke a limit. <see cref="SharingServer.MapTo"/> answers it.</exception>

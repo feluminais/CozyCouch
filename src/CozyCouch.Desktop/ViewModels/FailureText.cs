@@ -10,6 +10,7 @@ public static class FailureText
     public const string InviteDead = "This invite no longer works. Ask for a new one.";
     public const string Locked = "Too many tries. Wait 15 minutes.";
     public const string Busy = "The server is busy. Try again in a moment.";
+    public const string EasyPassword = "That password is too easy to guess. Pick another one.";
     private const string SameNetwork = "Connect both PCs to the same network.";
     private const string KeepOpen = "Keep CozyCouch open on the other PC.";
     private const string NoAnswer = "Can't reach that PC";

@@ -24,6 +24,7 @@ public sealed class ApiException(ApiErrorCode code) : Exception(PlainWords(code)
         ApiErrorCode.WrongCode => "Wrong code.",
         ApiErrorCode.Disabled => "This account is disabled.",
         ApiErrorCode.PasswordTooShort => "That password is too short.",
+        ApiErrorCode.PasswordTooEasy => "That password is too easy to guess.",
         ApiErrorCode.FileMissing => "The file is missing.",
         ApiErrorCode.DriveUnavailable => "The drive with this file isn't available.",
         ApiErrorCode.StreamStopped => "The stream was stopped.",
@@ -279,7 +280,7 @@ public sealed class ApiClient(
     {
         try
         {
-            return JsonSerializer.Deserialize<ApiErrorBody>(response.Content.ReadAsStream(), ApiJson.Options)?.Code;
+            return JsonSerializer.Deserialize<ApiErrorBody>(response.Content.ReadAsStream(), ApiJson.Options)?.Meaning;
         }
         catch (JsonException)
         {

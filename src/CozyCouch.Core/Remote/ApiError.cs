@@ -29,10 +29,28 @@ public enum ApiErrorCode
 
     /// <summary>Never sent: what a viewer's proxy reports when a stream broke and no answer said why.</summary>
     Unreachable,
+
+    /// <summary>The new password is one a guesser tries early. Sent as <see cref="ApiErrorBody.TooEasy"/> says.</summary>
+    PasswordTooEasy,
 }
 
 /// <param name="Code">Required, because an enum left out would read as its first member.</param>
-public sealed record ApiErrorBody([property: JsonRequired] ApiErrorCode Code);
+/// <param name="TooEasy">
+/// Narrows <see cref="ApiErrorCode.PasswordTooShort"/> to <see cref="ApiErrorCode.PasswordTooEasy"/>. A viewer from
+/// before that code would take it for a server it can't reach, so it travels under the one it knows.
+/// </param>
+public sealed record ApiErrorBody(
+    [property: JsonRequired] ApiErrorCode Code,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool TooEasy = false)
+{
+    public static ApiErrorBody For(ApiErrorCode code) => code == ApiErrorCode.PasswordTooEasy
+        ? new ApiErrorBody(ApiErrorCode.PasswordTooShort, TooEasy: true)
+        : new ApiErrorBody(code);
+
+    /// <summary>The code as this version reads it.</summary>
+    [JsonIgnore]
+    public ApiErrorCode Meaning => TooEasy && Code == ApiErrorCode.PasswordTooShort ? ApiErrorCode.PasswordTooEasy : Code;
+}
 
 public static class ApiVersion
 {

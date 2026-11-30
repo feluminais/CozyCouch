@@ -8,6 +8,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Storage\Schema.sql" LogicalName="Schema.sql" />
+    <EmbeddedResource Include="Accounts\CommonPasswords.txt" LogicalName="CommonPasswords.txt" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />

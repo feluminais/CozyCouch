@@ -97,6 +97,51 @@ public sealed class AccountServiceTests : IDisposable
         foreach (var thread in threads) thread.Join();
     }
 
+    // Passwords too easy to guess
+
+    [Fact]
+    public void Redeem_NewAccount_AnEasyPassword_IsRefused_AndTheInviteStays()
+    {
+        var account = _service.AddPerson("Anna", null);
+        var code = _invites.Create(account.Id);
+
+        var result = _service.Redeem(code, "password123", "Phone", Address);
+
+        Assert.Equal(RedeemFailure.PasswordTooEasy, result.Failure);
+        Assert.False(IsUsed(code));
+        Assert.False(_accounts.Get(account.Id)!.HasPassword);
+    }
+
+    [Fact]
+    public void ChangePassword_ToAnEasyOne_IsRefused_AndTheOldOneStays()
+    {
+        var account = Joined("Maximilian Roth");
+
+        var refused = Assert.Throws<PasswordRefusedException>(() => _service.ChangePassword(account.Id, Good, "maximilian roth"));
+
+        Assert.Equal(RedeemFailure.PasswordTooEasy, refused.Failure);
+        Assert.NotNull(_service.SignIn(account.Name, Good, "Laptop", Address).Issued);
+    }
+
+    [Fact]
+    public void SetOwnerPassword_AnEasyOne_IsRefused()
+    {
+        var refused = Assert.Throws<PasswordRefusedException>(() => _service.SetOwnerPassword("qwertyuiop"));
+
+        Assert.Equal(RedeemFailure.PasswordTooEasy, refused.Failure);
+        Assert.False(_accounts.Get(LibraryDatabase.OwnerId)!.HasPassword);
+    }
+
+    [Fact]
+    public void SignIn_WithAnEasyPasswordStoredBefore_StillWorks()
+    {
+        var account = Joined();
+        using (var connection = _db.Open())
+            connection.Execute("UPDATE users SET password_hash = 'fake$password123' WHERE id = @Id", new { account.Id });
+
+        Assert.NotNull(_service.SignIn(account.Name, "password123", "Laptop", Address).Issued);
+    }
+
     // AddPerson and SetFolders
 
     [Fact]

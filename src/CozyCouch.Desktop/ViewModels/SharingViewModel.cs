@@ -890,9 +890,11 @@ public sealed partial class SharingViewModel : PageViewModel
         {
             await InTurnAsync(() => _s.Accounts.SetOwnerPassword(password));
         }
-        catch (PasswordRefusedException)
+        catch (PasswordRefusedException e)
         {
-            step.Message = string.Create(CultureInfo.InvariantCulture, $"A password needs at least {Passwords.MinLength} characters.");
+            step.Message = e.Failure == RedeemFailure.PasswordTooEasy
+                ? FailureText.EasyPassword
+                : string.Create(CultureInfo.InvariantCulture, $"A password needs at least {Passwords.MinLength} characters.");
             return;
         }
         catch (Exception e)

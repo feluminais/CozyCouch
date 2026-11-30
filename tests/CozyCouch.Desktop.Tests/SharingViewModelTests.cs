@@ -1162,6 +1162,12 @@ public sealed class SharingViewModelTests
             await step.SaveCommand.ExecuteAsync(null);
             messages.Add(step.Message);
 
+            step.Password = "password123";
+            step.Repeat = "password123";
+            await step.SaveCommand.ExecuteAsync(null);
+            messages.Add(step.Message);
+
+            step.Password = "long enough now";
             step.Repeat = "long enough now";
             await step.SaveCommand.ExecuteAsync(null);
             messages.Add(step.Message);
@@ -1172,7 +1178,8 @@ public sealed class SharingViewModelTests
 
         Assert.Contains("10", messages[0]);
         Assert.Contains("match", messages[1]);
-        Assert.Null(messages[2]);
+        Assert.Contains("easy to guess", messages[2]);
+        Assert.Null(messages[3]);
         Assert.True(People(world).Get(LibraryDatabase.OwnerId)!.HasPassword);
     }
 

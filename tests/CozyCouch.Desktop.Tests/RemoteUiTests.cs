@@ -1739,6 +1739,23 @@ public sealed class RemoteUiTests : IDisposable
         Assert.NotNull(world.Accounts.SignIn("Sam", "another good password", "Desk", "198.51.100.3").Issued);
     }
 
+    [AvaloniaFact]
+    public async Task ChangePassword_ToAnEasyOne_SaysSo()
+    {
+        await using var world = new SharingWorld();
+        var (viewer, account) = await JoinWithPasswordAsync(world);
+        await using var _ = viewer;
+        account.BeginChangePasswordCommand.Execute(null);
+        account.CurrentPassword = SamPassword;
+        account.NewPassword = "password123";
+        account.RepeatPassword = "password123";
+
+        await account.SavePasswordCommand.ExecuteAsync(null);
+
+        Assert.Equal("That password is too easy to guess. Pick another one.", account.PasswordMessage);
+        Assert.True(account.IsChangingPassword);
+    }
+
     [AvaloniaTheory]
     [InlineData("short", "short", "Use at least 10 characters.")]
     [InlineData("long enough one", "long enough two", "The passwords don't match.")]
