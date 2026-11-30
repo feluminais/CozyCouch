@@ -231,8 +231,8 @@ public sealed class ImageCacheTests : IDisposable
     [Fact]
     public void TmdbImageName_HasALimit()
     {
-        Assert.True(TmdbImageName.IsValid(new string('a', 60) + ".jpg"));
-        Assert.False(TmdbImageName.IsValid(new string('a', 61) + ".jpg"));
+        Assert.True(TmdbImageName.IsValid(new string('a', 120) + ".jpg"));
+        Assert.False(TmdbImageName.IsValid(new string('a', 121) + ".jpg"));
     }
 
     [Fact]

@@ -34,7 +34,8 @@ public sealed class AppHost(
     PlayerWatcher players,
     FolderRecheck recheck,
     SharingController sharing,
-    FactsBackfill facts)
+    FactsBackfill facts,
+    ImdbBackfill? imdb = null)
 {
     private readonly CancellationTokenSource _stopping = new();
     private readonly TaskCompletionSource _sharingSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -58,9 +59,9 @@ public sealed class AppHost(
     {
         // The hub starts out "key missing" and "offline"; show what is known now instead of waiting for TMDB.
         var saved = settings.Load();
-        SyncKeyState(saved.TmdbKey);
+        SyncKeyState(saved);
         SyncRatingsKey(saved);
-        _lastSource = (int)saved.RatingSource;
+        _lastSource = (int)saved.LeadRating;
         hub.SetOnline(connectivity.IsOnline);
 
         settings.Changed += OnSettingsChanged;
@@ -68,6 +69,7 @@ public sealed class AppHost(
         watcher.Rescanned += OnRescanned;
         watcher.RescanFailed += ShowScanFailed; // the watcher logs it
         playback.ProgressChanged += OnProgressChanged;
+        if (imdb is not null) imdb.RatingsChanged += library.NotifyChanged;
 
         _startup = Task.Run(() => RunStartupAsync(_stopping.Token));
     }
@@ -84,6 +86,7 @@ public sealed class AppHost(
         watcher.Rescanned -= OnRescanned;
         watcher.RescanFailed -= ShowScanFailed;
         playback.ProgressChanged -= OnProgressChanged;
+        if (imdb is not null) imdb.RatingsChanged -= library.NotifyChanged;
         await _stopping.CancelAsync().ConfigureAwait(false);
         if (_recheckTimer is { } timer) await timer.DisposeAsync().ConfigureAwait(false);
 
@@ -122,9 +125,10 @@ public sealed class AppHost(
             // A run started by identification.Start() is not tied to ct, so stop waiting for it on close.
             await identification.WhenIdleAsync().WaitAsync(ct).ConfigureAwait(false);
             // Titles are no longer refreshed in bulk: an ongoing show is checked when it is opened. What the library
-            // shows as a rating just follows the chosen source, from what is already stored.
-            refresher.SyncRatings(settings.Load().RatingSource);
+            // shows as a rating just follows the keys and the choice, from what is already stored.
+            refresher.SyncRatings(settings.Load().LeadRating);
             library.NotifyChanged();
+            imdb?.Resume(); // IMDb ratings the owner agreed to fetch, if they are not all in yet
             await BackfillFactsAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -377,12 +381,12 @@ public sealed class AppHost(
 
     private void OnSettingsChanged(AppSettings changed)
     {
-        SyncKeyState(changed.TmdbKey);
+        SyncKeyState(changed);
         SyncRatingsKey(changed);
-        SyncRatingSource(changed.RatingSource);
+        SyncRatingSource(changed.LeadRating);
     }
 
-    // The library's own rating column follows the rating source. It is read from the cache, so nothing is fetched.
+    // The rating the library shows first follows the keys and the choice. It is read from the cache, so nothing is fetched.
     private void SyncRatingSource(RatingSource source)
     {
         if (Interlocked.Exchange(ref _lastSource, (int)source) == (int)source) return;
@@ -401,27 +405,26 @@ public sealed class AppHost(
         });
     }
 
-    // IMDb ratings need the OMDb key and TMDB ratings do not. Like the TMDB key, a new one is assumed to work until OMDb
+    // The OMDb key is optional, so no key is no problem. Like the TMDB key, a new one is assumed to work until OMDb
     // rejects it.
     private void SyncRatingsKey(AppSettings current)
     {
-        var key = string.IsNullOrWhiteSpace(current.OmdbKey) ? null : current.OmdbKey.Trim();
+        var key = current.HasOmdbKey ? current.OmdbKey!.Trim() : null;
         lock (_keyGate)
         {
-            if (current.RatingSource != RatingSource.Imdb) hub.SetRatingsKeyState(KeyState.Ok);
-            else if (key is null) hub.SetRatingsKeyState(KeyState.Missing);
-            else if (key != _lastOmdbKey || hub.Current.RatingsKeyState == KeyState.Missing) hub.SetRatingsKeyState(KeyState.Ok);
+            if (key is null || key != _lastOmdbKey || hub.Current.RatingsKeyState == KeyState.Missing) hub.SetRatingsKeyState(KeyState.Ok);
             _lastOmdbKey = key;
         }
     }
 
-    // A new key is assumed to work until TMDB says otherwise; TmdbClient reports Rejected on its first 401.
-    private void SyncKeyState(string? key)
+    // A new key is assumed to work until TMDB says otherwise; TmdbClient reports Rejected on its first 401. Titles can
+    // come from OMDb instead, so a missing TMDB key is only a problem when there is no OMDb key either.
+    private void SyncKeyState(AppSettings current)
     {
-        key = string.IsNullOrWhiteSpace(key) ? null : key.Trim();
+        var key = current.HasTmdbKey ? current.TmdbKey!.Trim() : null;
         lock (_keyGate)
         {
-            if (key is null) hub.SetKeyState(KeyState.Missing);
+            if (key is null) hub.SetKeyState(current.HasOmdbKey ? KeyState.Ok : KeyState.Missing);
             else if (key != _lastKey || hub.Current.KeyState == KeyState.Missing) hub.SetKeyState(KeyState.Ok);
             _lastKey = key;
         }

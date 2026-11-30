@@ -19,12 +19,16 @@ public sealed class SchemaV7Tests : IDisposable
     }
 
     /// <summary>Turns an open current-schema database into what a v6 file looked like: no genres and people, no watchlist.</summary>
-    internal static void DowngradeToV6(SqliteConnection connection) => connection.Execute(
-        """
-        DROP TABLE IF EXISTS watchlist;
-        ALTER TABLE titles DROP COLUMN facts;
-        PRAGMA user_version = 6;
-        """);
+    internal static void DowngradeToV6(SqliteConnection connection)
+    {
+        SchemaV8Tests.DowngradeToV7(connection);
+        connection.Execute(
+            """
+            DROP TABLE IF EXISTS watchlist;
+            ALTER TABLE titles DROP COLUMN facts;
+            PRAGMA user_version = 6;
+            """);
+    }
 
     private void MakeV6File()
     {
@@ -45,7 +49,7 @@ public sealed class SchemaV7Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(7, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(8, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("Heat", connection.ExecuteScalar<string>("SELECT name FROM titles WHERE facts IS NULL"));
         Assert.Equal("Crime", connection.ExecuteScalar<string>("SELECT name FROM collections"));
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM watchlist"));

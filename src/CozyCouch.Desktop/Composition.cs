@@ -109,19 +109,26 @@ public static class Composition
                 sp.GetRequiredService<ApiBudget>());
         });
 
-        // What the app reads titles through: stored answers first, TMDB (and OMDb for IMDb ratings) when it must.
+        // What the app reads titles through: stored answers first, then TMDB, or OMDb when only it has a key or the
+        // title came from it. With an OMDb key, OMDb also adds IMDb ratings to TMDB's titles.
         services.AddSingleton(sp =>
         {
             var settings = sp.GetRequiredService<SettingsStore>();
             var titles = sp.GetRequiredService<TitleStore>();
             var saved = sp.GetRequiredService<WatchlistStore>();
-            return new MetadataCache(
+            var sources = new MetadataSources(
                 sp.GetRequiredService<TmdbClient>(),
+                sp.GetRequiredService<OmdbClient>(),
+                () => settings.Load().HasTmdbKey,
+                () => settings.Load().HasOmdbKey);
+            return new MetadataCache(
+                sources,
                 sp.GetRequiredService<MetadataCacheStore>(),
                 (tmdbId, kind) => titles.ByTmdb(tmdbId, kind) is not null || saved.Contains(tmdbId, kind),
-                () => settings.Load().RatingSource,
+                () => settings.Load().LeadRating,
                 sp.GetRequiredService<OmdbClient>(),
-                sp.GetRequiredService<TimeProvider>());
+                sp.GetRequiredService<TimeProvider>(),
+                () => settings.Load().HasOmdbKey);
         });
         services.AddSingleton<IMetadataProvider>(sp => sp.GetRequiredService<MetadataCache>());
         // The other posters of a title are looked at once, while choosing one, so they are not cached.
@@ -168,6 +175,14 @@ public static class Composition
             sp.GetRequiredService<ActivityHub>(),
             sp.GetRequiredService<TimeProvider>()));
 
+        services.AddSingleton(sp => new ImdbBackfill(
+            sp.GetRequiredService<MetadataCache>(),
+            sp.GetRequiredService<MetadataRefresher>(),
+            sp.GetRequiredService<LibraryDatabase>(),
+            sp.GetRequiredService<SettingsStore>(),
+            sp.GetRequiredService<ActivityHub>(),
+            sp.GetRequiredService<TimeProvider>()));
+
         services.AddSingleton(sp => new FactsBackfill(
             sp.GetRequiredService<MetadataCache>(),
             sp.GetRequiredService<TitleStore>(),
@@ -200,7 +215,8 @@ public static class Composition
             sp.GetRequiredService<TitleStore>(),
             recents: sp.GetRequiredService<RecentSearchStore>(),
             refresher: sp.GetRequiredService<MetadataRefresher>(),
-            watchlist: sp.GetRequiredService<IWatchlist>()));
+            watchlist: sp.GetRequiredService<IWatchlist>(),
+            lead: () => sp.GetRequiredService<SettingsStore>().Load().LeadRating));
 
         services.AddSingleton(sp => new LocalPlaybackSource(
             sp.GetRequiredService<FileStore>(),
@@ -250,7 +266,7 @@ public static class Composition
                     sp.GetRequiredService<ActivityHub>(),
                     sp.GetRequiredService<TimeProvider>(),
                     sp.GetRequiredService<PairingCodes>()),
-                new SharingDialogs(dialogs.ConfirmAsync, dialogs.ShowSharingPanelAsync, dialogs.CopyAsync));
+                new SharingDialogs((question, yes, danger) => dialogs.ConfirmAsync(question, yes, danger), dialogs.ShowSharingPanelAsync, dialogs.CopyAsync));
         });
 
         services.AddSingleton(sp => new PlayerExitPrompt(
@@ -329,7 +345,10 @@ public static class Composition
                 dialogs.OpenUrl,
                 capabilities,
                 sp.GetService<AccountViewModel>(),
-                capabilities.Connection is null ? sp.GetRequiredService<ModeSwitch>().ConnectToServerAsync : null);
+                capabilities.Connection is null ? sp.GetRequiredService<ModeSwitch>().ConnectToServerAsync : null,
+                sp.GetService<ImdbBackfill>() is { } backfill
+                    ? new ImdbOffer(backfill.Pending, (question, detail) => dialogs.ConfirmAsync(question, "Fetch ratings", detail: detail), backfill.Start)
+                    : null);
         });
         services.AddSingleton(sp =>
         {

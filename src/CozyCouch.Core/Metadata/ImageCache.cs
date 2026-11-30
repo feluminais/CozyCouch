@@ -116,7 +116,8 @@ public sealed class ImageCache(
         {
             Directory.CreateDirectory(imagesDir);
             using var response = await http
-                .GetAsync(new Uri($"{BaseUrl}w{width}{posterPath}"), HttpCompletionOption.ResponseHeadersRead)
+                .GetAsync(OmdbPosters.UrlOf(posterPath[1..], width) ?? new Uri($"{BaseUrl}w{width}{posterPath}"),
+                    HttpCompletionOption.ResponseHeadersRead)
                 .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {

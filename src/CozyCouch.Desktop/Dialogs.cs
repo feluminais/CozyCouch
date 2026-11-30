@@ -53,7 +53,8 @@ public sealed class Dialogs
     /// <param name="question">What to ask.</param>
     /// <param name="yes">The button that goes ahead.</param>
     /// <param name="danger">The answer can't easily be undone, so the button looks like the Remove it answers for.</param>
-    public async Task<bool> ConfirmAsync(string question, string yes, bool danger = false)
+    /// <param name="detail">A muted line under the question that explains it, or null.</param>
+    public async Task<bool> ConfirmAsync(string question, string yes, bool danger = false, string? detail = null)
     {
         if (ShownOwner() is not { } owner) return false;
 
@@ -86,6 +87,11 @@ public sealed class Dialogs
                 },
             },
         };
+        if (detail is not null)
+        {
+            ((StackPanel)dialog.Content).Children.Insert(1,
+                new TextBlock { Text = detail, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "muted" }, Margin = new Thickness(0, -12, 0, 0) });
+        }
 
         DialogFrame.Apply(dialog, "CozyCouch");
         return await dialog.ShowDialog<bool>(owner);

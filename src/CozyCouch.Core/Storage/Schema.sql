@@ -1,4 +1,4 @@
--- Schema v7 for a new database. Applied once by LibraryDatabase when PRAGMA user_version is 0; an older
+-- Schema v8 for a new database. Applied once by LibraryDatabase when PRAGMA user_version is 0; an older
 -- database is migrated step by step there instead.
 -- Timestamps are ISO 8601 text; booleans are 0/1 integers.
 -- Tables an overrides row can point at use AUTOINCREMENT so a deleted id is never reused (overrides has no foreign key).
@@ -37,7 +37,12 @@ CREATE TABLE titles (
     rating      REAL,
     poster_path TEXT,
     fetched_at  TEXT,
-    facts       TEXT    -- genres and people as JSON; null until fetched
+    facts       TEXT,   -- genres and people as JSON; null until fetched
+    -- rating is the one shown first and rating_source ('tmdb' or 'imdb') says whose it is; both values are kept.
+    -- A tmdb_id below zero is an IMDb title read from OMDb: tt0944947 is -944947.
+    tmdb_rating   REAL,
+    imdb_rating   REAL,
+    rating_source TEXT
 );
 CREATE UNIQUE INDEX ux_titles_tmdb ON titles(kind, tmdb_id) WHERE tmdb_id IS NOT NULL;
 

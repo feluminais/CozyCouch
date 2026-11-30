@@ -157,7 +157,7 @@ public class StatusBarViewModelTests
         var opened = 0;
         vm.SettingsRequested += () => opened++;
 
-        Assert.Equal("TMDB key missing", vm.KeyProblem);
+        Assert.Equal("No TMDB or OMDb key", vm.KeyProblem);
 
         vm.OpenSettingsCommand.Execute(null);
         Assert.Equal(1, opened);
@@ -178,7 +178,7 @@ public class StatusBarViewModelTests
 
         _hub.SetKeyState(KeyState.Missing);
         Flush();
-        Assert.Equal("TMDB key missing", vm.KeyProblem);
+        Assert.Equal("No TMDB or OMDb key", vm.KeyProblem);
 
         _hub.SetKeyState(KeyState.Ok);
         _hub.SetRatingsKeyState(KeyState.Ok);

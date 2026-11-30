@@ -3,6 +3,7 @@
              xmlns:vm="using:CozyCouch.Desktop.ViewModels"
              xmlns:controls="using:CozyCouch.Desktop.Controls"
              xmlns:views="using:CozyCouch.Desktop.Views"
+             xmlns:metadata="using:CozyCouch.Core.Metadata"
              x:Class="CozyCouch.Desktop.Views.EpisodeGraphView"
              x:DataType="vm:EpisodeGraphViewModel">
     <UserControl.Styles>
@@ -107,6 +108,19 @@
                                        TextTrimming="CharacterEllipsis" />
                             <TextBlock Classes="muted" FontSize="{DynamicResource SmallFontSize}" Text="{Binding Subtitle}" TextWrapping="Wrap" />
                             <TextBlock Classes="muted" FontSize="{DynamicResource SmallFontSize}" Text="{Binding Facts}" TextWrapping="Wrap" IsVisible="{Binding HasFacts}" />
+                            <ItemsControl ItemsSource="{Binding Ratings}" Margin="0,2,0,0"
+                                          TextElement.FontSize="{DynamicResource SmallFontSize}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" Spacing="12" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="metadata:RatingPick">
+                                        <controls:RatingLabel Value="{Binding Value}" Source="{Binding Source}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Grid>
                     <TextBlock Text="{Binding Overview}" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"

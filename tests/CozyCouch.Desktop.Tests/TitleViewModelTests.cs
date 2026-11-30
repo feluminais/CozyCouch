@@ -145,7 +145,7 @@ public class TitleViewModelTests
     [InlineData(RefreshState.Cooldown, "Try again in 40 s")]
     [InlineData(RefreshState.Offline, "Offline")]
     [InlineData(RefreshState.Limited, "Request limit reached")]
-    [InlineData(RefreshState.NoKey, "Add a TMDB key in Settings")]
+    [InlineData(RefreshState.NoKey, "Add a TMDB or OMDb key in Settings")]
     [InlineData(RefreshState.KeyRejected, "TMDB rejected the key")]
     [InlineData(RefreshState.Failed, "TMDB didn't answer")]
     public async Task Refresh_ThatDidNotUpdate_ShowsAShortReason_AndKeepsTheOldTime(RefreshState state, string note)
@@ -551,7 +551,7 @@ public class TitleViewModelTests
 
     [AvaloniaTheory]
     [InlineData(false, KeyState.Ok, "Connect to the internet to fix this match")]
-    [InlineData(true, KeyState.Missing, "Add a TMDB key in Settings")]
+    [InlineData(true, KeyState.Missing, "Add a TMDB or OMDb key in Settings")]
     [InlineData(true, KeyState.Rejected, "TMDB rejected the key. Check it in Settings.")]
     public async Task FixMatch_WithoutTmdb_SaysWhy_AndOpensNoPicker(bool online, KeyState key, string message)
     {
@@ -585,7 +585,7 @@ public class TitleViewModelTests
 
     [AvaloniaTheory]
     [InlineData(OnlineState.Offline, "Connect to the internet to search")]
-    [InlineData(OnlineState.NoKey, "Add a TMDB key in Settings")]
+    [InlineData(OnlineState.NoKey, "Add a TMDB or OMDb key in Settings")]
     [InlineData(OnlineState.KeyRejected, "TMDB rejected the key. Check it in Settings.")]
     [InlineData(OnlineState.TooShort, "Type to search")]
     public async Task Picker_ExplainsWhyThereAreNoResults(OnlineState state, string message)
@@ -1066,7 +1066,7 @@ public class TitleViewModelTests
 
     [AvaloniaTheory]
     [InlineData(KeyState.Ok, "Offline")]
-    [InlineData(KeyState.Missing, "Add a TMDB key in Settings")]
+    [InlineData(KeyState.Missing, "Add a TMDB or OMDb key in Settings")]
     public async Task OnlineTitle_WhenTmdbCannotAnswer_SaysOffline(KeyState key, string message)
     {
         _hub.SetKeyState(key);

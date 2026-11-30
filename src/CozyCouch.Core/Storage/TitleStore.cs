@@ -2,11 +2,13 @@ using System.Globalization;
 using Dapper;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Parsing;
+using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Core.Storage;
 
-/// <param name="TmdbId">Null for a provisional title made from a file name.</param>
-/// <param name="FetchedAt">When the details came from TMDB, in UTC; null for a provisional title.</param>
+/// <param name="TmdbId">Null for a provisional title made from a file name; below zero for one read from OMDb.</param>
+/// <param name="Rating">The rating shown first; <see cref="RatingFrom"/> says whose it is.</param>
+/// <param name="FetchedAt">When the details came from the source, in UTC; null for a provisional title.</param>
 public sealed record TitleRow(
     int Id,
     int? TmdbId,
@@ -18,7 +20,10 @@ public sealed record TitleRow(
     double? Rating,
     string? PosterPath,
     DateTime? FetchedAt,
-    TitleFacts? Facts = null);
+    TitleFacts? Facts = null,
+    double? TmdbRating = null,
+    double? ImdbRating = null,
+    RatingSource? RatingFrom = null);
 
 /// <summary>An episode as stored, with the row id that overrides and file links point at.</summary>
 public sealed record StoredEpisode(int Id, int Season, int Number, string? Name, int? RuntimeMin, string? AirDate);
@@ -31,24 +36,35 @@ public sealed class TitleStore(LibraryDatabase db, TimeProvider? timeProvider = 
 {
     private const string Select =
         "SELECT id, tmdb_id AS TmdbId, kind, name, year, end_year AS EndYear, overview, rating, " +
-        "poster_path AS PosterPath, fetched_at AS FetchedAt FROM titles";
+        "poster_path AS PosterPath, fetched_at AS FetchedAt, tmdb_rating AS TmdbRating, imdb_rating AS ImdbRating, " +
+        "rating_source AS RatingSource FROM titles";
 
     private const string DateFormat = "yyyy-MM-dd";
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
-    /// <summary>Inserts the title, or refreshes the stored one with the same TMDB id and kind. Returns its row id.</summary>
+    /// <summary>
+    /// Inserts the title, or refreshes the stored one with the same id and kind. Returns its row id. Details the cache
+    /// handed out keep the rating it chose to show first; details straight from a source show TMDB's first.
+    /// </summary>
     public int Upsert(TitleDetails title)
     {
+        var shown = title.RatingFrom is { } from && title.Rating is { } value
+            ? new RatingPick(value, from)
+            : RatingProjection.Pick(title.TmdbValue, title.ImdbRating, RatingSource.Tmdb);
+
         using var connection = db.Open();
         return connection.ExecuteScalar<int>(
             """
-            INSERT INTO titles(tmdb_id, kind, name, year, end_year, overview, rating, poster_path, fetched_at, facts)
-            VALUES (@TmdbId, @kind, @Name, @Year, @EndYear, @Overview, @Rating, @PosterPath, @fetchedAt, @facts)
+            INSERT INTO titles(tmdb_id, kind, name, year, end_year, overview, rating, poster_path, fetched_at, facts,
+                               tmdb_rating, imdb_rating, rating_source)
+            VALUES (@TmdbId, @kind, @Name, @Year, @EndYear, @Overview, @rating, @PosterPath, @fetchedAt, @facts,
+                    @tmdbRating, @ImdbRating, @ratingSource)
             ON CONFLICT(kind, tmdb_id) WHERE tmdb_id IS NOT NULL DO UPDATE SET
                 name = excluded.name, year = excluded.year, end_year = excluded.end_year,
                 overview = excluded.overview, rating = excluded.rating, poster_path = excluded.poster_path,
-                fetched_at = excluded.fetched_at, facts = COALESCE(excluded.facts, titles.facts)
+                fetched_at = excluded.fetched_at, facts = COALESCE(excluded.facts, titles.facts),
+                tmdb_rating = excluded.tmdb_rating, imdb_rating = excluded.imdb_rating, rating_source = excluded.rating_source
             RETURNING id
             """,
             new
@@ -59,10 +75,13 @@ public sealed class TitleStore(LibraryDatabase db, TimeProvider? timeProvider = 
                 title.Year,
                 title.EndYear,
                 title.Overview,
-                title.Rating,
+                rating = shown?.Value,
                 title.PosterPath,
                 fetchedAt = FileStore.FormatTime(_time.GetUtcNow()),
                 facts = FactsJson.Write(title.Facts),
+                tmdbRating = title.TmdbValue,
+                title.ImdbRating,
+                ratingSource = SourceText(shown?.Source),
             });
     }
 
@@ -182,14 +201,42 @@ public sealed class TitleStore(LibraryDatabase db, TimeProvider? timeProvider = 
             "SELECT DISTINCT season FROM episodes WHERE title_id = @titleId ORDER BY season", new { titleId }).ToList();
     }
 
-    /// <summary>Sets the rating of the stored title with this TMDB id and kind; nothing is added when there is none.</summary>
-    public void SetRating(int tmdbId, TitleKind kind, double? rating)
+    /// <summary>
+    /// Sets both ratings of the stored titles with these ids and kinds, and which one is shown first under
+    /// <paramref name="lead"/>. A title that is not stored is skipped.
+    /// </summary>
+    public void SetRatings(IEnumerable<(int TmdbId, TitleKind Kind, double? Tmdb, double? Imdb)> ratings, RatingSource lead)
     {
         using var connection = db.Open();
-        connection.Execute(
-            "UPDATE titles SET rating = @rating WHERE tmdb_id = @tmdbId AND kind = @kind",
-            new { rating, tmdbId, kind = KindText(kind) });
+        using var transaction = connection.BeginTransaction();
+        foreach (var (tmdbId, kind, tmdb, imdb) in ratings)
+        {
+            var shown = RatingProjection.Pick(tmdb, imdb, lead);
+            connection.Execute(
+                """
+                UPDATE titles SET rating = @rating, rating_source = @source, tmdb_rating = @tmdb, imdb_rating = @imdb
+                WHERE tmdb_id = @tmdbId AND kind = @kind
+                """,
+                new { rating = shown?.Value, source = SourceText(shown?.Source), tmdb, imdb, tmdbId, kind = KindText(kind) },
+                transaction);
+        }
+
+        transaction.Commit();
     }
+
+    internal static string? SourceText(RatingSource? source) => source switch
+    {
+        RatingSource.Tmdb => "tmdb",
+        RatingSource.Imdb => "imdb",
+        _ => null,
+    };
+
+    internal static RatingSource? ParseSource(string? text) => text switch
+    {
+        "tmdb" => RatingSource.Tmdb,
+        "imdb" => RatingSource.Imdb,
+        _ => null,
+    };
 
     /// <summary>Row ids of the given (season, number) episodes of a title; ones that are not stored are left out.</summary>
     public IReadOnlyList<int> EpisodeIds(int titleId, IEnumerable<(int Season, int Number)> episodes)
@@ -252,10 +299,14 @@ public sealed class TitleStore(LibraryDatabase db, TimeProvider? timeProvider = 
         public double? Rating { get; set; }
         public string? PosterPath { get; set; }
         public string? FetchedAt { get; set; }
+        public double? TmdbRating { get; set; }
+        public double? ImdbRating { get; set; }
+        public string? RatingSource { get; set; }
 
         public TitleRow ToRow() => new(
             (int)Id, (int?)TmdbId, ParseKind(Kind), Name, (int?)Year, (int?)EndYear, Overview, Rating, PosterPath,
-            FetchedAt is null ? null : DateTime.Parse(FetchedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+            FetchedAt is null ? null : DateTime.Parse(FetchedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            TmdbRating: TmdbRating, ImdbRating: ImdbRating, RatingFrom: ParseSource(RatingSource));
     }
 
     private sealed class EpisodeRow

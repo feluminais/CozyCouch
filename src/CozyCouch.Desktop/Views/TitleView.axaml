@@ -3,6 +3,7 @@
              xmlns:vm="using:CozyCouch.Desktop.ViewModels"
              xmlns:controls="using:CozyCouch.Desktop.Controls"
              xmlns:views="using:CozyCouch.Desktop.Views"
+             xmlns:metadata="using:CozyCouch.Core.Metadata"
              x:Class="CozyCouch.Desktop.Views.TitleView"
              x:DataType="vm:TitleViewModel">
     <UserControl.Styles>
@@ -102,8 +103,18 @@
                                 <StackPanel Orientation="Horizontal" Spacing="12">
                                     <TextBlock Text="{Binding YearText}" Classes="muted" VerticalAlignment="Center"
                                                IsVisible="{Binding YearText, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                    <TextBlock Text="{Binding RatingText}" VerticalAlignment="Center"
-                                               IsVisible="{Binding RatingText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                    <ItemsControl ItemsSource="{Binding Ratings}" VerticalAlignment="Center">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="12" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="metadata:RatingPick">
+                                                <controls:RatingLabel Value="{Binding Value}" Source="{Binding Source}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                     <Border Classes="tag" IsVisible="{Binding HasTag}">
                                         <TextBlock Text="{Binding Tag}" FontSize="{DynamicResource SmallFontSize}" />
                                     </Border>

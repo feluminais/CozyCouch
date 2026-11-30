@@ -523,7 +523,7 @@ public sealed class MetadataCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task DisplayRatings_GiveTheRatingOfTheChosenSource_ForLibraryTitlesOnly()
+    public async Task StoredRatings_GiveBothRatings_ForLibraryTitlesOnly()
     {
         InLibrary(1);
         _source = RatingSource.Imdb;
@@ -532,10 +532,101 @@ public sealed class MetadataCacheTests : IDisposable
         await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
         await _cache.GetTitleAsync(2, TitleKind.Show, Ct);
 
-        var imdb = _cache.DisplayRatings(RatingSource.Imdb);
-        var tmdb = _cache.DisplayRatings(RatingSource.Tmdb);
+        Assert.Equal([(1, TitleKind.Show, (double?)7.0, (double?)8.1)], _cache.StoredRatings());
+    }
 
-        Assert.Equal([(1, TitleKind.Show, (double?)8.1)], imdb);
-        Assert.Equal([(1, TitleKind.Show, (double?)7.0)], tmdb);
+    // ---- which rating leads ---------------------------------------------------------------------
+
+    [Fact]
+    public async Task TheShownRating_SaysWhoseItIs_AndBothAreKept()
+    {
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false, rating: 7.0));
+        _imdb.OnTitle("tt100", 8.1);
+
+        var imdbFirst = await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        _source = RatingSource.Tmdb;
+        var tmdbFirst = await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal((8.1, RatingSource.Imdb, 7.0, 8.1), (imdbFirst.Rating, imdbFirst.RatingFrom, imdbFirst.TmdbRating, imdbFirst.ImdbRating));
+        Assert.Equal((7.0, RatingSource.Tmdb, 7.0, 8.1), (tmdbFirst.Rating, tmdbFirst.RatingFrom, tmdbFirst.TmdbRating, tmdbFirst.ImdbRating));
+    }
+
+    [Fact]
+    public async Task ATitleOnlyImdbRated_ShowsThatRating_WhateverLeads()
+    {
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false, rating: null));
+        _imdb.OnTitle("tt100", 8.1);
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        _source = RatingSource.Tmdb;
+        var title = await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal((8.1, RatingSource.Imdb), (title.Rating, title.RatingFrom));
+    }
+
+    [Fact]
+    public async Task ATitleReadFromOmdb_BringsItsImdbRating_WithNoSecondRequest()
+    {
+        InLibrary(-100);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(-100, ongoing: false, rating: null) with { ImdbRating = 8.0 });
+
+        var title = await _cache.GetTitleAsync(-100, TitleKind.Show, Ct);
+
+        Assert.Empty(_imdb.TitleCalls);
+        Assert.Equal((8.0, RatingSource.Imdb), (title.Rating, title.RatingFrom));
+        Assert.Empty(_cache.MissingImdb());
+    }
+
+    [Fact]
+    public async Task StoredWithoutImdb_TitlesAndSeasons_AreListed_AndCompletedOneByOne()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false, rating: 7.0)).OnSeason(1, Season(1));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetSeasonAsync(1, 1, Ct);
+        Assert.Empty(_imdb.TitleCalls); // TMDB leads and no OMDb key: nothing was looked up
+
+        Assert.Equal([(1, TitleKind.Show, (int?)null), (1, TitleKind.Show, (int?)1)], _cache.MissingImdb());
+
+        _source = RatingSource.Imdb;
+        _imdb.OnTitle("tt100", 8.1).OnSeason("tt100", 1, (1, 9.0));
+        Assert.True(await _cache.CompleteImdbAsync(1, TitleKind.Show, null, Ct));
+        Assert.True(await _cache.CompleteImdbAsync(1, TitleKind.Show, 1, Ct));
+
+        Assert.Empty(_cache.MissingImdb());
+        Assert.Single(_tmdb.TitleFetches); // TMDB was not asked again
+        Assert.Equal(9.0, (await _cache.GetSeasonAsync(1, 1, Ct)).Episodes[0].ImdbRating);
+    }
+
+    [Fact]
+    public async Task CompletingImdb_WhenOmdbCannotAnswer_SaysSo_AndListsItStill()
+    {
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        _source = RatingSource.Imdb;
+        _imdb.Unavailable = UnavailableReason.RateLimited;
+
+        Assert.False(await _cache.CompleteImdbAsync(1, TitleKind.Show, null, Ct));
+        Assert.Single(_cache.MissingImdb());
+    }
+
+    [Fact]
+    public async Task WithAnOmdbKey_ImdbRatingsAreFetched_EvenWhileTmdbLeads()
+    {
+        var cache = new MetadataCache(_tmdb, _store, (id, _) => _library.Contains(id), () => RatingSource.Tmdb, _imdb, _clock,
+            imdbWanted: () => true);
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false, rating: 7.0));
+        _imdb.OnTitle("tt100", 8.1);
+
+        var title = await cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        Assert.Equal((7.0, RatingSource.Tmdb, 8.1), (title.Rating, title.RatingFrom, title.ImdbRating));
     }
 }

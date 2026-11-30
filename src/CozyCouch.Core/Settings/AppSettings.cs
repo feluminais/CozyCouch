@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CozyCouch.Core.Remote;
 
 namespace CozyCouch.Core.Settings;
@@ -6,11 +7,30 @@ public sealed record AppSettings
 {
     public string? TmdbKey { get; init; }
 
-    /// <summary>Where ratings come from. IMDb ratings are read through OMDb and need <see cref="OmdbKey"/>.</summary>
+    /// <summary>Which rating is shown first when both keys are set. With one key, that key's rating is (<see cref="LeadRating"/>).</summary>
     public RatingSource RatingSource { get; init; } = RatingSource.Tmdb;
 
-    /// <summary>The OMDb API key; only used while <see cref="RatingSource"/> is <see cref="RatingSource.Imdb"/>.</summary>
+    /// <summary>
+    /// The OMDb API key. With a TMDB key as well it adds IMDb ratings; on its own, titles, posters and episodes come
+    /// from OMDb too.
+    /// </summary>
     public string? OmdbKey { get; init; }
+
+    [JsonIgnore]
+    public bool HasTmdbKey => !string.IsNullOrWhiteSpace(TmdbKey);
+
+    [JsonIgnore]
+    public bool HasOmdbKey => !string.IsNullOrWhiteSpace(OmdbKey);
+
+    /// <summary>The key titles are found with: TMDB's when it is set, else OMDb's; null when neither is.</summary>
+    [JsonIgnore]
+    public string? TitleKey => HasTmdbKey ? TmdbKey!.Trim() : HasOmdbKey ? OmdbKey!.Trim() : null;
+
+    /// <summary>The rating shown first: the chosen one with both keys, IMDb's with only an OMDb key, TMDB's otherwise.</summary>
+    [JsonIgnore]
+    public RatingSource LeadRating => HasTmdbKey && HasOmdbKey ? RatingSource
+        : HasOmdbKey ? RatingSource.Imdb
+        : RatingSource.Tmdb;
 
     public string? DefaultPlayerId { get; init; }
 

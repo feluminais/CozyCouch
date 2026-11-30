@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -77,6 +78,15 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
 
     public bool HasSubtitle => !string.IsNullOrEmpty(Subtitle);
 
+    /// <summary>The rating shown next to the year; null hides it.</summary>
+    public double? Rating { get; private init; }
+
+    /// <summary>Whose <see cref="Rating"/> is, for the source pill; null shows no pill.</summary>
+    public RatingSource? RatingFrom { get; private init; }
+
+    /// <summary>The line under the name has something to show.</summary>
+    public bool HasSubtitleLine => HasSubtitle || Rating is not null;
+
     public bool HasDetail => !string.IsNullOrEmpty(Detail);
 
     /// <summary>The cached image file, once found. Null shows the placeholder.</summary>
@@ -113,6 +123,8 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
         {
             Kind = card.Kind,
             IsHidden = card.Hidden,
+            Rating = card.Offline ? null : card.Rating,
+            RatingFrom = card.RatingFrom,
             State = card.State ?? new CardState(!card.Missing, false, false, false, !card.Missing, false, null),
         };
 

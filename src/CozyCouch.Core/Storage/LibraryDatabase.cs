@@ -10,7 +10,7 @@ namespace CozyCouch.Core.Storage;
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 7;
+    private const int CurrentVersion = 8;
     private const string SchemaResource = "Schema.sql";
 
     /// <summary>The person at this PC. The migration creates the row, and it is never removed.</summary>
@@ -108,6 +108,7 @@ public sealed class LibraryDatabase
             if (version < 5) MigrateToV5(connection);
             if (version < 6) MigrateToV6(connection);
             if (version < 7) MigrateToV7(connection);
+            if (version < 8) MigrateToV8(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -291,6 +292,31 @@ public sealed class LibraryDatabase
             added_at TEXT    NOT NULL,
             PRIMARY KEY (kind, tmdb_id)
         );
+        """);
+
+    // To v8: both ratings of a title and whose the shown one is. Until now rating held the one shown, so both values
+    // come from the stored source answers; a title with none stored had TMDB's.
+    private static void MigrateToV8(SqliteConnection connection) => Execute(connection,
+        """
+        ALTER TABLE titles ADD COLUMN tmdb_rating REAL;
+        ALTER TABLE titles ADD COLUMN imdb_rating REAL;
+        ALTER TABLE titles ADD COLUMN rating_source TEXT;
+
+        UPDATE titles SET
+            tmdb_rating = (SELECT json_extract(c.json, '$.rating') FROM title_cache c
+                           WHERE c.scope = 'library' AND c.kind = titles.kind AND c.tmdb_id = titles.tmdb_id),
+            imdb_rating = (SELECT json_extract(c.json, '$.imdbRating') FROM title_cache c
+                           WHERE c.scope = 'library' AND c.kind = titles.kind AND c.tmdb_id = titles.tmdb_id)
+        WHERE tmdb_id IS NOT NULL;
+
+        UPDATE titles SET tmdb_rating = rating
+        WHERE tmdb_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM title_cache c
+                                                  WHERE c.scope = 'library' AND c.kind = titles.kind AND c.tmdb_id = titles.tmdb_id);
+
+        UPDATE titles SET rating_source = CASE
+            WHEN rating IS NULL THEN NULL
+            WHEN imdb_rating IS NOT NULL AND rating = imdb_rating AND (tmdb_rating IS NULL OR rating <> tmdb_rating) THEN 'imdb'
+            ELSE 'tmdb' END;
         """);
 
     private static long ReadVersion(SqliteConnection connection)

@@ -6,8 +6,8 @@
   <img src="docs/screenshots/home.png" alt="CozyCouch Home page: Continue watching with progress bars under each poster, and Recently added below" width="860">
 </p>
 
-CozyCouch finds the movies and series in your folders, fetches descriptions, posters and ratings from TMDB (ratings can come
-from IMDb instead), and remembers where you stopped. You play in MPC-HC, MPC-BE, mpv, VLC or any other program, and it keeps your progress from that player,
+CozyCouch finds the movies and series in your folders, fetches descriptions, posters and ratings from TMDB, OMDb or both
+(OMDb brings IMDb's ratings), and remembers where you stopped. You play in MPC-HC, MPC-BE, mpv, VLC or any other program, and it keeps your progress from that player,
 even when you opened the player yourself.
 
 > [!NOTE]
@@ -41,11 +41,10 @@ dotnet run --project src/CozyCouch.Desktop
 
 Then:
 
-1. Open **Settings** and paste your own TMDB key (see [Your own API keys](#your-own-api-keys)). The key switches on
-   identification and online search, and the status bar tells you when it is missing.
+1. Open **Settings** and paste your own TMDB key, OMDb key, or both (see [Your own API keys](#your-own-api-keys)). A key
+   switches on identification and online search, and the status bar tells you when there is none.
 2. Open **Folders** and add the folders that hold your media. Removing a folder removes its titles from the library.
 3. Pick a player in **Settings**, or leave the detected one.
-4. Optional: turn on **Use IMDb ratings** in **Settings** and add an OMDb key.
 
 Building also keeps a CozyCouch shortcut on your desktop pointed at the latest build. A build in a linked git worktree leaves the shortcut alone. Set `CozyCouchNoShortcut=true` to skip it everywhere.
 
@@ -58,22 +57,29 @@ Building also keeps a CozyCouch shortcut on your desktop pointed at the latest b
 ## Your own API keys
 
 CozyCouch ships with no keys. Both services below are free for personal use, and each person using the app gets their own
-key, which is stored only in that PC's settings file and never leaves it except in requests to the service.
+key, which is stored only in that PC's settings file and never leaves it except in requests to the service. Either key
+on its own is enough.
 
-**TMDB key** (required, for identification, posters, descriptions and online search):
+| Keys | Titles, posters and episodes from | Ratings shown |
+| --- | --- | --- |
+| TMDB only | TMDB, with episode stills and descriptions | TMDB's |
+| OMDb only | OMDb: no episode stills, and a show's episode descriptions are fetched when you open it | IMDb's |
+| Both | TMDB | Both on a title's page and in the episode graph; **Show IMDb ratings first** in **Settings** picks the one on cards |
+
+**TMDB key** (for identification, posters, descriptions and online search):
 
 1. Make a free account at [themoviedb.org](https://www.themoviedb.org/signup).
 2. Open [Settings > API](https://www.themoviedb.org/settings/api) and request a key for personal use. Pick **Developer** and
    fill in the short form.
 3. Copy the **API Key** (or the **API Read Access Token**, which works too) into CozyCouch under **Settings > TMDB key** and press **Save**.
 
-**OMDb key** (optional, only to show IMDb ratings):
+**OMDb key** (for IMDb ratings, or for everything when there is no TMDB key):
 
 1. Go to the [OMDb key page](https://www.omdbapi.com/apikey.aspx), choose **FREE** (1,000 requests a day) and enter your email.
 2. OMDb emails you the key. If CozyCouch or OMDb says "Invalid API key" right away, open the activation link in that email first.
-3. Turn on **Settings > Ratings > Use IMDb ratings**, paste the key into **OMDb key** and press **Save**.
+3. Paste the key into **Settings > OMDb key** and press **Save**.
 
-The status bar says "TMDB key missing" or "OMDb key rejected" when a key is absent or wrong. Someone watching through your
+The status bar says "No TMDB or OMDb key" or "OMDb key rejected" when a key is absent or wrong. Someone watching through your
 [shared library](#sharing) uses your keys and needs none of their own.
 
 ## Players
@@ -140,9 +146,17 @@ don't see collections.
 
 ## Ratings and fresh data
 
-**IMDb or TMDB ratings.** With **Use IMDb ratings** on, ratings and the episode graph use IMDb's numbers, read through
-[OMDb](https://www.omdbapi.com). A title IMDb has no rating for keeps its TMDB rating, so nothing goes blank. Switching back
-and forth needs no new requests. Search results show an IMDb rating only for titles CozyCouch already has stored.
+**IMDb and TMDB ratings.** Every rating carries a small TMDB or IMDb label, and cards show it next to the year. With both
+keys, a title's page and the episode hover card show both ratings, and **Show IMDb ratings first** decides which one cards,
+search and the episode graph's colours use. A title only one source rated shows that rating. Switching needs no new
+requests. Search results show an IMDb rating only for titles CozyCouch already has stored.
+
+**Adding an OMDb key to a TMDB library.** Titles stored before the OMDb key have no IMDb rating yet. Saving the key asks
+whether to fetch them, with the number of requests and how long that takes: one request per title and one per stored
+season, in the background and within the limits below. It carries on after a restart until every title has one.
+
+**Switching keys.** Titles and their stored data stay when keys change. Each title keeps the source it was found with: one
+found through TMDB updates through TMDB, and one found through OMDb (stored under its IMDb id) through OMDb.
 
 **What is kept and when it is checked.**
 
@@ -218,5 +232,5 @@ use, change and share it, but a modified version you distribute must come with i
 ## Credits
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata and images come from
-[The Movie Database](https://www.themoviedb.org). IMDb ratings, when you turn them on, come from IMDb through
+[The Movie Database](https://www.themoviedb.org). IMDb ratings, and titles when there is no TMDB key, come from IMDb through
 [OMDb](https://www.omdbapi.com).

@@ -267,7 +267,7 @@ public class SearchPaletteViewModelTests
         await rig.TypeAsync("heat");
         await rig.PauseAsync();
 
-        Assert.Equal(["Library", "Heat", "Online", "Add a TMDB key"], rig.Texts);
+        Assert.Equal(["Library", "Heat", "Online", "Add a TMDB or OMDb key"], rig.Texts);
         Assert.True(rig.Palette.Rows[^1].IsSelectable);
 
         rig.Palette.Rows[^1].OpenCommand.Execute(null);

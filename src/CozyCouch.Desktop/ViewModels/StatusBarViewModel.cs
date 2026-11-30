@@ -53,7 +53,7 @@ public sealed partial class StatusBarViewModel : ObservableObject
     [ObservableProperty]
     public partial string Connection { get; private set; } = "";
 
-    /// <summary>"TMDB key missing" or "TMDB key rejected", else the same for the OMDb key; null when the keys work.</summary>
+    /// <summary>"No TMDB or OMDb key" or "TMDB key rejected", else "OMDb key rejected"; null when the keys work.</summary>
     [ObservableProperty]
     public partial string? KeyProblem { get; private set; }
 
@@ -159,7 +159,7 @@ public sealed partial class StatusBarViewModel : ObservableObject
         Connection = _connectionLine ?? (s.Online ? "Online" : "Offline");
         KeyProblem = s.KeyState switch
         {
-            KeyState.Missing => "TMDB key missing",
+            KeyState.Missing => "No TMDB or OMDb key",
             KeyState.Rejected => "TMDB key rejected",
             _ => s.RatingsKeyState switch
             {

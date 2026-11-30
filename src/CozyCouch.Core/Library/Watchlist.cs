@@ -1,4 +1,5 @@
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
 using CozyCouch.Core.Storage;
 
 namespace CozyCouch.Core.Library;
@@ -16,7 +17,8 @@ public sealed record WatchlistEntry(
     double? Rating,
     DateTime Added,
     int? LibraryTitleId,
-    TitleFacts? Facts);
+    TitleFacts? Facts,
+    RatingSource? RatingFrom = null);
 
 /// <summary>
 /// The owner's watchlist. A saved title leaves the list once its movie is watched, or its show started, after it was
@@ -67,7 +69,7 @@ public sealed class Watchlist(
             if (cache.Stored(item.TmdbId, item.Kind) is not { } d) continue;
 
             entries.Add(new WatchlistEntry(item.TmdbId, item.Kind, d.Name, d.Year, d.EndYear, d.PosterPath, d.Rating,
-                item.Added, onDisk?.TitleId, d.Facts));
+                item.Added, onDisk?.TitleId, d.Facts, d.RatingFrom));
         }
 
         return entries;

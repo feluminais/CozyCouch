@@ -24,13 +24,21 @@ public sealed partial class PosterCardViewModel
     {
         var mark = listed ? "Watchlist" : entry.LibraryTitleId is not null ? "Downloaded" : null;
         return new(entry, Invariant($"w{entry.Kind}{entry.TmdbId}"), entry.LibraryTitleId ?? 0, null, entry.Name,
-            Join(mark, YearAndKind(entry.Year, entry.Kind)), null, entry.PosterPath, 0, false, loader, open, remove);
+            Join(mark, YearAndKind(entry.Year, entry.Kind)), null, entry.PosterPath, 0, false, loader, open, remove)
+        {
+            Rating = entry.Rating,
+            RatingFrom = entry.RatingFrom,
+        };
     }
 
-    /// <summary>A TMDB result that is neither in the library nor on the watchlist.</summary>
+    /// <summary>An online result that is neither in the library nor on the watchlist.</summary>
     public static PosterCardViewModel For(SearchCandidate candidate, PosterLoader loader, Action<PosterCardViewModel> open) =>
         new(candidate, Invariant($"o{candidate.Kind}{candidate.TmdbId}"), 0, null, candidate.Name,
-            Join("TMDB", YearAndKind(candidate.Year, candidate.Kind)), null, candidate.PosterPath, 0, false, loader, open);
+            Join("Online", YearAndKind(candidate.Year, candidate.Kind)), null, candidate.PosterPath, 0, false, loader, open)
+        {
+            Rating = candidate.Rating,
+            RatingFrom = candidate.RatingFrom,
+        };
 
     private static string YearAndKind(int? year, TitleKind kind) =>
         Join(year?.ToString(CultureInfo.InvariantCulture), kind == TitleKind.Movie ? "Movie" : "Show");

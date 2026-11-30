@@ -1,7 +1,8 @@
 namespace CozyCouch.Core.Metadata;
 
 /// <summary>
-/// Source of titles, posters, ratings and episode lists. Every method throws
+/// Source of titles, posters, ratings and episode lists. Ids are TMDB's, or below zero for an IMDb title read from
+/// OMDb (see <see cref="OmdbIds"/>). Every method throws
 /// <see cref="MetadataUnavailableException"/> when the source cannot answer.
 /// </summary>
 public interface IMetadataProvider
@@ -23,4 +24,13 @@ public interface IMetadataProvider
     Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct);
 
     Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct);
+
+    /// <summary>
+    /// The season with every episode's description. A source that lists a season without them (OMDb) asks once per
+    /// episode, so this is for a person looking at the show, not for identification.
+    /// </summary>
+    Task<SeasonDetails> GetSeasonWithOverviewsAsync(int showTmdbId, int season, CancellationToken ct) => GetSeasonAsync(showTmdbId, season, ct);
+
+    /// <summary>An episode's description by the episode's own IMDb id; null from a source that has none.</summary>
+    Task<string?> GetEpisodeOverviewAsync(string episodeImdbId, CancellationToken ct) => Task.FromResult<string?>(null);
 }

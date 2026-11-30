@@ -6,7 +6,7 @@ namespace CozyCouch.Desktop.ViewModels;
 /// <summary>Why a match can't be fixed right now, in the words the title page and the Needs review page both use.</summary>
 internal static class MatchProblems
 {
-    public const string NoKey = "Add a TMDB key in Settings";
+    public const string NoKey = "Add a TMDB or OMDb key in Settings";
     public const string KeyRejected = "TMDB rejected the key. Check it in Settings.";
 
     /// <summary>What stands in the way according to the status bar's state; null when TMDB should answer.</summary>

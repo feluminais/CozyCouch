@@ -75,21 +75,81 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
-    public void TurningOnImdbRatings_SavesTheSource_AndShowsTheOmdbKey()
+    public void TurningOnImdbRatings_SavesWhichRatingIsShownFirst()
     {
         var store = Store;
         var vm = Create(store);
-        Assert.False(vm.ShowOmdbKey);
+        Assert.True(vm.ShowOmdbKey); // the OMDb key is there with or without the choice
 
         vm.ImdbRatings = true;
 
         Assert.Equal(RatingSource.Imdb, store.Load().RatingSource);
-        Assert.True(vm.ShowOmdbKey);
 
         vm.ImdbRatings = false;
 
         Assert.Equal(RatingSource.Tmdb, store.Load().RatingSource);
-        Assert.False(vm.ShowOmdbKey);
+    }
+
+    [Fact]
+    public void TheRatingChoice_ShowsOnlyOnceBothKeysAreSaved()
+    {
+        var vm = Create();
+        Assert.False(vm.ShowRatingSource);
+
+        vm.TmdbKey = "tmdb";
+        vm.SaveKeyCommand.Execute(null);
+        Assert.False(vm.ShowRatingSource);
+
+        vm.OmdbKey = "omdb";
+        Assert.False(vm.ShowRatingSource); // typed, not saved
+        vm.SaveOmdbKeyCommand.Execute(null);
+        Assert.True(vm.ShowRatingSource);
+
+        vm.TmdbKey = "";
+        vm.SaveKeyCommand.Execute(null);
+        Assert.False(vm.ShowRatingSource);
+    }
+
+    [AvaloniaFact]
+    public async Task AFirstOmdbKey_NextToATmdbKey_OffersTheMissingImdbRatings()
+    {
+        var store = Store;
+        store.Save(new AppSettings { TmdbKey = "tmdb" });
+        var asked = new List<(string Question, string Detail)>();
+        var started = new TaskCompletionSource();
+        var vm = new SettingsViewModel(store, Detector, _hub, () => Task.FromResult(_browsed), _opened.Add,
+            imdbOffer: new ImdbOffer(() => 300, (question, detail) =>
+            {
+                asked.Add((question, detail));
+                return Task.FromResult(true);
+            }, () => started.SetResult()));
+
+        vm.OmdbKey = "omdb";
+        vm.SaveOmdbKeyCommand.Execute(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        var (question, detail) = Assert.Single(asked);
+        Assert.Equal("Fetch IMDb ratings for your library?", question);
+        Assert.Equal("That's 300 requests to OMDb. They run in the background and take about 3 hours.", detail);
+
+        vm.OmdbKey = "other";
+        vm.SaveOmdbKeyCommand.Execute(null); // a changed key is no first key: nothing is asked again
+        Ui.Flush();
+        Assert.Single(asked);
+    }
+
+    [AvaloniaFact]
+    public void AnOmdbKey_WithoutATmdbKey_AsksNothing()
+    {
+        var asked = 0;
+        var vm = new SettingsViewModel(Store, Detector, _hub, () => Task.FromResult(_browsed), _opened.Add,
+            imdbOffer: new ImdbOffer(() => 300, (_, _) => { asked++; return Task.FromResult(true); }, () => { }));
+
+        vm.OmdbKey = "omdb";
+        vm.SaveOmdbKeyCommand.Execute(null);
+        Ui.Flush();
+
+        Assert.Equal(0, asked);
     }
 
     [Fact]
@@ -135,12 +195,13 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
-    public void TheIMDbCredit_IsShownWhileImdbRatingsAreOn()
+    public void TheIMDbCredit_IsShownWhileAnOmdbKeyIsSaved()
     {
         var vm = Create();
         Assert.False(vm.ShowImdbCredit);
 
-        vm.ImdbRatings = true;
+        vm.OmdbKey = "omdb";
+        vm.SaveOmdbKeyCommand.Execute(null);
 
         Assert.True(vm.ShowImdbCredit);
         Assert.Equal("Ratings from IMDb via OMDb.", vm.ImdbCredit);

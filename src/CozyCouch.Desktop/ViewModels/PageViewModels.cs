@@ -123,7 +123,7 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
     [NotifyPropertyChangedFor(nameof(ShowError), nameof(ShowNoFolders), nameof(ShowRows), nameof(ShowKeyPrompt))]
     public partial string? LibraryError { get; set; }
 
-    /// <summary>No TMDB key is saved.</summary>
+    /// <summary>Neither a TMDB nor an OMDb key is saved.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowKeyPrompt))]
     public partial bool HasNoKey { get; private set; }

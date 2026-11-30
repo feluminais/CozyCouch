@@ -132,7 +132,7 @@ public sealed class IdentificationService : IDisposable
     {
         lock (_gate)
         {
-            if (!_keyBlocked || NormalizeKey(settings.TmdbKey) == _blockedKey) return;
+            if (!_keyBlocked || NormalizeKey(settings.TitleKey) == _blockedKey) return;
         }
 
         _ = RunPendingAsync(_lifetime.Token);
@@ -230,7 +230,7 @@ public sealed class IdentificationService : IDisposable
             _hub.SetPendingIdentification(work.Count);
             if (work.Count == 0) return;
 
-            var key = NormalizeKey(_settings.Load().TmdbKey);
+            var key = NormalizeKey(_settings.Load().TitleKey);
             var run = NewRun();
             var stop = StopBeforeStart(key);
             run.Waiting = work.Count;
@@ -399,20 +399,20 @@ public sealed class IdentificationService : IDisposable
                 BlockKey();
                 _hub.Log(
                     ActivityLevel.Warning,
-                    status == IdentificationStatus.NoKey ? "Identification paused: no TMDB key." : "Identification paused: TMDB rejected the key.",
+                    status == IdentificationStatus.NoKey ? "Identification paused: no TMDB or OMDb key." : "Identification paused: the key was rejected.",
                     "It resumes when you save a different key in Settings.");
                 return status == IdentificationStatus.NoKey ? Stop.NoKey : Stop.KeyRejected;
             case IdentificationStatus.Limited:
                 // The connection is fine; the app has used up the requests it allows itself for now.
                 _hub.Log(
                     ActivityLevel.Warning,
-                    "Identification paused: the TMDB request limit is reached.",
+                    "Identification paused: the request limit is reached.",
                     "It continues by itself in a few minutes.");
                 ScheduleResume();
                 return Stop.Limited;
             default:
                 _connectivity.ReportOffline();
-                _hub.Log(ActivityLevel.Warning, "Identification paused: TMDB is unreachable.", "It resumes when the connection is back.");
+                _hub.Log(ActivityLevel.Warning, "Identification paused: offline.", "It resumes when the connection is back.");
                 return Stop.Offline;
         }
     }
@@ -435,7 +435,7 @@ public sealed class IdentificationService : IDisposable
 
     private void BlockKey()
     {
-        var key = NormalizeKey(_settings.Load().TmdbKey);
+        var key = NormalizeKey(_settings.Load().TitleKey);
         lock (_gate)
         {
             _keyBlocked = true;
@@ -491,7 +491,8 @@ public sealed class IdentificationService : IDisposable
             // Other seasons read only to look a title up are not stored unless the file landed in one.
             var keep = fetched.Where(s => s.Season == number || s.Season == 0 || episodes.Any(e => e.Season == s.Season)).ToList();
             var details = new TitleDetails(
-                show.TmdbId!.Value, TitleKind.Show, show.Name, show.Year, show.EndYear, show.Overview, show.Rating, show.PosterPath, null, []);
+                show.TmdbId!.Value, TitleKind.Show, show.Name, show.Year, show.EndYear, show.Overview, show.Rating, show.PosterPath, null, [],
+                ImdbRating: show.ImdbRating, TmdbRating: show.TmdbRating, RatingFrom: show.RatingFrom);
             return new Outcome(new IdentificationResult(IdentificationStatus.Matched, details, episodes, 1.0, [], "rule"), show.Id, keep);
         }
         catch (MetadataUnavailableException e)

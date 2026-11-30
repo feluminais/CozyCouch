@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
 using CozyCouch.Core.Parsing;
 
 namespace CozyCouch.Desktop.ViewModels;
@@ -46,7 +47,7 @@ public sealed partial class ReviewCandidateViewModel : ObservableObject
     internal void Apply(OnlineInfo info)
     {
         HasInfo = true;
-        Detail = MatchChoice.DetailOf(Candidate.Year, Candidate.Kind, info.Rating);
+        Detail = MatchChoice.DetailOf(Candidate.Year, Candidate.Kind, info.Rating, info.RatingFrom);
         PosterPath = info.PosterPath;
     }
 
@@ -57,7 +58,7 @@ public sealed partial class ReviewCandidateViewModel : ObservableObject
 }
 
 /// <summary>What TMDB said about a candidate.</summary>
-internal sealed record OnlineInfo(double? Rating, string? PosterPath);
+internal sealed record OnlineInfo(double? Rating, string? PosterPath, RatingSource? RatingFrom = null);
 
 /// <summary>One file waiting for a decision: where it is, what the name says, its best guesses, and the search box.</summary>
 public sealed partial class ReviewRowViewModel : ObservableObject
@@ -447,7 +448,7 @@ public sealed partial class ReviewViewModel : PageViewModel
                 OnlineInfo? found = null;
                 await _details.RunAsync(
                     () => AskTmdb(key, ct),
-                    details => found = details is null ? null : new OnlineInfo(details.Rating, details.PosterPath));
+                    details => found = details is null ? null : new OnlineInfo(details.Rating, details.PosterPath, details.RatingFrom));
                 if (ct.IsCancellationRequested) break;
 
                 if (found is null)

@@ -58,7 +58,7 @@ public sealed class SchemaV6Tests : IDisposable
     {
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(7, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(8, connection.ExecuteScalar<int>("PRAGMA user_version"));
         var tables = TablesOf(connection);
         foreach (var table in CollectionTables) Assert.Contains(table, tables);
         Assert.Contains("poster_path", ColumnsOf(connection, "overrides"));
@@ -72,7 +72,7 @@ public sealed class SchemaV6Tests : IDisposable
         var db = new LibraryDatabase(DbPath);
         using var connection = db.Open();
 
-        Assert.Equal(7, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(8, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("Show", connection.ExecuteScalar<string>("SELECT name FROM titles"));
         var kept = Assert.Single(new OverrideStore(db).All());
         Assert.Equal(("Mine", true, null), (kept.DisplayName, kept.Hidden, kept.PosterPath));

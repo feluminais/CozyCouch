@@ -5,6 +5,8 @@ using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Desktop.Controls;
+using CozyCouch.Core.Settings;
 using CozyCouch.Core.Remote;
 
 namespace CozyCouch.Desktop.ViewModels;
@@ -72,8 +74,8 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     public const string RecentHeader = "Recent";
     public const string LimitedNote = "Limit reached";
     public const string OfflineNote = "Offline";
-    public const string NoKeyChoice = "Add a TMDB key";
-    public const string ServerNoKeyNote = "This library has no TMDB key";
+    public const string NoKeyChoice = "Add a TMDB or OMDb key";
+    public const string ServerNoKeyNote = "This library has no TMDB or OMDb key";
     public const string SearchingNote = "Searching…";
     public const string KeyRejectedNote = "TMDB rejected the key";
     public const string NoMatches = "No matches";
@@ -365,13 +367,13 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     {
         var shown = new HashSet<int>(_libraryHits.Select(h => h.TitleId));
         var group = _libraryHits
-            .Select(card => LibraryItem(card.TitleId, card.Name, card.Year, card.Kind, card.Rating))
+            .Select(card => LibraryItem(card.TitleId, card.Name, card.Year, card.Kind, card.Rating, card.RatingFrom))
             .ToList();
 
         foreach (var hit in _onlineHits)
         {
             if (hit.LibraryTitleId is not { } id || !shown.Add(id)) continue;
-            group.Add(LibraryItem(id, hit.Candidate.Name, hit.Candidate.Year, hit.Candidate.Kind, hit.Candidate.Rating));
+            group.Add(LibraryItem(id, hit.Candidate.Name, hit.Candidate.Year, hit.Candidate.Kind, hit.Candidate.Rating, hit.Candidate.RatingFrom));
         }
 
         if (group.Count == 0) return;
@@ -405,7 +407,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
                 rows.AddRange(hits.Select(c => Item(
                     $"online:{c.Kind}:{c.TmdbId}",
                     c.Name,
-                    Describe(c.Year, c.Kind, c.Rating),
+                    Describe(c.Year, c.Kind, c.Rating, c.RatingFrom),
                     Remembering(() => _actions.OpenOnlineTitle(c.TmdbId, c.Kind)))));
                 rows.AddRange(_peopleHits.Select(person => Item(
                     $"person:{person.Id}", person.Name, "Person",
@@ -432,8 +434,8 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         }
     }
 
-    private PaletteRow LibraryItem(int titleId, string name, int? year, TitleKind kind, double? rating) =>
-        Item($"title:{titleId}", name, Describe(year, kind, rating), Remembering(() => _actions.OpenTitle(titleId)));
+    private PaletteRow LibraryItem(int titleId, string name, int? year, TitleKind kind, double? rating, RatingSource? from) =>
+        Item($"title:{titleId}", name, Describe(year, kind, rating, from), Remembering(() => _actions.OpenTitle(titleId)));
 
     private static PaletteRow Header(string text) => new($"header:{text}", text, null, PaletteRowKind.Header, null);
 
@@ -461,13 +463,14 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         }
     }
 
-    /// <summary>"1999 · Movie · ★ 8.2"; a missing year or rating is left out.</summary>
-    private static string Describe(int? year, TitleKind kind, double? rating)
+    /// <summary>"1999 · Movie · ★ 8.2 IMDb"; a missing year or rating is left out, and so is an unknown source.</summary>
+    private static string Describe(int? year, TitleKind kind, double? rating, RatingSource? from)
     {
         var parts = new List<string>(3);
         if (year is { } y) parts.Add(y.ToString(CultureInfo.InvariantCulture));
         parts.Add(kind == TitleKind.Movie ? "Movie" : "Show");
-        if (rating is { } r) parts.Add("★ " + r.ToString("0.0", CultureInfo.InvariantCulture));
+        if (rating is { } r)
+            parts.Add("★ " + r.ToString("0.0", CultureInfo.InvariantCulture) + (from is { } source ? " " + SourcePill.Name(source) : ""));
         return string.Join(" · ", parts);
     }
 

@@ -182,7 +182,7 @@ public class ReviewViewModelTests
 
     [AvaloniaTheory]
     [InlineData(false, KeyState.Ok, "Connect to the internet to fix this match")]
-    [InlineData(true, KeyState.Missing, "Add a TMDB key in Settings")]
+    [InlineData(true, KeyState.Missing, "Add a TMDB or OMDb key in Settings")]
     [InlineData(true, KeyState.Rejected, "TMDB rejected the key. Check it in Settings.")]
     public async Task SearchBox_WithoutTmdb_SaysWhy_AndOpensNoPicker(bool online, KeyState key, string message)
     {

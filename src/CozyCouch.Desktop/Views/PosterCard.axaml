@@ -39,8 +39,14 @@
             <StackPanel Spacing="6">
                 <TextBlock Classes="cardTitle" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                            ToolTip.Tip="{Binding Name}" />
-                <TextBlock Classes="muted" Text="{Binding Subtitle}" FontSize="{DynamicResource SmallFontSize}" TextTrimming="CharacterEllipsis"
-                           IsVisible="{Binding HasSubtitle}" />
+                <!-- The rating sits after the year, and moves to a line of its own when the card is too narrow for both. -->
+                <WrapPanel IsVisible="{Binding HasSubtitleLine}">
+                    <TextBlock Classes="muted" Text="{Binding Subtitle}" FontSize="{DynamicResource SmallFontSize}" TextTrimming="CharacterEllipsis"
+                               IsVisible="{Binding HasSubtitle}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <controls:RatingLabel Value="{Binding Rating}" Source="{Binding RatingFrom}"
+                                          TextElement.Foreground="{DynamicResource MutedTextBrush}"
+                                          TextElement.FontSize="{DynamicResource SmallFontSize}" />
+                </WrapPanel>
             </StackPanel>
         </Button>
     </StackPanel>

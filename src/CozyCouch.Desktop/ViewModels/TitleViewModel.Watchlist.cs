@@ -56,7 +56,7 @@ public sealed partial class TitleViewModel
             WatchlistNote = e.Reason switch
             {
                 UnavailableReason.Offline => "Offline",
-                UnavailableReason.NoKey => "Add a TMDB key in Settings",
+                UnavailableReason.NoKey => "Add a TMDB or OMDb key in Settings",
                 UnavailableReason.KeyRejected => "TMDB rejected the key",
                 UnavailableReason.RateLimited => "Request limit reached",
                 _ => "TMDB didn't answer",

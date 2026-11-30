@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -13,8 +14,10 @@ public enum GraphMode { Progress, Ratings }
 /// <summary>Where a library episode stands. <see cref="Unknown"/> is an episode of a show that is not in the library.</summary>
 public enum EpisodeState { Unknown, NoFile, Missing, Unwatched, Started, Watched }
 
-/// <summary>One episode on the graph: its place, its TMDB rating (null while nobody voted), where the viewer is with it, and what the hover card shows.</summary>
+/// <summary>One episode on the graph: its place, its rating (null while nobody rated it), where the viewer is with it, and what the hover card shows.</summary>
+/// <param name="Rating">The rating shown first, which colours the cell.</param>
 /// <param name="Progress">0 to 1, how far through the file the viewer is; only for <see cref="EpisodeState.Started"/>.</param>
+/// <param name="Ratings">Every rating of the episode with its source, the one shown first leading; null for none.</param>
 public sealed record GraphEpisode(
     int Season,
     int Number,
@@ -28,7 +31,8 @@ public sealed record GraphEpisode(
     bool Hidden = false,
     int? RuntimeMin = null,
     string? AirDate = null,
-    string? StatusText = null)
+    string? StatusText = null,
+    IReadOnlyList<RatingPick>? Ratings = null)
 {
     /// <summary>The rating as drawn on the cell and used for its colour: one decimal, "?" while unrated.</summary>
     public string RatingText => Rating is { } r ? Rounded(r).ToString("0.0", CultureInfo.InvariantCulture) : "?";
@@ -221,12 +225,15 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         Seasons = _library is { } library ? FromLibrary(library) : FromOnline();
     }
 
+    private static IReadOnlyList<RatingPick> RatingsOf(EpisodeDetails e) =>
+        RatingProjection.Both(e.TmdbValue, e.ImdbRating, e.RatingFrom ?? RatingSource.Tmdb);
+
     private List<GraphSeason> FromOnline() =>
         _numbers.Where(_loaded.ContainsKey)
             .Select(n => new GraphSeason(n, _loaded[n].Episodes
                 .Where(e => e.Number > 0)
                 .OrderBy(e => e.Number)
-                .Select(e => new GraphEpisode(n, e.Number, e.Name, e.Rating, e.VoteCount, e.Overview, e.StillPath))
+                .Select(e => new GraphEpisode(n, e.Number, e.Name, e.Rating, e.VoteCount, e.Overview, e.StillPath, Ratings: RatingsOf(e)))
                 .ToList()))
             .Where(s => s.Episodes.Count > 0)
             .ToList();
@@ -245,7 +252,8 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
                     {
                         var extra = online?.GetValueOrDefault(e.Number);
                         return new GraphEpisode(s.Number, e.Number, e.Name, extra?.Rating, extra?.VoteCount ?? 0, extra?.Overview, extra?.StillPath,
-                            e.State, e.Progress, e.Hidden, e.RuntimeMin ?? extra?.RuntimeMin, e.AirDate, e.StatusText);
+                            e.State, e.Progress, e.Hidden, e.RuntimeMin ?? extra?.RuntimeMin, e.AirDate, e.StatusText,
+                            extra is null ? null : RatingsOf(extra));
                     })
                     .ToList());
             })
@@ -264,7 +272,7 @@ public sealed partial class EpisodeCardViewModel(Func<string, CancellationToken,
     private CancellationTokenSource? _still;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsVisible), nameof(Title), nameof(Subtitle), nameof(Facts), nameof(HasFacts), nameof(Overview), nameof(HasOverview), nameof(RatingText), nameof(HasRating))]
+    [NotifyPropertyChangedFor(nameof(IsVisible), nameof(Title), nameof(Subtitle), nameof(Facts), nameof(HasFacts), nameof(Overview), nameof(HasOverview), nameof(RatingText), nameof(HasRating), nameof(Ratings))]
     public partial GraphEpisode? Episode { get; private set; }
 
     [ObservableProperty]
@@ -283,6 +291,9 @@ public sealed partial class EpisodeCardViewModel(Func<string, CancellationToken,
     public string RatingText => Episode?.RatingText ?? "";
 
     public bool HasRating => Episode?.Rating is not null;
+
+    /// <summary>Every rating of the episode, each with its source.</summary>
+    public IReadOnlyList<RatingPick> Ratings => Episode?.Ratings ?? [];
 
     public string? Overview => Episode?.Overview;
 

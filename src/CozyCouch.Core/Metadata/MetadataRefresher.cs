@@ -68,13 +68,10 @@ public sealed class MetadataRefresher(
         RunAsync(tmdbId, kind, useCooldown: false, (cache, ct2) => cache.RefreshIfDueAsync(tmdbId, kind, ct2), ct);
 
     /// <summary>
-    /// Sets the library's own rating of every title to what <paramref name="source"/> gives, from the cache and without
-    /// the network. A title the cache has nothing for keeps its rating.
+    /// Copies both ratings of every title from the cache into the library's own rows, and shows <paramref name="source"/>'s
+    /// first where it has one, without the network. A title the cache has nothing for keeps its ratings.
     /// </summary>
-    public void SyncRatings(RatingSource source)
-    {
-        foreach (var (tmdbId, kind, rating) in cache.DisplayRatings(source)) titles.SetRating(tmdbId, kind, rating);
-    }
+    public void SyncRatings(RatingSource source) => titles.SetRatings(cache.StoredRatings(), source);
 
     private async Task<RefreshOutcome> RunAsync(int tmdbId, TitleKind kind, bool useCooldown,
         Func<MetadataCache, CancellationToken, Task<CacheRefresh?>> fetch, CancellationToken ct)

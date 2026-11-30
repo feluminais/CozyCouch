@@ -1,4 +1,5 @@
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
 using CozyCouch.Core.Storage;
 
 namespace CozyCouch.Core.Library;
@@ -12,7 +13,8 @@ public sealed class SearchService(
     Viewer? viewer = null,
     RecentSearchStore? recents = null,
     MetadataRefresher? refresher = null,
-    IWatchlist? watchlist = null) : ISearchService
+    IWatchlist? watchlist = null,
+    Func<RatingSource>? lead = null) : ISearchService
 {
     public const int MaxLibraryResults = 10;
     public const int MaxOnlineResults = 10;
@@ -132,7 +134,8 @@ public sealed class SearchService(
         var key = (tmdbId, season);
         lock (_seasons)
         {
-            if (_seasons.TryGetValue(key, out var kept)) return kept;
+            // Kept with both ratings, so a season kept before the shown rating changed shows the new one.
+            if (_seasons.TryGetValue(key, out var kept)) return lead is null ? kept : RatingProjection.Apply(kept, lead());
         }
 
         // Not kept for the run: the next ask, online again, may have a newer one.
@@ -141,7 +144,7 @@ public sealed class SearchService(
 
         try
         {
-            var details = await provider.GetSeasonAsync(tmdbId, season, ct).ConfigureAwait(false);
+            var details = await provider.GetSeasonWithOverviewsAsync(tmdbId, season, ct).ConfigureAwait(false);
             lock (_seasons)
             {
                 if (_seasons.Count >= MaxKeptSeasons) _seasons.Clear(); // a few hundred seasons is a long session

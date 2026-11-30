@@ -53,7 +53,7 @@ public sealed class AppHostTests : IDisposable
         });
 
     [AvaloniaFact]
-    public async Task TheOmdbKeyState_FollowsTheRatingSourceAndTheKey()
+    public async Task TheKeyStates_FollowTheKeys_AndOneKeyOfEitherIsEnough()
     {
         var services = Build(Path.Combine(_dir, "library.db"));
         var settings = services.GetRequiredService<SettingsStore>();
@@ -64,17 +64,20 @@ public sealed class AppHostTests : IDisposable
         host.Start();
         try
         {
-            Assert.Equal(KeyState.Missing, hub.Current.RatingsKeyState); // IMDb ratings with no key
+            Assert.Equal(KeyState.Missing, hub.Current.KeyState); // no key at all
+            Assert.Equal(KeyState.Ok, hub.Current.RatingsKeyState); // the OMDb key is optional
 
             settings.Update(s => s with { OmdbKey = "abc" });
+            Assert.Equal(KeyState.Ok, hub.Current.KeyState); // titles can come from OMDb
             Assert.Equal(KeyState.Ok, hub.Current.RatingsKeyState); // assumed to work until OMDb says otherwise
 
             hub.SetRatingsKeyState(KeyState.Rejected);
             settings.Update(s => s with { OmdbKey = "abcd" });
             Assert.Equal(KeyState.Ok, hub.Current.RatingsKeyState); // a new key gets its own chance
 
-            settings.Update(s => s with { RatingSource = RatingSource.Tmdb, OmdbKey = null });
-            Assert.Equal(KeyState.Ok, hub.Current.RatingsKeyState); // no key needed for TMDB ratings
+            settings.Update(s => s with { OmdbKey = null });
+            Assert.Equal(KeyState.Missing, hub.Current.KeyState);
+            Assert.Equal(KeyState.Ok, hub.Current.RatingsKeyState);
         }
         finally
         {

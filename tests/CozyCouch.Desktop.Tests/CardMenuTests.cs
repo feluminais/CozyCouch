@@ -483,7 +483,7 @@ public class CardMenuTests
 
     [AvaloniaTheory]
     [InlineData(UnavailableReason.Offline, "Connect to the internet to see more posters")]
-    [InlineData(UnavailableReason.NoKey, "Add a TMDB key in Settings")]
+    [InlineData(UnavailableReason.NoKey, "Add a TMDB or OMDb key in Settings")]
     [InlineData(UnavailableReason.ServerError, "TMDB isn't answering. Try again later.")]
     public async Task ThePicker_SaysWhyThereAreNoMorePosters(UnavailableReason reason, string message)
     {

@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -180,7 +181,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         RefreshState.Limited => outcome.RetryAt is { } at
             ? "Request limit reached. Try again at " + at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
             : "Request limit reached",
-        RefreshState.NoKey => "Add a TMDB key in Settings",
+        RefreshState.NoKey => "Add a TMDB or OMDb key in Settings",
         RefreshState.KeyRejected => "TMDB rejected the key",
         RefreshState.Failed => "TMDB didn't answer",
         _ => null,
@@ -269,8 +270,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     [ObservableProperty]
     public partial string? YearText { get; private set; }
 
+    /// <summary>"★ 8.4": the rating shown first.</summary>
     [ObservableProperty]
     public partial string? RatingText { get; private set; }
+
+    /// <summary>Every rating the title has, the one shown first leading, each with its source.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<RatingPick> Ratings { get; private set; } = [];
 
     [ObservableProperty]
     public partial string? Overview { get; private set; }
@@ -404,6 +410,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         Tag = d.Offline ? "Not identified (offline)" : null;
         YearText = YearOf(d.Year, d.EndYear);
         RatingText = RatingOf(d.Rating);
+        Ratings = RatingsOf(d.Rating, d.RatingFrom, d.TmdbRating, d.ImdbRating);
         Overview = d.Overview;
         ShowPoster(d.PosterPath);
         ShowFreshness(d.Offline ? null : d.TmdbId, d.Kind, d.UpdatedAt);
@@ -550,7 +557,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         Tag = NotInLibraryTag;
         if (details is null)
         {
-            OfflineMessage = _s.Hub.Current.KeyState == KeyState.Missing ? "Add a TMDB key in Settings" : "Offline";
+            OfflineMessage = _s.Hub.Current.KeyState == KeyState.Missing ? "Add a TMDB or OMDb key in Settings" : "Offline";
             return;
         }
 
@@ -560,6 +567,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         Header = new EditableItem(null, TargetKind.Title, 0, details.Name, false);
         YearText = YearOf(details.Year, details.EndYear);
         RatingText = RatingOf(details.Rating);
+        Ratings = RatingsOf(details.Rating, details.RatingFrom, details.TmdbValue, details.ImdbRating);
         Overview = details.Overview;
         ShowPoster(details.PosterPath);
         ShowFreshness(_tmdbId, details.Kind, details.FetchedAt);
@@ -605,6 +613,15 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     private static string? RatingOf(double? rating) =>
         rating is { } r && r > 0 ? "★ " + r.ToString("0.0", CultureInfo.InvariantCulture) : null;
+
+    // Both ratings with the shown one first. A row stored before both were kept has only the shown one.
+    private static IReadOnlyList<RatingPick> RatingsOf(double? shown, RatingSource? from, double? tmdb, double? imdb)
+    {
+        var both = RatingProjection.Both(tmdb, imdb, from ?? RatingSource.Tmdb);
+        if (both.Count > 0) return both;
+
+        return shown is { } value and > 0 ? [new RatingPick(value, from ?? RatingSource.Tmdb)] : [];
+    }
 
     private void ShowPoster(string? path)
     {

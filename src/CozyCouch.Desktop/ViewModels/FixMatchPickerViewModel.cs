@@ -5,6 +5,8 @@ using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Desktop.Controls;
+using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -18,14 +20,14 @@ public sealed class MatchChoice(SearchCandidate candidate)
     public string Name => Candidate.Name;
 
     /// <summary>"2019 · Movie · 8.1": year, kind and rating, whichever TMDB knows.</summary>
-    public string Detail { get; } = DetailOf(candidate.Year, candidate.Kind, candidate.Rating);
+    public string Detail { get; } = DetailOf(candidate.Year, candidate.Kind, candidate.Rating, candidate.RatingFrom);
 
     /// <summary>The same line for any title: the picker's results and the candidates on the Needs review page.</summary>
-    public static string DetailOf(int? year, TitleKind kind, double? rating) => string.Join(" · ", new[]
+    public static string DetailOf(int? year, TitleKind kind, double? rating, RatingSource? from = null) => string.Join(" · ", new[]
     {
         year?.ToString(CultureInfo.InvariantCulture),
         kind == TitleKind.Movie ? "Movie" : "Show",
-        rating is { } stars ? stars.ToString("0.0", CultureInfo.InvariantCulture) : null,
+        rating is { } stars ? stars.ToString("0.0", CultureInfo.InvariantCulture) + (from is { } source ? " " + SourcePill.Name(source) : "") : null,
     }.Where(part => part is not null));
 }
 

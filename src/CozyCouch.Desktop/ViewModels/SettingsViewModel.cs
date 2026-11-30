@@ -3,6 +3,7 @@ using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
+using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Playback;
 using CozyCouch.Core.Players;
 using CozyCouch.Core.Settings;
@@ -28,6 +29,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly Action<string> _openUrl;
     private readonly Func<Task<string?>>? _connectToServer;
     private readonly BackgroundQuery _query;
+    private readonly ImdbOffer? _imdbOffer;
     private const string UnreadableMessage = "Settings weren't saved because they couldn't be read. Restart CozyCouch and try again.";
 
     private bool _applying;
@@ -41,9 +43,11 @@ public sealed partial class SettingsViewModel : PageViewModel
         Action<string> openUrl,
         AppCapabilities? capabilities = null,
         AccountViewModel? account = null,
-        Func<Task<string?>>? connectToServer = null)
+        Func<Task<string?>>? connectToServer = null,
+        ImdbOffer? imdbOffer = null)
         : base("Settings")
     {
+        _imdbOffer = imdbOffer;
         _settings = settings;
         _detector = detector;
         _hub = hub;
@@ -56,6 +60,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         var saved = settings.Load();
         TmdbKey = saved.TmdbKey ?? "";
         OmdbKey = saved.OmdbKey ?? "";
+        _savedKeys = (saved.HasTmdbKey, saved.HasOmdbKey);
         _applying = true; // showing the saved choices must not save them again
         try
         {
@@ -129,6 +134,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
         TmdbKey = key;
         KeyStatus = KeyStatusAfter(key, saved);
+        ReadSavedKeys();
     }
 
     [RelayCommand]
@@ -153,12 +159,17 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     // ---- Ratings ----
 
-    /// <summary>The viewer's ratings are the owner's choice.</summary>
-    public bool ShowRatingSource => ShowsOwnerParts;
+    // Whether a TMDB and an OMDb key are saved; what was typed and not saved yet doesn't count.
+    private (bool Tmdb, bool Omdb) _savedKeys;
 
-    /// <summary>Ratings come from IMDb, read through OMDb, instead of from TMDB.</summary>
+    /// <summary>
+    /// Which rating shows first is a choice only with both keys; with one, that key's rating is shown. A viewer sees
+    /// the owner's choice.
+    /// </summary>
+    public bool ShowRatingSource => ShowsOwnerParts && _savedKeys is (true, true);
+
+    /// <summary>IMDb's rating is shown first, where a title has one, instead of TMDB's.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowOmdbKey), nameof(ShowImdbCredit))]
     public partial bool ImdbRatings { get; set; }
 
     partial void OnImdbRatingsChanged(bool value)
@@ -166,7 +177,8 @@ public sealed partial class SettingsViewModel : PageViewModel
         if (!_applying) Update(s => s with { RatingSource = value ? RatingSource.Imdb : RatingSource.Tmdb });
     }
 
-    public bool ShowOmdbKey => ShowsOwnerParts && ImdbRatings;
+    /// <summary>OMDb answers a viewer through the owner's key.</summary>
+    public bool ShowOmdbKey => ShowsOwnerParts;
 
     [ObservableProperty]
     public partial string OmdbKey { get; set; } = "";
@@ -183,16 +195,64 @@ public sealed partial class SettingsViewModel : PageViewModel
     private void SaveOmdbKey()
     {
         var key = OmdbKey.Trim();
+        var hadKey = _savedKeys.Omdb;
         var saved = Update(s => s with { OmdbKey = key.Length == 0 ? null : key });
 
         OmdbKey = key;
         OmdbKeyStatus = KeyStatusAfter(key, saved);
+        ReadSavedKeys();
+        if (saved && !hadKey && _savedKeys is (true, true)) _ = OfferImdbRatingsAsync();
     }
+
+    private void ReadSavedKeys()
+    {
+        try
+        {
+            var current = _settings.Load();
+            _savedKeys = (current.HasTmdbKey, current.HasOmdbKey);
+        }
+        catch (SettingsUnreadableException)
+        {
+            return; // Update said so already
+        }
+
+        OnPropertyChanged(nameof(ShowRatingSource));
+        OnPropertyChanged(nameof(ShowImdbCredit));
+    }
+
+    // A first OMDb key next to a TMDB key: the titles already stored have no IMDb rating, and fetching them all costs a
+    // request each, so it is asked rather than done.
+    private async Task OfferImdbRatingsAsync()
+    {
+        if (_imdbOffer is not { } offer) return;
+
+        try
+        {
+            var pending = await Task.Run(offer.Pending);
+            if (pending == 0) return;
+
+            var requests = pending == 1 ? "1 request" : $"{pending.ToString("N0", CultureInfo.InvariantCulture)} requests";
+            if (await offer.Ask("Fetch IMDb ratings for your library?",
+                    $"That's {requests} to OMDb. They run in the background and take {Duration(ImdbBackfill.Estimate(pending))}."))
+            {
+                offer.Start();
+            }
+        }
+        catch (Exception e)
+        {
+            _hub.Log(ActivityLevel.Error, $"Couldn't fetch IMDb ratings: {e.Message}");
+        }
+    }
+
+    private static string Duration(TimeSpan time) =>
+        time.TotalHours < 24
+            ? time.TotalHours <= 1 ? "up to an hour" : $"about {time.TotalHours.ToString("0", CultureInfo.InvariantCulture)} hours"
+            : $"about {time.TotalDays.ToString("0", CultureInfo.InvariantCulture)} days";
 
     [RelayCommand]
     private void OpenOmdbHelp() => OpenInBrowser(OmdbHelpUrl);
 
-    public bool ShowImdbCredit => ImdbRatings;
+    public bool ShowImdbCredit => _savedKeys.Omdb;
 
     public string ImdbCredit => "Ratings from IMDb via OMDb.";
 
@@ -436,6 +496,12 @@ public sealed partial class SettingsViewModel : PageViewModel
         }
     }
 }
+
+/// <summary>What saving a first OMDb key next to a TMDB key offers: IMDb ratings for the titles stored without one.</summary>
+/// <param name="Pending">How many OMDb requests that takes.</param>
+/// <param name="Ask">Asks a question with an explanation under it; true to go ahead.</param>
+/// <param name="Start">Starts fetching in the background.</param>
+public sealed record ImdbOffer(Func<int> Pending, Func<string, string, Task<bool>> Ask, Action Start);
 
 public sealed record UiSizeOption(int Percent, string Label);
 

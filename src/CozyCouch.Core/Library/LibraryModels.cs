@@ -1,5 +1,6 @@
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Parsing;
+using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Core.Library;
 
@@ -12,6 +13,7 @@ namespace CozyCouch.Core.Library;
 /// <param name="Watched">A watched movie, or a show with every file watched.</param>
 /// <param name="TmdbId">Null for a title TMDB does not know.</param>
 /// <param name="State">What can be done with the title from its card.</param>
+/// <param name="Rating">The rating shown first; <see cref="RatingFrom"/> says whose it is.</param>
 public sealed record TitleCard(
     int TitleId,
     TitleKind Kind,
@@ -27,7 +29,8 @@ public sealed record TitleCard(
     TitleFacts? Facts = null,
     bool Watched = false,
     int? TmdbId = null,
-    CardState? State = null);
+    CardState? State = null,
+    RatingSource? RatingFrom = null);
 
 /// <summary>What a card's menu needs to know about its title, so it offers only what applies.</summary>
 /// <param name="CanPlay">A file of the title can be started.</param>
@@ -93,7 +96,10 @@ public sealed record TitleDetailsView(
     bool Missing,
     IReadOnlyList<SeasonView> Seasons,
     IReadOnlyList<FileView> Files,
-    DateTimeOffset? UpdatedAt = null);
+    DateTimeOffset? UpdatedAt = null,
+    double? TmdbRating = null,
+    double? ImdbRating = null,
+    RatingSource? RatingFrom = null);
 
 /// <param name="Id">The target id for <see cref="TargetKind.Season"/> edits.</param>
 public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IReadOnlyList<EpisodeRow> Episodes);

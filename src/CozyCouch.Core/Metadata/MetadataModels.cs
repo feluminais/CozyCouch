@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using CozyCouch.Core.Settings;
+
 namespace CozyCouch.Core.Metadata;
 
 public enum TitleKind { Movie, Show }
@@ -5,7 +8,11 @@ public enum TitleKind { Movie, Show }
 /// <summary>An IMDb rating (1 to 10) and the number of votes behind it.</summary>
 public sealed record ImdbRating(double Value, int Votes);
 
+/// <param name="TmdbId">The title's id: TMDB's, or for a title read from OMDb its IMDb number as a negative (see <see cref="OmdbIds"/>).</param>
+/// <param name="Rating">The rating shown first; <see cref="RatingFrom"/> says whose it is.</param>
 /// <param name="ImdbRating">The IMDb rating of a title already known to the cache; null when it has none.</param>
+/// <param name="TmdbRating">TMDB's rating, once the cache has chosen which one leads; before that it is <see cref="Rating"/>.</param>
+/// <param name="RatingFrom">Whose rating <see cref="Rating"/> is, once the cache has chosen; null before that.</param>
 public sealed record SearchCandidate(
     int TmdbId,
     TitleKind Kind,
@@ -17,7 +24,9 @@ public sealed record SearchCandidate(
     string? PosterPath,
     string? Overview,
     int VoteCount = 0,
-    double? ImdbRating = null);
+    double? ImdbRating = null,
+    double? TmdbRating = null,
+    RatingSource? RatingFrom = null);
 
 /// <summary>A person TMDB credits on a title.</summary>
 public sealed record PersonRef(int Id, string Name);
@@ -43,12 +52,18 @@ public sealed record TitleFacts(
     public override int GetHashCode() => HashCode.Combine(Language, RuntimeMin, Genres.Count, Cast.Count, Directors.Count);
 }
 
-/// <param name="Rating">The rating the source in use gives: TMDB's, or IMDb's when that is chosen and known.</param>
+/// <param name="TmdbId">The title's id: TMDB's, or for a title read from OMDb its IMDb number as a negative (see <see cref="OmdbIds"/>).</param>
+/// <param name="Rating">
+/// Straight from a source, TMDB's rating (null from OMDb). Handed out by the cache, the rating shown first, and
+/// <see cref="RatingFrom"/> says whose it is.
+/// </param>
 /// <param name="Ongoing">TMDB does not call the show Ended or Canceled. A movie is never ongoing.</param>
-/// <param name="ImdbId">The IMDb id ("tt0944947"), when TMDB knows it.</param>
-/// <param name="ImdbRating">The IMDb rating, when it was fetched. <see cref="Rating"/> already follows the source in use.</param>
+/// <param name="ImdbId">The IMDb id ("tt0944947"), when the source knows it.</param>
+/// <param name="ImdbRating">The IMDb rating, when it was fetched.</param>
 /// <param name="FetchedAt">When the details came from the source, set by the cache; null for details straight from a client.</param>
 /// <param name="Facts">Genres and people; null for details stored before they were collected.</param>
+/// <param name="TmdbRating">TMDB's rating, once the cache has chosen which one leads.</param>
+/// <param name="RatingFrom">Whose rating <see cref="Rating"/> is, once the cache has chosen; null before that.</param>
 public sealed record TitleDetails(
     int TmdbId,
     TitleKind Kind,
@@ -65,7 +80,14 @@ public sealed record TitleDetails(
     double? ImdbRating = null,
     int ImdbVotes = 0,
     DateTimeOffset? FetchedAt = null,
-    TitleFacts? Facts = null);
+    TitleFacts? Facts = null,
+    double? TmdbRating = null,
+    RatingSource? RatingFrom = null)
+{
+    /// <summary>TMDB's rating, whether or not the cache has chosen which one leads.</summary>
+    [JsonIgnore]
+    public double? TmdbValue => RatingFrom is null ? Rating : TmdbRating;
+}
 
 /// <summary>A person a search found.</summary>
 /// <param name="Department">What TMDB knows them for ("Acting", "Directing").</param>
@@ -79,8 +101,14 @@ public sealed record PersonCredits(IReadOnlyList<SearchCandidate> Acting, IReadO
 
 public sealed record SeasonDetails(int Season, IReadOnlyList<EpisodeDetails> Episodes);
 
-/// <param name="Rating">TMDB viewers' average, or null while nobody voted on the episode.</param>
+/// <param name="Rating">
+/// Straight from a source, TMDB viewers' average (null while nobody voted, and from OMDb). Handed out by the cache,
+/// the rating shown first, and <see cref="RatingFrom"/> says whose it is.
+/// </param>
 /// <param name="StillPath">A TMDB image path for the episode's still frame.</param>
+/// <param name="TmdbRating">TMDB's rating, once the cache has chosen which one leads.</param>
+/// <param name="RatingFrom">Whose rating <see cref="Rating"/> is, once the cache has chosen; null before that.</param>
+/// <param name="ImdbId">The episode's own IMDb id, from OMDb; its description is fetched with it.</param>
 public sealed record EpisodeDetails(
     int Season,
     int Number,
@@ -92,4 +120,12 @@ public sealed record EpisodeDetails(
     int VoteCount = 0,
     string? StillPath = null,
     double? ImdbRating = null,
-    int ImdbVotes = 0);
+    int ImdbVotes = 0,
+    double? TmdbRating = null,
+    RatingSource? RatingFrom = null,
+    string? ImdbId = null)
+{
+    /// <summary>TMDB's rating, whether or not the cache has chosen which one leads.</summary>
+    [JsonIgnore]
+    public double? TmdbValue => RatingFrom is null ? Rating : TmdbRating;
+}

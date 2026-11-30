@@ -159,7 +159,7 @@ public sealed partial class LocalLibrary
         return new TitleDetailsView(
             title.Id, title.Kind, snapshot.TitleName(title), title.TmdbId, title.Year, title.EndYear, title.Overview,
             title.Rating, snapshot.PosterPath(title), title.TmdbId is null, snapshot.IsTitleHidden(titleId), files.All(f => f.Missing),
-            seasons, loose, UpdatedOf(title));
+            seasons, loose, UpdatedOf(title), title.TmdbRating, title.ImdbRating, title.RatingFrom);
     }
 
     // When the title's data last came from the source: the cache's time, else when the library row itself was written.
@@ -377,7 +377,8 @@ public sealed partial class LocalLibrary
             yield return new TitleCard(
                 titleId, title.Kind, snapshot.TitleName(title), title.Year, title.EndYear, snapshot.PosterPath(title), title.Rating,
                 title.TmdbId is null, hidden, files.All(f => f.Missing), files.Max(f => f.FirstSeen), title.Facts,
-                IsTitleWatched(title.Kind, files), title.TmdbId, StateOf(snapshot, title, next, next is { InProgress: true }));
+                IsTitleWatched(title.Kind, files), title.TmdbId, StateOf(snapshot, title, next, next is { InProgress: true }),
+                title.RatingFrom);
         }
     }
 

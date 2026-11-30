@@ -152,6 +152,8 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource
     /// <summary>English posters and the ones without a language, in TMDB's order.</summary>
     public async Task<IReadOnlyList<string>> GetPostersAsync(int tmdbId, TitleKind kind, CancellationToken ct)
     {
+        if (OmdbIds.IsOmdb(tmdbId)) return []; // a title read from OMDb has only the poster OMDb gave
+
         var id = tmdbId.ToString(CultureInfo.InvariantCulture);
         var response = await GetAsync<TmdbImages>(
             kind == TitleKind.Movie ? $"/3/movie/{id}/images" : $"/3/tv/{id}/images",
