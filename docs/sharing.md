@@ -11,8 +11,9 @@ the app must stay running, in the tray at least, for people to connect. It works
 
 ## Set it up
 
-1. Turn sharing on. It listens on port `47880` over HTTPS, and on UDP `47880` for devices looking for it, on every
-   network this PC is connected to. The first time, Windows asks about the firewall: allow Private networks only.
+1. Turn sharing on. It listens on port `47880` over HTTPS, and on UDP `47880` for devices looking for it. It refuses
+   what arrives over a network Windows calls Public. The first time, Windows asks about the firewall: allow Private
+   networks only.
 2. Choose **Add person** and pick the folders they may see.
 3. They install CozyCouch from the [latest release](https://github.com/feluminais/CozyCouch/releases). Windows
    SmartScreen warns once, because the installer is unsigned.
@@ -30,7 +31,8 @@ This needs a router and no internet. Without internet, copy the installer over o
 
 If the list stays empty, check that both PCs are on the same network (a guest Wi-Fi keeps them apart), that Windows
 calls that network Private on your PC and that the code is still showing. **Enter address** connects by this PC's address,
-which the Sharing page shows under **Connection**.
+which the Sharing page shows under **Connection**. A VPN that Windows calls Public needs **Allow connections on Public
+networks**, in the same place.
 
 ## From anywhere else
 
@@ -60,19 +62,20 @@ on when you switch back to your own library.
 | Encrypted connection | HTTPS (TLS 1.2 or 1.3) with your PC's own certificate. A PC that joins remembers it and connects only to it, so nobody in between can read the traffic or pose as your PC. |
 | Invites | Random, usable once, valid for 24 hours. Only a hash of the code is stored. |
 | 6-digit codes | Valid for 10 minutes and 3 tries, and only from your own network. The code itself is never sent (J-PAKE). |
-| Passwords | At least 10 characters, stored as salted PBKDF2 hashes. 5 wrong tries lock a name for 15 minutes, and 20 lock an address for an hour. The Sharing page shows addresses with wrong passwords. |
+| Passwords | At least 10 characters, stored as salted PBKDF2 hashes. A new one is refused if it's a common password, a common word or the account's name with only digits and symbols around it, a short block repeated, or a run such as `1234567890`. 5 wrong tries lock a name for 15 minutes, and 20 lock an address for an hour. The Sharing page shows addresses with wrong passwords. |
 | Devices | Each has its own token, which you can sign out. A device unused for 90 days is signed out, and changing a password signs out the other devices. |
 | Your files | People see the folders you choose and can't change or delete files. Folder paths and your API keys stay on your PC. Hidden titles and files behind links that lead outside a folder are left out. |
 | Discovery | Answers only your own network, and gives the library's name only while a code is showing. |
+| Public networks | Connections and discovery over a network Windows calls Public are refused, unless **Connection > Allow connections on Public networks** is on. If Windows won't say what a network is, CozyCouch accepts the connection and the Sharing page says so. |
+| New versions | Once a day CozyCouch asks GitHub for the latest release and announces a newer one on the status bar. |
 
 ## What can still happen
 
 | Risk | What it means |
 | --- | --- |
 | Someone else uses an invite first | For a new person, whoever opens the invite chooses the password. **Activity** shows who joined. |
-| A weak password gets guessed | Any password of 10 characters or more is accepted, common ones included. |
 | A stranger gets in the way | Someone who can reach your PC can lock a name's sign-in, or use several addresses to fill every connection for a while. A locked name's signed-in devices keep working. |
-| An old version stays installed | CozyCouch doesn't announce new versions, and a new one may fix a security problem. |
+| An old version stays installed | A new version may fix a security problem. CozyCouch installs nothing by itself. |
 | A library you don't trust | A viewer's player opens the files the server sends. Connect only to someone you trust. |
 
 ## Staying safe
@@ -83,5 +86,5 @@ on when you switch back to your own library.
 - Use long passwords that you use nowhere else.
 - Forward TCP port `47880` only if someone outside your home needs it. Never forward anything else for CozyCouch.
 - Look through **Activity** and each person's devices now and then.
-- Get new versions from the [releases page](https://github.com/feluminais/CozyCouch/releases).
+- Install a new version when the status bar announces one.
 - Turn sharing off when nobody needs it.

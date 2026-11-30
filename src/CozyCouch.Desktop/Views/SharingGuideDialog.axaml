@@ -42,7 +42,11 @@
                     </StackPanel>
                     <StackPanel>
                         <TextBlock Classes="name" Text="Password limits" />
-                        <TextBlock Classes="muted" Text="A password has at least 10 characters. 5 wrong tries lock a name for 15 minutes, and 20 lock an address for an hour." />
+                        <TextBlock Classes="muted" Text="A password has at least 10 characters, and easy ones are refused. 5 wrong tries lock a name for 15 minutes, and 20 lock an address for an hour." />
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock Classes="name" Text="Private networks only" />
+                        <TextBlock Classes="muted" Text="Connections over a network Windows calls Public are refused, unless you allow them under Connection." />
                     </StackPanel>
                     <StackPanel>
                         <TextBlock Classes="name" Text="Only what you pick" />
@@ -61,16 +65,12 @@
                         <TextBlock Classes="muted" Text="For a new person, whoever opens the invite chooses the password. Activity shows who joined." />
                     </StackPanel>
                     <StackPanel>
-                        <TextBlock Classes="name" Text="A weak password gets guessed" />
-                        <TextBlock Classes="muted" Text="CozyCouch accepts any password of 10 characters or more, common ones included." />
-                    </StackPanel>
-                    <StackPanel>
                         <TextBlock Classes="name" Text="A stranger gets in the way" />
                         <TextBlock Classes="muted" Text="Someone who can reach your PC can lock a name's sign-in, or use several addresses to fill every connection for a while. A locked name's signed-in devices keep working." />
                     </StackPanel>
                     <StackPanel>
                         <TextBlock Classes="name" Text="An old version stays installed" />
-                        <TextBlock Classes="muted" Text="CozyCouch doesn't announce new versions, and a new one may fix a security problem." />
+                        <TextBlock Classes="muted" Text="A new version may fix a security problem. CozyCouch announces it, and installing it is up to you." />
                     </StackPanel>
                 </StackPanel>
 
@@ -90,7 +90,7 @@
                         <TextBlock Grid.Row="5" Classes="muted" Text="•" />
                         <TextBlock Grid.Row="5" Grid.Column="1" Text="Look through Activity and each person's devices now and then." />
                         <TextBlock Grid.Row="6" Classes="muted" Text="•" />
-                        <TextBlock Grid.Row="6" Grid.Column="1" Text="Get new versions from the CozyCouch releases page on GitHub." />
+                        <TextBlock Grid.Row="6" Grid.Column="1" Text="Install a new version when the status bar announces one." />
                         <TextBlock Grid.Row="7" Classes="muted" Text="•" />
                         <TextBlock Grid.Row="7" Grid.Column="1" Text="Turn sharing off when nobody needs it." />
                     </Grid>
