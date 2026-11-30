@@ -26,9 +26,20 @@ public sealed record AppSettings
     [JsonIgnore]
     public string? TitleKey => HasTmdbKey ? TmdbKey!.Trim() : HasOmdbKey ? OmdbKey!.Trim() : null;
 
-    /// <summary>The rating shown first: the chosen one with both keys, IMDb's with only an OMDb key, TMDB's otherwise.</summary>
+    /// <summary>Which ratings are shown. <see cref="VisibleRatings"/> is what applies.</summary>
+    public RatingVisibility Ratings { get; init; } = new();
+
+    /// <summary>The switches that apply: a source can be switched off only with both keys, where there is another to show.</summary>
     [JsonIgnore]
-    public RatingSource LeadRating => HasTmdbKey && HasOmdbKey ? RatingSource
+    public RatingVisibility VisibleRatings => HasTmdbKey && HasOmdbKey ? Ratings : Ratings with { Tmdb = true, Imdb = true };
+
+    /// <summary>
+    /// The rating shown first: with both keys the only source switched on, else the chosen one; IMDb's with only an OMDb
+    /// key, TMDB's otherwise.
+    /// </summary>
+    [JsonIgnore]
+    public RatingSource LeadRating => HasTmdbKey && HasOmdbKey
+            ? Ratings.Tmdb == Ratings.Imdb ? RatingSource : Ratings.Imdb ? RatingSource.Imdb : RatingSource.Tmdb
         : HasOmdbKey ? RatingSource.Imdb
         : RatingSource.Tmdb;
 

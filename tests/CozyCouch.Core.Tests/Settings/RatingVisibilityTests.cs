@@ -1,0 +1,77 @@
+using System.Text.Json;
+using CozyCouch.Core.Settings;
+
+namespace CozyCouch.Core.Tests.Settings;
+
+public sealed class RatingVisibilityTests
+{
+    private static AppSettings BothKeys(RatingVisibility ratings, RatingSource first = RatingSource.Tmdb) =>
+        new() { TmdbKey = "t", OmdbKey = "o", Ratings = ratings, RatingSource = first };
+
+    [Fact]
+    public void SettingsWrittenBeforeTheSwitches_ShowEverything()
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>("""{ "tmdbKey": "t" }""", JsonSerializerOptions.Web)!;
+
+        Assert.Equal(RatingVisibility.All, settings.VisibleRatings);
+        foreach (var place in Enum.GetValues<RatingPlace>())
+        {
+            Assert.True(settings.VisibleRatings.Allows(RatingSource.Tmdb, place));
+            Assert.True(settings.VisibleRatings.Allows(RatingSource.Imdb, place));
+        }
+    }
+
+    [Theory]
+    [InlineData(RatingPlace.ContinueWatching)]
+    [InlineData(RatingPlace.RecentlyAdded)]
+    [InlineData(RatingPlace.Movies)]
+    [InlineData(RatingPlace.Shows)]
+    public void APlaceSwitchedOff_HidesThatPlaceAlone(RatingPlace off)
+    {
+        var visible = off switch
+        {
+            RatingPlace.ContinueWatching => new RatingVisibility { ContinueWatching = false },
+            RatingPlace.RecentlyAdded => new RatingVisibility { RecentlyAdded = false },
+            RatingPlace.Movies => new RatingVisibility { Movies = false },
+            _ => new RatingVisibility { Shows = false },
+        };
+
+        foreach (var place in Enum.GetValues<RatingPlace>()) Assert.Equal(place != off, visible.Allows(RatingSource.Tmdb, place));
+    }
+
+    [Fact]
+    public void ASourceSwitchedOff_HidesItEverywhere_AndNoRecordedSourceCountsAsTmdb()
+    {
+        var visible = BothKeys(new RatingVisibility { Tmdb = false }).VisibleRatings;
+
+        Assert.False(visible.Allows(RatingSource.Tmdb));
+        Assert.False(visible.Allows(null, RatingPlace.Movies));
+        Assert.True(visible.Allows(RatingSource.Imdb, RatingPlace.Movies));
+        Assert.True(visible.ShowsAnySource);
+        Assert.False((visible with { Imdb = false }).ShowsAnySource);
+    }
+
+    [Theory]
+    [InlineData("t", null)]
+    [InlineData(null, "o")]
+    [InlineData(null, null)]
+    public void WithoutBothKeys_TheSourceSwitchesDoNotApply_AndThePlaceSwitchesDo(string? tmdb, string? omdb)
+    {
+        var settings = new AppSettings
+        {
+            TmdbKey = tmdb,
+            OmdbKey = omdb,
+            Ratings = new RatingVisibility { Tmdb = false, Imdb = false, Movies = false },
+        };
+
+        Assert.Equal(new RatingVisibility { Movies = false }, settings.VisibleRatings);
+    }
+
+    [Theory]
+    [InlineData(false, true, RatingSource.Tmdb, RatingSource.Imdb)]
+    [InlineData(true, false, RatingSource.Imdb, RatingSource.Tmdb)]
+    [InlineData(true, true, RatingSource.Imdb, RatingSource.Imdb)]
+    [InlineData(false, false, RatingSource.Imdb, RatingSource.Imdb)]
+    public void TheOnlySourceThatIsOn_Leads(bool tmdb, bool imdb, RatingSource chosen, RatingSource leads) =>
+        Assert.Equal(leads, BothKeys(new RatingVisibility { Tmdb = tmdb, Imdb = imdb }, chosen).LeadRating);
+}
