@@ -11,7 +11,7 @@ CozyCouch finds the movies and series in your folders, fetches descriptions, pos
 even when you opened the player yourself.
 
 > [!NOTE]
-> 0.1 beta. Works on Windows 11, in English.
+> 0.2 beta. Works on Windows 11, in English.
 
 ## Why CozyCouch
 
@@ -27,7 +27,7 @@ phones and TVs, use a media server such as Plex or Jellyfin.
 
 ## Quick start
 
-Download `CozyCouch-0.1.0-beta-win-x64-setup.exe` from the [latest release](https://github.com/feluminais/CozyCouch/releases)
+Download `CozyCouch-0.2.0-beta-win-x64-setup.exe` from the [latest release](https://github.com/feluminais/CozyCouch/releases)
 and run it. It needs no .NET and no administrator rights, and the release also has a zip you can unpack anywhere. The
 installer is unsigned, so Windows SmartScreen warns once: choose **More info**, then **Run anyway**.
 
