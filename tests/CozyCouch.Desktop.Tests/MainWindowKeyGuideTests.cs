@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using CozyCouch.Core.Settings;
 using CozyCouch.Desktop.Tests.Support;
@@ -44,6 +46,9 @@ public partial class MainWindowViewModelTests
     private static List<Button> PageEntries(Window window) =>
         window.GetVisualDescendants().OfType<Button>().Where(b => b.DataContext is NavItem && b.Classes.Contains("nav")).ToList();
 
+    private static KeyGuideWindow? GuideOf(Window window) =>
+        window.OwnedWindows.OfType<KeyGuideWindow>().SingleOrDefault(guide => guide.IsVisible);
+
     private static Visual? Focused(Window window) => window.FocusManager?.GetFocusedElement() as Visual;
 
     private static void Press(Button button)
@@ -54,34 +59,34 @@ public partial class MainWindowViewModelTests
     }
 
     [AvaloniaFact]
-    public void KeyGuide_WithNoKey_StandsUnderThePageEntries_RightAboveTheStatusBar()
+    public void KeyGuide_WithNoKey_OpensAsItsOwnResizableWindow_WithoutTakingTheFocus()
     {
         var window = Shown(WithGuide().Shell);
 
-        var guide = Named<Border>(window, "KeyGuideWindow");
-        var area = AreaOf(guide, window);
-        var entries = PageEntries(window);
-        var strip = AreaOf(Named<Button>(window, "StatusStrip"), window);
+        var guide = GuideOf(window)!;
 
-        Assert.True(guide.IsEffectivelyVisible);
-        Assert.Equal(AreaOf(entries[0], window).X, area.X, 1.0);
-        Assert.InRange(strip.Y - area.Bottom, 0, 16);
-        Assert.All(entries, entry => Assert.True(AreaOf(entry, window).Bottom <= area.Y + 0.5,
-            $"{((NavItem)entry.DataContext!).Label} is under the guide"));
+        Assert.Equal(WindowStartupLocation.CenterOwner, guide.WindowStartupLocation);
+        Assert.True(guide.CanResize);
+        Assert.False(guide.ShowActivated);
+        Assert.True(guide.Width < window.Width && guide.Height < window.Height);
         window.Close();
     }
 
     [AvaloniaFact]
-    public void KeyGuide_OpeningByItself_TakesNoFocus()
+    public void KeyGuide_StaysOpenWhileThePageChanges()
     {
-        var window = Shown(WithGuide().Shell);
+        var shell = WithGuide().Shell;
+        var window = Shown(shell);
 
-        Assert.DoesNotContain(Named<Border>(window, "KeyGuideWindow"), Focused(window)?.GetVisualAncestors() ?? []);
+        Press(PageEntries(window)[1]);
+
+        Assert.Equal(MainWindowViewModel.MoviesPage, shell.NavItems.Single(i => i.IsSelected).Key);
+        Assert.NotNull(GuideOf(window));
         window.Close();
     }
 
     [AvaloniaFact]
-    public void GuideButton_WithKeysSaved_StandsWhereTheGuideOpens()
+    public void GuideButton_SitsAtTheBottomOfTheSidebar()
     {
         var window = Shown(WithGuide(s => s with { TmdbKey = "abc", OmdbKey = "def" }).Shell);
         var button = Named<Button>(window, "GuideButton");
@@ -90,7 +95,7 @@ public partial class MainWindowViewModelTests
         var strip = AreaOf(Named<Button>(window, "StatusStrip"), window);
 
         Assert.True(button.IsEffectivelyVisible);
-        Assert.False(Named<Border>(window, "KeyGuideWindow").IsEffectivelyVisible);
+        Assert.Null(GuideOf(window));
         Assert.Equal(entry.X, area.X, 1.0);
         Assert.Equal(entry.Width, area.Width, 1.0);
         Assert.InRange(strip.Y - area.Bottom, 0, 16);
@@ -98,44 +103,83 @@ public partial class MainWindowViewModelTests
     }
 
     [AvaloniaFact]
-    public void GuideButton_OpensTheGuide_AndEscapeGivesTheFocusBack()
+    public void GuideButton_IsQuieterThanThePageEntries()
+    {
+        var window = Shown(WithGuide(s => s with { TmdbKey = "abc" }).Shell);
+        var button = Named<Button>(window, "GuideButton");
+        var entry = PageEntries(window)[1]; // not the selected one
+        var frame = button.GetVisualDescendants().OfType<ContentPresenter>().First(p => p.Name == "PART_ContentPresenter");
+        static TextBlock LabelOf(Button b) => b.GetVisualDescendants().OfType<TextBlock>().Single();
+
+        Assert.Equal(default, frame.BorderThickness);
+        Assert.Equal(Colors.Transparent, ((ISolidColorBrush)frame.Background!).Color);
+        Assert.True(LabelOf(button).FontSize < LabelOf(entry).FontSize);
+        Assert.True(button.Opacity < entry.Opacity);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void GuideButton_OpensOneGuide_AndEscapeClosesIt()
     {
         var window = Shown(WithGuide(s => s with { OmdbKey = "def" }).Shell);
         var button = Named<Button>(window, "GuideButton");
         button.Focus();
 
         Press(button);
-        var guide = Named<Border>(window, "KeyGuideWindow");
-        Assert.True(guide.IsEffectivelyVisible);
-        Assert.Contains(guide, Focused(window)!.GetVisualAncestors());
+        var guide = GuideOf(window)!;
+        Press(button);
+        Assert.Same(guide, GuideOf(window));
+        Assert.True(button.IsEffectivelyVisible);
+        Assert.IsType<Button>(Focused(guide));
 
-        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        guide.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         Flush();
 
-        Assert.False(guide.IsEffectivelyVisible);
+        Assert.Null(GuideOf(window));
         Assert.Same(button, Focused(window));
         window.Close();
     }
 
     [AvaloniaTheory]
-    [InlineData("GuideDismiss", false)]
     [InlineData("GuideCloseButton", false)]
     [InlineData("GuideMute", true)]
-    public void KeyGuide_Dismissed_LeavesTheButtonAndTheStatusBar(string name, bool forGood)
+    [InlineData(null, false)] // the window's own close button, or Alt+F4
+    public void KeyGuide_Dismissed_StaysClosed_AndTheStatusBarSaysWhy(string? name, bool forGood)
     {
         var (shell, store) = WithGuide();
         var window = Shown(shell);
-        var button = Named<Button>(window, name);
-        button.Focus();
+        var guide = GuideOf(window)!;
 
-        Press(button);
+        if (name is null) guide.Close();
+        else Press(Named<Button>(guide, name));
+        Flush();
+        window.Hide();
+        window.Show();
+        Flush();
 
-        Assert.False(Named<Border>(window, "KeyGuideWindow").IsEffectivelyVisible);
-        Assert.True(Named<Button>(window, "GuideButton").IsEffectivelyVisible);
+        Assert.Null(GuideOf(window));
+        Assert.False(shell.KeyGuide!.IsOpen);
         Assert.True(Named<Button>(window, "KeyProblemButton").IsEffectivelyVisible);
-        Assert.True(window.FocusManager?.GetFocusedElement() is Control { IsEffectivelyVisible: true });
         Assert.Equal(forGood, store.Load().KeyReminderOff);
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void HidingTheApp_AndShowingItAgain_BringsTheGuideBackOnce()
+    {
+        var shell = WithGuide().Shell;
+        var window = Shown(shell);
+
+        window.Hide();
+        Flush();
+        window.Show();
+        Flush();
+
+        Assert.NotNull(GuideOf(window));
+        Assert.Single(window.OwnedWindows.OfType<KeyGuideWindow>());
+        window.Close();
+        Flush();
+        Assert.True(shell.KeyGuide!.IsOpen); // the app closing is not the guide being dismissed
     }
 
     [AvaloniaFact]
@@ -150,24 +194,39 @@ public partial class MainWindowViewModelTests
         home.AddKeyCommand.Execute(null);
         Flush();
 
-        Assert.True(Named<Border>(window, "KeyGuideWindow").IsEffectivelyVisible);
+        Assert.NotNull(GuideOf(window));
         Assert.Same(home, shell.CurrentPage);
         window.Close();
     }
 
     [AvaloniaFact]
-    public void SmallestWindow_TheGuideStaysInside_WithItsFooterInView()
+    public async Task AQuestionAskedFromTheGuide_OpensOverIt()
+    {
+        var window = Shown(WithGuide(s => s with { TmdbKey = "abc" }).Shell);
+        Press(Named<Button>(window, "GuideButton"));
+        var guide = GuideOf(window)!;
+        var dialogs = new Dialogs { Owner = window };
+
+        var answer = dialogs.ConfirmAsync("Fetch IMDb ratings for your library?", "Fetch ratings");
+        Flush();
+
+        Assert.Single(guide.OwnedWindows).Close(false);
+        Assert.False(await answer);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void SmallestWindow_TheGuideFitsInside_WithItsFooterInView()
     {
         var window = Shown(WithGuide().Shell, 720, 480);
 
-        var area = AreaOf(Named<Border>(window, "KeyGuideWindow"), window);
-        var footer = AreaOf(Named<Button>(window, "GuideCloseButton"), window);
-        var body = Named<ScrollViewer>(window, "GuideBody");
+        var guide = GuideOf(window)!;
+        guide.UpdateLayout();
+        var footer = AreaOf(Named<Button>(guide, "GuideCloseButton"), guide);
 
-        Assert.True(area.Y >= 0 && area.Right <= window.ClientSize.Width, $"the guide is at {area}");
-        Assert.True(area.Bottom <= AreaOf(Named<Button>(window, "StatusStrip"), window).Y);
-        Assert.True(area.Contains(footer), $"the footer at {footer} is outside {area}");
-        Assert.True(body.Viewport.Height >= 100, $"only {body.Viewport.Height} px of the guide show");
+        Assert.True(guide.ClientSize.Width <= 720 && guide.ClientSize.Height <= 480, $"the guide is {guide.ClientSize}");
+        Assert.True(new Rect(guide.ClientSize).Contains(footer), $"the footer at {footer} is outside {guide.ClientSize}");
+        Assert.True(Named<ScrollViewer>(guide, "GuideBody").Viewport.Height >= 150);
         window.Close();
     }
 
@@ -176,7 +235,7 @@ public partial class MainWindowViewModelTests
     {
         var window = Shown(Create());
 
-        Assert.False(Named<Border>(window, "KeyGuideWindow").IsEffectivelyVisible);
+        Assert.Null(GuideOf(window));
         Assert.False(Named<Button>(window, "GuideButton").IsEffectivelyVisible);
         window.Close();
     }

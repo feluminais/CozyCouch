@@ -159,7 +159,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>What stands in for a page the connection has left empty; null on a PC that shows its own library.</summary>
     public ConnectionPanelViewModel? Connection { get; }
 
-    /// <summary>The key guide above the status bar; null for a viewer, who needs no key.</summary>
+    /// <summary>The key guide; null for a viewer, who needs no key.</summary>
     public KeyGuideViewModel? KeyGuide { get; }
 
     /// <summary>The connection panel is showing in place of the page, which stays underneath.</summary>

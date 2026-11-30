@@ -18,14 +18,7 @@
     <!-- Takes the focus from a key box when the viewer presses empty space (it is no tab stop). -->
     <Grid x:Name="GuideRoot" RowDefinitions="Auto,*,Auto" Background="Transparent" Focusable="True" IsTabStop="False"
           PointerPressed="OnRootPressed">
-        <Grid ColumnDefinitions="*,Auto" Margin="16,10,12,8">
-            <TextBlock Classes="rowTitle" Text="Add your API keys" VerticalAlignment="Center" />
-            <Button x:Name="GuideDismiss" Grid.Column="1" Classes="textLink" Padding="4" ToolTip.Tip="Close"
-                    AutomationProperties.Name="Close" Command="{Binding CloseCommand}">
-                <Path Classes="icon" Data="M5.5 5.5 L14.5 14.5 M14.5 5.5 L5.5 14.5" />
-            </Button>
-        </Grid>
-
+        <TextBlock Classes="rowTitle" Text="Add your API keys" Margin="16,4,16,10" />
         <ScrollViewer x:Name="GuideBody" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="16,0,16,14" Spacing="18" DataContext="{Binding Keys}" x:DataType="vm:SettingsViewModel">
                 <TextBlock Classes="muted" TextWrapping="Wrap"

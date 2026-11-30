@@ -306,7 +306,9 @@ public sealed class Dialogs
     private Window? ShownOwner()
     {
         if (Owner is { IsVisible: false } hidden) hidden.Show();
-        return Owner;
+        // A question that comes up while the key guide is in use opens over it.
+        return Owner?.OwnedWindows.OfType<KeyGuideWindow>().FirstOrDefault(guide => guide is { IsVisible: true, IsActive: true })
+            ?? Owner;
     }
 
     /// <summary>Opens a web address in the default browser. Only https addresses.</summary>

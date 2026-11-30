@@ -13,7 +13,7 @@ public partial class KeyGuidePanel : UserControl
     }
 
     /// <summary>Puts the focus on a button: the guide is read from the top, and a focused key box would scroll to itself.</summary>
-    public void TakeFocus() => GuideDismiss.Focus();
+    public void TakeFocus() => GuideCloseButton.Focus();
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
