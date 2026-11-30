@@ -17,7 +17,7 @@
 
             <!-- One flat list (a header, then its rows) so only the rows on screen are built. An ItemsControl does not
                  scroll by itself: without the ScrollViewer only the first screenful of rows is reachable. -->
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer Classes="page" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <ItemsControl x:Name="List" ItemsSource="{Binding Items}" MaxWidth="980" Margin="0,0,16,0">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>

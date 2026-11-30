@@ -39,7 +39,7 @@
                            IsVisible="{Binding HasEmptyHint}" />
             </StackPanel>
 
-            <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer x:Name="Scroller" Classes="page" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <ItemsRepeater x:Name="Cards" ItemsSource="{Binding Items}">
                     <ItemsRepeater.Layout>
                         <!-- The cell size follows the poster size resources; PosterRepeater binds them. -->
