@@ -111,6 +111,20 @@ public sealed class SharingViewTests
     }
 
     [AvaloniaFact]
+    public async Task HowSharingWorks_IsOfferedWithSharingOff()
+    {
+        await using var world = new SharingWorld();
+        var page = SharingViewModelTests.Build(world);
+        page.Opened();
+        var window = await Show(page);
+
+        var link = Buttons(window).Single(b => b.Name == "SharingGuideLink");
+
+        Assert.Same(page.ShowGuideCommand, link.Command);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task HundredAccounts_TabReachesEveryRow()
     {
         await using var world = new SharingWorld();

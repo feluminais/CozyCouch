@@ -28,6 +28,9 @@ public sealed class SharingViewModelTests
 
         public List<SharingPanel> Panels { get; } = [];
 
+        /// <summary>The port each "How sharing works" was asked for with.</summary>
+        public List<int> Guides { get; } = [];
+
         public bool Answer { get; set; } = true;
 
         public string? Copied { get; set; }
@@ -54,7 +57,25 @@ public sealed class SharingViewModelTests
                 if (CopyFails) throw new IOException("The clipboard is busy.");
                 Copied = text;
                 return Task.CompletedTask;
+            },
+            port =>
+            {
+                Guides.Add(port);
+                return Task.CompletedTask;
             });
+    }
+
+    [AvaloniaFact]
+    public async Task HowSharingWorks_IsAskedForWithTheSavedPort()
+    {
+        await using var world = new SharingWorld();
+        var owner = new OwnerAtDialogs();
+        var page = Open(world, owner);
+        await Ui.WaitUntil(() => page.IsLoaded);
+
+        await page.ShowGuideCommand.ExecuteAsync(null);
+
+        Assert.Equal([world.Port], owner.Guides);
     }
 
     private static SharingViewModel Open(SharingWorld world, OwnerAtDialogs? owner = null, TimeProvider? clock = null)

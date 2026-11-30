@@ -51,10 +51,12 @@ public sealed record SharingServices(
 /// <param name="Confirm">Asks the question with the given yes button, marked as dangerous when the last argument is true; true when the owner agreed.</param>
 /// <param name="ShowPanel">Shows the modal panel and finishes when it has closed.</param>
 /// <param name="Copy">Puts text on the clipboard.</param>
+/// <param name="ShowGuide">Shows "How sharing works" for a port and finishes when it has closed.</param>
 public sealed record SharingDialogs(
     Func<string, string, bool, Task<bool>> Confirm,
     Func<SharingPanel, Task> ShowPanel,
-    Func<string, Task> Copy);
+    Func<string, Task> Copy,
+    Func<int, Task> ShowGuide);
 
 /// <summary>
 /// The owner's page: the switch and its connection settings, who is watching, the people and their access, and the log.
@@ -458,6 +460,21 @@ public sealed partial class SharingViewModel : PageViewModel
     private static string OffQuestion(int watching) => watching == 1
         ? "Someone is watching. Turn sharing off and stop their stream?"
         : string.Create(CultureInfo.InvariantCulture, $"{watching} streams are playing. Turn sharing off and stop them?");
+
+    // ---- How sharing works ----
+
+    [RelayCommand]
+    private async Task ShowGuideAsync()
+    {
+        try
+        {
+            await _dialogs.ShowGuide(_saved.Port);
+        }
+        catch (Exception e)
+        {
+            Report(e, "Couldn't show how sharing works.");
+        }
+    }
 
     // ---- Connection ----
 
