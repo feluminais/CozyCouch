@@ -27,4 +27,21 @@ public sealed class NetworkProfileTests
 
     [Fact]
     public void ReadingThisPcsNetworks_Works() => _ = NetworkProfile.IsPublic();
+
+    [Fact]
+    public void ReadingThisPcsPublicAddresses_Works() => _ = NetworkProfile.PublicAddresses();
+
+    [Fact]
+    public void TheAddresses_OfPublicAdapters_ComeWithoutScopeOrMapping()
+    {
+        var scoped = System.Net.IPAddress.Parse("fe80::1%7");
+        var mapped = System.Net.IPAddress.Parse("::ffff:192.168.1.20");
+        var home = System.Net.IPAddress.Parse("192.168.0.5");
+
+        var found = NetworkProfile.AddressesOn(new HashSet<Guid> { Router }, [(Router, [scoped, mapped]), (Virtual, [home])]);
+
+        Assert.Equal(
+            new HashSet<System.Net.IPAddress> { System.Net.IPAddress.Parse("fe80::1"), System.Net.IPAddress.Parse("192.168.1.20") },
+            found);
+    }
 }

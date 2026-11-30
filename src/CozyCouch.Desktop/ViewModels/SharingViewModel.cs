@@ -117,7 +117,14 @@ public sealed partial class SharingViewModel : PageViewModel
 
     // ---- The switch ----
 
-    public string ListeningWarning => "Anyone on an allowed network can try to sign in. In the firewall, allow Private networks only.";
+    public string ListeningWarning => AllowPublicNetworks
+        ? "Anyone on an allowed network can try to sign in, Public networks included."
+        : "Anyone on an allowed network can try to sign in. In the firewall, allow Private networks only.";
+
+    /// <summary>The saved choice to accept connections over networks Windows calls Public.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ListeningWarning))]
+    public partial bool AllowPublicNetworks { get; set; }
 
     /// <summary>Starts or stops sharing when the owner flips it. Follows the controller otherwise.</summary>
     [ObservableProperty]
@@ -368,6 +375,7 @@ public sealed partial class SharingViewModel : PageViewModel
 
         _applying = true;
         StartsWithWindows = saved.StartWithWindows;
+        AllowPublicNetworks = saved.AllowPublicNetworks;
         _applying = false;
     }
 
@@ -504,6 +512,28 @@ public sealed partial class SharingViewModel : PageViewModel
     private void ClearCheckResult()
     {
         if (!_checking) CheckResult = null;
+    }
+
+    partial void OnAllowPublicNetworksChanged(bool value)
+    {
+        if (!_applying) _ = ChangeAllowPublicNetworksAsync(value);
+    }
+
+    private async Task ChangeAllowPublicNetworksAsync(bool allow)
+    {
+        ConnectionMessage = null;
+        try
+        {
+            await _s.Controller.SetAllowPublicNetworksAsync(allow);
+        }
+        catch (Exception e)
+        {
+            Report(e, "Couldn't change the Public networks setting.");
+            _applying = true;
+            AllowPublicNetworks = !allow;
+            _applying = false;
+            ConnectionMessage = ActionFailed;
+        }
     }
 
     partial void OnStartsWithWindowsChanged(bool value)

@@ -245,6 +245,20 @@ public sealed class SharingViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task PublicNetworks_AreOffUntilAllowed_AndTheWarningFollows()
+    {
+        await using var world = new SharingWorld();
+        var page = await OpenLoaded(world);
+        Assert.False(page.AllowPublicNetworks);
+        Assert.Contains("Private networks only", page.ListeningWarning, StringComparison.Ordinal);
+
+        page.AllowPublicNetworks = true;
+
+        await Ui.WaitUntil(() => world.Settings.Load().Sharing.AllowPublicNetworks);
+        Assert.Contains("Public networks included", page.ListeningWarning, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
     public async Task On_ShowsTheAddressAndWhoIsWatching()
     {
         await using var world = new SharingWorld();

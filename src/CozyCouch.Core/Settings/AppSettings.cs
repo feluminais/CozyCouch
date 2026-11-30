@@ -98,6 +98,9 @@ public sealed record SharingSettings
     public string? HomeAddress { get; init; }
 
     public bool StartWithWindows { get; init; }
+
+    /// <summary>Accept connections that arrive over a network Windows calls Public.</summary>
+    public bool AllowPublicNetworks { get; init; }
 }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<AppMode>))]

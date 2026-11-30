@@ -70,7 +70,7 @@ public sealed class SharingControllerTests
         stuck.Set();
 
         Assert.Equal(SharingStatus.On, world.Sharing.Status);
-        Assert.Null(world.Sharing.Warning);
+        Assert.StartsWith("Couldn't check", world.Sharing.Warning, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -170,7 +170,7 @@ public sealed class SharingControllerTests
         await world.Sharing.SetOnAsync(true);
 
         Assert.Equal(SharingStatus.On, world.Sharing.Status);
-        Assert.Null(world.Sharing.Warning);
+        Assert.StartsWith("Couldn't check", world.Sharing.Warning, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -633,6 +633,74 @@ public sealed class SharingControllerTests
         Assert.Equal(onPublicNetwork, world.Sharing.Warning?.Contains("Public", StringComparison.Ordinal) ?? false);
 
         await world.Sharing.SetOnAsync(false);
+
+        Assert.Null(world.Sharing.Warning);
+    }
+
+    // ---- Public networks ----
+
+    [Fact]
+    public async Task AConnectionOnAPublicNetwork_IsRefused_AndThePageIsTold()
+    {
+        await using var world = new SharingWorld();
+        world.OpenDatabase();
+        await world.Sharing.SetOnAsync(true);
+        Assert.Null(world.Sharing.Warning);
+        var told = 0;
+        world.Sharing.Changed += () => Interlocked.Increment(ref told);
+
+        world.ConnectionsArePublic = true; // the network changed while sharing was on
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => world.PingAsync());
+        await Assert.ThrowsAsync<HttpRequestException>(() => world.PingAsync());
+        Assert.StartsWith("Refused a connection on a Public network.", world.Sharing.Warning, StringComparison.Ordinal);
+        Assert.True(told > 0);
+        Assert.Single(world.Hub.Recent, e => e.Message.StartsWith("Refused a connection", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AllowingPublicNetworks_TakesEffectAtOnce_AndSoDoesForbiddingThem()
+    {
+        await using var world = new SharingWorld { ConnectionsArePublic = true, OnPublicNetwork = true };
+        world.OpenDatabase();
+        await world.Sharing.SetOnAsync(true);
+        Assert.Contains("refuses connections", world.Sharing.Warning, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<HttpRequestException>(() => world.PingAsync());
+
+        await world.Sharing.SetAllowPublicNetworksAsync(true);
+
+        await world.PingAsync();
+        Assert.True(world.Settings.Load().Sharing.AllowPublicNetworks);
+        Assert.Contains("can try to sign in", world.Sharing.Warning, StringComparison.Ordinal);
+
+        await world.Sharing.SetAllowPublicNetworksAsync(false);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => world.PingAsync());
+    }
+
+    [Fact]
+    public async Task ANetworkWindowsWontClass_IsAccepted_AndThePageSaysSo()
+    {
+        await using var world = new SharingWorld { ConnectionsArePublic = null };
+        world.OpenDatabase();
+        await world.Sharing.SetOnAsync(true);
+
+        await world.PingAsync();
+
+        Assert.StartsWith("Couldn't check", world.Sharing.Warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARefusal_IsForgotten_WhenSharingStartsAgain()
+    {
+        await using var world = new SharingWorld { ConnectionsArePublic = true };
+        world.OpenDatabase();
+        await world.Sharing.SetOnAsync(true);
+        await Assert.ThrowsAsync<HttpRequestException>(() => world.PingAsync());
+
+        await world.Sharing.SetOnAsync(false);
+        Assert.Null(world.Sharing.Warning);
+        await world.Sharing.SetOnAsync(true);
 
         Assert.Null(world.Sharing.Warning);
     }
