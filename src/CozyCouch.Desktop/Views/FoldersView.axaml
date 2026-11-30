@@ -30,10 +30,10 @@
                                         <Button Classes="accent" Content="Locate…" IsVisible="{Binding ShowRepoint}"
                                                 Command="{Binding $parent[UserControl].((vm:FoldersViewModel)DataContext).RepointCommand}"
                                                 CommandParameter="{Binding}" />
-                                        <Button Content="{Binding ToggleLabel}"
+                                        <Button Classes="plain" Content="{Binding ToggleLabel}"
                                                 Command="{Binding $parent[UserControl].((vm:FoldersViewModel)DataContext).ToggleEnabledCommand}"
                                                 CommandParameter="{Binding}" />
-                                        <Button Content="Remove"
+                                        <Button Classes="plain" Content="Remove"
                                                 Command="{Binding $parent[UserControl].((vm:FoldersViewModel)DataContext).RemoveCommand}"
                                                 CommandParameter="{Binding}" />
                                     </StackPanel>

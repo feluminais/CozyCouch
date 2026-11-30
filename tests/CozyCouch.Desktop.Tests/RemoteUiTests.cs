@@ -138,8 +138,10 @@ public sealed class RemoteUiTests : IDisposable
 
         var window = Show(new TitleView { DataContext = page });
         var buttons = ButtonsShown((Control)window.Content!);
+        var menuShown = ((Control)window.Content!).GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton").IsEffectivelyVisible;
         window.Close();
 
+        Assert.False(menuShown); // the menu holds the edits
         foreach (var edit in new[] { "Rename", "Hide", "Show", "Fix match", "Not a movie or show", "Delete from disk" }) Assert.DoesNotContain(edit, buttons);
         Assert.Contains(page.PlayText, buttons);
         Assert.Contains("Play", buttons);

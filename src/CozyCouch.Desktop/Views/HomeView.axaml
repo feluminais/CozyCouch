@@ -23,7 +23,7 @@
             <!-- Side by side: stacked, the second sits under the key reminder card in the smallest window. -->
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                 <Button Classes="accent" Content="Add a folder" Command="{Binding AddFolderCommand}" />
-                <Button Content="Add a key" IsVisible="{Binding ShowKeyPrompt}" Command="{Binding AddKeyCommand}" />
+                <Button Classes="plain" Content="Add a key" IsVisible="{Binding ShowKeyPrompt}" Command="{Binding AddKeyCommand}" />
             </StackPanel>
         </StackPanel>
 

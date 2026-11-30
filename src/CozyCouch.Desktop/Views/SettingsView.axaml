@@ -31,7 +31,7 @@
                                  IsReadOnly="{Binding Account.IsBusy}" PlaceholderText="New password again" AutomationProperties.Name="New password again" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button Classes="accent" Content="Save password" Command="{Binding Account.SavePasswordCommand}" />
-                            <Button Content="Cancel" Command="{Binding Account.CancelChangePasswordCommand}" />
+                            <Button Classes="plain" Content="Cancel" Command="{Binding Account.CancelChangePasswordCommand}" />
                         </StackPanel>
                     </StackPanel>
                     <TextBlock Text="{Binding Account.PasswordMessage}" TextWrapping="Wrap" IsVisible="{Binding Account.HasPasswordMessage}" />
@@ -39,8 +39,8 @@
                     <WrapPanel>
                         <Button x:Name="ChangePasswordButton" Content="Change password" Margin="0,0,8,8" Command="{Binding Account.BeginChangePasswordCommand}"
                                 IsVisible="{Binding !Account.IsChangingPassword}" />
-                        <Button Content="Sign out" Margin="0,0,8,8" Command="{Binding Account.SignOutCommand}" />
-                        <Button Content="Use this PC's library" Margin="0,0,8,8" Command="{Binding Account.UseThisPcCommand}" />
+                        <Button Classes="plain" Content="Sign out" Margin="0,0,8,8" Command="{Binding Account.SignOutCommand}" />
+                        <Button Classes="plain" Content="Use this PC's library" Margin="0,0,8,8" Command="{Binding Account.UseThisPcCommand}" />
                     </WrapPanel>
                     <TextBlock Text="{Binding Account.LeaveMessage}" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}"
                                IsVisible="{Binding Account.HasLeaveMessage}" />
@@ -50,14 +50,15 @@
                     <TextBlock Classes="rowTitle" Text="TMDB key" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Finds titles, posters, episodes and TMDB ratings." />
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
-                                Command="{Binding SaveKeyCommand}" />
-                        <ToggleButton DockPanel.Dock="Right" Content="Show" Margin="8,0,0,0"
-                                      IsChecked="{Binding ShowKey}" />
-                        <TextBox x:Name="KeyBox" Text="{Binding TmdbKey}" PasswordChar="&#x2022;"
-                                 RevealPassword="{Binding ShowKey}" PlaceholderText="Paste your key" />
-                    </DockPanel>
+                    <TextBox x:Name="KeyBox" Text="{Binding TmdbKey}" PasswordChar="&#x2022;"
+                             RevealPassword="{Binding ShowKey}" PlaceholderText="Paste your key">
+                        <TextBox.InnerRightContent>
+                            <StackPanel Orientation="Horizontal">
+                                <ToggleButton Classes="inField" Content="Show" IsChecked="{Binding ShowKey}" />
+                                <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveKeyCommand}" />
+                            </StackPanel>
+                        </TextBox.InnerRightContent>
+                    </TextBox>
                     <StackPanel Orientation="Horizontal" Spacing="16">
                         <Button Classes="textLink" Command="{Binding OpenHelpLinkCommand}">
                             <TextBlock Text="{Binding HelpLinkText}" TextDecorations="Underline" />
@@ -74,12 +75,12 @@
                     <TextBlock Classes="rowTitle" Text="OMDb key" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Adds IMDb ratings. Without a TMDB key, titles, posters and episodes come from OMDb." />
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
-                                Command="{Binding SaveOmdbKeyCommand}" />
-                        <TextBox x:Name="OmdbKeyBox" Text="{Binding OmdbKey}" PasswordChar="&#x2022;"
-                                 PlaceholderText="Paste your OMDb key" AutomationProperties.Name="OMDb key" />
-                    </DockPanel>
+                    <TextBox x:Name="OmdbKeyBox" Text="{Binding OmdbKey}" PasswordChar="&#x2022;"
+                             PlaceholderText="Paste your OMDb key" AutomationProperties.Name="OMDb key">
+                        <TextBox.InnerRightContent>
+                            <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveOmdbKeyCommand}" />
+                        </TextBox.InnerRightContent>
+                    </TextBox>
                     <StackPanel Orientation="Horizontal" Spacing="16">
                         <Button Classes="textLink" Command="{Binding OpenOmdbHelpCommand}">
                             <TextBlock Text="{Binding OmdbHelpLinkText}" TextDecorations="Underline" />
@@ -96,21 +97,21 @@
 
                 <StackPanel Spacing="10">
                     <TextBlock Classes="rowTitle" Text="Player" />
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="{Binding BrowseLabel}" Margin="8,0,0,0"
-                                Command="{Binding BrowsePlayerCommand}" />
-                        <ComboBox ItemsSource="{Binding Players}" SelectedItem="{Binding SelectedPlayer}"
-                                  HorizontalAlignment="Stretch" PlaceholderText="Choose a player">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="players:PlayerInfo">
-                                    <TextBlock Text="{Binding Name}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                    </DockPanel>
-                    <TextBlock Text="{Binding InUse}" TextWrapping="Wrap" />
+                    <ComboBox ItemsSource="{Binding Players}" SelectedItem="{Binding SelectedPlayer}"
+                              HorizontalAlignment="Stretch" PlaceholderText="Choose a player">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="players:PlayerInfo">
+                                <TextBlock Text="{Binding Name}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="{Binding InUse}" TextWrapping="Wrap"
+                               IsVisible="{Binding InUse, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     <SelectableTextBlock Classes="muted" Text="{Binding InUseDetail}" TextTrimming="CharacterEllipsis"
                                          IsVisible="{Binding InUseDetail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <Button Classes="textLink" Command="{Binding BrowsePlayerCommand}" HorizontalAlignment="Left">
+                        <TextBlock Text="{Binding BrowseLabel}" TextDecorations="Underline" />
+                    </Button>
                 </StackPanel>
 
                 <StackPanel Spacing="10">
@@ -145,20 +146,22 @@
                     <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpvHint}" />
                     <SelectableTextBlock Text="{Binding MpvLine}" FontFamily="Consolas" TextWrapping="Wrap" />
                     <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpcHint}" />
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
-                                Command="{Binding SaveMpcCommand}" />
-                        <TextBox Width="90" HorizontalAlignment="Left" Text="{Binding MpcPort}"
-                                 PlaceholderText="MPC port" AutomationProperties.Name="MPC-HC port" />
-                    </DockPanel>
+                    <TextBox Width="180" HorizontalAlignment="Left" Text="{Binding MpcPort}"
+                             PlaceholderText="MPC port" AutomationProperties.Name="MPC-HC port">
+                        <TextBox.InnerRightContent>
+                            <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveMpcCommand}" />
+                        </TextBox.InnerRightContent>
+                    </TextBox>
                     <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding VlcHint}" />
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
-                                Command="{Binding SaveVlcCommand}" />
-                        <TextBox DockPanel.Dock="Left" Width="90" Margin="0,0,8,0" Text="{Binding VlcPort}"
+                        <TextBox DockPanel.Dock="Left" Width="180" Margin="0,0,8,0" Text="{Binding VlcPort}"
                                  PlaceholderText="VLC port" AutomationProperties.Name="VLC port" />
                         <TextBox Text="{Binding VlcPassword}" PasswordChar="&#x2022;"
-                                 PlaceholderText="VLC password" AutomationProperties.Name="VLC password" />
+                                 PlaceholderText="VLC password" AutomationProperties.Name="VLC password">
+                            <TextBox.InnerRightContent>
+                                <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveVlcCommand}" />
+                            </TextBox.InnerRightContent>
+                        </TextBox>
                     </DockPanel>
                     <TextBlock Classes="muted" Text="{Binding FollowStatus}"
                                IsVisible="{Binding FollowStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />

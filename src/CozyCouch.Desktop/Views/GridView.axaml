@@ -44,9 +44,9 @@
                     <TextBlock Text="Back" VerticalAlignment="Center" />
                 </StackPanel>
             </Button>
-            <Button Content="Rename" Classes="small" Command="{Binding RenameCollectionCommand}"
+            <Button Content="Rename" Classes="small plain" Command="{Binding RenameCollectionCommand}"
                     IsVisible="{Binding CanEditCollection}" VerticalAlignment="Center" Margin="0,0,8,4" />
-            <Button Content="Delete collection" Classes="small danger" Command="{Binding DeleteCollectionCommand}"
+            <Button Content="Delete collection" Classes="small plain danger" Command="{Binding DeleteCollectionCommand}"
                     IsVisible="{Binding CanEditCollection}" VerticalAlignment="Center" Margin="0,0,8,4" />
         </WrapPanel>
 

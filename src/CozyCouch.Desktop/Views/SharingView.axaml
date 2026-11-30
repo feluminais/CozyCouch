@@ -117,28 +117,35 @@
                             ToolTip.Tip="Adds a device. Existing users also enter their password."
                             Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).NewInviteCommand}"
                             CommandParameter="{Binding Row}" />
-                    <Button Classes="small" Content="Add nearby device" IsVisible="{Binding Row.CanInvite}"
+                    <Button Classes="small plain" Content="Add nearby device" IsVisible="{Binding Row.CanInvite}"
                             ToolTip.Tip="Shows a code to type on a device on this network."
                             Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).NearbyDeviceCommand}"
                             CommandParameter="{Binding Row}" />
-                    <Button Classes="small" Content="Cancel invites" IsVisible="{Binding Row.HasPendingInvites}"
-                            ToolTip.Tip="{Binding Row.PendingInvites}"
-                            Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).CancelInvitesCommand}"
-                            CommandParameter="{Binding Row}" />
-                    <Button Classes="small" Content="Set password" IsVisible="{Binding Row.IsOwner}"
-                            ToolTip.Tip="For signing in from another PC."
-                            Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).SetPasswordCommand}"
-                            CommandParameter="{Binding Row}" />
-                    <Button Classes="small" Content="Reset password" IsVisible="{Binding Row.CanResetPassword}"
-                            ToolTip.Tip="Clears the password, signs out every device and makes a new invite."
-                            Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).ResetPasswordCommand}"
-                            CommandParameter="{Binding Row}" />
-                    <Button Classes="small" Content="{Binding Row.DisableLabel}" IsVisible="{Binding Row.CanManage}"
-                            Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).ToggleDisabledCommand}"
-                            CommandParameter="{Binding Row}" />
-                    <Button Classes="small danger" Content="Remove" IsVisible="{Binding Row.CanManage}"
-                            Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).RemoveCommand}"
-                            CommandParameter="{Binding Row}" />
+                    <Button Classes="small plain more" Content="&#x22EF;" ToolTip.Tip="More actions" AutomationProperties.Name="More actions">
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                <MenuItem Header="Cancel invites" IsVisible="{Binding Row.HasPendingInvites}"
+                                          ToolTip.Tip="{Binding Row.PendingInvites}"
+                                          Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).CancelInvitesCommand}"
+                                          CommandParameter="{Binding Row}" />
+                                <MenuItem Header="Set password" IsVisible="{Binding Row.IsOwner}"
+                                          ToolTip.Tip="For signing in from another PC."
+                                          Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).SetPasswordCommand}"
+                                          CommandParameter="{Binding Row}" />
+                                <MenuItem Header="Reset password" IsVisible="{Binding Row.CanResetPassword}"
+                                          ToolTip.Tip="Clears the password, signs out every device and makes a new invite."
+                                          Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).ResetPasswordCommand}"
+                                          CommandParameter="{Binding Row}" />
+                                <MenuItem Header="{Binding Row.DisableLabel}" IsVisible="{Binding Row.CanManage}"
+                                          Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).ToggleDisabledCommand}"
+                                          CommandParameter="{Binding Row}" />
+                                <Separator IsVisible="{Binding Row.CanManage}" />
+                                <MenuItem Classes="danger" Header="Remove" IsVisible="{Binding Row.CanManage}"
+                                          Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).RemoveCommand}"
+                                          CommandParameter="{Binding Row}" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                 </WrapPanel>
             </StackPanel>
         </DataTemplate>
@@ -206,7 +213,7 @@
                                              IsVisible="{Binding HasLocalAddressNote}" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button Classes="accent" Content="Save" Command="{Binding SaveConnectionCommand}" />
-                            <Button Content="Check connection" Command="{Binding CheckConnectionCommand}"
+                            <Button Classes="plain" Content="Check connection" Command="{Binding CheckConnectionCommand}"
                                     ToolTip.Tip="Tries the public address from this PC." />
                         </StackPanel>
                         <SelectableTextBlock Classes="muted" Text="{Binding CheckResult}" IsTabStop="False" TextWrapping="Wrap"

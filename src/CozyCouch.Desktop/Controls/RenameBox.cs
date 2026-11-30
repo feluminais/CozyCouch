@@ -48,13 +48,13 @@ public sealed class RenameBox : TextBox
         SelectAll();
     }
 
-    // The edit begins from a press on the item's Rename button, which still has the focus at this point.
+    // The edit begins from a press on a Rename button or menu entry, which still has the focus at this point.
     private void OnEditingChanged(bool editing)
     {
         var focus = TopLevel.GetTopLevel(this)?.FocusManager;
         if (editing)
         {
-            _opener = focus?.GetFocusedElement() as InputElement;
+            _opener = FocusTargets.Opener(focus?.GetFocusedElement());
             return;
         }
 

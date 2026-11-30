@@ -1139,11 +1139,11 @@ public class TitleViewModelTests
         Assert.Contains("Dark Matter", texts);
         Assert.Contains("Watched", texts);
         Assert.Contains("Resume S01E04 in MPC-HC, 23:10", buttons);
-        Assert.Contains("Fix match", buttons);
-        Assert.Contains("Delete from disk", buttons);
         Assert.Contains("Mark watched", buttons);
-        Assert.Contains("Not a movie or show", buttons);
         Assert.DoesNotContain("Not in library", texts);
+        var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
+        Assert.Equal(["Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
+            MoreMenu.Open(more).Select(i => i.Header as string));
         window.Close();
     }
 }

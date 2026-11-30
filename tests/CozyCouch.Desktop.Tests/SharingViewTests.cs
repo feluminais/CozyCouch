@@ -48,8 +48,16 @@ public sealed class SharingViewTests
     private static List<string?> Actions(Window window, PersonRow row)
     {
         var view = window.GetVisualDescendants().OfType<ContentControl>().Single(c => ReferenceEquals(c.Content, row.Detail));
-        return view.GetVisualDescendants().OfType<Button>().Where(b => b is not CheckBox && b.IsEffectivelyVisible).Select(b => b.Content as string).ToList();
+        var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b is not CheckBox && b.IsEffectivelyVisible).ToList();
+        var more = buttons.Single(b => b.Classes.Contains("more"));
+        var offered = buttons.Where(b => b != more).Select(b => b.Content as string).ToList();
+        offered.AddRange(MoreMenu.Open(more).Select(i => i.Header as string));
+        more.Flyout!.Hide();
+        Settle(window);
+        return offered;
     }
+
+    private static Button More(Window window) => Buttons(window).Single(b => b.Classes.Contains("more"));
 
     private static void ScrollTo(Window window, double offset)
     {
@@ -236,10 +244,8 @@ public sealed class SharingViewTests
         page.Opened();
         var window = await Show(page);
         var row = await OpenRow(page, window, "Anna");
-        var remove = Button(window, "Remove");
-        remove.Focus();
-
-        await page.RemoveCommand.ExecuteAsync(row);
+        MoreMenu.Choose(window, More(window), "Remove");
+        await Ui.WaitUntil(() => !page.People.Contains(row));
         Settle(window);
 
         var focused = Assert.IsType<Button>(window.FocusManager!.GetFocusedElement());
@@ -287,7 +293,7 @@ public sealed class SharingViewTests
     }
 
     [AvaloniaFact]
-    public async Task CancellingInvites_PutsTheFocusOnTheRow()
+    public async Task CancellingInvites_FromTheMenu_PutsTheFocusBackOnItsButton()
     {
         await using var world = new SharingWorld();
         var anna = world.Accounts.AddPerson("Anna", null);
@@ -296,13 +302,13 @@ public sealed class SharingViewTests
         page.Opened();
         var window = await Show(page);
         var row = await OpenRow(page, window, "Anna");
-        Button(window, "Cancel invites").Focus();
+        var more = More(window);
 
-        await page.CancelInvitesCommand.ExecuteAsync(row);
+        MoreMenu.Choose(window, more, "Cancel invites");
+        await Ui.WaitUntil(() => !row.HasPendingInvites);
         Settle(window);
 
-        var focused = Assert.IsType<Button>(window.FocusManager!.GetFocusedElement());
-        Assert.Same(row, focused.DataContext);
+        Assert.Same(more, window.FocusManager!.GetFocusedElement());
         window.Close();
     }
 
@@ -315,13 +321,13 @@ public sealed class SharingViewTests
         page.Opened();
         var window = await Show(page);
         await OpenRow(page, window, "Anna");
-        var remove = Button(window, "Remove");
-        remove.Focus();
+        var more = More(window);
+        more.Focus();
 
         await page.RefreshAsync();
         Settle(window);
 
-        Assert.Same(remove, window.FocusManager!.GetFocusedElement());
+        Assert.Same(more, window.FocusManager!.GetFocusedElement());
         window.Close();
     }
 

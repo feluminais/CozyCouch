@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
+using CozyCouch.Desktop.Controls;
 using CozyCouch.Desktop.ViewModels;
 
 namespace CozyCouch.Desktop.Views;
@@ -37,9 +38,9 @@ public partial class FixMatchPickerView : UserControl
 
         if (DataContext is FixMatchPickerViewModel)
         {
-            // Opened by a press on a button, which still has the focus. The box becomes visible in the same pass, so
-            // focus after it. Silent: Focus() with no arguments shows no cue.
-            _opener = focus.GetFocusedElement() as InputElement;
+            // Opened by a press on a button or menu entry, which still has the focus. The box becomes visible in the
+            // same pass, so focus after it. Silent: Focus() with no arguments shows no cue.
+            _opener = FocusTargets.Opener(focus.GetFocusedElement());
             Dispatcher.UIThread.Post(() => Input.Focus(), DispatcherPriority.Loaded);
             return;
         }

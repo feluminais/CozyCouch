@@ -66,6 +66,7 @@ public partial class SelectionBar : UserControl
         var header = entry.Header;
         var button = new Button { Content = header, Margin = new(0, 0, 8, 4), VerticalAlignment = VerticalAlignment.Center };
         button.Classes.Add("small");
+        button.Classes.Add("plain");
         if (entry.IsDanger) button.Classes.Add("danger");
 
         // The actions are made again on every change, so a button asks for the current one when it is pressed.

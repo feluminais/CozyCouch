@@ -146,10 +146,9 @@ public class FocusAndScaleTests
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
         _library.Next[1] = 10;
         var (page, view, window) = await ShownTitle(1);
-        var fixMatch = view.GetVisualDescendants().OfType<Button>().First(b => ReferenceEquals(b.Command, page.FixMatchCommand));
-        fixMatch.Focus();
+        var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
 
-        page.FixMatchCommand.Execute(null);
+        MoreMenu.Choose(window, more, "Fix match");
         Settle(window);
         var box = Assert.IsType<TextBox>(Focused(window));
         Assert.Equal("Input", box.Name);
@@ -157,7 +156,26 @@ public class FocusAndScaleTests
         page.Picker!.CancelCommand.Execute(null);
         Settle(window);
 
-        Assert.Same(fixMatch, Focused(window));
+        Assert.Same(more, Focused(window));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TitlePage_RenameFromTheMenu_FocusesTheBoxAndComesBack()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
+        _library.Next[1] = 10;
+        var (page, view, window) = await ShownTitle(1);
+        var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
+
+        MoreMenu.Choose(window, more, "Rename");
+        Settle(window);
+        Assert.IsType<RenameBox>(Focused(window));
+
+        page.Header.CancelRenameCommand.Execute(null);
+        Settle(window);
+
+        Assert.Same(more, Focused(window));
         window.Close();
     }
 

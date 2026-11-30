@@ -36,8 +36,8 @@
                             <StackPanel Spacing="10">
                                 <DockPanel>
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
-                                        <Button Content="Search" Classes="small" Command="{Binding SearchCommand}" />
-                                        <Button Content="Not a movie or show" Classes="small" Command="{Binding NotMediaCommand}" />
+                                        <Button Content="Search" Classes="small plain" Command="{Binding SearchCommand}" />
+                                        <Button Content="Not a movie or show" Classes="small plain" Command="{Binding NotMediaCommand}" />
                                     </StackPanel>
                                     <StackPanel Margin="0,0,12,0">
                                         <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
