@@ -30,7 +30,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly Func<Task<string?>>? _connectToServer;
     private readonly BackgroundQuery _query;
     private readonly ImdbOffer? _imdbOffer;
-    private readonly Func<Task>? _openKeyGuide;
+    private readonly Action? _openKeyGuide;
     private const string UnreadableMessage = "Settings weren't saved because they couldn't be read. Restart CozyCouch and try again.";
 
     private bool _applying;
@@ -46,7 +46,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         AccountViewModel? account = null,
         Func<Task<string?>>? connectToServer = null,
         ImdbOffer? imdbOffer = null,
-        Func<Task>? openKeyGuide = null)
+        Action? openKeyGuide = null)
         : base("Settings")
     {
         _imdbOffer = imdbOffer;
@@ -155,7 +155,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     public string KeyGuideCloseText => _savedKeys is (false, false) ? "Skip for now" : "Done";
 
     [RelayCommand]
-    private Task OpenKeyGuideAsync() => _openKeyGuide?.Invoke() ?? Task.CompletedTask;
+    private void OpenKeyGuide() => _openKeyGuide?.Invoke();
 
     private string KeyStatusAfter(string key, bool saved) => _readFailed ? UnreadableMessage
         : !saved ? "Couldn't save the key. See the activity panel."

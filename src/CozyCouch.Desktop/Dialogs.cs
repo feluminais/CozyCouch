@@ -24,8 +24,6 @@ public sealed class Dialogs
     // The dialog a file picker opens over, while one is open.
     private Window? _front;
 
-    // The key guide, while it is open: a question that comes up meanwhile opens over it.
-    private Window? _guide;
 
     public Window? Owner { get; set; }
 
@@ -180,33 +178,6 @@ public sealed class Dialogs
         }
     }
 
-    /// <summary>
-    /// Shows the key guide; finishes when it has closed. While one is open, asking again brings it to the front and
-    /// finishes at once.
-    /// </summary>
-    public async Task ShowKeyGuideAsync(SettingsViewModel keys)
-    {
-        if (_guide is { } open)
-        {
-            open.Activate();
-            return;
-        }
-
-        if (ShownOwner() is not { } owner) return;
-
-        var dialog = new KeyGuideDialog(keys);
-        FitToScreen(dialog, owner);
-        _guide = dialog;
-        try
-        {
-            await dialog.ShowDialog(owner);
-        }
-        finally
-        {
-            _guide = null;
-        }
-    }
-
     /// <summary>The "Fix match" search for a title; the TMDB title picked, or null.</summary>
     public async Task<SearchCandidate?> ChooseMatchAsync(Func<Action<SearchCandidate?>, FixMatchPickerViewModel> search, string name)
     {
@@ -335,7 +306,7 @@ public sealed class Dialogs
     private Window? ShownOwner()
     {
         if (Owner is { IsVisible: false } hidden) hidden.Show();
-        return _guide is { IsVisible: true } guide ? guide : Owner;
+        return Owner;
     }
 
     /// <summary>Opens a web address in the default browser. Only https addresses.</summary>

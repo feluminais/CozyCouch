@@ -344,8 +344,7 @@ public static class Composition
         {
             var dialogs = sp.GetRequiredService<Dialogs>();
             var capabilities = sp.GetRequiredService<AppCapabilities>();
-            SettingsViewModel? page = null;
-            page = new SettingsViewModel(
+            return new SettingsViewModel(
                 sp.GetRequiredService<SettingsStore>(),
                 sp.GetRequiredService<PlayerDetector>(),
                 sp.GetRequiredService<ActivityHub>(),
@@ -357,9 +356,12 @@ public static class Composition
                 sp.GetService<ImdbBackfill>() is { } backfill
                     ? new ImdbOffer(backfill.Pending, (question, detail) => dialogs.ConfirmAsync(question, "Fetch ratings", detail: detail), backfill.Start)
                     : null,
-                () => dialogs.ShowKeyGuideAsync(page!));
-            return page;
+                // Asked for at the press: the guide is built on this page's view model.
+                capabilities.Connection is null
+                    ? () => sp.GetRequiredService<KeyGuideViewModel>().OpenCommand.Execute(null)
+                    : null);
         });
+        services.AddSingleton<KeyGuideViewModel>();
         services.AddSingleton(sp =>
         {
             var dialogs = sp.GetRequiredService<Dialogs>();
@@ -412,9 +414,8 @@ public static class Composition
             var dialogs = sp.GetRequiredService<Dialogs>();
             var settingsPage = sp.GetRequiredService<SettingsViewModel>();
             // A viewer's searches and titles are answered with the owner's keys.
-            var keyReminder = sp.GetRequiredService<AppCapabilities>().Connection is null
-                ? new KeyReminderViewModel(sp.GetRequiredService<SettingsStore>(),
-                    () => dialogs.ShowKeyGuideAsync(settingsPage), sp.GetRequiredService<ActivityHub>())
+            var keyGuide = sp.GetRequiredService<AppCapabilities>().Connection is null
+                ? sp.GetRequiredService<KeyGuideViewModel>()
                 : null;
             return new MainWindowViewModel(
                 sp.GetRequiredService<ILibrary>(),
@@ -431,7 +432,7 @@ public static class Composition
                 sp.GetRequiredService<AppCapabilities>(),
                 sp.GetService<ConnectionPanelViewModel>(),
                 sp.GetService<IFacetSearch>(),
-                keyReminder);
+                keyGuide);
         });
     }
 
