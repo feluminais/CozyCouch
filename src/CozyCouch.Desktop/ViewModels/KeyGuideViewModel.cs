@@ -7,8 +7,8 @@ using CozyCouch.Core.Settings;
 namespace CozyCouch.Desktop.ViewModels;
 
 /// <summary>
-/// The key guide above the status bar. It opens by itself while no key is saved, stays until closed, and can be opened
-/// again at any time. Only a PC with its own library has one.
+/// The key guide. It opens by itself while no key is saved, stays until closed, and can be opened again at any time.
+/// Only a PC with its own library has one.
 /// </summary>
 public sealed partial class KeyGuideViewModel : ObservableObject
 {

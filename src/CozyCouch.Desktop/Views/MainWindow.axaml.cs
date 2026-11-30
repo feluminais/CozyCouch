@@ -15,9 +15,9 @@ public partial class MainWindow : Window
 {
     private MainWindowViewModel? _vm;
     private InputElement? _focusBeforeSearch;
+    private KeyGuideWindow? _guide;
+    private bool _guideAsked;
     private InputElement? _guideOpener;
-
-    private const double ShortestGuide = 330;
 
     private const string MaximizeIcon = "M5.5 5.5 H14.5 V14.5 H5.5 Z";
     private const string RestoreIcon = "M7.5 5.5 H14.5 V12.5 M5.5 7.5 H12.5 V14.5 H5.5 Z";
@@ -25,31 +25,19 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        Workspace.SizeChanged += (_, _) => FitGuide();
-        NavList.SizeChanged += (_, _) => FitGuide();
-    }
-
-    // The guide takes the room under the page entries. A window too short for that gets one tall enough to use, over
-    // the lower entries until it is closed.
-    private void FitGuide()
-    {
-        if (NavList.TranslatePoint(new Point(0, NavList.Bounds.Height), Workspace) is not { } entriesEnd) return;
-
-        var margin = KeyGuideWindow.Margin.Bottom;
-        var room = Workspace.Bounds.Height - entriesEnd.Y - 2 * margin;
-        KeyGuideWindow.MaxHeight = Math.Max(0, Math.Min(Math.Max(room, ShortestGuide), Workspace.Bounds.Height - 2 * margin));
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        // Shown for the first time, or back from the tray. A start in the tray has nothing to put a guide over.
+        if (change.Property == IsVisibleProperty) Dispatcher.UIThread.Post(SyncGuide, DispatcherPriority.Loaded);
         if (change.Property != WindowStateProperty) return;
 
         var maximized = WindowState == WindowState.Maximized;
         MaximizeGlyph.Data = Geometry.Parse(maximized ? RestoreIcon : MaximizeIcon);
         ToolTip.SetTip(MaximizeButton, maximized ? "Restore" : "Maximise");
     }
-
 
     private void OnMinimize(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
@@ -84,6 +72,7 @@ public partial class MainWindow : Window
         }
 
         base.OnDataContextChanged(e);
+        if (IsVisible) SyncGuide();
     }
 
     // The panel can stay while its button goes: a retry that connected to an empty library.
@@ -92,35 +81,79 @@ public partial class MainWindow : Window
         if (e.PropertyName == nameof(ConnectionPanelViewModel.HasAction)) FocusNewPage();
     }
 
-    // Remembers what asked for the guide, and moves the focus into it once it is on screen.
+    // Raised before the guide opens, so a new window knows it was asked for; an open one comes forward now.
     private void OnGuideAsked()
     {
-        if (FocusManager?.GetFocusedElement() is InputElement asking && !Guide.IsVisualAncestorOf((Visual)asking))
-            _guideOpener = asking;
-        Dispatcher.UIThread.Post(Guide.TakeFocus, DispatcherPriority.Loaded);
+        _guideOpener = FocusedHere() ?? _guideOpener;
+        if (_guide is { IsVisible: true } open)
+        {
+            open.WindowState = WindowState.Normal;
+            open.Activate();
+            open.TakeFocus();
+        }
+        else _guideAsked = true;
     }
 
-    // Closing takes the focused control with it, and opening takes the button that stood there. Give the focus back to
-    // what asked for the guide if that is still on screen. The pages hear about a saved key through posts of their own,
-    // so wait behind those.
     private void OnGuideChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(KeyGuideViewModel.IsOpen)) return;
-        if (_vm?.KeyGuide is { IsOpen: true })
+        if (e.PropertyName == nameof(KeyGuideViewModel.IsOpen)) SyncGuide();
+    }
+
+    // Puts the guide's window on screen while the guide is open and this window is, and closes it with the guide. One
+    // that opens by itself takes no focus.
+    private void SyncGuide()
+    {
+        if (_vm?.KeyGuide is not { IsOpen: true } guide)
         {
-            FocusNewPage();
+            if (_guide is not { } leaving) return;
+
+            _guide = null;
+            leaving.Close();
+            GiveFocusBack();
             return;
         }
 
+        if (!IsVisible || _guide is { IsVisible: true }) return;
+
+        var asked = _guideAsked;
+        _guideAsked = false;
+        var window = _guide ?? NewGuideWindow(guide);
+        window.ShowActivated = asked;
+        window.Show(this);
+        if (asked) Dispatcher.UIThread.Post(window.TakeFocus, DispatcherPriority.Loaded);
+    }
+
+    // Back to what asked for the guide. A key saved in the guide can take that button away, and the pages hear about the
+    // key through posts of their own, so wait behind those.
+    private void GiveFocusBack()
+    {
         var back = _guideOpener;
         _guideOpener = null;
         Dispatcher.UIThread.Post(() =>
         {
-            if (FocusManager?.GetFocusedElement() is InputElement { IsEffectivelyVisible: true }) return;
+            if (FocusedHere() is { IsEffectivelyVisible: true }) return;
 
             if (back is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Focusable: true }) back.Focus();
             else FocusNewPage();
         }, DispatcherPriority.Background);
+    }
+
+    // The focused element, unless the focus is in another window, the guide's own included.
+    private InputElement? FocusedHere() =>
+        FocusManager?.GetFocusedElement() is InputElement focused && ReferenceEquals(TopLevel.GetTopLevel(focused), this)
+            ? focused
+            : null;
+
+    private KeyGuideWindow NewGuideWindow(KeyGuideViewModel guide)
+    {
+        var window = new KeyGuideWindow { DataContext = guide };
+        window.FitInto(this);
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_guide, window)) _guide = null;
+        };
+        _guide = window;
+        return window;
     }
 
     // Opening the palette remembers what had the focus and puts the caret in its box (the box becomes visible in the

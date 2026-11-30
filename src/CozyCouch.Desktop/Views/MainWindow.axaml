@@ -90,20 +90,14 @@
             <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}" />
         </Style>
 
-        <!-- The key guide's entry: framed, so it reads as a window of its own under the pages. -->
-        <Style Selector="Button.nav.guide /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+        <!-- The key guide's entry: seldom needed, so quieter than the page entries above it until pointed at. -->
+        <Style Selector="Button.nav.guide">
+            <Setter Property="FontSize" Value="{DynamicResource SmallFontSize}" />
+            <Setter Property="Opacity" Value="0.7" />
         </Style>
-        <Style Selector="Button.nav.guide:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+        <Style Selector="Button.nav.guide:pointerover, Button.nav.guide:focus-visible">
+            <Setter Property="Opacity" Value="1" />
         </Style>
-        <Style Selector="Button.nav.guide Path.icon">
-            <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
-        </Style>
-
         <Style Selector="Button.nav:pointerover Path.icon, Button.nav.selected Path.icon">
             <Setter Property="Stroke" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
         </Style>
@@ -291,9 +285,6 @@
                                  DataContext="{Binding Activity}"
                                  IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsActivityOpen}" />
 
-            <!-- Everything above the status bar and the activity panel; the key guide lies over its lower left corner. -->
-            <Panel x:Name="Workspace">
-            <DockPanel>
             <!-- Sidebar: runs the full height, so the mark sits in the title strip's band. -->
             <Border DockPanel.Dock="Left" Width="{DynamicResource SidebarWidth}"
                     Background="{DynamicResource SidebarBrush}"
@@ -310,7 +301,7 @@
                     </Border>
 
                     <ScrollViewer x:Name="NavScroller" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-                        <ItemsControl x:Name="NavList" ItemsSource="{Binding NavItems}" Margin="12,16,12,0" VerticalAlignment="Top">
+                        <ItemsControl ItemsSource="{Binding NavItems}" Margin="12,16,12,0" VerticalAlignment="Top">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <StackPanel Spacing="2" />
@@ -347,9 +338,9 @@
                         </StackPanel>
                     </Button>
 
-                    <!-- Where the key guide opens; this stands there while it is closed. -->
+                    <!-- Opens the key guide's window. -->
                     <Button x:Name="GuideButton" Grid.Row="3" Classes="nav guide" Margin="12,0,12,8"
-                            IsVisible="{Binding !KeyGuide.IsOpen, FallbackValue=False}"
+                            IsVisible="{Binding KeyGuide, Converter={x:Static ObjectConverters.IsNotNull}}"
                             Command="{Binding KeyGuide.OpenCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="12">
                             <Path Classes="icon" Tag="Guide" />
@@ -400,17 +391,8 @@
                     </Panel>
                 </Panel>
             </DockPanel>
-            </DockPanel>
-
-            <!-- The key guide: under the page entries, right above the status bar. Its height is set in code. -->
-            <Border x:Name="KeyGuideWindow" Classes="floating" Padding="0" Margin="12,0,12,8"
-                    Width="{DynamicResource KeyGuideWidth}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                    BorderBrush="{DynamicResource AccentBrush}" BoxShadow="0 6 24 0 #40000000"
-                    IsVisible="{Binding KeyGuide.IsOpen, FallbackValue=False}">
-                <views:KeyGuidePanel x:Name="Guide" DataContext="{Binding KeyGuide}" />
-            </Border>
-            </Panel>
         </DockPanel>
+
         <!-- Search palette: a dimmed backdrop (a click on it closes the palette) with the palette near the top. -->
         <Border x:Name="SearchBackdrop" IsVisible="{Binding IsSearchOpen}"
                 Background="{DynamicResource OverlayBrush}"
