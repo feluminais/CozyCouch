@@ -72,7 +72,7 @@ offers the guide. **Don't remind me again** turns that card off.
 
 **TMDB key** (for identification, posters, descriptions and online search):
 
-1. Make a free account at [themoviedb.org](https://www.themoviedb.org/signup).
+1. Make a free account at [themoviedb.org](https://www.themoviedb.org/signup) and sign in.
 2. Open [Settings > API](https://www.themoviedb.org/settings/api) and request a key for personal use. Pick **Developer** and
    fill in the short form.
 3. Copy the **API Key** (or the **API Read Access Token**, which works too) into CozyCouch under **Settings > TMDB key** and press **Save**.
