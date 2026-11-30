@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
+using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -79,11 +80,12 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
     private readonly BackgroundQuery _query;
     private readonly ActivityHub _hub;
     private readonly CardMenu? _menu;
+    private readonly RatingSwitches? _ratings;
     private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
 
     public HomeViewModel(
         ILibrary library, ActivityHub hub, PosterLoader posters, PageActions actions, Action addFolder, Action addKey,
-        AppCapabilities? capabilities = null, CardMenu? menu = null)
+        AppCapabilities? capabilities = null, CardMenu? menu = null, RatingSwitches? ratings = null)
         : base("Home")
     {
         _library = library;
@@ -93,6 +95,7 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
         _addFolder = addFolder;
         _addKey = addKey;
         _menu = menu;
+        _ratings = ratings;
         _query = new BackgroundQuery(hub, "Home", NoteLoadFailed, capabilities);
         SyncStatus(hub.Current);
         _ = new StatusFeed(hub, SyncStatus);
@@ -206,11 +209,14 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
     {
         if (_library.Folders().Count == 0) return new HomeData(true, [], []);
 
+        var visible = _ratings?.Current ?? RatingVisibility.All;
         var playing = PosterCards.Build(_library.ContinueWatching(RowLimit), known,
             item => WithMenu(PosterCardViewModel.For(item, _posters, card => _actions.PlayFile(card.FileId!.Value),
-                card => PosterCards.Dismiss(_library, _hub, card.TitleId), card => _actions.OpenTitle(card.TitleId))));
+                    card => PosterCards.Dismiss(_library, _hub, card.TitleId), card => _actions.OpenTitle(card.TitleId))
+                .Limit(visible, RatingPlace.ContinueWatching)));
         var added = PosterCards.Build(_library.RecentlyAdded(RowLimit), known,
-            card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId))));
+            card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId))
+                .Limit(visible, RatingPlace.RecentlyAdded)));
         return new HomeData(false, playing, added);
     }
 

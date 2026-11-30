@@ -75,6 +75,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
     private readonly IReadOnlyList<int> _numbers;
     private readonly ISearchService _search;
     private readonly Dictionary<int, SeasonDetails> _loaded = [];
+    private readonly RatingVisibility _visible;
     private IReadOnlyList<LibrarySeason>? _library;
     private CancellationTokenSource? _run;
     private bool _running;
@@ -82,10 +83,12 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
     /// <param name="seasonNumbers">The show's seasons; season 0 (the specials) is not part of the graph.</param>
     /// <param name="loadStill">Turns a still's TMDB path into a local file (the poster loader); null when there is none.</param>
     /// <param name="library">The show is in the library: the graph starts on the viewer's progress and takes ratings as a second view.</param>
+    /// <param name="ratings">Which ratings are shown; null shows all.</param>
     public EpisodeGraphViewModel(
         int tmdbId, IEnumerable<int> seasonNumbers, ISearchService search, Func<string, CancellationToken, Task<string?>> loadStill,
-        bool library = false)
+        bool library = false, RatingVisibility? ratings = null)
     {
+        _visible = ratings ?? RatingVisibility.All;
         _tmdbId = tmdbId;
         _numbers = seasonNumbers.Where(n => n > 0).Distinct().Order().ToList();
         _search = search;
@@ -219,21 +222,27 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
 
     private void Rebuild()
     {
-        HasRatings = _loaded.Values.Any(s => s.Episodes.Any(e => e.Rating is not null));
+        HasRatings = _loaded.Values.Any(s => s.Episodes.Any(e => RatingOf(e) is not null));
         if (!HasRatings && Mode == GraphMode.Ratings && IsLibrary) Mode = GraphMode.Progress;
 
         Seasons = _library is { } library ? FromLibrary(library) : FromOnline();
     }
 
-    private static IReadOnlyList<RatingPick> RatingsOf(EpisodeDetails e) =>
-        RatingProjection.Both(e.TmdbValue, e.ImdbRating, e.RatingFrom ?? RatingSource.Tmdb);
+    // The rating and votes an episode shows: none while their source is switched off.
+    private double? RatingOf(EpisodeDetails e) => _visible.Allows(e.RatingFrom) ? e.Rating : null;
+
+    private int VotesOf(EpisodeDetails e) => _visible.Allows(e.RatingFrom) ? e.VoteCount : 0;
+
+    private List<RatingPick> RatingsOf(EpisodeDetails e) =>
+        RatingProjection.Both(e.TmdbValue, e.ImdbRating, e.RatingFrom ?? RatingSource.Tmdb)
+            .Where(r => _visible.Allows(r.Source)).ToList();
 
     private List<GraphSeason> FromOnline() =>
         _numbers.Where(_loaded.ContainsKey)
             .Select(n => new GraphSeason(n, _loaded[n].Episodes
                 .Where(e => e.Number > 0)
                 .OrderBy(e => e.Number)
-                .Select(e => new GraphEpisode(n, e.Number, e.Name, e.Rating, e.VoteCount, e.Overview, e.StillPath, Ratings: RatingsOf(e)))
+                .Select(e => new GraphEpisode(n, e.Number, e.Name, RatingOf(e), VotesOf(e), e.Overview, e.StillPath, Ratings: RatingsOf(e)))
                 .ToList()))
             .Where(s => s.Episodes.Count > 0)
             .ToList();
@@ -251,7 +260,8 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
                     .Select(e =>
                     {
                         var extra = online?.GetValueOrDefault(e.Number);
-                        return new GraphEpisode(s.Number, e.Number, e.Name, extra?.Rating, extra?.VoteCount ?? 0, extra?.Overview, extra?.StillPath,
+                        return new GraphEpisode(s.Number, e.Number, e.Name, extra is null ? null : RatingOf(extra),
+                            extra is null ? 0 : VotesOf(extra), extra?.Overview, extra?.StillPath,
                             e.State, e.Progress, e.Hidden, e.RuntimeMin ?? extra?.RuntimeMin, e.AirDate, e.StatusText,
                             extra is null ? null : RatingsOf(extra));
                     })

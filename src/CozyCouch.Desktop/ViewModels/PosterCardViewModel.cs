@@ -79,10 +79,10 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
     public bool HasSubtitle => !string.IsNullOrEmpty(Subtitle);
 
     /// <summary>The rating shown next to the year; null hides it.</summary>
-    public double? Rating { get; private init; }
+    public double? Rating { get; private set; }
 
     /// <summary>Whose <see cref="Rating"/> is, for the source pill; null shows no pill.</summary>
-    public RatingSource? RatingFrom { get; private init; }
+    public RatingSource? RatingFrom { get; private set; }
 
     /// <summary>The line under the name has something to show.</summary>
     public bool HasSubtitleLine => HasSubtitle || Rating is not null;
@@ -135,8 +135,22 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
             item.PosterPath, item.IsNext ? 0 : StartedProgress(item), item.Missing, loader, open, remove, openTitle)
         {
             Kind = item.Kind,
+            Rating = item.Rating,
+            RatingFrom = item.RatingFrom,
             State = item.State ?? new CardState(!item.Missing, !item.IsNext, false, false, !item.Missing, false, null),
         };
+
+    /// <summary>Takes the rating off a card whose source or place is switched off. For the card's making, before it is shown.</summary>
+    internal PosterCardViewModel Limit(RatingVisibility visible, RatingPlace place = RatingPlace.Elsewhere)
+    {
+        if (!visible.Allows(RatingFrom, place))
+        {
+            Rating = null;
+            RatingFrom = null;
+        }
+
+        return this;
+    }
 
     /// <summary>A poster to choose, with a few words under it.</summary>
     public static PosterCardViewModel Picture(string posterPath, string? caption, PosterLoader loader, Action<PosterCardViewModel> choose) =>
@@ -201,7 +215,7 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
     }
 }
 
-/// <summary>Builds the cards of a list, keeping the previous card for every record that didn't change.</summary>
+/// <summary>Builds the cards of a list, keeping the previous card for every record that didn't change and shows the same rating.</summary>
 internal static class PosterCards
 {
     /// <summary>
@@ -229,7 +243,7 @@ internal static class PosterCards
             var card = create(record);
             if (previous.TryGetValue(card.Key, out var old))
             {
-                if (old.Source.Equals(card.Source)) card = old;
+                if (old.Source.Equals(card.Source) && old.Rating == card.Rating && old.RatingFrom == card.RatingFrom) card = old;
                 else card.Inherit(old);
             }
 

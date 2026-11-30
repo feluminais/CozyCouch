@@ -367,6 +367,7 @@ public static class Composition
                     : null);
         });
         services.AddSingleton<GuideViewModel>();
+        services.AddSingleton<RatingSwitches>();
         services.AddSingleton(sp =>
         {
             var dialogs = sp.GetRequiredService<Dialogs>();
@@ -377,6 +378,7 @@ public static class Composition
             var dialogs = sp.GetRequiredService<Dialogs>();
             var detector = sp.GetRequiredService<PlayerDetector>();
             var settings = sp.GetRequiredService<SettingsStore>();
+            var ratings = sp.GetRequiredService<RatingSwitches>();
             return new TitleServices(
                 sp.GetRequiredService<ILibrary>(),
                 sp.GetRequiredService<ISearchService>(),
@@ -390,6 +392,7 @@ public static class Composition
                 sp.GetRequiredService<ShellParts>().IdentifyPending)
             {
                 Capabilities = sp.GetRequiredService<AppCapabilities>(),
+                Ratings = ratings,
                 Watchlist = sp.GetService<IWatchlist>(), // only this PC's own library has one
                 PosterSource = sp.GetService<IPosterSource>(),
                 Dialogs = new CardDialogs(
@@ -411,7 +414,8 @@ public static class Composition
                                     answer(MatchAnswer.Automatic);
                                     return Task.CompletedTask;
                                 }
-                                : null),
+                                : null,
+                            ratings.Current),
                         name),
                     dialogs.ShowMessageAsync,
                     dialogs.PickImageAsync),

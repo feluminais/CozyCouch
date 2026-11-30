@@ -93,6 +93,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     private readonly bool _searchesServer;
     private readonly BackgroundQuery _libraryQuery;
     private readonly IFacetSearch? _facets;
+    private readonly RatingSwitches? _ratings;
     private IReadOnlyList<Facet> _facetHits = [];
     private IReadOnlyList<PersonCandidate> _peopleHits = [];
 
@@ -114,8 +115,10 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         TimeProvider time,
         Action close,
         AppCapabilities? capabilities = null,
-        IFacetSearch? facets = null)
+        IFacetSearch? facets = null,
+        RatingSwitches? ratings = null)
     {
+        _ratings = ratings;
         _facets = facets;
         _search = search;
         _library = library;
@@ -464,12 +467,12 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     }
 
     /// <summary>"1999 · Movie · ★ 8.2 IMDb"; a missing year or rating is left out, and so is an unknown source.</summary>
-    private static string Describe(int? year, TitleKind kind, double? rating, RatingSource? from)
+    private string Describe(int? year, TitleKind kind, double? rating, RatingSource? from)
     {
         var parts = new List<string>(3);
         if (year is { } y) parts.Add(y.ToString(CultureInfo.InvariantCulture));
         parts.Add(kind == TitleKind.Movie ? "Movie" : "Show");
-        if (rating is { } r)
+        if (rating is { } r && (_ratings?.Current ?? RatingVisibility.All).Allows(from))
             parts.Add("★ " + r.ToString("0.0", CultureInfo.InvariantCulture) + (from is { } source ? " " + SourcePill.Name(source) : ""));
         return string.Join(" · ", parts);
     }

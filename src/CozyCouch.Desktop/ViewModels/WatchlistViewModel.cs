@@ -1,6 +1,7 @@
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -17,15 +18,18 @@ public sealed class WatchlistViewModel : CardPageViewModel
     private readonly Action<int> _openTitle;
     private readonly Action<int, TitleKind> _openOnline;
     private readonly BackgroundQuery _query;
+    private readonly RatingSwitches? _ratings;
     private readonly FilterBarViewModel _filter = new(showType: true, showDownloaded: true);
     private IReadOnlyList<PosterCardViewModel> _all = [];
     private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
     private int _sort;
 
     public WatchlistViewModel(
-        IWatchlist watchlist, ActivityHub hub, PosterLoader posters, Action<int> openTitle, Action<int, TitleKind> openOnline)
+        IWatchlist watchlist, ActivityHub hub, PosterLoader posters, Action<int> openTitle, Action<int, TitleKind> openOnline,
+        RatingSwitches? ratings = null)
         : base("Watchlist", canSelect: true)
     {
+        _ratings = ratings;
         _watchlist = watchlist;
         _hub = hub;
         _posters = posters;
@@ -102,7 +106,8 @@ public sealed class WatchlistViewModel : CardPageViewModel
 
     private PosterCardViewModel Card(WatchlistEntry entry)
     {
-        var card = PosterCardViewModel.For(entry, _posters, _ => Open(entry), removed => _ = RemoveAsync(entry));
+        var card = PosterCardViewModel.For(entry, _posters, _ => Open(entry), removed => _ = RemoveAsync(entry))
+            .Limit(_ratings?.Current ?? RatingVisibility.All);
         // Inside a selection of several, the menu acts on all of them.
         card.Menu = () => Selection.Count > 1 && Selection.Contains(card)
             ? SelectionEntries(Selection.Selected())

@@ -13,21 +13,23 @@ namespace CozyCouch.Desktop.ViewModels;
 public enum MatchFilter { All, Movies, Shows }
 
 /// <summary>One TMDB title the viewer can pick.</summary>
-public sealed class MatchChoice(SearchCandidate candidate)
+public sealed class MatchChoice(SearchCandidate candidate, RatingVisibility? ratings = null)
 {
     public SearchCandidate Candidate { get; } = candidate;
 
     public string Name => Candidate.Name;
 
     /// <summary>"2019 · Movie · 8.1": year, kind and rating, whichever TMDB knows.</summary>
-    public string Detail { get; } = DetailOf(candidate.Year, candidate.Kind, candidate.Rating, candidate.RatingFrom);
+    public string Detail { get; } = DetailOf(candidate.Year, candidate.Kind, candidate.Rating, candidate.RatingFrom, ratings);
 
     /// <summary>The same line for any title: the picker's results and the candidates on the Needs review page.</summary>
-    public static string DetailOf(int? year, TitleKind kind, double? rating, RatingSource? from = null) => string.Join(" · ", new[]
+    /// <param name="ratings">Which ratings are shown; null shows all.</param>
+    public static string DetailOf(
+        int? year, TitleKind kind, double? rating, RatingSource? from = null, RatingVisibility? ratings = null) => string.Join(" · ", new[]
     {
         year?.ToString(CultureInfo.InvariantCulture),
         kind == TitleKind.Movie ? "Movie" : "Show",
-        rating is { } stars ? stars.ToString("0.0", CultureInfo.InvariantCulture) + (from is { } source ? " " + SourcePill.Name(source) : "") : null,
+        rating is { } stars && (ratings ?? RatingVisibility.All).Allows(from) ? stars.ToString("0.0", CultureInfo.InvariantCulture) + (from is { } source ? " " + SourcePill.Name(source) : "") : null,
     }.Where(part => part is not null));
 }
 
@@ -52,6 +54,7 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
     private readonly Func<SearchCandidate, Task> _pick;
     private readonly Action _cancel;
     private readonly Func<Task>? _automatic;
+    private readonly RatingVisibility? _ratings;
     private readonly BackgroundQuery _query;
     private IReadOnlyList<SearchCandidate> _found = [];
     private OnlineState _state = OnlineState.TooShort;
@@ -60,10 +63,12 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
     private CancellationTokenSource? _searchCancel;
 
     /// <param name="automatic">Takes back the earlier pick; null when the title wasn't picked by hand.</param>
+    /// <param name="ratings">Which ratings the results show; null shows all.</param>
     public FixMatchPickerViewModel(
         ISearchService search, ActivityHub hub, string query, TitleKind kind, Func<SearchCandidate, Task> pick, Action cancel,
-        Func<Task>? automatic = null)
+        Func<Task>? automatic = null, RatingVisibility? ratings = null)
     {
+        _ratings = ratings;
         _automatic = automatic;
         _search = search;
         _pick = pick;
@@ -148,7 +153,7 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
             MatchFilter.Movies => c.Kind == TitleKind.Movie,
             MatchFilter.Shows => c.Kind == TitleKind.Show,
             _ => true,
-        }).Select(c => new MatchChoice(c)).ToList();
+        }).Select(c => new MatchChoice(c, _ratings)).ToList();
         Results = shown;
         Message = shown.Count > 0 ? null : _state switch
         {
