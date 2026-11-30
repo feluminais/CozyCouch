@@ -65,7 +65,7 @@
                         </Button>
                         <Button x:Name="SetupGuideLink" Classes="textLink" Command="{Binding OpenKeyGuideCommand}"
                                 IsVisible="{Binding CanOpenKeyGuide}">
-                            <TextBlock Text="Setup guide" TextDecorations="Underline" />
+                            <TextBlock Text="Key guide" TextDecorations="Underline" />
                         </Button>
                         <TextBlock Classes="muted" Text="{Binding KeyStatus}" VerticalAlignment="Center" />
                     </StackPanel>

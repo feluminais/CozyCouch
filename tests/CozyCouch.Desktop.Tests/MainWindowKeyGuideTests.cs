@@ -24,7 +24,7 @@ public partial class MainWindowViewModelTests
             _hub, () => Task.FromResult<string?>(null), _ => { });
         var shell = new MainWindowViewModel(_library, new StatusBarViewModel(_hub), new ActivityPanelViewModel(_hub), _hub,
             new FoldersViewModel(_library, new IdleFolderActions(), _hub, () => Task.FromResult<string?>(null), _ => Task.FromResult(true)),
-            settings, Posters.None(), new Titles(_library, _hub).Services(), keyGuide: new KeyGuideViewModel(store, settings, _hub));
+            settings, Posters.None(), new Titles(_library, _hub).Services(), guide: new GuideViewModel(store, settings, _hub));
         return (shell, store);
     }
 
@@ -46,8 +46,8 @@ public partial class MainWindowViewModelTests
     private static List<Button> PageEntries(Window window) =>
         window.GetVisualDescendants().OfType<Button>().Where(b => b.DataContext is NavItem && b.Classes.Contains("nav")).ToList();
 
-    private static KeyGuideWindow? GuideOf(Window window) =>
-        window.OwnedWindows.OfType<KeyGuideWindow>().SingleOrDefault(guide => guide.IsVisible);
+    private static GuideWindow? GuideOf(Window window) =>
+        window.OwnedWindows.OfType<GuideWindow>().SingleOrDefault(guide => guide.IsVisible);
 
     private static Visual? Focused(Window window) => window.FocusManager?.GetFocusedElement() as Visual;
 
@@ -158,7 +158,7 @@ public partial class MainWindowViewModelTests
         Flush();
 
         Assert.Null(GuideOf(window));
-        Assert.False(shell.KeyGuide!.IsOpen);
+        Assert.False(shell.Guide!.IsOpen);
         Assert.True(Named<Button>(window, "KeyProblemButton").IsEffectivelyVisible);
         Assert.Equal(forGood, store.Load().KeyReminderOff);
         window.Close();
@@ -176,10 +176,10 @@ public partial class MainWindowViewModelTests
         Flush();
 
         Assert.NotNull(GuideOf(window));
-        Assert.Single(window.OwnedWindows.OfType<KeyGuideWindow>());
+        Assert.Single(window.OwnedWindows.OfType<GuideWindow>());
         window.Close();
         Flush();
-        Assert.True(shell.KeyGuide!.IsOpen); // the app closing is not the guide being dismissed
+        Assert.True(shell.Guide!.IsOpen); // the app closing is not the guide being dismissed
     }
 
     [AvaloniaFact]

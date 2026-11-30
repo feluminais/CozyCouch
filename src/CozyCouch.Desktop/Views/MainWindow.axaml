@@ -90,7 +90,7 @@
             <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}" />
         </Style>
 
-        <!-- The key guide's entry: seldom needed, so quieter than the page entries above it until pointed at. -->
+        <!-- The guide's entry: seldom needed, so quieter than the page entries above it until pointed at. -->
         <Style Selector="Button.nav.guide">
             <Setter Property="FontSize" Value="{DynamicResource SmallFontSize}" />
             <Setter Property="Opacity" Value="0.7" />
@@ -338,13 +338,13 @@
                         </StackPanel>
                     </Button>
 
-                    <!-- Opens the key guide's window. -->
+                    <!-- Opens the guide's window. -->
                     <Button x:Name="GuideButton" Grid.Row="3" Classes="nav guide" Margin="12,0,12,8"
-                            IsVisible="{Binding KeyGuide, Converter={x:Static ObjectConverters.IsNotNull}}"
-                            Command="{Binding KeyGuide.OpenCommand}">
+                            IsVisible="{Binding Guide, Converter={x:Static ObjectConverters.IsNotNull}}"
+                            Command="{Binding Guide.OpenCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="12">
                             <Path Classes="icon" Tag="Guide" />
-                            <TextBlock Text="Setup guide" VerticalAlignment="Center" />
+                            <TextBlock Text="Guide" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                 </Grid>

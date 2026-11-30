@@ -1,0 +1,185 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CozyCouch.Desktop.ViewModels"
+             xmlns:views="using:CozyCouch.Desktop.Views"
+             x:Class="CozyCouch.Desktop.Views.GuidePanel"
+             x:DataType="vm:GuideViewModel">
+    <UserControl.Styles>
+        <!-- The pages in the sidebar: muted until hovered, the page shown in full text on a tint. -->
+        <Style Selector="Button.topic">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <Style Selector="Button.topic /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+        </Style>
+        <Style Selector="Button.topic:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+        </Style>
+        <Style Selector="Button.topic.selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SelectedNavBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="TextBlock.group">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="10,0,0,4" />
+        </Style>
+        <!-- The overview's tiles: a bordered card each, the title in the accent colour. -->
+        <Style Selector="Button.tile">
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="14,12" />
+            <Setter Property="Margin" Value="0,0,10,10" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
+        </Style>
+        <Style Selector="Button.tile:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="Button.tile TextBlock.tileTitle">
+            <Setter Property="Foreground" Value="{DynamicResource LinkTextBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="{DynamicResource RowTitleFontSize}" />
+        </Style>
+    </UserControl.Styles>
+
+    <!-- Takes the focus from a key box when the viewer presses empty space (it is no tab stop). -->
+    <Grid x:Name="GuideRoot" ColumnDefinitions="Auto,*" RowDefinitions="*,Auto" Background="Transparent" Focusable="True"
+          IsTabStop="False" PointerPressed="OnRootPressed">
+        <Border Width="{DynamicResource GuideSidebarWidth}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,1,0">
+            <ScrollViewer x:Name="GuideContents" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Groups}" Margin="8,12,8,12">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:GuideGroup">
+                            <StackPanel Margin="0,0,0,14">
+                                <TextBlock Classes="group" Text="{Binding Name}" IsVisible="{Binding HasName}" />
+                                <ItemsControl ItemsSource="{Binding Entries}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:GuideEntry">
+                                            <Button Classes="topic" Classes.selected="{Binding IsSelected}"
+                                                    Command="{Binding $parent[views:GuidePanel].((vm:GuideViewModel)DataContext).ShowCommand}"
+                                                    CommandParameter="{Binding Page}">
+                                                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+
+        <ScrollViewer x:Name="GuideBody" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+            <ContentControl Content="{Binding Current}" Margin="24,12,24,20" MaxWidth="{DynamicResource ReadingWidth}"
+                            HorizontalAlignment="Left">
+                <ContentControl.DataTemplates>
+                    <DataTemplate DataType="vm:GuideKeys">
+                        <views:KeyGuidePanel />
+                    </DataTemplate>
+
+                    <DataTemplate DataType="vm:GuideSharingSafety">
+                        <views:SharingGuidePanel />
+                    </DataTemplate>
+
+                    <DataTemplate DataType="vm:GuideOverview">
+                        <StackPanel Spacing="16">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="emptyTitle" Text="CozyCouch guide" />
+                                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Intro}" />
+                            </StackPanel>
+                            <ItemsControl ItemsSource="{Binding Tiles}" Margin="0,0,-10,0">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="2" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:GuideTile">
+                                        <Button Classes="tile"
+                                                Command="{Binding $parent[views:GuidePanel].((vm:GuideViewModel)DataContext).ShowCommand}"
+                                                CommandParameter="{Binding Page}">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Classes="tileTitle" Text="{Binding Title}" />
+                                                <TextBlock Classes="muted" Text="{Binding Text}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+
+                    <DataTemplate DataType="vm:GuideArticle">
+                        <StackPanel Spacing="20">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="emptyTitle" Text="{Binding Title}" />
+                                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Intro}" />
+                            </StackPanel>
+                            <ItemsControl ItemsSource="{Binding Sections}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="20" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:GuideSection">
+                                        <StackPanel Spacing="10">
+                                            <TextBlock Classes="rowTitle" Text="{Binding Heading}"
+                                                       IsVisible="{Binding Heading, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                            <ItemsControl ItemsSource="{Binding Items}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Spacing="10" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:GuideLine">
+                                                        <Grid ColumnDefinitions="24,*">
+                                                            <TextBlock Classes="muted" Text="{Binding Marker}" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button x:Name="GuideLink" Classes="textLink" HorizontalAlignment="Left"
+                                    IsVisible="{Binding Link, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                    Command="{Binding $parent[views:GuidePanel].((vm:GuideViewModel)DataContext).FollowCommand}"
+                                    CommandParameter="{Binding Link}">
+                                <TextBlock Text="{Binding Link.Label, FallbackValue=''}" TextDecorations="Underline" />
+                            </Button>
+                        </StackPanel>
+                    </DataTemplate>
+                </ContentControl.DataTemplates>
+            </ContentControl>
+        </ScrollViewer>
+
+        <Border Grid.Row="1" Grid.ColumnSpan="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="16,10">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <Button x:Name="GuideMute" Classes="textLink" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Command="{Binding MuteCommand}" IsVisible="{Binding CanMute}">
+                    <TextBlock Text="Don't remind me again" />
+                </Button>
+                <Button x:Name="GuideCloseButton" Grid.Column="1" Content="{Binding Keys.KeyGuideCloseText}" MinWidth="100"
+                        HorizontalContentAlignment="Center" Command="{Binding CloseCommand}" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

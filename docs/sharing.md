@@ -7,7 +7,7 @@ the app must stay running, in the tray at least, for people to connect. It works
   <img src="screenshots/sharing-network.png" alt="Your PC and a family PC connect through the router inside your home network. A friend's PC connects through the internet and TCP port 47880, forwarded on the router. Every connection is encrypted." width="600">
 </p>
 
-**How sharing works** on the Sharing page shows this picture with your port.
+**How sharing works** on the Sharing page opens the app's guide at this picture, drawn with your port.
 
 ## Set it up
 

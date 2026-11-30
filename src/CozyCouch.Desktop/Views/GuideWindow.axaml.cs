@@ -6,28 +6,28 @@ using CozyCouch.Desktop.ViewModels;
 namespace CozyCouch.Desktop.Views;
 
 /// <summary>
-/// The key guide as a window of its own: it opens in the middle of the app, can be moved and resized, and leaves the app
-/// usable beside it.
+/// The guide as a window of its own: it opens in the middle of the app, can be moved and resized, and leaves the app usable
+/// beside it.
 /// </summary>
-public partial class KeyGuideWindow : Window
+public partial class GuideWindow : Window
 {
     private const double Edge = 40;
-    private const double TallestAtFirst = 760;
     private bool _placed;
 
-    public KeyGuideWindow()
+    public GuideWindow()
     {
         InitializeComponent();
-        DialogFrame.Apply(this, "Setup guide");
+        DialogFrame.Apply(this, "Guide");
     }
 
-    /// <summary>The size it opens at: a column of prose, no larger than <paramref name="app"/> has room for.</summary>
+    /// <summary>The size it opens at: the sidebar and a column of prose, no larger than <paramref name="app"/> has room for.</summary>
     public void FitInto(Window app)
     {
-        var width = this.TryFindResource("KeyGuideWidth", out var found) && found is double wanted ? wanted : 480;
-        Width = Math.Max(MinWidth, Math.Min(width, app.ClientSize.Width - Edge));
-        Height = Math.Max(MinHeight, Math.Min(TallestAtFirst, app.ClientSize.Height - Edge));
+        Width = Math.Max(MinWidth, Math.Min(Size("GuideWidth", 780), app.ClientSize.Width - Edge));
+        Height = Math.Max(MinHeight, Math.Min(Size("GuideHeight", 590), app.ClientSize.Height - Edge));
     }
+
+    private double Size(string key, double fallback) => this.TryFindResource(key, out var found) && found is double size ? size : fallback;
 
     public void TakeFocus() => Guide.TakeFocus();
 
@@ -49,6 +49,6 @@ public partial class KeyGuideWindow : Window
     {
         base.OnClosing(e);
         if (e.Cancel || e.CloseReason != WindowCloseReason.WindowClosing) return;
-        if (DataContext is KeyGuideViewModel { IsOpen: true } guide) guide.CloseCommand.Execute(null);
+        if (DataContext is GuideViewModel { IsOpen: true } guide) guide.CloseCommand.Execute(null);
     }
 }

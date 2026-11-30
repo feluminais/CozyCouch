@@ -67,9 +67,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         AppCapabilities? capabilities = null,
         ConnectionPanelViewModel? connection = null,
         IFacetSearch? facets = null,
-        KeyGuideViewModel? keyGuide = null)
+        GuideViewModel? guide = null)
     {
-        KeyGuide = keyGuide;
+        Guide = guide;
         _capabilities = capabilities ?? AppCapabilities.Local;
         Connection = connection;
         _library = library;
@@ -92,8 +92,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             },
             addKey: () =>
             {
-                if (keyGuide is null) Navigate(SettingsPage);
-                else keyGuide.OpenCommand.Execute(null);
+                if (guide is null) Navigate(SettingsPage);
+                else guide.OpenAt(GuidePage.Keys);
             },
             _capabilities,
             _cards);
@@ -140,6 +140,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         sidebar.Add(new NavItem(SettingsPage, "Settings"));
         NavItems = sidebar;
+        if (guide is not null)
+        {
+            var targets = _pages.Keys.ToDictionary(key => key, key => (Action)(() => Navigate(key)));
+            targets[GuideTopics.SearchTarget] = OpenSearch;
+            guide.Connect(targets);
+        }
         ReviewItem = new NavItem(ReviewPage, ReviewLabel(0));
 
         CurrentPage = _pages[HomePage];
@@ -159,8 +165,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>What stands in for a page the connection has left empty; null on a PC that shows its own library.</summary>
     public ConnectionPanelViewModel? Connection { get; }
 
-    /// <summary>The key guide; null for a viewer, who needs no key.</summary>
-    public KeyGuideViewModel? KeyGuide { get; }
+    /// <summary>The guide; null for a viewer, whose app is the owner's library on another PC.</summary>
+    public GuideViewModel? Guide { get; }
 
     /// <summary>The connection panel is showing in place of the page, which stays underneath.</summary>
     [ObservableProperty]

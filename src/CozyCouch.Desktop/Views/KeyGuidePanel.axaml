@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:CozyCouch.Desktop.ViewModels"
              x:Class="CozyCouch.Desktop.Views.KeyGuidePanel"
-             x:DataType="vm:KeyGuideViewModel">
+             x:DataType="vm:GuideKeys">
     <UserControl.Styles>
         <!-- The comparison: a hairline under each row. -->
         <Style Selector="Grid.compare > Border">
@@ -15,138 +15,123 @@
             <Setter Property="FontSize" Value="{DynamicResource SmallFontSize}" />
         </Style>
     </UserControl.Styles>
-    <!-- Takes the focus from a key box when the viewer presses empty space (it is no tab stop). -->
-    <Grid x:Name="GuideRoot" RowDefinitions="Auto,*,Auto" Background="Transparent" Focusable="True" IsTabStop="False"
-          PointerPressed="OnRootPressed">
-        <TextBlock Classes="rowTitle" Text="Add your API keys" Margin="16,4,16,10" />
-        <ScrollViewer x:Name="GuideBody" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="16,0,16,14" Spacing="18" DataContext="{Binding Keys}" x:DataType="vm:SettingsViewModel">
-                <TextBlock Classes="muted" TextWrapping="Wrap"
-                           Text="CozyCouch gets titles, posters and ratings from two free services, TMDB and OMDb. Each needs your own key. One is enough to start, and adding both gets you more." />
+    <StackPanel Spacing="18" DataContext="{Binding Keys}" x:DataType="vm:SettingsViewModel">
+        <StackPanel Spacing="6">
+            <TextBlock Classes="emptyTitle" Text="Add your API keys" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="CozyCouch gets titles, posters and ratings from two free services, TMDB and OMDb. Each needs your own key. One is enough to start, and adding both gets you more." />
+        </StackPanel>
 
-                <StackPanel Spacing="10">
-                    <TextBlock Classes="rowTitle" Text="TMDB key" />
-                    <Grid ColumnDefinitions="24,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
-                        <TextBlock Classes="muted" Text="1." />
-                        <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock TextWrapping="Wrap" Text="Create a free account and sign in." />
-                            <Button x:Name="TmdbSignUpLink" Classes="textLink" Command="{Binding OpenTmdbSignUpCommand}">
-                                <TextBlock Text="Open TMDB sign-up" TextDecorations="Underline" />
-                            </Button>
-                        </StackPanel>
-
-                        <TextBlock Grid.Row="1" Classes="muted" Text="2." />
-                        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
-                            <TextBlock TextWrapping="Wrap" Text="On TMDB, open Settings &gt; API and request a key. Choose Developer and fill in the form for personal use." />
-                            <Button x:Name="TmdbApiLink" Classes="textLink" Command="{Binding OpenHelpLinkCommand}">
-                                <TextBlock Text="Open API settings" TextDecorations="Underline" />
-                            </Button>
-                        </StackPanel>
-
-                        <TextBlock Grid.Row="2" Classes="muted" Text="3." />
-                        <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6">
-                            <TextBlock TextWrapping="Wrap" Text="Copy the API Key, paste it here and press Save." />
-                            <DockPanel>
-                                <Button x:Name="GuideTmdbSave" DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
-                                        Command="{Binding SaveKeyCommand}" />
-                                <TextBox x:Name="GuideTmdbKeyBox" Text="{Binding TmdbKey}" PasswordChar="&#x2022;"
-                                         PlaceholderText="Paste your TMDB key" AutomationProperties.Name="TMDB key">
-                                    <TextBox.KeyBindings>
-                                        <KeyBinding Gesture="Enter" Command="{Binding SaveKeyCommand}" />
-                                    </TextBox.KeyBindings>
-                                </TextBox>
-                            </DockPanel>
-                            <TextBlock Classes="muted" Text="{Binding KeyStatus}" TextWrapping="Wrap"
-                                       IsVisible="{Binding KeyStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        </StackPanel>
-                    </Grid>
+        <StackPanel Spacing="10">
+            <TextBlock Classes="rowTitle" Text="TMDB key" />
+            <Grid ColumnDefinitions="24,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
+                <TextBlock Classes="muted" Text="1." />
+                <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock TextWrapping="Wrap" Text="Create a free account and sign in." />
+                    <Button x:Name="TmdbSignUpLink" Classes="textLink" Command="{Binding OpenTmdbSignUpCommand}">
+                        <TextBlock Text="Open TMDB sign-up" TextDecorations="Underline" />
+                    </Button>
                 </StackPanel>
 
-                <StackPanel Spacing="10">
-                    <TextBlock Classes="rowTitle" Text="OMDb key" />
-                    <Grid ColumnDefinitions="24,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
-                        <TextBlock Classes="muted" Text="1." />
-                        <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock TextWrapping="Wrap" Text="Choose FREE (1,000 requests a day) and enter your email." />
-                            <Button x:Name="OmdbKeyLink" Classes="textLink" Command="{Binding OpenOmdbHelpCommand}">
-                                <TextBlock Text="Open OMDb key page" TextDecorations="Underline" />
-                            </Button>
-                        </StackPanel>
-
-                        <TextBlock Grid.Row="1" Classes="muted" Text="2." />
-                        <TextBlock Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" Text="Open the activation link in the email from OMDb." />
-
-                        <TextBlock Grid.Row="2" Classes="muted" Text="3." />
-                        <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6">
-                            <TextBlock TextWrapping="Wrap" Text="Copy the key from that email, paste it here and press Save." />
-                            <DockPanel>
-                                <Button x:Name="GuideOmdbSave" DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
-                                        Command="{Binding SaveOmdbKeyCommand}" />
-                                <TextBox x:Name="GuideOmdbKeyBox" Text="{Binding OmdbKey}" PasswordChar="&#x2022;"
-                                         PlaceholderText="Paste your OMDb key" AutomationProperties.Name="OMDb key">
-                                    <TextBox.KeyBindings>
-                                        <KeyBinding Gesture="Enter" Command="{Binding SaveOmdbKeyCommand}" />
-                                    </TextBox.KeyBindings>
-                                </TextBox>
-                            </DockPanel>
-                            <TextBlock Classes="muted" Text="{Binding OmdbKeyStatus}" TextWrapping="Wrap"
-                                       IsVisible="{Binding OmdbKeyStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        </StackPanel>
-                    </Grid>
+                <TextBlock Grid.Row="1" Classes="muted" Text="2." />
+                <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
+                    <TextBlock TextWrapping="Wrap" Text="On TMDB, open Settings &gt; API and request a key. Choose Developer and fill in the form for personal use." />
+                    <Button x:Name="TmdbApiLink" Classes="textLink" Command="{Binding OpenHelpLinkCommand}">
+                        <TextBlock Text="Open API settings" TextDecorations="Underline" />
+                    </Button>
                 </StackPanel>
 
-                <StackPanel Spacing="10">
-                    <TextBlock Classes="rowTitle" Text="What each key gives" />
-                    <Grid Classes="compare" ColumnDefinitions="14*,10*,12*,10*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-                        <Border Grid.ColumnSpan="4" />
-                        <Border Grid.Row="1" Grid.ColumnSpan="4" />
-                        <Border Grid.Row="2" Grid.ColumnSpan="4" />
-                        <Border Grid.Row="3" Grid.ColumnSpan="4" />
-
-                        <TextBlock Grid.Column="1" Classes="muted" Text="TMDB only" />
-                        <TextBlock Grid.Column="2" Classes="muted" Text="OMDb only" />
-                        <TextBlock Grid.Column="3" Text="Both" FontWeight="SemiBold" />
-
-                        <TextBlock Grid.Row="1" Classes="muted" Text="Titles, posters, episodes" />
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="Yes" />
-                        <TextBlock Grid.Row="1" Grid.Column="2" Text="Yes" />
-                        <TextBlock Grid.Row="1" Grid.Column="3" Text="Yes" />
-
-                        <TextBlock Grid.Row="2" Classes="muted" Text="Episode pictures" />
-                        <TextBlock Grid.Row="2" Grid.Column="1" Text="Yes" />
-                        <TextBlock Grid.Row="2" Grid.Column="2" Text="No" />
-                        <TextBlock Grid.Row="2" Grid.Column="3" Text="Yes" />
-
-                        <TextBlock Grid.Row="3" Classes="muted" Text="Episode descriptions" />
-                        <TextBlock Grid.Row="3" Grid.Column="1" Text="Yes" />
-                        <TextBlock Grid.Row="3" Grid.Column="2" Text="When you open a show" />
-                        <TextBlock Grid.Row="3" Grid.Column="3" Text="Yes" />
-
-                        <TextBlock Grid.Row="4" Classes="muted" Text="Ratings" />
-                        <TextBlock Grid.Row="4" Grid.Column="1" Text="TMDB" />
-                        <TextBlock Grid.Row="4" Grid.Column="2" Text="IMDb" />
-                        <TextBlock Grid.Row="4" Grid.Column="3" Text="TMDB and IMDb" />
-                    </Grid>
-                    <TextBlock TextWrapping="Wrap">
-                        <Run Text="Why add both:" FontWeight="SemiBold" />
-                        <Run Text="TMDB gives the fullest title and episode details, and OMDb adds IMDb's ratings. A title's page then shows both ratings, and you choose in Settings which one the cards show." />
-                    </TextBlock>
+                <TextBlock Grid.Row="2" Classes="muted" Text="3." />
+                <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6">
+                    <TextBlock TextWrapping="Wrap" Text="Copy the API Key, paste it here and press Save." />
+                    <DockPanel>
+                        <Button x:Name="GuideTmdbSave" DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
+                                Command="{Binding SaveKeyCommand}" />
+                        <TextBox x:Name="GuideTmdbKeyBox" Text="{Binding TmdbKey}" PasswordChar="&#x2022;"
+                                 PlaceholderText="Paste your TMDB key" AutomationProperties.Name="TMDB key">
+                            <TextBox.KeyBindings>
+                                <KeyBinding Gesture="Enter" Command="{Binding SaveKeyCommand}" />
+                            </TextBox.KeyBindings>
+                        </TextBox>
+                    </DockPanel>
+                    <TextBlock Classes="muted" Text="{Binding KeyStatus}" TextWrapping="Wrap"
+                               IsVisible="{Binding KeyStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
-
-                <TextBlock Classes="muted" Text="Keys are stored on this PC. You can change them in Settings." TextWrapping="Wrap"
-                           FontSize="{DynamicResource SmallFontSize}" />
-            </StackPanel>
-        </ScrollViewer>
-
-        <Border Grid.Row="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="16,10">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <Button x:Name="GuideMute" Classes="textLink" HorizontalAlignment="Left" VerticalAlignment="Center"
-                        Command="{Binding MuteCommand}" IsVisible="{Binding CanMute}">
-                    <TextBlock Text="Don't remind me again" />
-                </Button>
-                <Button x:Name="GuideCloseButton" Grid.Column="1" Content="{Binding Keys.KeyGuideCloseText}" MinWidth="100"
-                        HorizontalContentAlignment="Center" Command="{Binding CloseCommand}" />
             </Grid>
-        </Border>
-    </Grid>
+        </StackPanel>
+
+        <StackPanel Spacing="10">
+            <TextBlock Classes="rowTitle" Text="OMDb key" />
+            <Grid ColumnDefinitions="24,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
+                <TextBlock Classes="muted" Text="1." />
+                <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock TextWrapping="Wrap" Text="Choose FREE (1,000 requests a day) and enter your email." />
+                    <Button x:Name="OmdbKeyLink" Classes="textLink" Command="{Binding OpenOmdbHelpCommand}">
+                        <TextBlock Text="Open OMDb key page" TextDecorations="Underline" />
+                    </Button>
+                </StackPanel>
+
+                <TextBlock Grid.Row="1" Classes="muted" Text="2." />
+                <TextBlock Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" Text="Open the activation link in the email from OMDb." />
+
+                <TextBlock Grid.Row="2" Classes="muted" Text="3." />
+                <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6">
+                    <TextBlock TextWrapping="Wrap" Text="Copy the key from that email, paste it here and press Save." />
+                    <DockPanel>
+                        <Button x:Name="GuideOmdbSave" DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
+                                Command="{Binding SaveOmdbKeyCommand}" />
+                        <TextBox x:Name="GuideOmdbKeyBox" Text="{Binding OmdbKey}" PasswordChar="&#x2022;"
+                                 PlaceholderText="Paste your OMDb key" AutomationProperties.Name="OMDb key">
+                            <TextBox.KeyBindings>
+                                <KeyBinding Gesture="Enter" Command="{Binding SaveOmdbKeyCommand}" />
+                            </TextBox.KeyBindings>
+                        </TextBox>
+                    </DockPanel>
+                    <TextBlock Classes="muted" Text="{Binding OmdbKeyStatus}" TextWrapping="Wrap"
+                               IsVisible="{Binding OmdbKeyStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+
+        <StackPanel Spacing="10">
+            <TextBlock Classes="rowTitle" Text="What each key gives" />
+            <Grid Classes="compare" ColumnDefinitions="14*,10*,12*,10*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                <Border Grid.ColumnSpan="4" />
+                <Border Grid.Row="1" Grid.ColumnSpan="4" />
+                <Border Grid.Row="2" Grid.ColumnSpan="4" />
+                <Border Grid.Row="3" Grid.ColumnSpan="4" />
+
+                <TextBlock Grid.Column="1" Classes="muted" Text="TMDB only" />
+                <TextBlock Grid.Column="2" Classes="muted" Text="OMDb only" />
+                <TextBlock Grid.Column="3" Text="Both" FontWeight="SemiBold" />
+
+                <TextBlock Grid.Row="1" Classes="muted" Text="Titles, posters, episodes" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="Yes" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Text="Yes" />
+                <TextBlock Grid.Row="1" Grid.Column="3" Text="Yes" />
+
+                <TextBlock Grid.Row="2" Classes="muted" Text="Episode pictures" />
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="Yes" />
+                <TextBlock Grid.Row="2" Grid.Column="2" Text="No" />
+                <TextBlock Grid.Row="2" Grid.Column="3" Text="Yes" />
+
+                <TextBlock Grid.Row="3" Classes="muted" Text="Episode descriptions" />
+                <TextBlock Grid.Row="3" Grid.Column="1" Text="Yes" />
+                <TextBlock Grid.Row="3" Grid.Column="2" Text="When you open a show" />
+                <TextBlock Grid.Row="3" Grid.Column="3" Text="Yes" />
+
+                <TextBlock Grid.Row="4" Classes="muted" Text="Ratings" />
+                <TextBlock Grid.Row="4" Grid.Column="1" Text="TMDB" />
+                <TextBlock Grid.Row="4" Grid.Column="2" Text="IMDb" />
+                <TextBlock Grid.Row="4" Grid.Column="3" Text="TMDB and IMDb" />
+            </Grid>
+            <TextBlock TextWrapping="Wrap">
+                <Run Text="Why add both:" FontWeight="SemiBold" />
+                <Run Text="TMDB gives the fullest title and episode details, and OMDb adds IMDb's ratings. A title's page then shows both ratings, and you choose in Settings which one the cards show." />
+            </TextBlock>
+        </StackPanel>
+
+        <TextBlock Classes="muted" Text="Keys are stored on this PC. You can change them in Settings." TextWrapping="Wrap"
+                   FontSize="{DynamicResource SmallFontSize}" />
+    </StackPanel>
 </UserControl>

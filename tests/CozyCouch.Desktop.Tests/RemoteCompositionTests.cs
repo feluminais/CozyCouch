@@ -236,7 +236,7 @@ public sealed class RemoteCompositionTests
         var shell = viewer.Services.GetRequiredService<MainWindowViewModel>();
 
         Assert.DoesNotContain(shell.NavItems, item => item.Key == MainWindowViewModel.SharingPage);
-        Assert.Null(shell.KeyGuide); // the owner's keys answer for a viewer
+        Assert.Null(shell.Guide); // the owner's keys answer for a viewer
         Assert.NotNull(viewer.Services.GetRequiredService<CozyCouch.Core.Updates.UpdateChecker>()); // viewers hear of releases too
         Assert.False(viewer.Services.GetRequiredService<SettingsViewModel>().CanOpenKeyGuide);
     }
