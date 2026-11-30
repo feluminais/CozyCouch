@@ -90,6 +90,20 @@
             <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}" />
         </Style>
 
+        <!-- The key guide's entry: framed, so it reads as a window of its own under the pages. -->
+        <Style Selector="Button.nav.guide /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+        </Style>
+        <Style Selector="Button.nav.guide:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+        </Style>
+        <Style Selector="Button.nav.guide Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+        </Style>
+
         <Style Selector="Button.nav:pointerover Path.icon, Button.nav.selected Path.icon">
             <Setter Property="Stroke" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
         </Style>
@@ -127,6 +141,9 @@
         </Style>
         <Style Selector="Path.icon[Tag=Review]">
             <Setter Property="Data" Value="M10 4 L16.8 15.6 Q17 16 16.5 16 H3.5 Q3 16 3.2 15.6 Z M10 8.5 V11.8 M10 13.8 V13.9" />
+        </Style>
+        <Style Selector="Path.icon[Tag=Guide]">
+            <Setter Property="Data" Value="M10 3.5 A6.5 6.5 0 1 0 10 16.5 A6.5 6.5 0 1 0 10 3.5 Z M7.9 8.1 A2.1 2.1 0 1 1 10 10.3 V11.4 M10 13.6 V13.8" />
         </Style>
         <Style Selector="Path.icon.search">
             <Setter Property="Data" Value="M9 3.8 A5.2 5.2 0 1 0 9 14.2 A5.2 5.2 0 1 0 9 3.8 Z M12.9 12.9 L16.3 16.3" />
@@ -274,12 +291,15 @@
                                  DataContext="{Binding Activity}"
                                  IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsActivityOpen}" />
 
+            <!-- Everything above the status bar and the activity panel; the key guide lies over its lower left corner. -->
+            <Panel x:Name="Workspace">
+            <DockPanel>
             <!-- Sidebar: runs the full height, so the mark sits in the title strip's band. -->
             <Border DockPanel.Dock="Left" Width="{DynamicResource SidebarWidth}"
                     Background="{DynamicResource SidebarBrush}"
                     BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,1,0">
-                <DockPanel>
-                    <Border DockPanel.Dock="Top" Height="40" Background="Transparent"
+                <Grid RowDefinitions="Auto,*,Auto,Auto">
+                    <Border Height="40" Background="Transparent"
                             chrome:WindowDecorationProperties.ElementRole="TitleBar">
                         <StackPanel Orientation="Horizontal" Spacing="10" Margin="20,0,0,0" VerticalAlignment="Center">
                             <Image Source="avares://CozyCouch.Desktop/Assets/app-mark.png" Width="26" Height="26"
@@ -289,44 +309,54 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Needs review: pinned to the bottom edge, there only while something needs review. -->
-                    <Border DockPanel.Dock="Bottom" Padding="12,0,12,12">
-                        <Button x:Name="ReviewNavButton" Classes="nav warning"
-                                Classes.selected="{Binding ReviewItem.IsSelected}"
-                                IsVisible="{Binding HasReview}"
-                                Command="{Binding NavigateCommand}"
-                                CommandParameter="{Binding ReviewItem.Key}">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <Path Classes="icon" Tag="Review" />
-                                <TextBlock Text="{Binding ReviewItem.Label}" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-                    </Border>
+                    <ScrollViewer x:Name="NavScroller" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl x:Name="NavList" ItemsSource="{Binding NavItems}" Margin="12,16,12,0" VerticalAlignment="Top">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Spacing="2" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:NavItem">
+                                    <Button Classes="nav" Classes.selected="{Binding IsSelected}"
+                                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).NavigateCommand}"
+                                            CommandParameter="{Binding Key}">
+                                        <Grid ColumnDefinitions="Auto,*">
+                                            <Border Grid.ColumnSpan="2" Width="3" Height="16" CornerRadius="2"
+                                                    Background="{DynamicResource AccentBrush}"
+                                                    HorizontalAlignment="Left" Margin="-10,0,0,0"
+                                                    IsVisible="{Binding IsSelected}" />
+                                            <Path Classes="icon" Tag="{Binding Key}" Margin="0,0,12,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
 
-                    <ItemsControl ItemsSource="{Binding NavItems}" Margin="12,16,12,0">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Spacing="2" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:NavItem">
-                                <Button Classes="nav" Classes.selected="{Binding IsSelected}"
-                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).NavigateCommand}"
-                                        CommandParameter="{Binding Key}">
-                                    <Grid ColumnDefinitions="Auto,*">
-                                        <Border Grid.ColumnSpan="2" Width="3" Height="16" CornerRadius="2"
-                                                Background="{DynamicResource AccentBrush}"
-                                                HorizontalAlignment="Left" Margin="-10,0,0,0"
-                                                IsVisible="{Binding IsSelected}" />
-                                        <Path Classes="icon" Tag="{Binding Key}" Margin="0,0,12,0" />
-                                        <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" />
-                                    </Grid>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </DockPanel>
+                    <!-- Needs review: pinned near the bottom edge, there only while something needs review. -->
+                    <Button x:Name="ReviewNavButton" Grid.Row="2" Classes="nav warning" Margin="12,0,12,8"
+                            Classes.selected="{Binding ReviewItem.IsSelected}"
+                            IsVisible="{Binding HasReview}"
+                            Command="{Binding NavigateCommand}"
+                            CommandParameter="{Binding ReviewItem.Key}">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Path Classes="icon" Tag="Review" />
+                            <TextBlock Text="{Binding ReviewItem.Label}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Where the key guide opens; this stands there while it is closed. -->
+                    <Button x:Name="GuideButton" Grid.Row="3" Classes="nav guide" Margin="12,0,12,8"
+                            IsVisible="{Binding !KeyGuide.IsOpen, FallbackValue=False}"
+                            Command="{Binding KeyGuide.OpenCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Path Classes="icon" Tag="Guide" />
+                            <TextBlock Text="Setup guide" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
             </Border>
 
             <DockPanel>
@@ -368,36 +398,19 @@
                     <Panel x:Name="ConnectionHost" IsVisible="{Binding IsPageCovered}">
                         <views:ConnectionPanel DataContext="{Binding Connection}" Margin="{DynamicResource PageMargin}" />
                     </Panel>
-
-                    <!-- No key saved: a card in the corner above the status bar (and the activity panel, when open). -->
-                    <Border x:Name="KeyCard" Classes="floating" Width="340" Margin="16" Padding="16,12,16,14"
-                            HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                            BorderBrush="{DynamicResource AccentBrush}" BoxShadow="0 6 24 0 #40000000"
-                            IsVisible="{Binding KeyReminder.IsCardShown, FallbackValue=False}">
-                        <StackPanel Spacing="8">
-                            <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock Text="Add an API key" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                <Button x:Name="KeyCardClose" Grid.Column="1" Classes="textLink" ToolTip.Tip="Close"
-                                        AutomationProperties.Name="Close" Command="{Binding KeyReminder.CloseCommand}">
-                                    <Path Classes="icon" Data="M5.5 5.5 L14.5 14.5 M14.5 5.5 L5.5 14.5" />
-                                </Button>
-                            </Grid>
-                            <TextBlock Classes="muted" TextWrapping="Wrap"
-                                       Text="CozyCouch needs a TMDB or OMDb key to identify your files and search online." />
-                            <WrapPanel Margin="0,4,0,0">
-                                <Button x:Name="KeyCardSetUp" Classes="accent" Content="Set up" Margin="0,0,16,0"
-                                        Command="{Binding KeyReminder.SetUpCommand}" />
-                                <Button x:Name="KeyCardMute" Classes="textLink" VerticalAlignment="Center"
-                                        Command="{Binding KeyReminder.MuteCommand}">
-                                    <TextBlock Text="Don't remind me again" />
-                                </Button>
-                            </WrapPanel>
-                        </StackPanel>
-                    </Border>
                 </Panel>
             </DockPanel>
-        </DockPanel>
+            </DockPanel>
 
+            <!-- The key guide: under the page entries, right above the status bar. Its height is set in code. -->
+            <Border x:Name="KeyGuideWindow" Classes="floating" Padding="0" Margin="12,0,12,8"
+                    Width="{DynamicResource KeyGuideWidth}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    BorderBrush="{DynamicResource AccentBrush}" BoxShadow="0 6 24 0 #40000000"
+                    IsVisible="{Binding KeyGuide.IsOpen, FallbackValue=False}">
+                <views:KeyGuidePanel x:Name="Guide" DataContext="{Binding KeyGuide}" />
+            </Border>
+            </Panel>
+        </DockPanel>
         <!-- Search palette: a dimmed backdrop (a click on it closes the palette) with the palette near the top. -->
         <Border x:Name="SearchBackdrop" IsVisible="{Binding IsSearchOpen}"
                 Background="{DynamicResource OverlayBrush}"

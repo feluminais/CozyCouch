@@ -493,18 +493,14 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task TheSetupGuideLink_OpensTheGuide_WhereThereIsOne()
+    public void TheSetupGuideLink_OpensTheGuide_WhereThereIsOne()
     {
         var opened = 0;
         var vm = new SettingsViewModel(Store, Detector, _hub, () => Task.FromResult(_browsed), _opened.Add,
-            openKeyGuide: () =>
-            {
-                opened++;
-                return Task.CompletedTask;
-            });
+            openKeyGuide: () => opened++);
 
         Assert.True(vm.CanOpenKeyGuide);
-        await vm.OpenKeyGuideCommand.ExecuteAsync(null);
+        vm.OpenKeyGuideCommand.Execute(null);
 
         Assert.Equal(1, opened);
         Assert.False(Create().CanOpenKeyGuide);

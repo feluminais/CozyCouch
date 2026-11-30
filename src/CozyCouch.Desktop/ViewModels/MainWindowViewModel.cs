@@ -67,9 +67,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         AppCapabilities? capabilities = null,
         ConnectionPanelViewModel? connection = null,
         IFacetSearch? facets = null,
-        KeyReminderViewModel? keyReminder = null)
+        KeyGuideViewModel? keyGuide = null)
     {
-        KeyReminder = keyReminder;
+        KeyGuide = keyGuide;
         _capabilities = capabilities ?? AppCapabilities.Local;
         Connection = connection;
         _library = library;
@@ -92,8 +92,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             },
             addKey: () =>
             {
-                if (keyReminder is null) Navigate(SettingsPage);
-                else keyReminder.SetUpCommand.Execute(null);
+                if (keyGuide is null) Navigate(SettingsPage);
+                else keyGuide.OpenCommand.Execute(null);
             },
             _capabilities,
             _cards);
@@ -159,8 +159,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>What stands in for a page the connection has left empty; null on a PC that shows its own library.</summary>
     public ConnectionPanelViewModel? Connection { get; }
 
-    /// <summary>The card that says no key is saved, and the guide behind it; null for a viewer, who needs no key.</summary>
-    public KeyReminderViewModel? KeyReminder { get; }
+    /// <summary>The key guide above the status bar; null for a viewer, who needs no key.</summary>
+    public KeyGuideViewModel? KeyGuide { get; }
 
     /// <summary>The connection panel is showing in place of the page, which stays underneath.</summary>
     [ObservableProperty]

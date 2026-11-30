@@ -60,9 +60,9 @@ CozyCouch ships with no keys. Both services below are free for personal use, and
 key, which is stored only in that PC's settings file and never leaves it except in requests to the service. Either key
 on its own is enough.
 
-The app's key guide walks through the steps below and has a box for each key. It opens by itself the first time the app
-shows without a key, and later from **Setup guide** in **Settings**. While no key is saved, a card above the status bar
-offers the guide. **Don't remind me again** turns that card off.
+While no key is saved, the app shows its key guide in the lower left corner, above the status bar. The guide walks through
+the steps below and has a box for each key. **Skip for now** closes it until the next launch, and **Don't remind me
+again** keeps it from opening by itself. **Setup guide**, at the bottom of the sidebar or in **Settings**, opens it again.
 
 | Keys | Titles, posters and episodes from | Ratings shown |
 | --- | --- | --- |

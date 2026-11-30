@@ -1,11 +1,9 @@
-<Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:CozyCouch.Desktop.ViewModels"
-        x:Class="CozyCouch.Desktop.Views.KeyGuideDialog"
-        x:DataType="vm:SettingsViewModel"
-        Width="600" SizeToContent="Height" CanResize="False"
-        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
-    <Window.Styles>
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CozyCouch.Desktop.ViewModels"
+             x:Class="CozyCouch.Desktop.Views.KeyGuidePanel"
+             x:DataType="vm:KeyGuideViewModel">
+    <UserControl.Styles>
         <!-- The comparison: a hairline under each row. -->
         <Style Selector="Grid.compare > Border">
             <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
@@ -13,58 +11,25 @@
         </Style>
         <Style Selector="Grid.compare TextBlock">
             <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Margin" Value="0,6,12,6" />
-            <Setter Property="FontSize" Value="{DynamicResource MetaFontSize}" />
+            <Setter Property="Margin" Value="0,5,8,5" />
+            <Setter Property="FontSize" Value="{DynamicResource SmallFontSize}" />
         </Style>
-    </Window.Styles>
-
+    </UserControl.Styles>
     <!-- Takes the focus from a key box when the viewer presses empty space (it is no tab stop). -->
-    <Grid x:Name="GuideRoot" RowDefinitions="*,Auto" Background="Transparent" Focusable="True" IsTabStop="False"
+    <Grid x:Name="GuideRoot" RowDefinitions="Auto,*,Auto" Background="Transparent" Focusable="True" IsTabStop="False"
           PointerPressed="OnRootPressed">
-        <ScrollViewer x:Name="GuideBody" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="32,4,32,20" Spacing="24">
-                <StackPanel Spacing="6">
-                    <TextBlock Classes="emptyTitle" Text="Add your API keys" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="CozyCouch gets titles, posters and ratings from two free services, TMDB and OMDb. Each needs your own key, and one key is enough to start." />
-                </StackPanel>
+        <Grid ColumnDefinitions="*,Auto" Margin="16,10,12,8">
+            <TextBlock Classes="rowTitle" Text="Add your API keys" VerticalAlignment="Center" />
+            <Button x:Name="GuideDismiss" Grid.Column="1" Classes="textLink" Padding="4" ToolTip.Tip="Close"
+                    AutomationProperties.Name="Close" Command="{Binding CloseCommand}">
+                <Path Classes="icon" Data="M5.5 5.5 L14.5 14.5 M14.5 5.5 L5.5 14.5" />
+            </Button>
+        </Grid>
 
-                <StackPanel Spacing="10">
-                    <Grid Classes="compare" ColumnDefinitions="14*,10*,12*,10*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-                        <Border Grid.ColumnSpan="4" />
-                        <Border Grid.Row="1" Grid.ColumnSpan="4" />
-                        <Border Grid.Row="2" Grid.ColumnSpan="4" />
-                        <Border Grid.Row="3" Grid.ColumnSpan="4" />
-
-                        <TextBlock Grid.Column="1" Classes="muted" Text="TMDB only" />
-                        <TextBlock Grid.Column="2" Classes="muted" Text="OMDb only" />
-                        <TextBlock Grid.Column="3" Text="Both" FontWeight="SemiBold" />
-
-                        <TextBlock Grid.Row="1" Classes="muted" Text="Titles, posters, episodes" />
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="Yes" />
-                        <TextBlock Grid.Row="1" Grid.Column="2" Text="Yes" />
-                        <TextBlock Grid.Row="1" Grid.Column="3" Text="Yes" />
-
-                        <TextBlock Grid.Row="2" Classes="muted" Text="Episode pictures" />
-                        <TextBlock Grid.Row="2" Grid.Column="1" Text="Yes" />
-                        <TextBlock Grid.Row="2" Grid.Column="2" Text="No" />
-                        <TextBlock Grid.Row="2" Grid.Column="3" Text="Yes" />
-
-                        <TextBlock Grid.Row="3" Classes="muted" Text="Episode descriptions" />
-                        <TextBlock Grid.Row="3" Grid.Column="1" Text="Yes" />
-                        <TextBlock Grid.Row="3" Grid.Column="2" Text="When you open a show" />
-                        <TextBlock Grid.Row="3" Grid.Column="3" Text="Yes" />
-
-                        <TextBlock Grid.Row="4" Classes="muted" Text="Ratings" />
-                        <TextBlock Grid.Row="4" Grid.Column="1" Text="TMDB" />
-                        <TextBlock Grid.Row="4" Grid.Column="2" Text="IMDb" />
-                        <TextBlock Grid.Row="4" Grid.Column="3" Text="TMDB and IMDb" />
-                    </Grid>
-                    <TextBlock TextWrapping="Wrap">
-                        <Run Text="Why add both:" FontWeight="SemiBold" />
-                        <Run Text="TMDB gives the fullest title and episode details, and OMDb adds IMDb's ratings. A title's page then shows both ratings, and you choose in Settings which one the cards show." />
-                    </TextBlock>
-                </StackPanel>
+        <ScrollViewer x:Name="GuideBody" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="16,0,16,14" Spacing="18" DataContext="{Binding Keys}" x:DataType="vm:SettingsViewModel">
+                <TextBlock Classes="muted" TextWrapping="Wrap"
+                           Text="CozyCouch gets titles, posters and ratings from two free services, TMDB and OMDb. Each needs your own key. One is enough to start, and adding both gets you more." />
 
                 <StackPanel Spacing="10">
                     <TextBlock Classes="rowTitle" Text="TMDB key" />
@@ -136,16 +101,59 @@
                         </StackPanel>
                     </Grid>
                 </StackPanel>
+
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="rowTitle" Text="What each key gives" />
+                    <Grid Classes="compare" ColumnDefinitions="14*,10*,12*,10*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                        <Border Grid.ColumnSpan="4" />
+                        <Border Grid.Row="1" Grid.ColumnSpan="4" />
+                        <Border Grid.Row="2" Grid.ColumnSpan="4" />
+                        <Border Grid.Row="3" Grid.ColumnSpan="4" />
+
+                        <TextBlock Grid.Column="1" Classes="muted" Text="TMDB only" />
+                        <TextBlock Grid.Column="2" Classes="muted" Text="OMDb only" />
+                        <TextBlock Grid.Column="3" Text="Both" FontWeight="SemiBold" />
+
+                        <TextBlock Grid.Row="1" Classes="muted" Text="Titles, posters, episodes" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="Yes" />
+                        <TextBlock Grid.Row="1" Grid.Column="2" Text="Yes" />
+                        <TextBlock Grid.Row="1" Grid.Column="3" Text="Yes" />
+
+                        <TextBlock Grid.Row="2" Classes="muted" Text="Episode pictures" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="Yes" />
+                        <TextBlock Grid.Row="2" Grid.Column="2" Text="No" />
+                        <TextBlock Grid.Row="2" Grid.Column="3" Text="Yes" />
+
+                        <TextBlock Grid.Row="3" Classes="muted" Text="Episode descriptions" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="Yes" />
+                        <TextBlock Grid.Row="3" Grid.Column="2" Text="When you open a show" />
+                        <TextBlock Grid.Row="3" Grid.Column="3" Text="Yes" />
+
+                        <TextBlock Grid.Row="4" Classes="muted" Text="Ratings" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" Text="TMDB" />
+                        <TextBlock Grid.Row="4" Grid.Column="2" Text="IMDb" />
+                        <TextBlock Grid.Row="4" Grid.Column="3" Text="TMDB and IMDb" />
+                    </Grid>
+                    <TextBlock TextWrapping="Wrap">
+                        <Run Text="Why add both:" FontWeight="SemiBold" />
+                        <Run Text="TMDB gives the fullest title and episode details, and OMDb adds IMDb's ratings. A title's page then shows both ratings, and you choose in Settings which one the cards show." />
+                    </TextBlock>
+                </StackPanel>
+
+                <TextBlock Classes="muted" Text="Keys are stored on this PC. You can change them in Settings." TextWrapping="Wrap"
+                           FontSize="{DynamicResource SmallFontSize}" />
             </StackPanel>
         </ScrollViewer>
 
-        <Border Grid.Row="1" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="32,14,32,18">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                <TextBlock Classes="muted" Text="Keys are stored on this PC. You can change them in Settings." TextWrapping="Wrap"
-                           VerticalAlignment="Center" FontSize="{DynamicResource SmallFontSize}" />
-                <Button x:Name="GuideCloseButton" Grid.Column="1" Content="{Binding KeyGuideCloseText}" MinWidth="110"
-                        HorizontalContentAlignment="Center" IsCancel="True" Click="OnClose" />
+        <Border Grid.Row="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="16,10">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <Button x:Name="GuideMute" Classes="textLink" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Command="{Binding MuteCommand}" IsVisible="{Binding CanMute}">
+                    <TextBlock Text="Don't remind me again" />
+                </Button>
+                <Button x:Name="GuideCloseButton" Grid.Column="1" Content="{Binding Keys.KeyGuideCloseText}" MinWidth="100"
+                        HorizontalContentAlignment="Center" Command="{Binding CloseCommand}" />
             </Grid>
         </Border>
     </Grid>
-</Window>
+</UserControl>

@@ -23,7 +23,7 @@ public sealed class CompositionTests : IDisposable
 
         Assert.NotNull(services.GetRequiredService<MainWindowViewModel>());
         Assert.NotNull(services.GetRequiredService<AppHost>());
-        Assert.NotNull(services.GetRequiredService<MainWindowViewModel>().KeyReminder);
+        Assert.NotNull(services.GetRequiredService<MainWindowViewModel>().KeyGuide);
         Assert.NotNull(services.GetRequiredService<CozyCouch.Core.Updates.UpdateChecker>());
         Assert.True(services.GetRequiredService<SettingsViewModel>().CanOpenKeyGuide);
         Assert.True(services.GetRequiredService<ISearchService>().CanRefresh); // or the Refresh button never shows
