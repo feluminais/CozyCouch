@@ -472,4 +472,41 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.StartsWith("No player found", vm.InUse);
     }
 
+    [Fact]
+    public void KeyGuideClose_SaysDone_OnlyWhileAKeyIsSaved()
+    {
+        var vm = Create();
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        vm.OmdbKey = "omdb";
+        Assert.Equal("Skip for now", vm.KeyGuideCloseText); // typed is not saved
+
+        vm.SaveOmdbKeyCommand.Execute(null);
+
+        Assert.Equal("Done", vm.KeyGuideCloseText);
+        Assert.Contains(nameof(SettingsViewModel.KeyGuideCloseText), changed);
+
+        vm.OmdbKey = "";
+        vm.SaveOmdbKeyCommand.Execute(null);
+
+        Assert.Equal("Skip for now", vm.KeyGuideCloseText);
+    }
+
+    [AvaloniaFact]
+    public async Task TheSetupGuideLink_OpensTheGuide_WhereThereIsOne()
+    {
+        var opened = 0;
+        var vm = new SettingsViewModel(Store, Detector, _hub, () => Task.FromResult(_browsed), _opened.Add,
+            openKeyGuide: () =>
+            {
+                opened++;
+                return Task.CompletedTask;
+            });
+
+        Assert.True(vm.CanOpenKeyGuide);
+        await vm.OpenKeyGuideCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, opened);
+        Assert.False(Create().CanOpenKeyGuide);
+    }
 }

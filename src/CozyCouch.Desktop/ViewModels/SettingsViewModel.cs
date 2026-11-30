@@ -19,6 +19,7 @@ namespace CozyCouch.Desktop.ViewModels;
 public sealed partial class SettingsViewModel : PageViewModel
 {
     public const string HelpUrl = "https://www.themoviedb.org/settings/api";
+    public const string TmdbSignUpUrl = "https://www.themoviedb.org/signup";
     public const string OmdbHelpUrl = "https://www.omdbapi.com/apikey.aspx";
     public const string Attribution = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 
@@ -30,6 +31,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly Func<Task<string?>>? _connectToServer;
     private readonly BackgroundQuery _query;
     private readonly ImdbOffer? _imdbOffer;
+    private readonly Func<Task>? _openKeyGuide;
     private const string UnreadableMessage = "Settings weren't saved because they couldn't be read. Restart CozyCouch and try again.";
 
     private bool _applying;
@@ -44,10 +46,12 @@ public sealed partial class SettingsViewModel : PageViewModel
         AppCapabilities? capabilities = null,
         AccountViewModel? account = null,
         Func<Task<string?>>? connectToServer = null,
-        ImdbOffer? imdbOffer = null)
+        ImdbOffer? imdbOffer = null,
+        Func<Task>? openKeyGuide = null)
         : base("Settings")
     {
         _imdbOffer = imdbOffer;
+        _openKeyGuide = openKeyGuide;
         _settings = settings;
         _detector = detector;
         _hub = hub;
@@ -140,6 +144,19 @@ public sealed partial class SettingsViewModel : PageViewModel
     [RelayCommand]
     private void OpenHelpLink() => OpenInBrowser(HelpUrl);
 
+    [RelayCommand]
+    private void OpenTmdbSignUp() => OpenInBrowser(TmdbSignUpUrl);
+
+    // ---- Key guide ----
+
+    public bool CanOpenKeyGuide => ShowsOwnerParts && _openKeyGuide is not null;
+
+    /// <summary>The guide's closing button: skipping while no key is saved, done once one is.</summary>
+    public string KeyGuideCloseText => _savedKeys is (false, false) ? "Skip for now" : "Done";
+
+    [RelayCommand]
+    private Task OpenKeyGuideAsync() => _openKeyGuide?.Invoke() ?? Task.CompletedTask;
+
     private string KeyStatusAfter(string key, bool saved) => _readFailed ? UnreadableMessage
         : !saved ? "Couldn't save the key. See the activity panel."
         : key.Length == 0 ? "Key removed"
@@ -218,6 +235,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
         OnPropertyChanged(nameof(ShowRatingSource));
         OnPropertyChanged(nameof(ShowImdbCredit));
+        OnPropertyChanged(nameof(KeyGuideCloseText));
     }
 
     // A first OMDb key next to a TMDB key: the titles already stored have no IMDb rating, and fetching them all costs a

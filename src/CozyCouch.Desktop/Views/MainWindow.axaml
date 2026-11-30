@@ -362,6 +362,32 @@
                     <Panel x:Name="ConnectionHost" IsVisible="{Binding IsPageCovered}">
                         <views:ConnectionPanel DataContext="{Binding Connection}" Margin="{DynamicResource PageMargin}" />
                     </Panel>
+
+                    <!-- No key saved: a card in the corner above the status bar (and the activity panel, when open). -->
+                    <Border x:Name="KeyCard" Classes="floating" Width="340" Margin="16" Padding="16,12,16,14"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            BorderBrush="{DynamicResource AccentBrush}" BoxShadow="0 6 24 0 #40000000"
+                            IsVisible="{Binding KeyReminder.IsCardShown, FallbackValue=False}">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="Add an API key" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <Button x:Name="KeyCardClose" Grid.Column="1" Classes="textLink" ToolTip.Tip="Close"
+                                        AutomationProperties.Name="Close" Command="{Binding KeyReminder.CloseCommand}">
+                                    <Path Classes="icon" Data="M5.5 5.5 L14.5 14.5 M14.5 5.5 L5.5 14.5" />
+                                </Button>
+                            </Grid>
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="CozyCouch needs a TMDB or OMDb key to identify your files and search online." />
+                            <WrapPanel Margin="0,4,0,0">
+                                <Button x:Name="KeyCardSetUp" Classes="accent" Content="Set up" Margin="0,0,16,0"
+                                        Command="{Binding KeyReminder.SetUpCommand}" />
+                                <Button x:Name="KeyCardMute" Classes="textLink" VerticalAlignment="Center"
+                                        Command="{Binding KeyReminder.MuteCommand}">
+                                    <TextBlock Text="Don't remind me again" />
+                                </Button>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
                 </Panel>
             </DockPanel>
         </DockPanel>

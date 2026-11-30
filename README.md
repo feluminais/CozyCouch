@@ -41,8 +41,8 @@ dotnet run --project src/CozyCouch.Desktop
 
 Then:
 
-1. Open **Settings** and paste your own TMDB key, OMDb key, or both (see [Your own API keys](#your-own-api-keys)). A key
-   switches on identification and online search, and the status bar tells you when there is none.
+1. Get your own TMDB key, OMDb key, or both, and paste them into the guide that opens on the first start (see
+   [Your own API keys](#your-own-api-keys)). A key switches on identification and online search.
 2. Open **Folders** and add the folders that hold your media. Removing a folder removes its titles from the library.
 3. Pick a player in **Settings**, or leave the detected one.
 
@@ -59,6 +59,10 @@ Building also keeps a CozyCouch shortcut on your desktop pointed at the latest b
 CozyCouch ships with no keys. Both services below are free for personal use, and each person using the app gets their own
 key, which is stored only in that PC's settings file and never leaves it except in requests to the service. Either key
 on its own is enough.
+
+The app's key guide walks through the steps below and has a box for each key. It opens by itself the first time the app
+shows without a key, and later from **Setup guide** in **Settings**. While no key is saved, a card above the status bar
+offers the guide. **Don't remind me again** turns that card off.
 
 | Keys | Titles, posters and episodes from | Ratings shown |
 | --- | --- | --- |

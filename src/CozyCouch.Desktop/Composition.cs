@@ -337,7 +337,8 @@ public static class Composition
         {
             var dialogs = sp.GetRequiredService<Dialogs>();
             var capabilities = sp.GetRequiredService<AppCapabilities>();
-            return new SettingsViewModel(
+            SettingsViewModel? page = null;
+            page = new SettingsViewModel(
                 sp.GetRequiredService<SettingsStore>(),
                 sp.GetRequiredService<PlayerDetector>(),
                 sp.GetRequiredService<ActivityHub>(),
@@ -348,7 +349,9 @@ public static class Composition
                 capabilities.Connection is null ? sp.GetRequiredService<ModeSwitch>().ConnectToServerAsync : null,
                 sp.GetService<ImdbBackfill>() is { } backfill
                     ? new ImdbOffer(backfill.Pending, (question, detail) => dialogs.ConfirmAsync(question, "Fetch ratings", detail: detail), backfill.Start)
-                    : null);
+                    : null,
+                () => dialogs.ShowKeyGuideAsync(page!));
+            return page;
         });
         services.AddSingleton(sp =>
         {
@@ -399,13 +402,20 @@ public static class Composition
         services.AddSingleton(sp =>
         {
             var parts = sp.GetRequiredService<ShellParts>();
+            var dialogs = sp.GetRequiredService<Dialogs>();
+            var settingsPage = sp.GetRequiredService<SettingsViewModel>();
+            // A viewer's searches and titles are answered with the owner's keys.
+            var keyReminder = sp.GetRequiredService<AppCapabilities>().Connection is null
+                ? new KeyReminderViewModel(sp.GetRequiredService<SettingsStore>(),
+                    () => dialogs.ShowKeyGuideAsync(settingsPage), sp.GetRequiredService<ActivityHub>())
+                : null;
             return new MainWindowViewModel(
                 sp.GetRequiredService<ILibrary>(),
                 sp.GetRequiredService<StatusBarViewModel>(),
                 sp.GetRequiredService<ActivityPanelViewModel>(),
                 sp.GetRequiredService<ActivityHub>(),
                 parts.Folders,
-                sp.GetRequiredService<SettingsViewModel>(),
+                settingsPage,
                 sp.GetRequiredService<PosterLoader>(),
                 sp.GetRequiredService<TitleServices>(),
                 parts.RescanAll,
@@ -413,7 +423,8 @@ public static class Composition
                 parts.Sharing,
                 sp.GetRequiredService<AppCapabilities>(),
                 sp.GetService<ConnectionPanelViewModel>(),
-                sp.GetService<IFacetSearch>());
+                sp.GetService<IFacetSearch>(),
+                keyReminder);
         });
     }
 

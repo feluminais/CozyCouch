@@ -33,6 +33,14 @@ public partial class MainWindow : Window
         ToolTip.SetTip(MaximizeButton, maximized ? "Restore" : "Maximise");
     }
 
+    // Waits for the window to show: a start in the tray has nothing on screen to put a guide over.
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        if (_vm?.KeyReminder is { } reminder)
+            Dispatcher.UIThread.Post(() => _ = reminder.OpenOnFirstLaunchAsync(), DispatcherPriority.Loaded);
+    }
+
     private void OnMinimize(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
     private void OnMaximize(object? sender, RoutedEventArgs e) =>
@@ -46,6 +54,11 @@ public partial class MainWindow : Window
         {
             _vm.PropertyChanged -= OnViewModelChanged;
             if (_vm.Connection is { } left) left.PropertyChanged -= OnConnectionChanged;
+            if (_vm.KeyReminder is { } reminded)
+            {
+                reminded.PropertyChanged -= OnReminderChanged;
+                reminded.GuideClosed -= OnGuideClosed;
+            }
         }
 
         _vm = DataContext as MainWindowViewModel;
@@ -53,6 +66,11 @@ public partial class MainWindow : Window
         {
             _vm.PropertyChanged += OnViewModelChanged;
             if (_vm.Connection is { } connection) connection.PropertyChanged += OnConnectionChanged;
+            if (_vm.KeyReminder is { } reminder)
+            {
+                reminder.PropertyChanged += OnReminderChanged;
+                reminder.GuideClosed += OnGuideClosed;
+            }
         }
 
         base.OnDataContextChanged(e);
@@ -63,6 +81,13 @@ public partial class MainWindow : Window
     {
         if (e.PropertyName == nameof(ConnectionPanelViewModel.HasAction)) FocusNewPage();
     }
+
+    // The card goes with the button that dismissed it.
+    private void OnReminderChanged(object? sender, PropertyChangedEventArgs e) => FocusNewPage();
+
+    // A key saved in the guide takes away the button that opened it. The pages hear about the key through posts of their
+    // own, so wait behind those.
+    private void OnGuideClosed() => Dispatcher.UIThread.Post(FocusNewPage, DispatcherPriority.Background);
 
     // Opening the palette remembers what had the focus and puts the caret in its box (the box becomes visible in the
     // same pass, so focus after it). Closing gives the focus back.
