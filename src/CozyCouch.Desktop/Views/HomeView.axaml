@@ -26,7 +26,7 @@
             </StackPanel>
         </StackPanel>
 
-        <ScrollViewer x:Name="Page" IsVisible="{Binding ShowRows}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="Page" Classes="page" IsVisible="{Binding ShowRows}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="32" Margin="0,0,0,16">
                 <StackPanel Spacing="8">
                     <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"

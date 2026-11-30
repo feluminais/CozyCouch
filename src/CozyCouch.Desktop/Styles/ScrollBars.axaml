@@ -1,0 +1,95 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Scroll bars: a rounded grip alone, with no track or arrows. It widens when the bar is pointed at and takes the
+         accent while dragged. The bar is 12 px wide, so the thin grip stays easy to take hold of. -->
+
+    <ControlTheme x:Key="ScrollGrip" TargetType="Thumb">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <!-- Transparent, not empty: the whole width of the bar takes the pointer. -->
+                <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Grip" CornerRadius="4" />
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^ /template/ Border#Grip">
+            <Setter Property="Background" Value="{DynamicResource MutedTextBrush}" />
+            <Setter Property="Opacity" Value="0.45" />
+        </Style>
+        <Style Selector="^:pointerover /template/ Border#Grip">
+            <Setter Property="Opacity" Value="0.85" />
+        </Style>
+        <Style Selector="^:pressed /template/ Border#Grip">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+    </ControlTheme>
+
+    <!-- The empty bar on either side of the grip: a press there moves by a page. -->
+    <ControlTheme x:Key="ScrollPageButton" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="Transparent" />
+            </ControlTemplate>
+        </Setter>
+    </ControlTheme>
+
+    <ControlTheme x:Key="{x:Type ScrollBar}" TargetType="ScrollBar">
+        <Style Selector="^:vertical">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Track Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True"
+                           Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                           Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}"
+                           DeferThumbDrag="{TemplateBinding ScrollViewer.IsDeferredScrollingEnabled}">
+                        <Track.DecreaseButton>
+                            <RepeatButton Name="PART_PageUpButton" Theme="{StaticResource ScrollPageButton}"
+                                          AutomationProperties.Name="Page up" />
+                        </Track.DecreaseButton>
+                        <Track.IncreaseButton>
+                            <RepeatButton Name="PART_PageDownButton" Theme="{StaticResource ScrollPageButton}"
+                                          AutomationProperties.Name="Page down" />
+                        </Track.IncreaseButton>
+                        <Thumb Theme="{StaticResource ScrollGrip}" MinHeight="32" AutomationProperties.Name="Position" />
+                    </Track>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="^:vertical /template/ Thumb">
+            <Setter Property="Padding" Value="3,2" />
+        </Style>
+        <Style Selector="^:vertical:pointerover /template/ Thumb">
+            <Setter Property="Padding" Value="2,2" />
+        </Style>
+
+        <Style Selector="^:horizontal">
+            <Setter Property="Height" Value="12" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Track Name="PART_Track" Orientation="Horizontal"
+                           Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                           Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}"
+                           DeferThumbDrag="{TemplateBinding ScrollViewer.IsDeferredScrollingEnabled}">
+                        <Track.DecreaseButton>
+                            <RepeatButton Name="PART_PageUpButton" Theme="{StaticResource ScrollPageButton}"
+                                          AutomationProperties.Name="Page left" />
+                        </Track.DecreaseButton>
+                        <Track.IncreaseButton>
+                            <RepeatButton Name="PART_PageDownButton" Theme="{StaticResource ScrollPageButton}"
+                                          AutomationProperties.Name="Page right" />
+                        </Track.IncreaseButton>
+                        <Thumb Theme="{StaticResource ScrollGrip}" MinWidth="32" AutomationProperties.Name="Position" />
+                    </Track>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="^:horizontal /template/ Thumb">
+            <Setter Property="Padding" Value="2,3" />
+        </Style>
+        <Style Selector="^:horizontal:pointerover /template/ Thumb">
+            <Setter Property="Padding" Value="2,2" />
+        </Style>
+    </ControlTheme>
+</ResourceDictionary>

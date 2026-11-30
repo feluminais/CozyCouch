@@ -4,7 +4,7 @@
              xmlns:players="using:CozyCouch.Core.Players"
              x:Class="CozyCouch.Desktop.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
-    <ScrollViewer>
+    <ScrollViewer Classes="page">
         <StackPanel Spacing="20" MaxWidth="{DynamicResource ReadingWidth}" HorizontalAlignment="Left" Margin="0,0,0,16">
             <TextBlock Classes="pageTitle" Text="{Binding Title}" />
 

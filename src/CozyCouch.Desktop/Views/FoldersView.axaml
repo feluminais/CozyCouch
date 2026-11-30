@@ -18,7 +18,7 @@
                    IsVisible="{Binding ShowEmpty}" TextWrapping="Wrap" TextAlignment="Center"
                    HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-        <ScrollViewer>
+        <ScrollViewer Classes="page">
             <ItemsControl ItemsSource="{Binding Folders}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:FolderItem">

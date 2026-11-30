@@ -94,6 +94,9 @@ public sealed record UiSizes(double TextScale, double PosterWidth, double Poster
         // The title strip stays 40 px (the window buttons are drawn for it), so the search pill stops short of it.
         resources["SearchPillHeight"] = Math.Min(34, Math.Round(28 * TextScale));
         resources["PageMargin"] = new Thickness(PageGutter, 12, PageGutter, 0);
+        // A page's scroller reaches back across the right gutter, to the window's edge, and pads its content by it.
+        resources["PageScrollerMargin"] = new Thickness(0, 0, -PageGutter, 0);
+        resources["PageScrollerPadding"] = new Thickness(0, 0, PageGutter, 0);
     }
 
     private static double Even(double value) => Math.Round(value / 2) * 2;

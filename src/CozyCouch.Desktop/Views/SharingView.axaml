@@ -2,7 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:CozyCouch.Desktop.ViewModels"
              x:Class="CozyCouch.Desktop.Views.SharingView"
-             x:DataType="vm:SharingViewModel">
+             x:DataType="vm:SharingViewModel"
+             Margin="-4,0,0,0">
     <UserControl.Styles>
         <!-- A row that opens: flat until hovered, with a chevron that turns when it's open. -->
         <Style Selector="Button.disclosure">
@@ -152,7 +153,7 @@
     </UserControl.DataTemplates>
 
     <!-- The 4 px let a row's hover shade reach past its text without being cut off at the page edge. -->
-    <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" Margin="-4,0,0,0">
+    <ScrollViewer x:Name="Scroller" Classes="page" HorizontalScrollBarVisibility="Disabled">
         <!-- A column, not a width on the stack: the sections keep one width whatever is open in them, and still narrow with the window. -->
         <Grid>
             <Grid.ColumnDefinitions>

@@ -57,7 +57,7 @@
     <!-- The page: its header, the episode graph and the listed season sit above a virtualized list of that season's episodes and
          the loose files. Every row of the list is the same height, so a show with a thousand episodes builds only the rows
          in view and the scroll bar does not move as it scrolls. -->
-    <ScrollViewer>
+    <ScrollViewer Classes="page">
         <StackPanel MaxWidth="980" HorizontalAlignment="Left">
                     <StackPanel Spacing="20" Margin="0,0,0,8">
                         <Button Classes="textLink" Command="{Binding BackCommand}" HorizontalAlignment="Left">

@@ -139,6 +139,10 @@
         <Style Selector="Path.icon[Tag=Guide]">
             <Setter Property="Data" Value="M10 3.5 A6.5 6.5 0 1 0 10 16.5 A6.5 6.5 0 1 0 10 3.5 Z M7.9 8.1 A2.1 2.1 0 1 1 10 10.3 V11.4 M10 13.6 V13.8" />
         </Style>
+        <!-- A page's scroller reaches past the page, across the right gutter, so neither the page nor its host may clip. -->
+        <Style Selector="ContentControl#PageHost > :is(UserControl)">
+            <Setter Property="ClipToBounds" Value="False" />
+        </Style>
         <Style Selector="Path.icon.search">
             <Setter Property="Data" Value="M9 3.8 A5.2 5.2 0 1 0 9 14.2 A5.2 5.2 0 1 0 9 3.8 Z M12.9 12.9 L16.3 16.3" />
             <Setter Property="Width" Value="18" />
@@ -385,7 +389,7 @@
 
                 <Panel>
                     <ContentControl x:Name="PageHost" Content="{Binding CurrentPage}" Margin="{DynamicResource PageMargin}"
-                                    IsVisible="{Binding !IsPageCovered}" />
+                                    IsVisible="{Binding !IsPageCovered}" ClipToBounds="False" />
                     <Panel x:Name="ConnectionHost" IsVisible="{Binding IsPageCovered}">
                         <views:ConnectionPanel DataContext="{Binding Connection}" Margin="{DynamicResource PageMargin}" />
                     </Panel>

@@ -8,6 +8,10 @@
 
     <Application.Resources>
         <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="/Styles/ScrollBars.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+
             <!-- Type: one UI face, one display face for page titles. Segoe UI Variable is on Windows 11; Segoe UI covers 10. -->
             <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
             <FontFamily x:Key="DisplayFont">Segoe UI Variable Display, Segoe UI</FontFamily>
@@ -47,6 +51,8 @@
             <x:Double x:Key="GuideSidebarWidth">190</x:Double>
             <x:Double x:Key="SearchPillHeight">28</x:Double>
             <Thickness x:Key="PageMargin">32,12,32,0</Thickness>
+            <Thickness x:Key="PageScrollerMargin">0,0,-32,0</Thickness>
+            <Thickness x:Key="PageScrollerPadding">0,0,32,0</Thickness>
 
             <ResourceDictionary.ThemeDictionaries>
                 <!-- Light: lavender paper, one deep violet. -->
@@ -427,6 +433,11 @@
             <Setter Property="Padding" Value="0,12" />
             <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <!-- A page's own scroller runs to the window's edge, where its bar sits; what scrolls keeps the page gutter. -->
+        <Style Selector="ScrollViewer.page">
+            <Setter Property="Margin" Value="{DynamicResource PageScrollerMargin}" />
+            <Setter Property="Padding" Value="{DynamicResource PageScrollerPadding}" />
         </Style>
         <!-- A hairline between two sections of a page. -->
         <Style Selector="Border.rule">
