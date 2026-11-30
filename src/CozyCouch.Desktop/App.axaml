@@ -428,6 +428,11 @@
             <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
         </Style>
+        <!-- A hairline between two sections of a page. -->
+        <Style Selector="Border.rule">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource DividerBrush}" />
+        </Style>
         <Style Selector="Border.floating">
             <Setter Property="Padding" Value="10" />
             <Setter Property="CornerRadius" Value="{StaticResource PanelRadius}" />
