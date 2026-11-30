@@ -412,8 +412,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         Tag = d.Offline ? "Not identified (offline)" : null;
         YearText = YearOf(d.Year, d.EndYear);
-        RatingText = RatingOf(d.Rating);
-        Ratings = RatingsOf(d.Rating, d.RatingFrom, d.TmdbRating, d.ImdbRating);
+        ShowRatings(d.Rating, d.RatingFrom, d.TmdbRating, d.ImdbRating);
         Overview = d.Overview;
         ShowPoster(d.PosterPath);
         ShowFreshness(d.Offline ? null : d.TmdbId, d.Kind, d.UpdatedAt);
@@ -488,7 +487,9 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         if (Graph is null)
         {
-            Graph = new EpisodeGraphViewModel(d.TmdbId ?? 0, d.Seasons.Select(s => s.Number), _s.Search, _s.Posters.LoadStillAsync, library: true);
+            Graph = new EpisodeGraphViewModel(
+                d.TmdbId ?? 0, d.Seasons.Select(s => s.Number), _s.Search, _s.Posters.LoadStillAsync, library: true,
+                ratings: _s.VisibleRatings);
             Graph.Chosen += OnGraphChosen;
             _graphCanLoad = d.TmdbId is not null && !d.Offline;
             if (_graphCanLoad) _ = Graph.LoadAsync();
@@ -569,8 +570,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         OfflineMessage = null;
         Header = new EditableItem(null, TargetKind.Title, 0, details.Name, false);
         YearText = YearOf(details.Year, details.EndYear);
-        RatingText = RatingOf(details.Rating);
-        Ratings = RatingsOf(details.Rating, details.RatingFrom, details.TmdbValue, details.ImdbRating);
+        ShowRatings(details.Rating, details.RatingFrom, details.TmdbValue, details.ImdbRating);
         Overview = details.Overview;
         ShowPoster(details.PosterPath);
         ShowFreshness(_tmdbId, details.Kind, details.FetchedAt);
@@ -581,8 +581,10 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private void ShowGraph(TitleDetails details)
     {
         if (details.Kind != TitleKind.Show || details.SeasonNumbers.All(n => n <= 0)) return;
+        if (!_s.VisibleRatings.ShowsAnySource) return; // this graph holds nothing but ratings
 
-        Graph = new EpisodeGraphViewModel(_tmdbId, details.SeasonNumbers, _s.Search, _s.Posters.LoadStillAsync);
+        Graph = new EpisodeGraphViewModel(
+            _tmdbId, details.SeasonNumbers, _s.Search, _s.Posters.LoadStillAsync, ratings: _s.VisibleRatings);
         _ = Graph.LoadAsync();
     }
 
@@ -618,6 +620,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     private static string? RatingOf(double? rating) =>
         rating is { } r && r > 0 ? "★ " + r.ToString("0.0", CultureInfo.InvariantCulture) : null;
+
+    private void ShowRatings(double? shown, RatingSource? from, double? tmdb, double? imdb)
+    {
+        var visible = _s.VisibleRatings;
+        Ratings = RatingsOf(shown, from, tmdb, imdb).Where(r => visible.Allows(r.Source)).ToList();
+        RatingText = RatingOf(Ratings.Count > 0 ? Ratings[0].Value : null);
+    }
 
     // Both ratings with the shown one first. A row stored before both were kept has only the shown one.
     private static IReadOnlyList<RatingPick> RatingsOf(double? shown, RatingSource? from, double? tmdb, double? imdb)
@@ -763,7 +772,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         Picker = new FixMatchPickerViewModel(
             _s.Search, _s.Hub, Header.Name, _kind, PickMatchAsync, () => Picker = null,
-            _pickedByHand ? MatchAutomaticallyAsync : null);
+            _pickedByHand ? MatchAutomaticallyAsync : null, _s.VisibleRatings);
     }
 
     private string? ConnectionProblem() => MatchProblems.Of(_s.Hub.Current);

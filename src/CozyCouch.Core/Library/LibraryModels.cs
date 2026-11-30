@@ -66,6 +66,7 @@ public sealed record PosterState(int TitleId, TitleKind Kind, int? TmdbId, strin
 /// <param name="IsNext">The file has not been started: it follows an episode that was finished.</param>
 /// <param name="LastPlayed">When the title was last played, in UTC.</param>
 /// <param name="State">What can be done with the title from its card.</param>
+/// <param name="Rating">The movie's or the show's rating (never an episode's); <see cref="RatingFrom"/> says whose it is.</param>
 public sealed record ContinueItem(
     int TitleId,
     int FileId,
@@ -79,7 +80,9 @@ public sealed record ContinueItem(
     bool IsNext,
     bool Missing,
     DateTime LastPlayed,
-    CardState? State = null);
+    CardState? State = null,
+    double? Rating = null,
+    RatingSource? RatingFrom = null);
 
 /// <param name="PickedByHand">A file is on this title because of a "Fix match" pick, which <see cref="ILibrary.ForgetMatch"/> takes back.</param>
 public sealed record TitleDetailsView(

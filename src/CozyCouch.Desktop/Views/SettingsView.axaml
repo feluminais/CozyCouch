@@ -89,10 +89,26 @@
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel Spacing="10" IsVisible="{Binding ShowRatingSource}">
+                <StackPanel Spacing="10">
                     <TextBlock Classes="rowTitle" Text="Ratings" />
-                    <ToggleSwitch x:Name="ImdbRatingsSwitch" IsChecked="{Binding ImdbRatings}" OnContent="Show IMDb ratings first"
-                                  OffContent="Show IMDb ratings first" AutomationProperties.Name="Show IMDb ratings first" />
+                    <StackPanel Spacing="10" IsVisible="{Binding ShowRatingSource}">
+                        <ToggleSwitch x:Name="TmdbRatingsSwitch" IsChecked="{Binding TmdbRatingsOn}" OnContent="TMDB ratings"
+                                      OffContent="TMDB ratings" AutomationProperties.Name="TMDB ratings" />
+                        <ToggleSwitch x:Name="ImdbRatingsOnSwitch" IsChecked="{Binding ImdbRatingsOn}" OnContent="IMDb ratings"
+                                      OffContent="IMDb ratings" AutomationProperties.Name="IMDb ratings" />
+                        <ToggleSwitch x:Name="ImdbRatingsSwitch" IsChecked="{Binding ImdbRatings}" OnContent="Show IMDb ratings first"
+                                      OffContent="Show IMDb ratings first" AutomationProperties.Name="Show IMDb ratings first"
+                                      IsVisible="{Binding ShowRatingOrder}" />
+                    </StackPanel>
+                    <TextBlock Classes="muted" Text="{Binding RatingPlacesTitle}" />
+                    <ToggleSwitch x:Name="ContinueWatchingRatingsSwitch" IsChecked="{Binding ContinueWatchingRatings}" OnContent="Continue watching"
+                                  OffContent="Continue watching" AutomationProperties.Name="Continue watching" />
+                    <ToggleSwitch x:Name="RecentlyAddedRatingsSwitch" IsChecked="{Binding RecentlyAddedRatings}" OnContent="Recently added"
+                                  OffContent="Recently added" AutomationProperties.Name="Recently added" />
+                    <ToggleSwitch x:Name="MovieRatingsSwitch" IsChecked="{Binding MovieRatings}" OnContent="Movies"
+                                  OffContent="Movies" AutomationProperties.Name="Movies" />
+                    <ToggleSwitch x:Name="ShowsRatingsSwitch" IsChecked="{Binding ShowsRatings}" OnContent="Shows"
+                                  OffContent="Shows" AutomationProperties.Name="Shows" />
                 </StackPanel>
 
                 <StackPanel Spacing="10">

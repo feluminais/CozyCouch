@@ -1,0 +1,221 @@
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using CozyCouch.Core.Activity;
+using CozyCouch.Core.Library;
+using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
+using CozyCouch.Desktop.Tests.Support;
+using CozyCouch.Desktop.ViewModels;
+
+namespace CozyCouch.Desktop.Tests;
+
+public sealed class RatingSwitchesTests : IDisposable
+{
+    private readonly ActivityHub _hub = new();
+    private readonly FakeLibrary _library = new();
+    private readonly string _path = Path.Combine(Path.GetTempPath(), $"cozycouch-ratings-{Guid.NewGuid():N}.json");
+    private readonly SettingsStore _store;
+    private readonly RatingSwitches _switches;
+
+    public RatingSwitchesTests()
+    {
+        _store = new SettingsStore(_path);
+        _store.Save(new AppSettings { TmdbKey = "t", OmdbKey = "o" });
+        _switches = new RatingSwitches(_store);
+
+        _library.FolderRows.Add(FakeLibrary.Folder(1, @"D:\Films"));
+        _library.Continue.Add(FakeLibrary.Resume(1, "Better Call Saul") with { Rating = 9.0, RatingFrom = RatingSource.Imdb });
+        _library.Recent.Add(Rated(2, "Heat"));
+        _library.TitleCards.Add(Rated(2, "Heat"));
+        _library.TitleCards.Add(Rated(3, "Arcane", TitleKind.Show));
+    }
+
+    public void Dispose() => File.Delete(_path);
+
+    private static TitleCard Rated(int id, string name, TitleKind kind = TitleKind.Movie) =>
+        FakeLibrary.Card(id, name, kind) with { Rating = 8.0, RatingFrom = RatingSource.Tmdb };
+
+    private static PageActions Actions => new(_ => { }, _ => { }, _ => { });
+
+    private void Switch(Func<RatingVisibility, RatingVisibility> change) => _store.Update(s => s with { Ratings = change(s.Ratings) });
+
+    private HomeViewModel Home() => new(_library, _hub, Posters.None(), Actions, () => { }, () => { }, ratings: _switches);
+
+    private static double? RatingOf(IEnumerable<PosterItemViewModel> items) => Assert.Single(items.OfType<PosterCardViewModel>()).Rating;
+
+    [AvaloniaFact]
+    public async Task Home_ContinueWatchingAndRecentlyAdded_FollowTheirOwnSwitches()
+    {
+        var home = Home();
+        await home.RefreshAsync();
+        Assert.Equal(9.0, RatingOf(home.ContinueWatching));
+        Assert.Equal(RatingSource.Imdb, home.ContinueWatching[0].RatingFrom);
+        Assert.Equal(8.0, RatingOf(home.RecentlyAdded));
+
+        Switch(r => r with { ContinueWatching = false });
+        await home.RefreshAsync();
+        Assert.Null(RatingOf(home.ContinueWatching));
+        Assert.Equal(8.0, RatingOf(home.RecentlyAdded));
+
+        Switch(r => r with { ContinueWatching = true, RecentlyAdded = false });
+        await home.RefreshAsync();
+        Assert.Equal(9.0, RatingOf(home.ContinueWatching)); // the card hidden a moment ago is rebuilt
+        Assert.Null(RatingOf(home.RecentlyAdded));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ListKind.ContinueWatching)]
+    [InlineData(ListKind.RecentlyAdded)]
+    public async Task AFullList_FollowsTheSwitchOfItsHomeRow(ListKind kind)
+    {
+        var list = new ListViewModel(kind, _library, _hub, Posters.None(), Actions, ratings: _switches);
+        await list.RefreshAsync();
+        Assert.NotNull(RatingOf(list.Items));
+
+        Switch(r => kind == ListKind.ContinueWatching ? r with { ContinueWatching = false } : r with { RecentlyAdded = false });
+        await list.RefreshAsync();
+
+        Assert.Null(RatingOf(list.Items));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(TitleKind.Movie)]
+    [InlineData(TitleKind.Show)]
+    public async Task AGrid_FollowsItsOwnSwitch(TitleKind kind)
+    {
+        var grid = new TitleGridViewModel(kind, _library, _hub, Posters.None(), Actions, ratings: _switches);
+        await grid.RefreshAsync();
+
+        Switch(r => kind == TitleKind.Movie ? r with { Shows = false } : r with { Movies = false });
+        await grid.RefreshAsync();
+        Assert.Equal(8.0, RatingOf(grid.Items)); // the other kind's switch
+
+        Switch(r => kind == TitleKind.Movie ? r with { Movies = false } : r with { Shows = false });
+        await grid.RefreshAsync();
+        Assert.Null(RatingOf(grid.Items));
+    }
+
+    [AvaloniaFact]
+    public async Task TheWatchlist_FollowsTheSourceSwitchesOnly()
+    {
+        var watchlist = new FakeWatchlist();
+        watchlist.Listed.Add(FakeWatchlist.Entry(7, "Dune") with { Rating = 8.0, RatingFrom = RatingSource.Tmdb });
+        var page = new WatchlistViewModel(watchlist, _hub, Posters.None(), _ => { }, (_, _) => { }, _switches);
+
+        Switch(r => r with { ContinueWatching = false, RecentlyAdded = false, Movies = false, Shows = false });
+        await page.RefreshAsync();
+        Assert.Equal(8.0, RatingOf(page.Items));
+
+        Switch(r => r with { Tmdb = false });
+        await page.RefreshAsync();
+        Assert.Null(RatingOf(page.Items));
+    }
+
+    [AvaloniaFact]
+    public async Task ATitlePage_ListsTheSourcesThatAreOn()
+    {
+        var titles = new Titles(_library, _hub);
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus") with { TmdbRating = 7.4, ImdbRating = 8.2, RatingFrom = RatingSource.Tmdb };
+        Switch(r => r with { Tmdb = false });
+        var page = new TitleViewModel(1, titles.Services() with { Ratings = _switches }, titles.Navigation());
+
+        await page.RefreshAsync();
+
+        Assert.Equal([new RatingPick(8.2, RatingSource.Imdb)], page.Ratings);
+        Assert.Equal("\u2605 8.2", page.RatingText);
+    }
+
+    [AvaloniaFact]
+    public async Task WithBothSourcesOff_AShowOutsideTheLibrary_HasNoEpisodeGraph()
+    {
+        var titles = new Titles(_library, _hub);
+        titles.Search.Details = new TitleDetails(66732, TitleKind.Show, "Dark", 2017, null, "A town.", 8.0, "/p.jpg", 60, [1]);
+        Switch(r => r with { Tmdb = false, Imdb = false });
+        var page = TitleViewModel.Online(66732, TitleKind.Show, titles.Services() with { Ratings = _switches }, titles.Navigation());
+
+        await page.RefreshAsync();
+
+        Assert.Null(page.Graph);
+        Assert.Null(page.RatingText);
+        Assert.Empty(page.Ratings);
+    }
+
+    [AvaloniaFact]
+    public async Task TheEpisodeGraph_LeavesOutRatingsOfASourceThatIsOff()
+    {
+        var search = new FakeSearch();
+        search.Seasons[(1, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Pilot", 45, null, null, 7.5, 100, null)]);
+        var shown = new EpisodeGraphViewModel(1, [1], search, (_, _) => Task.FromResult<string?>(null), library: true);
+        var hidden = new EpisodeGraphViewModel(
+            1, [1], search, (_, _) => Task.FromResult<string?>(null), library: true,
+            ratings: RatingVisibility.All with { Tmdb = false });
+        var episodes = new[] { new LibrarySeason(1, [new LibraryEpisode(1, "Pilot", null, 45, false, EpisodeState.Unwatched, 0, "Not watched")]) };
+
+        foreach (var graph in new[] { shown, hidden })
+        {
+            graph.SetLibrary(episodes);
+            await graph.LoadAsync();
+        }
+
+        Assert.True(shown.HasRatings);
+        Assert.False(hidden.HasRatings);
+        var cell = hidden.Seasons[0].Episodes[0];
+        Assert.Null(cell.Rating);
+        Assert.Equal(0, cell.VoteCount);
+        Assert.Empty(cell.Ratings!);
+    }
+
+    [Fact]
+    public void AMatchChoice_LeavesOutARatingOfASourceThatIsOff() =>
+        Assert.Equal("1999 \u00B7 Movie", MatchChoice.DetailOf(
+            1999, TitleKind.Movie, 8.2, RatingSource.Tmdb, RatingVisibility.All with { Tmdb = false }));
+
+    [AvaloniaFact]
+    public async Task SearchRows_LeaveOutARatingOfASourceThatIsOff()
+    {
+        _library.LocalSearch = _ => [Rated(2, "Heat")];
+        var palette = new SearchPaletteViewModel(
+            new FakeSearch(), _library, new PaletteActions(_ => { }, (_, _) => { }, () => { }, () => Task.CompletedTask, () => { }),
+            _hub, new ManualClock(), () => { }, ratings: _switches);
+        Switch(r => r with { Tmdb = false });
+
+        palette.Query = "Heat";
+        await Ui.WaitUntil(() => palette.LibraryTask.IsCompleted);
+
+        Assert.Equal("2000 \u00B7 Movie", palette.Rows.Single(r => r.Text == "Heat").Detail);
+    }
+
+    [AvaloniaFact]
+    public void TheSwitches_SayWhenTheRatingsShownChange_AndNotForOtherSettings()
+    {
+        var changes = 0;
+        _switches.Changed += () => changes++;
+
+        _store.Update(s => s with { UiSizePercent = 115 });
+        Assert.Equal(0, changes);
+
+        Switch(r => r with { Movies = false });
+        Assert.Equal(1, changes);
+        Assert.False(_switches.Current.Movies);
+    }
+
+    [AvaloniaFact]
+    public async Task TheShell_ReloadsHome_WhenASwitchIsFlipped()
+    {
+        var titles = new Titles(_library, _hub);
+        var shell = new MainWindowViewModel(
+            _library, new StatusBarViewModel(_hub), new ActivityPanelViewModel(_hub), _hub, null,
+            new SettingsViewModel(
+                _store, new CozyCouch.Core.Players.PlayerDetector(_ => false, () => [], _hub), _hub,
+                () => Task.FromResult<string?>(null), _ => { }),
+            Posters.None(), titles.Services() with { Ratings = _switches });
+        var home = Assert.IsType<HomeViewModel>(shell.CurrentPage);
+        await home.RefreshAsync();
+        Assert.Equal(8.0, RatingOf(home.RecentlyAdded));
+
+        Switch(r => r with { RecentlyAdded = false });
+        Dispatcher.UIThread.RunJobs();
+
+        await Ui.WaitUntil(() => home.RecentlyAdded is [{ Rating: null }]);
+    }
+}

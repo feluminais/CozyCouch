@@ -1,6 +1,7 @@
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -25,6 +26,11 @@ public sealed record TitleServices(
 
     /// <summary>The owner's watchlist; null for a viewer, whose pages offer none.</summary>
     public IWatchlist? Watchlist { get; init; }
+
+    /// <summary>Which ratings are shown; null shows all.</summary>
+    public RatingSwitches? Ratings { get; init; }
+
+    public RatingVisibility VisibleRatings => Ratings?.Current ?? RatingVisibility.All;
 
     /// <summary>The page's clock, for the "Updated 5 min ago" text.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;

@@ -96,7 +96,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 else guide.OpenAt(GuidePage.Keys);
             },
             _capabilities,
-            _cards);
+            _cards,
+            titles.Ratings);
         _reviewCount = new BackgroundQuery(hub, "the review count");
         StatusBar = statusBar;
         Activity = activity;
@@ -109,19 +110,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
             timeProvider ?? TimeProvider.System,
             () => IsSearchOpen = false,
             _capabilities,
-            facets);
+            facets,
+            titles.Ratings);
 
         _pages = new Dictionary<string, PageViewModel>
         {
             [HomePage] = _home,
-            [MoviesPage] = new TitleGridViewModel(TitleKind.Movie, library, hub, posters, _actions, _capabilities, _cards),
-            [ShowsPage] = new TitleGridViewModel(TitleKind.Show, library, hub, posters, _actions, _capabilities, _cards),
+            [MoviesPage] = new TitleGridViewModel(TitleKind.Movie, library, hub, posters, _actions, _capabilities, _cards, titles.Ratings),
+            [ShowsPage] = new TitleGridViewModel(TitleKind.Show, library, hub, posters, _actions, _capabilities, _cards, titles.Ratings),
             [SettingsPage] = settings,
         };
         var sidebar = new List<NavItem> { new(HomePage, "Home"), new(MoviesPage, "Movies"), new(ShowsPage, "Shows") };
         if (_capabilities.CanEditLibrary && titles.Watchlist is { } watchlist)
         {
-            _pages[WatchlistPage] = new WatchlistViewModel(watchlist, hub, posters, OpenTitle, OpenOnlineTitle);
+            _pages[WatchlistPage] = new WatchlistViewModel(watchlist, hub, posters, OpenTitle, OpenOnlineTitle, titles.Ratings);
             sidebar.Add(new NavItem(WatchlistPage, "Watchlist"));
         }
 
@@ -156,6 +158,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         statusBar.SharingRequested += () => Navigate(SharingPage);
         statusBar.PropertyChanged += OnStatusBarChanged;
         library.Changed += OnLibraryChanged;
+        if (titles.Ratings is { } ratings) ratings.Changed += OnLibraryChanged; // the pages load again with the new switches
     }
 
     public StatusBarViewModel StatusBar { get; }
@@ -287,7 +290,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     // A Home row's arrow. The list reads the library once it is open and again whenever the library changes.
     private void OpenList(ListKind kind)
     {
-        var list = new ListViewModel(kind, _library, _hub, _posters, _actions, _capabilities, _cards);
+        var list = new ListViewModel(kind, _library, _hub, _posters, _actions, _capabilities, _cards, _titles.Ratings);
         CurrentPage = list;
         _ = list.RefreshAsync();
     }

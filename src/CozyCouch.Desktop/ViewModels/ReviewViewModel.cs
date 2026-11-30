@@ -47,9 +47,13 @@ public sealed partial class ReviewCandidateViewModel : ObservableObject
     internal void Apply(OnlineInfo info)
     {
         HasInfo = true;
-        Detail = MatchChoice.DetailOf(Candidate.Year, Candidate.Kind, info.Rating, info.RatingFrom);
+        ShowDetail(info);
         PosterPath = info.PosterPath;
     }
+
+    /// <summary>Writes the line again: other ratings may be switched on now.</summary>
+    internal void ShowDetail(OnlineInfo info) =>
+        Detail = MatchChoice.DetailOf(Candidate.Year, Candidate.Kind, info.Rating, info.RatingFrom, _page.VisibleRatings);
 
     internal void ShowPoster(string? localPath) => PosterLocalPath = localPath;
 
@@ -189,6 +193,8 @@ public sealed partial class ReviewViewModel : PageViewModel
         _details = new BackgroundQuery(services.Hub, "TMDB details");
     }
 
+    internal RatingVisibility VisibleRatings => _s.VisibleRatings;
+
     public string EmptyText => "Nothing to review";
 
     /// <summary>The groups in order, each with its rows. The objects stay the same across refreshes.</summary>
@@ -313,7 +319,8 @@ public sealed partial class ReviewViewModel : PageViewModel
         foreach (var other in _rows.Values) other.Picker = null; // one search box at a time
         var kind = row.Item.Kind == MediaKind.Movie ? TitleKind.Movie : TitleKind.Show;
         row.Picker = new FixMatchPickerViewModel(
-            _s.Search, _s.Hub, row.Item.ParsedTitle, kind, choice => PickAsync(row, choice.TmdbId, choice.Kind), () => row.Picker = null);
+            _s.Search, _s.Hub, row.Item.ParsedTitle, kind, choice => PickAsync(row, choice.TmdbId, choice.Kind), () => row.Picker = null,
+            ratings: _s.VisibleRatings);
     }
 
     // ---- Pick ----
@@ -400,7 +407,13 @@ public sealed partial class ReviewViewModel : PageViewModel
     {
         foreach (var candidate in Candidates())
         {
-            if (!candidate.HasInfo && _online.TryGetValue(candidate.Key, out var info))
+            if (!_online.TryGetValue(candidate.Key, out var info)) continue;
+
+            if (candidate.HasInfo)
+            {
+                candidate.ShowDetail(info);
+            }
+            else
             {
                 candidate.Apply(info);
                 _ = ShowPosterAsync(candidate);

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -24,12 +25,13 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
     private readonly BackgroundQuery _query;
     private readonly ActivityHub _hub;
     private readonly CardMenu? _menu;
+    private readonly RatingSwitches? _ratings;
     private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
     private StatusFeed? _feed;
 
     public ListViewModel(
         ListKind kind, ILibrary library, ActivityHub hub, PosterLoader posters, PageActions actions,
-        AppCapabilities? capabilities = null, CardMenu? menu = null)
+        AppCapabilities? capabilities = null, CardMenu? menu = null, RatingSwitches? ratings = null)
         : base(kind == ListKind.ContinueWatching ? "Continue watching" : "Recently added")
     {
         _kind = kind;
@@ -38,6 +40,7 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
         _actions = actions;
         _hub = hub;
         _menu = menu;
+        _ratings = ratings;
         _query = new BackgroundQuery(hub, Title, NoteLoadFailed, capabilities);
         Selection = new CardSelection(
             () => Items, (capabilities ?? AppCapabilities.Local).CanEditLibrary, cards => _menu?.ForSelection(cards, this) ?? []);
@@ -114,13 +117,18 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
     }
 
     // Thread pool. int.MaxValue asks for everything.
-    private IReadOnlyList<PosterCardViewModel> Load(IReadOnlyDictionary<string, PosterCardViewModel> known) =>
-        _kind == ListKind.ContinueWatching
+    private IReadOnlyList<PosterCardViewModel> Load(IReadOnlyDictionary<string, PosterCardViewModel> known)
+    {
+        var visible = _ratings?.Current ?? RatingVisibility.All;
+        return _kind == ListKind.ContinueWatching
             ? PosterCards.Build(_library.ContinueWatching(int.MaxValue), known,
                 item => WithMenu(PosterCardViewModel.For(item, _posters, card => _actions.PlayFile(card.FileId!.Value),
-                    card => PosterCards.Dismiss(_library, _hub, card.TitleId), card => _actions.OpenTitle(card.TitleId))))
+                        card => PosterCards.Dismiss(_library, _hub, card.TitleId), card => _actions.OpenTitle(card.TitleId))
+                    .Limit(visible, RatingPlace.ContinueWatching)))
             : PosterCards.Build(_library.RecentlyAdded(int.MaxValue), known,
-                card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId), withDate: true)));
+                card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId), withDate: true)
+                    .Limit(visible, RatingPlace.RecentlyAdded)));
+    }
 
     // Inside a selection of several, the menu acts on all of them.
     private PosterCardViewModel WithMenu(PosterCardViewModel card)
@@ -164,6 +172,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
     private readonly BackgroundQuery _query;
     private readonly AppCapabilities _capabilities;
     private readonly CardMenu? _menu;
+    private readonly RatingSwitches? _ratings;
     private IReadOnlyList<PosterCardViewModel> _all = [];
     private IReadOnlyList<Folder> _folders = [];
     private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
@@ -174,7 +183,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
 
     public TitleGridViewModel(
         TitleKind kind, ILibrary library, ActivityHub hub, PosterLoader posters, PageActions actions,
-        AppCapabilities? capabilities = null, CardMenu? menu = null)
+        AppCapabilities? capabilities = null, CardMenu? menu = null, RatingSwitches? ratings = null)
         : base(kind == TitleKind.Movie ? "Movies" : "Shows")
     {
         _kind = kind;
@@ -183,6 +192,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         _actions = actions;
         _capabilities = capabilities ?? AppCapabilities.Local;
         _menu = menu;
+        _ratings = ratings;
         Filter.Changed += ApplyFilter;
         Selection = new CardSelection(
             () => Items.OfType<PosterCardViewModel>(), _capabilities.CanEditLibrary, cards => _menu?.ForSelection(cards, this) ?? []);
@@ -398,7 +408,9 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
 
     private PosterCardViewModel Card(TitleCard title)
     {
-        var card = PosterCardViewModel.For(title, _posters, c => _actions.OpenTitle(c.TitleId));
+        // A collection also holds the other kind; the page's switch covers all it shows.
+        var card = PosterCardViewModel.For(title, _posters, c => _actions.OpenTitle(c.TitleId))
+            .Limit(_ratings?.Current ?? RatingVisibility.All, _kind == TitleKind.Movie ? RatingPlace.Movies : RatingPlace.Shows);
         if (_menu is { } menu)
         {
             // Inside a selection of several, the menu acts on all of them.

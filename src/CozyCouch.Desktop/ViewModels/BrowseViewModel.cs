@@ -122,14 +122,15 @@ public sealed class BrowseViewModel : CardPageViewModel
 
     private PosterCardViewModel LibraryCard(TitleCard title)
     {
-        var card = PosterCardViewModel.For(title, _s.Posters, c => _openTitle(c.TitleId));
+        var card = PosterCardViewModel.For(title, _s.Posters, c => _openTitle(c.TitleId)).Limit(_s.VisibleRatings);
         if (_menu is { } menu) card.Menu = () => menu.ForCard(card, this);
         return card;
     }
 
     private PosterCardViewModel SavedCard(WatchlistEntry entry)
     {
-        var card = PosterCardViewModel.For(entry, _s.Posters, _ => _openOnline(entry.TmdbId, entry.Kind), _ => { }, listed: true);
+        var card = PosterCardViewModel.For(entry, _s.Posters, _ => _openOnline(entry.TmdbId, entry.Kind), _ => { }, listed: true)
+            .Limit(_s.VisibleRatings);
         card.Menu = () =>
         [
             OpenEntry(entry.TmdbId, entry.Kind),
@@ -145,7 +146,8 @@ public sealed class BrowseViewModel : CardPageViewModel
 
     private PosterCardViewModel OnlineCard(SearchCandidate candidate)
     {
-        var card = PosterCardViewModel.For(candidate, _s.Posters, _ => _openOnline(candidate.TmdbId, candidate.Kind));
+        var card = PosterCardViewModel.For(candidate, _s.Posters, _ => _openOnline(candidate.TmdbId, candidate.Kind))
+            .Limit(_s.VisibleRatings);
         card.Menu = () => _s.Watchlist is null
             ? [OpenEntry(candidate.TmdbId, candidate.Kind)]
             :

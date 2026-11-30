@@ -68,6 +68,12 @@ public sealed partial class SettingsViewModel : PageViewModel
         try
         {
             ImdbRatings = saved.RatingSource == RatingSource.Imdb;
+            TmdbRatingsOn = saved.Ratings.Tmdb;
+            ImdbRatingsOn = saved.Ratings.Imdb;
+            ContinueWatchingRatings = saved.Ratings.ContinueWatching;
+            RecentlyAddedRatings = saved.Ratings.RecentlyAdded;
+            MovieRatings = saved.Ratings.Movies;
+            ShowsRatings = saved.Ratings.Shows;
             FollowOtherPlayers = saved.FollowOtherPlayers;
             MpcPort = saved.MpcWebPort.ToString(CultureInfo.InvariantCulture);
             VlcPort = saved.VlcWebPort.ToString(CultureInfo.InvariantCulture);
@@ -180,8 +186,8 @@ public sealed partial class SettingsViewModel : PageViewModel
     private (bool Tmdb, bool Omdb) _savedKeys;
 
     /// <summary>
-    /// Which rating shows first is a choice only with both keys; with one, that key's rating is shown. A viewer sees
-    /// the owner's choice.
+    /// The sources are a choice only with both keys, which one shows first included; with one, that key's rating is
+    /// shown. A viewer sees the owner's choice.
     /// </summary>
     public bool ShowRatingSource => ShowsOwnerParts && _savedKeys is (true, true);
 
@@ -192,6 +198,50 @@ public sealed partial class SettingsViewModel : PageViewModel
     partial void OnImdbRatingsChanged(bool value)
     {
         if (!_applying) Update(s => s with { RatingSource = value ? RatingSource.Imdb : RatingSource.Tmdb });
+    }
+
+    // ---- Which ratings are shown ----
+
+    /// <summary>The order matters only while both sources are shown.</summary>
+    public bool ShowRatingOrder => ShowRatingSource && TmdbRatingsOn && ImdbRatingsOn;
+
+    public string RatingPlacesTitle => "Show ratings in";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowRatingOrder))]
+    public partial bool TmdbRatingsOn { get; set; }
+
+    partial void OnTmdbRatingsOnChanged(bool value) => SaveRatings(r => r with { Tmdb = value });
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowRatingOrder))]
+    public partial bool ImdbRatingsOn { get; set; }
+
+    partial void OnImdbRatingsOnChanged(bool value) => SaveRatings(r => r with { Imdb = value });
+
+    [ObservableProperty]
+    public partial bool ContinueWatchingRatings { get; set; }
+
+    partial void OnContinueWatchingRatingsChanged(bool value) => SaveRatings(r => r with { ContinueWatching = value });
+
+    [ObservableProperty]
+    public partial bool RecentlyAddedRatings { get; set; }
+
+    partial void OnRecentlyAddedRatingsChanged(bool value) => SaveRatings(r => r with { RecentlyAdded = value });
+
+    [ObservableProperty]
+    public partial bool MovieRatings { get; set; }
+
+    partial void OnMovieRatingsChanged(bool value) => SaveRatings(r => r with { Movies = value });
+
+    [ObservableProperty]
+    public partial bool ShowsRatings { get; set; }
+
+    partial void OnShowsRatingsChanged(bool value) => SaveRatings(r => r with { Shows = value });
+
+    private void SaveRatings(Func<RatingVisibility, RatingVisibility> change)
+    {
+        if (!_applying) Update(s => s with { Ratings = change(s.Ratings) });
     }
 
     /// <summary>OMDb answers a viewer through the owner's key.</summary>
@@ -234,6 +284,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         }
 
         OnPropertyChanged(nameof(ShowRatingSource));
+        OnPropertyChanged(nameof(ShowRatingOrder));
         OnPropertyChanged(nameof(ShowImdbCredit));
         OnPropertyChanged(nameof(KeyGuideCloseText));
     }

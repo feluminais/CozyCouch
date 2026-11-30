@@ -185,6 +185,20 @@ public sealed class LocalLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task ContinueWatching_CarriesTheRatingOfTheShowOrMovie()
+    {
+        var show = ShowTitle("Better Call Saul", 60059, 1);
+        var episode = await Linked(@"Saul\Saul.S01E01.mkv", show, (1, 1));
+        Played(episode, 300, 2700, false, 9);
+        var movie = await Linked(@"Heat (1995).mkv", MovieTitle("Heat", 949, 1995));
+        Played(movie, 600, 7200, false, 8);
+
+        var items = _library.ContinueWatching(10);
+
+        Assert.Equal([(8.5, RatingSource.Tmdb), (7.0, RatingSource.Tmdb)], items.Select(i => (i.Rating!.Value, i.RatingFrom!.Value)));
+    }
+
+    [Fact]
     public async Task ContinueWatching_AfterMultiEpisodeFile_ShowsNextAfterLastSegment()
     {
         var show = ShowTitle("SpongeBob SquarePants", 387, 5);
