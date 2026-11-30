@@ -152,10 +152,16 @@ don't see collections.
 
 ## Ratings and fresh data
 
-**IMDb and TMDB ratings.** Every rating carries a small TMDB or IMDb label, and cards show it next to the year. With both
-keys, a title's page and the episode hover card show both ratings, and **Show IMDb ratings first** decides which one cards,
-search and the episode graph's colours use. A title only one source rated shows that rating. Switching needs no new
-requests. Search results show an IMDb rating only for titles CozyCouch already has stored.
+**IMDb and TMDB ratings.** Every rating carries a small TMDB or IMDb label, and cards show it under the title. A
+**Continue watching** card shows the rating of the film or show, whichever episode it is on. With both keys, a title's
+page and the episode hover card show both ratings, and **Show IMDb ratings first** decides which one cards, search and
+the episode graph's colours use. A title only one source rated shows that rating. Switching needs no new requests.
+Search results show an IMDb rating only for titles CozyCouch already has stored.
+
+**Hiding ratings.** **Settings > Ratings** has a switch for the cards of **Continue watching**, **Recently added**,
+**Movies** and **Shows**. With both keys it also has **TMDB ratings** and **IMDb ratings**, which cover every place a
+rating appears: turn one off to see only the other, or both to see none. The rating filter and the watchlist's rating
+sort keep working while ratings are hidden.
 
 **Adding an OMDb key to a TMDB library.** Titles stored before the OMDb key have no IMDb rating yet. Saving the key asks
 whether to fetch them, with the number of requests and how long that takes: one request per title and one per stored

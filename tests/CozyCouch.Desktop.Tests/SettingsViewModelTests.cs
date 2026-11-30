@@ -110,6 +110,74 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.False(vm.ShowRatingSource);
     }
 
+    [Fact]
+    public void TheRatingSwitches_ShowWhatIsSaved()
+    {
+        var store = Store;
+        store.Save(new AppSettings
+        {
+            Ratings = new RatingVisibility { Imdb = false, ContinueWatching = false, Movies = false },
+        });
+
+        var vm = Create(store);
+
+        Assert.Equal(
+            (true, false, false, true, false, true),
+            (vm.TmdbRatingsOn, vm.ImdbRatingsOn, vm.ContinueWatchingRatings, vm.RecentlyAddedRatings, vm.MovieRatings, vm.ShowsRatings));
+    }
+
+    [Fact]
+    public void EachRatingSwitch_SavesItsOwnChoice()
+    {
+        var store = Store;
+        var vm = Create(store);
+
+        vm.TmdbRatingsOn = false;
+        Assert.Equal(new RatingVisibility { Tmdb = false }, store.Load().Ratings);
+        vm.TmdbRatingsOn = true;
+
+        vm.ImdbRatingsOn = false;
+        Assert.Equal(new RatingVisibility { Imdb = false }, store.Load().Ratings);
+        vm.ImdbRatingsOn = true;
+
+        vm.ContinueWatchingRatings = false;
+        Assert.Equal(new RatingVisibility { ContinueWatching = false }, store.Load().Ratings);
+        vm.ContinueWatchingRatings = true;
+
+        vm.RecentlyAddedRatings = false;
+        Assert.Equal(new RatingVisibility { RecentlyAdded = false }, store.Load().Ratings);
+        vm.RecentlyAddedRatings = true;
+
+        vm.MovieRatings = false;
+        Assert.Equal(new RatingVisibility { Movies = false }, store.Load().Ratings);
+        vm.MovieRatings = true;
+
+        vm.ShowsRatings = false;
+        Assert.Equal(new RatingVisibility { Shows = false }, store.Load().Ratings);
+    }
+
+    [Fact]
+    public void TheRatingOrder_IsAChoiceOnlyWhileBothSourcesAreOn()
+    {
+        var store = Store;
+        store.Save(new AppSettings { TmdbKey = "tmdb", OmdbKey = "omdb" });
+        var vm = Create(store);
+        var told = new List<string?>();
+        vm.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+        Assert.True(vm.ShowRatingOrder);
+
+        vm.ImdbRatingsOn = false;
+        Assert.False(vm.ShowRatingOrder);
+        Assert.Contains(nameof(vm.ShowRatingOrder), told);
+
+        vm.ImdbRatingsOn = true;
+        Assert.True(vm.ShowRatingOrder);
+
+        vm.OmdbKey = "";
+        vm.SaveOmdbKeyCommand.Execute(null);
+        Assert.False(vm.ShowRatingOrder);
+    }
+
     [AvaloniaFact]
     public async Task AFirstOmdbKey_NextToATmdbKey_OffersTheMissingImdbRatings()
     {
