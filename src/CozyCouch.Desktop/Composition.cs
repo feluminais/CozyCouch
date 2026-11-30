@@ -16,6 +16,7 @@ using CozyCouch.Core.Probing;
 using CozyCouch.Core.Scanning;
 using CozyCouch.Core.Settings;
 using CozyCouch.Core.Storage;
+using CozyCouch.Core.Updates;
 using CozyCouch.Desktop.Remote;
 using CozyCouch.Desktop.Sharing;
 using CozyCouch.Desktop.ViewModels;
@@ -29,6 +30,9 @@ namespace CozyCouch.Desktop;
 public sealed record DataPaths(string Database, string Settings, string Images, string? ErrorLog = null)
 {
     public static DataPaths Default => new(AppPaths.DatabasePath, AppPaths.SettingsPath, AppPaths.ImagesDir, AppPaths.ErrorLogPath);
+
+    /// <summary>What the last look for a newer release found, next to the settings file.</summary>
+    public string Updates => Path.Combine(Path.GetDirectoryName(Settings) ?? ".", "updates.json");
 
     /// <summary>The sharing server's certificate, next to the settings file.</summary>
     public string Certificate => Path.Combine(Path.GetDirectoryName(Settings) ?? ".", "certificate.bin");
@@ -75,10 +79,6 @@ public static class Composition
         AddBasics(services, paths, restart);
         services.AddSingleton(AppCapabilities.Local);
         services.AddSingleton(_ => new LibraryDatabase(paths.Database));
-
-        // One client for TMDB, the connectivity probe and images. It is created by hand, not through
-        // IHttpClientFactory, whose default logging would write request URLs (with api_key) to the log.
-        services.AddSingleton(_ => CreateHttpClient());
 
         services.AddSingleton(sp => new Connectivity(
             Connectivity.TmdbProbe(sp.GetRequiredService<HttpClient>()),
@@ -325,6 +325,12 @@ public static class Composition
                 () => settings.Load().TmdbKey);
         });
         services.AddSingleton(sp => PlayerDetector.CreateDefault(sp.GetRequiredService<ActivityHub>()));
+        // One client for TMDB, the connectivity probe, images and the release check. It is created by hand, not through
+        // IHttpClientFactory, whose default logging would write request URLs (with api_key) to the log.
+        services.AddSingleton(_ => CreateHttpClient());
+        services.AddSingleton(sp => new UpdateChecker(
+            sp.GetRequiredService<HttpClient>(), sp.GetRequiredService<SettingsStore>(), sp.GetRequiredService<ActivityHub>(),
+            paths.Updates, AppVersion.Running, sp.GetRequiredService<TimeProvider>()));
     }
 
     /// <summary>
@@ -398,7 +404,7 @@ public static class Composition
             };
         });
 
-        services.AddSingleton<StatusBarViewModel>();
+        services.AddSingleton(sp => new StatusBarViewModel(sp.GetRequiredService<ActivityHub>(), sp.GetRequiredService<Dialogs>().OpenUrl));
         services.AddSingleton<ActivityPanelViewModel>();
         services.AddSingleton(sp =>
         {

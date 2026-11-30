@@ -30,6 +30,12 @@ public sealed record SharingOptions(int Port, X509Certificate2 Certificate)
     /// </summary>
     public int ConnectionsPerAddress { get; init; } = 64;
 
+    /// <summary>
+    /// Whether to turn away what arrives on an address of this PC's own: connections, and discovery probes from that
+    /// address's network. Asked as each one arrives, on a server thread.
+    /// </summary>
+    public Func<IPAddress, bool> Refuses { get; init; } = _ => false;
+
     /// <summary>The library's name, which discovery gives out while a new device is expected.</summary>
     public string ServerName { get; init; } = "";
 
@@ -198,7 +204,7 @@ public sealed class SharingServer(
         var discovery = new DiscoveryResponder(
             // The name goes out only while the owner is waiting for a device: the default one holds a Windows user name.
             () => (options.Port, fingerprint, pairing.Active is null ? null : options.ServerName),
-            options.LoopbackOnly ? IPAddress.IsLoopback : DiscoveryResponder.OnThisNetwork(_time),
+            options.LoopbackOnly ? IPAddress.IsLoopback : DiscoveryResponder.OnAcceptedNetwork(_time, options.Refuses),
             _time);
         var bound = options.LoopbackOnly
             ? discovery.TryStart(IPAddress.Loopback, 0)
@@ -248,12 +254,14 @@ public sealed class SharingServer(
             kestrel.Limits.KeepAliveTimeout = IdleConnectionLimit;
             kestrel.Limits.RequestHeadersTimeout = HeadersLimit;
             var perAddress = new ConnectionLimit(options.ConnectionsPerAddress);
+            var accepted = new LocalAddressCheck(options.Refuses);
             void Configure(ListenOptions listen)
             {
                 // The client speaks HTTP/1.1 only, so nothing else is offered.
                 listen.Protocols = HttpProtocols.Http1;
 
                 // Ahead of TLS, so a refused connection costs no handshake.
+                listen.Use(accepted.Wrap);
                 listen.Use(perAddress.Wrap);
                 listen.UseHttps(new HttpsConnectionAdapterOptions
                 {

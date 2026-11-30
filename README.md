@@ -201,6 +201,9 @@ Everything is under `%LOCALAPPDATA%\CozyCouch`: the SQLite library (with the sto
 search history and watchlist), cached posters, the pictures you chose as posters and the settings file, which holds your TMDB and
 OMDb keys.
 
+Once a day CozyCouch asks GitHub for the latest release, and the status bar says when a newer one exists. You download
+and install it yourself. **Settings > About > Check for new versions** turns the check off.
+
 ## Development
 
 ```bash

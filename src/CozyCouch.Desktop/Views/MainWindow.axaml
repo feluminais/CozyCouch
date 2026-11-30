@@ -215,6 +215,12 @@
                             IsVisible="{Binding StatusBar.KeyProblem, Converter={x:Static ObjectConverters.IsNotNull}}"
                             Command="{Binding StatusBar.OpenSettingsCommand}"
                             ToolTip.Tip="Open Settings" />
+                    <Button DockPanel.Dock="Right" Classes="strip" x:Name="UpdateSegment"
+                            Content="{Binding StatusBar.UpdateNotice}"
+                            Foreground="{DynamicResource AccentTextBrush}"
+                            IsVisible="{Binding StatusBar.UpdateNotice, Converter={x:Static ObjectConverters.IsNotNull}}"
+                            Command="{Binding StatusBar.OpenUpdateCommand}"
+                            ToolTip.Tip="Open the release page" />
                     <Button DockPanel.Dock="Right" Classes="strip" x:Name="SharingSegment"
                             Content="{Binding StatusBar.Sharing}"
                             IsVisible="{Binding StatusBar.Sharing, Converter={x:Static ObjectConverters.IsNotNull}}"

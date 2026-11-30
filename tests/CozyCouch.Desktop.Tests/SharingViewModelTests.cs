@@ -245,6 +245,20 @@ public sealed class SharingViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task PublicNetworks_AreOffUntilAllowed_AndTheWarningFollows()
+    {
+        await using var world = new SharingWorld();
+        var page = await OpenLoaded(world);
+        Assert.False(page.AllowPublicNetworks);
+        Assert.Contains("Private networks only", page.ListeningWarning, StringComparison.Ordinal);
+
+        page.AllowPublicNetworks = true;
+
+        await Ui.WaitUntil(() => world.Settings.Load().Sharing.AllowPublicNetworks);
+        Assert.Contains("Public networks included", page.ListeningWarning, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
     public async Task On_ShowsTheAddressAndWhoIsWatching()
     {
         await using var world = new SharingWorld();
@@ -1162,6 +1176,12 @@ public sealed class SharingViewModelTests
             await step.SaveCommand.ExecuteAsync(null);
             messages.Add(step.Message);
 
+            step.Password = "password123";
+            step.Repeat = "password123";
+            await step.SaveCommand.ExecuteAsync(null);
+            messages.Add(step.Message);
+
+            step.Password = "long enough now";
             step.Repeat = "long enough now";
             await step.SaveCommand.ExecuteAsync(null);
             messages.Add(step.Message);
@@ -1172,7 +1192,8 @@ public sealed class SharingViewModelTests
 
         Assert.Contains("10", messages[0]);
         Assert.Contains("match", messages[1]);
-        Assert.Null(messages[2]);
+        Assert.Contains("easy to guess", messages[2]);
+        Assert.Null(messages[3]);
         Assert.True(People(world).Get(LibraryDatabase.OwnerId)!.HasPassword);
     }
 

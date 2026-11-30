@@ -34,10 +34,30 @@ internal sealed class DiscoveryResponder(
     /// <summary>The check for a real network: this PC's adapters, read at most every few seconds.</summary>
     public static Func<IPAddress, bool> OnThisNetwork(TimeProvider time)
     {
+        var adapters = Adapters(time);
+        return address => LocalNetwork.IsOnSubnet(address, adapters());
+    }
+
+    /// <summary>Like <see cref="OnThisNetwork"/>, leaving out networks whose address of this PC's is refused.</summary>
+    public static Func<IPAddress, bool> OnAcceptedNetwork(TimeProvider time, Func<IPAddress, bool> refuses)
+    {
+        var adapters = Adapters(time);
+        return address => Answers(address, adapters(), refuses);
+    }
+
+    /// <summary>
+    /// Whether the sender is on the network of an adapter that isn't refused. Only the sender's own are asked about, since
+    /// asking counts as turning something away.
+    /// </summary>
+    public static bool Answers(IPAddress sender, IReadOnlyList<LocalAdapter> adapters, Func<IPAddress, bool> refuses) =>
+        adapters.Any(adapter => LocalNetwork.IsOnSubnet(sender, [adapter]) && !refuses(adapter.Address));
+
+    private static Func<IReadOnlyList<LocalAdapter>> Adapters(TimeProvider time)
+    {
         var gate = new Lock();
         IReadOnlyList<LocalAdapter> adapters = [];
         long? read = null;
-        return address =>
+        return () =>
         {
             lock (gate)
             {
@@ -47,7 +67,7 @@ internal sealed class DiscoveryResponder(
                     read = time.GetTimestamp();
                 }
 
-                return LocalNetwork.IsOnSubnet(address, adapters);
+                return adapters;
             }
         };
     }

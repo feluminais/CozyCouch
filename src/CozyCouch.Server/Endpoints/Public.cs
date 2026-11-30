@@ -45,6 +45,7 @@ internal static class Public
     {
         RedeemFailure.InviteDead => ApiErrorCode.InviteDead,
         RedeemFailure.PasswordTooShort => ApiErrorCode.PasswordTooShort,
+        RedeemFailure.PasswordTooEasy => ApiErrorCode.PasswordTooEasy,
         RedeemFailure.Locked => ApiErrorCode.Locked,
         RedeemFailure.AccountDisabled => ApiErrorCode.Disabled,
         RedeemFailure.Busy => ApiErrorCode.Busy,

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -33,6 +34,9 @@ public enum CheckResult { Reachable, NotConclusive, NoAddress }
 /// <param name="isPublicNetwork">Whether Windows treats this PC's connection as Public, or null to ask Windows.</param>
 /// <param name="loopbackOnly">For tests: see <see cref="SharingOptions.LoopbackOnly"/>.</param>
 /// <param name="localAddresses">This PC's addresses on its networks, or null to ask Windows.</param>
+/// <param name="onPublicNetwork">
+/// Whether one of this PC's addresses is on a Public network, null when Windows won't say; or null to ask Windows.
+/// </param>
 [SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 public sealed class SharingController(
     SettingsStore settings,
@@ -44,9 +48,13 @@ public sealed class SharingController(
     Func<SharingServer> server,
     Func<bool>? isPublicNetwork = null,
     bool loopbackOnly = false,
-    Func<IReadOnlyList<string>>? localAddresses = null)
+    Func<IReadOnlyList<string>>? localAddresses = null,
+    Func<IPAddress, bool?>? onPublicNetwork = null)
 {
-    private const string PublicNetworkWarning = "This PC's network is set to Public, so Windows will block connections. Change it to Private in Windows settings.";
+    private const string PublicNetworkWarning = "This PC's network is set to Public, so CozyCouch refuses connections on it. Change it to Private in Windows settings.";
+    private const string PublicAllowedWarning = "This PC's network is set to Public. If the firewall lets them through, others on that network can try to sign in.";
+    private const string RefusedWarning = "Refused a connection on a Public network. To accept it, set the network to Private in Windows or allow Public networks under Connection.";
+    private const string UncheckedWarning = "Couldn't check whether this network is Public, so CozyCouch isn't blocking Public networks.";
     private const string CertificateProblem = "Can't open the sharing certificate. Replace it under Connection. Everyone will need a new invite.";
 
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
@@ -54,7 +62,11 @@ public sealed class SharingController(
 
     private readonly Func<bool> _isPublicNetwork = isPublicNetwork ?? NetworkProfile.IsPublic;
     private readonly Func<IReadOnlyList<string>> _localAddresses = localAddresses ?? (() => LocalNetwork.Reachable(LocalNetwork.Adapters()));
+    private readonly Func<IPAddress, bool?> _onPublicNetwork =
+        onPublicNetwork ?? new PublicNetworks(NetworkProfile.PublicAddresses, TimeProvider.System).Holds;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    // What arriving connections have shown since the start, which outdates what the start found.
+    private string? _noticed;
     private volatile State _state = new(SharingStatus.Off);
     private volatile string? _fingerprint;
     private SharingServer? _server;
@@ -69,8 +81,8 @@ public sealed class SharingController(
     /// <summary>Why sharing is <see cref="SharingStatus.Failed"/> or a certificate replace failed, and what to do about it.</summary>
     public string? Problem => _state.Problem;
 
-    /// <summary>Sharing is on, but something will get in the way of connections.</summary>
-    public string? Warning => _state.Warning;
+    /// <summary>Sharing is on, but something about the network wants the owner's attention.</summary>
+    public string? Warning => _state is { Status: SharingStatus.On } state ? Volatile.Read(ref _noticed) ?? state.Warning : _state.Warning;
 
     /// <summary>
     /// A failed start with the setting still on, as after a failed resume: the next launch tries again unless the owner
@@ -106,6 +118,19 @@ public sealed class SharingController(
         await StopAsync().ConfigureAwait(false);
         Remember(on: false);
         Set(new State(SharingStatus.Off));
+    });
+
+    /// <summary>Saves whether connections over Public networks are accepted, which counts from the next one.</summary>
+    /// <exception cref="IOException">The settings couldn't be saved.</exception>
+    /// <exception cref="UnauthorizedAccessException">The settings couldn't be saved.</exception>
+    public Task SetAllowPublicNetworksAsync(bool allow) => InTurnAsync(async () =>
+    {
+        settings.Update(s => s with { Sharing = s.Sharing with { AllowPublicNetworks = allow } });
+        if (Status != SharingStatus.On) return;
+
+        var warning = await NetworkWarningAsync().ConfigureAwait(false);
+        Volatile.Write(ref _noticed, null);
+        Set(_state with { Warning = warning });
     });
 
     /// <summary>Brings sharing back at startup if it was on. A failure leaves the setting, so the next start tries again.</summary>
@@ -278,7 +303,8 @@ public sealed class SharingController(
     {
         var sharing = settings.Load().Sharing;
         Set(new State(SharingStatus.Starting));
-        var warning = await OnPublicNetworkAsync() ? PublicNetworkWarning : null;
+        var warning = await NetworkWarningAsync().ConfigureAwait(false);
+        Volatile.Write(ref _noticed, null);
 
         X509Certificate2 certificate;
         try
@@ -301,6 +327,7 @@ public sealed class SharingController(
                 ServerName = NameOf(sharing),
                 Addresses = InviteAddresses,
                 DiscoveryPort = Discovery.Port,
+                Refuses = Refuses,
             };
             await _server.StartAsync(options, CancellationToken.None).ConfigureAwait(false);
         }
@@ -345,17 +372,50 @@ public sealed class SharingController(
 
     // Only a warning hangs on this, so nothing it does may get in the way of starting.
     // A warning is worth a moment, not a sharing that hangs on Starting because Windows didn't answer.
-    private async Task<bool> OnPublicNetworkAsync()
+    private async Task<string?> NetworkWarningAsync()
     {
         try
         {
-            return await Task.Run(_isPublicNetwork).WaitAsync(NetworkProfileLimit).ConfigureAwait(false);
+            if (!await Task.Run(_isPublicNetwork).WaitAsync(NetworkProfileLimit).ConfigureAwait(false)) return null;
         }
         catch (Exception e)
         {
             Trace.TraceWarning($"Reading the network profile failed: {e.GetType().Name}");
-            return false;
+            return UncheckedWarning;
         }
+
+        return settings.Load().Sharing.AllowPublicNetworks ? PublicAllowedWarning : PublicNetworkWarning;
+    }
+
+    // On a server thread, for each connection and discovery probe. The firewall is still there when Windows won't say what
+    // a network is, so that lets the connection in and says so, where refusing would end sharing on a home network.
+    private bool Refuses(IPAddress local)
+    {
+        if (settings.Load().Sharing.AllowPublicNetworks) return false;
+
+        switch (_onPublicNetwork(local))
+        {
+            case true:
+                if (Notice(RefusedWarning)) hub.Log(ActivityLevel.Warning, RefusedWarning);
+                return true;
+            case null:
+                Notice(UncheckedWarning);
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    // A refusal outranks not knowing, which one address can answer after another was refused.
+    /// <returns>True when the page had not said this yet.</returns>
+    private bool Notice(string warning)
+    {
+        var before = Volatile.Read(ref _noticed);
+        if (before == warning || before == RefusedWarning) return false;
+        if (Interlocked.CompareExchange(ref _noticed, warning, before) != before) return false;
+
+        Publish();
+        return true;
     }
 
     private void Fail(string problem)

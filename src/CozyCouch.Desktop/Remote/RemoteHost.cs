@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Playback;
 using CozyCouch.Core.Remote;
+using CozyCouch.Core.Updates;
 
 namespace CozyCouch.Desktop.Remote;
 
@@ -21,7 +22,8 @@ public sealed class RemoteHost(
     PlaybackService playback,
     StreamProxy proxy,
     ProgressOutbox outbox,
-    TimeProvider time)
+    TimeProvider time,
+    UpdateChecker? updates = null)
 {
     private const string StreamStoppedEvent = "stream-stopped";
 
@@ -46,6 +48,7 @@ public sealed class RemoteHost(
         monitor.Changed += OnConnectionChanged;
         playback.ProgressChanged += OnProgressChanged;
 
+        updates?.Start();
         outbox.Start();
         _watching = Task.Run(() => monitor.RunAsync(_stopping.Token));
     }
@@ -75,6 +78,7 @@ public sealed class RemoteHost(
         await _watching.ConfigureAwait(false); // never throws: the monitor catches everything
 
         await outbox.DisposeAsync().ConfigureAwait(false);
+        if (updates is not null) await updates.DisposeAsync().ConfigureAwait(false);
     }
 
     // On the raiser's thread, not the UI's: the session must stop listening before the stream's failure can reach the

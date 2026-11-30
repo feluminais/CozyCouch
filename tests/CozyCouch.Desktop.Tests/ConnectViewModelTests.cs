@@ -186,6 +186,20 @@ public sealed class ConnectViewModelTests
     }
 
     [Fact]
+    public async Task NewAccount_EasyPassword_SaysSo_AndStaysOnTheStep()
+    {
+        await using var room = await Room.OpenAsync();
+        var connect = room.Connect();
+        await Paste(connect, room.Invite(room.Person()));
+
+        await SubmitPassword(connect, "password123");
+
+        Assert.Equal("That password is too easy to guess. Pick another one.", connect.Message);
+        Assert.Equal(ConnectStep.NewPassword, connect.Step);
+        Assert.Equal(0, room.Restarts);
+    }
+
+    [Fact]
     public async Task NewAccount_ShortPassword_StaysWithoutAsking()
     {
         await using var room = await Room.OpenAsync();

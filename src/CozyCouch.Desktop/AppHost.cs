@@ -7,6 +7,7 @@ using CozyCouch.Core.Playback;
 using CozyCouch.Core.Scanning;
 using CozyCouch.Core.Settings;
 using CozyCouch.Core.Storage;
+using CozyCouch.Core.Updates;
 using CozyCouch.Desktop.Sharing;
 
 namespace CozyCouch.Desktop;
@@ -35,7 +36,8 @@ public sealed class AppHost(
     FolderRecheck recheck,
     SharingController sharing,
     FactsBackfill facts,
-    ImdbBackfill? imdb = null)
+    ImdbBackfill? imdb = null,
+    UpdateChecker? updates = null)
 {
     private readonly CancellationTokenSource _stopping = new();
     private readonly TaskCompletionSource _sharingSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -71,6 +73,7 @@ public sealed class AppHost(
         playback.ProgressChanged += OnProgressChanged;
         if (imdb is not null) imdb.RatingsChanged += library.NotifyChanged;
 
+        updates?.Start(); // needs no library
         _startup = Task.Run(() => RunStartupAsync(_stopping.Token));
     }
 
@@ -97,6 +100,7 @@ public sealed class AppHost(
         watcher.Dispose();
         identification.Dispose();
         connectivity.Dispose();
+        if (updates is not null) await updates.DisposeAsync().ConfigureAwait(false);
     }
 
     private async Task RunStartupAsync(CancellationToken ct)

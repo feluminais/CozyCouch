@@ -221,6 +221,7 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
         ApiErrorCode.Busy => FailureText.Busy,
         ApiErrorCode.Disabled => "This account is disabled. Ask the person who invited you.",
         ApiErrorCode.PasswordTooShort => TooShortText,
+        ApiErrorCode.PasswordTooEasy => FailureText.EasyPassword,
 
         ApiErrorCode.WrongPassword when step == ConnectStep.SignIn => "Wrong name or password.",
         ApiErrorCode.WrongPassword => "Wrong password. Try again.",

@@ -180,6 +180,12 @@
                         <TextBlock Text="{Binding AppName}" FontWeight="SemiBold" />
                         <SelectableTextBlock Classes="muted" Text="{Binding Version}" />
                     </StackPanel>
+                    <StackPanel Spacing="2">
+                        <ToggleSwitch x:Name="UpdateSwitch" IsChecked="{Binding CheckForUpdates}" OnContent="Check for new versions"
+                                      OffContent="Check for new versions" AutomationProperties.Name="Check for new versions" />
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="Asks GitHub for the latest release once a day. You download and install it yourself." />
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="12">
                         <Border Classes="tag" Padding="10,4" VerticalAlignment="Center">
                             <TextBlock Text="{Binding TmdbMark}" FontWeight="Bold" />

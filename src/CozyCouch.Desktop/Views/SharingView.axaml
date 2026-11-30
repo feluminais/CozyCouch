@@ -223,6 +223,8 @@
                                              IsVisible="{Binding HasCheckResult}" />
 
                         <CheckBox Content="Start with Windows" IsChecked="{Binding StartsWithWindows}" />
+                        <CheckBox x:Name="PublicNetworksBox" Content="Allow connections on Public networks"
+                                  IsChecked="{Binding AllowPublicNetworks}" />
 
                         <StackPanel Spacing="4">
                             <TextBlock Classes="heading" Text="Router port forward" />

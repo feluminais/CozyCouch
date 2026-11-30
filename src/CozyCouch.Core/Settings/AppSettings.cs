@@ -38,6 +38,9 @@ public sealed record AppSettings
     /// <summary>The key guide has opened by itself once.</summary>
     public bool KeyGuideShown { get; init; }
 
+    /// <summary>Ask GitHub once a day whether a newer release exists.</summary>
+    public bool CheckForUpdates { get; init; } = true;
+
     public string? DefaultPlayerId { get; init; }
 
     public string? CustomPlayerPath { get; init; }
@@ -95,6 +98,9 @@ public sealed record SharingSettings
     public string? HomeAddress { get; init; }
 
     public bool StartWithWindows { get; init; }
+
+    /// <summary>Accept connections that arrive over a network Windows calls Public.</summary>
+    public bool AllowPublicNetworks { get; init; }
 }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<AppMode>))]

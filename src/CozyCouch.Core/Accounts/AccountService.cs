@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 
 namespace CozyCouch.Core.Accounts;
 
-public enum RedeemFailure { InviteDead, PasswordTooShort, WrongPassword, Locked, AccountDisabled, Busy }
+public enum RedeemFailure { InviteDead, PasswordTooShort, WrongPassword, Locked, AccountDisabled, Busy, PasswordTooEasy }
 
 /// <summary>Holds <see cref="Issued"/> on success and <see cref="Failure"/> otherwise.</summary>
 public sealed record RedeemResult(IssuedDevice? Issued, RedeemFailure? Failure);
@@ -122,10 +122,10 @@ public sealed class AccountService(
     }
 
     /// <summary>Signs out every device of the owner's, as any password change does for the devices it didn't come from.</summary>
-    /// <exception cref="PasswordRefusedException">The password is too short.</exception>
+    /// <exception cref="PasswordRefusedException">The password is too short or too easy to guess.</exception>
     public void SetOwnerPassword(string password)
     {
-        RefuseShort(password);
+        Refuse(password, accounts.Get(LibraryDatabase.OwnerId)?.Name);
         var hash = Work.Hash(password);
 
         IReadOnlyList<(long Id, string Name)> gone = [];
@@ -157,11 +157,14 @@ public sealed class AccountService(
     /// <param name="current">The password now.</param>
     /// <param name="next">The new password.</param>
     /// <param name="keepDeviceId">The device making the change, which stays signed in.</param>
-    /// <exception cref="PasswordRefusedException">The new password is too short, or the current one is wrong or locked out.</exception>
+    /// <exception cref="PasswordRefusedException">
+    /// The new password is too short or too easy to guess, or the current one is wrong or locked out.
+    /// </exception>
     public void ChangePassword(int userId, string current, string next, int? keepDeviceId = null)
     {
-        RefuseShort(next);
-        var check = CheckPassword(accounts.Get(userId)?.Name, current, null);
+        var name = accounts.Get(userId)?.Name;
+        Refuse(next, name);
+        var check = CheckPassword(name, current, null);
         if (check.Failure is { } failure) throw new PasswordRefusedException(failure);
 
         var hash = Work.Hash(next);
@@ -214,6 +217,7 @@ public sealed class AccountService(
     private RedeemResult RedeemNew(Account account, string code, string? password, string deviceName, string address)
     {
         if (password is null || password.Length < Passwords.MinLength) return new RedeemResult(null, RedeemFailure.PasswordTooShort);
+        if (Passwords.IsTooEasy(password, account.Name)) return new RedeemResult(null, RedeemFailure.PasswordTooEasy);
 
         if (HashInTurn(password) is not { } hash) return new RedeemResult(null, RedeemFailure.Busy);
 
@@ -342,9 +346,10 @@ public sealed class AccountService(
         transaction.Commit();
     }
 
-    private static void RefuseShort(string password)
+    private static void Refuse(string password, string? accountName)
     {
         if (password.Length < Passwords.MinLength) throw new PasswordRefusedException(RedeemFailure.PasswordTooShort);
+        if (Passwords.IsTooEasy(password, accountName ?? "")) throw new PasswordRefusedException(RedeemFailure.PasswordTooEasy);
     }
 
     /// <param name="Failure">Null when the password was right.</param>

@@ -16,9 +16,16 @@ public sealed partial class StatusBarViewModel : ObservableObject
     private int _unseenProblems;
     private string? _latestProblem;
     private string? _connectionLine;
+    private string? _updateUrl;
+    private readonly ActivityHub _hub;
+    private readonly Action<string>? _openUrl;
 
-    public StatusBarViewModel(ActivityHub hub)
+    /// <param name="hub">What the strip shows.</param>
+    /// <param name="openUrl">Opens a release's page, or null where nothing can.</param>
+    public StatusBarViewModel(ActivityHub hub, Action<string>? openUrl = null)
     {
+        _hub = hub;
+        _openUrl = openUrl;
         Apply(hub.Current);
         _ = new StatusFeed(hub, Apply);
         hub.EntryLogged += OnEntryLogged;
@@ -88,6 +95,10 @@ public sealed partial class StatusBarViewModel : ObservableObject
     [ObservableProperty]
     public partial string? Player { get; private set; }
 
+    /// <summary>"New version 0.3.0" while a newer release is known.</summary>
+    [ObservableProperty]
+    public partial string? UpdateNotice { get; private set; }
+
     /// <summary>"Sharing: 2 watching" while sharing is on.</summary>
     [ObservableProperty]
     public partial string? Sharing { get; private set; }
@@ -105,6 +116,21 @@ public sealed partial class StatusBarViewModel : ObservableObject
 
     [RelayCommand]
     private void OpenSharing() => SharingRequested?.Invoke();
+
+    [RelayCommand]
+    private void OpenUpdate()
+    {
+        if (_updateUrl is not { } url) return;
+
+        try
+        {
+            _openUrl?.Invoke(url);
+        }
+        catch (Exception e)
+        {
+            _hub.Log(ActivityLevel.Warning, $"Couldn't open the browser: {e.Message}", $"Open {url} yourself.");
+        }
+    }
 
     partial void OnIsActivityOpenChanged(bool value)
     {
@@ -176,5 +202,7 @@ public sealed partial class StatusBarViewModel : ObservableObject
         };
         Player = s.PlayerName;
         Sharing = s.Sharing;
+        _updateUrl = s.Update?.Url;
+        UpdateNotice = s.Update is { } update ? $"New version {update.Version}" : null;
     }
 }

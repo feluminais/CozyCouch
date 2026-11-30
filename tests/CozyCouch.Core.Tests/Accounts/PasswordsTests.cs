@@ -46,6 +46,39 @@ public sealed class PasswordsTests
         Assert.False(Passwords.Verify("anything at all", stored));
     }
 
+    [Theory]
+    [InlineData("1234567890")] // a run of digits
+    [InlineData("0987654321")]
+    [InlineData("qwertyuiop")] // a run along the keyboard
+    [InlineData("abcdefghijkl")]
+    [InlineData("aaaaaaaaaaaa")] // a short run repeated
+    [InlineData("abababababab")]
+    [InlineData("123412341234")]
+    [InlineData("password123")] // a listed word with digits and symbols around it
+    [InlineData("Password2026!")]
+    [InlineData("!!iloveyou!!")]
+    [InlineData("123456qwerty")]
+    [InlineData("1q2w3e4r5t")] // listed whole
+    [InlineData("1QAZ2WSX3EDC")]
+    [InlineData("CozyCouch2026")]
+    [InlineData("  password123  ")]
+    public void IsTooEasy_ForWhatGuessersTryFirst(string password) => Assert.True(Passwords.IsTooEasy(password, "Anna"));
+
+    [Theory]
+    [InlineData("Maximilian Roth", "maximilian roth")]
+    [InlineData("Maximilian", "MAXIMILIAN2026")]
+    public void IsTooEasy_ForTheAccountsOwnName(string name, string password) => Assert.True(Passwords.IsTooEasy(password, name));
+
+    [Theory]
+    [InlineData("correct horse battery")]
+    [InlineData("a brand new password")]
+    [InlineData("long enough now")]
+    [InlineData("summer-rain-on-tuesdays")]
+    [InlineData("password123 but then some more")]
+    [InlineData("7391046258")]
+    [InlineData("Tr4m-lines-at-dusk")]
+    public void IsTooEasy_NotForOtherPasswords(string password) => Assert.False(Passwords.IsTooEasy(password, "Anna"));
+
     [Fact]
     public void VerifyNothing_DoesNotThrow() => Passwords.VerifyNothing("whatever");
 }
