@@ -71,7 +71,7 @@
                     <Grid ColumnDefinitions="24,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
                         <TextBlock Classes="muted" Text="1." />
                         <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock TextWrapping="Wrap" Text="Create a free account." />
+                            <TextBlock TextWrapping="Wrap" Text="Create a free account and sign in." />
                             <Button x:Name="TmdbSignUpLink" Classes="textLink" Command="{Binding OpenTmdbSignUpCommand}">
                                 <TextBlock Text="Open TMDB sign-up" TextDecorations="Underline" />
                             </Button>
