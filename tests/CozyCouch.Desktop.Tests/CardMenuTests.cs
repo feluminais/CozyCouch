@@ -290,10 +290,10 @@ public class CardMenuTests
         var (_, card) = await One(State());
 
         await card.MenuEntries().Choose("Fix match"); // closed without a pick
-        Assert.Equal(("Heat", TitleKind.Movie), Assert.Single(_world.MatchesAsked));
+        Assert.Equal(("Heat", TitleKind.Movie, false), Assert.Single(_world.MatchesAsked));
         Assert.Empty(_world.Library.Edits);
 
-        _world.MatchAnswer = new SearchCandidate(603, TitleKind.Movie, "The Matrix", null, 1999, 1, null, null, null);
+        _world.MatchAnswer = new MatchAnswer(new SearchCandidate(603, TitleKind.Movie, "The Matrix", null, 1999, 1, null, null, null));
         await card.MenuEntries().Choose("Fix match");
 
         Assert.Equal(["fix:10:603:Movie"], _world.Library.Edits);
@@ -311,6 +311,21 @@ public class CardMenuTests
 
         Assert.Equal("Connect to the internet to fix this match", Assert.Single(_world.Messages));
         Assert.Empty(_world.MatchesAsked);
+    }
+
+    [AvaloniaFact]
+    public async Task FixMatch_MatchAutomatically_TakesBackThePick_AndIdentifies()
+    {
+        _world.Library.Details[1] = FakeLibrary.Movie(1, "Heat") with { PickedByHand = true };
+        var (_, card) = await One(State());
+        _world.MatchAnswer = MatchAnswer.Automatic;
+
+        await card.MenuEntries().Choose("Fix match");
+
+        Assert.True(Assert.Single(_world.MatchesAsked).OfferAutomatic);
+        Assert.Equal(["forget:1"], _world.Library.Edits);
+        await Ui.WaitUntil(() => _world.Titles.Identified == 1);
+        Assert.Empty(_world.Messages);
     }
 
     // ---- Delete from disk ----

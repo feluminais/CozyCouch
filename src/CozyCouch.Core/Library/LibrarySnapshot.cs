@@ -24,6 +24,9 @@ internal sealed class FileEntry
     public required bool Missing { get; init; }
     public int? TitleId { get; init; }
 
+    /// <summary>The title was picked in "Fix match", for this file or by the rule such a pick left for its show folder.</summary>
+    public bool PickedByHand { get; init; }
+
     public Progress? Progress { get; set; }
 
     public List<EpisodeRef> Episodes { get; } = [];
@@ -52,7 +55,7 @@ internal sealed class FileEntry
         var copy = new FileEntry
         {
             Id = Id, FolderId = FolderId, RelPath = RelPath, Size = Size, Status = Status, FirstSeen = FirstSeen,
-            Missing = Missing, TitleId = TitleId, Hidden = Hidden,
+            Missing = Missing, TitleId = TitleId, PickedByHand = PickedByHand, Hidden = Hidden,
         };
         copy.Episodes.AddRange(Episodes);
         return copy;

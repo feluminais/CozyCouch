@@ -70,6 +70,16 @@ public interface ILibrary
     /// </summary>
     Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct);
 
+    /// <summary>
+    /// Takes back the "Fix match" picks behind a title: every file on it is queued for identification again and the
+    /// folder rules those picks left are dropped. A file keeps its title until identification places it, so a run
+    /// that cannot reach TMDB loses nothing. Returns the files queued.
+    /// </summary>
+    IReadOnlyList<int> ForgetMatch(int titleId);
+
+    /// <summary>The title a file is on now, or null.</summary>
+    int? TitleOfFile(int fileId);
+
     /// <summary>The file is not a movie or show: it leaves the lists and is not identified again.</summary>
     void MarkNotMedia(int fileId);
 

@@ -48,6 +48,24 @@ internal static class MatchMover
         return (moved, problem);
     }
 
+    /// <summary>Takes back the picks behind a title and queues its files, unless TMDB can't be asked right now.</summary>
+    /// <returns>The files queued, and why none were; a null problem means nothing went wrong.</returns>
+    public static async Task<(IReadOnlyList<int> Files, string? Problem)> ForgetAsync(ILibrary library, ActivityHub hub, int titleId)
+    {
+        if (MatchProblems.Of(hub.Current) is { } unreachable) return ([], unreachable);
+
+        try
+        {
+            return (await Task.Run(() => library.ForgetMatch(titleId)), null);
+        }
+        catch (Exception e)
+        {
+            var problem = $"Couldn't match automatically: {e.Message}";
+            hub.Log(ActivityLevel.Error, problem);
+            return ([], problem);
+        }
+    }
+
     /// <summary>
     /// A fix stores the match and requeues the folder's other files; the new matches show up as identification
     /// finishes and the library announces it.

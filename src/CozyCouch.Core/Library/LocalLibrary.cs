@@ -325,6 +325,15 @@ public sealed partial class LocalLibrary : ILibrary
         RaiseChanged();
     }
 
+    public IReadOnlyList<int> ForgetMatch(int titleId)
+    {
+        var queued = _matches.ForgetMatches(titleId);
+        if (queued.Count > 0) RaiseChanged();
+        return queued;
+    }
+
+    public int? TitleOfFile(int fileId) => _matches.TitleOf(fileId);
+
     /// <summary>
     /// The episodes the file holds in the chosen show, found the way identification finds them (titles and
     /// numbers, the other seasons for a release numbered differently; see <see cref="EpisodeResolver.ResolveAsync"/>).

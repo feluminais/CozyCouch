@@ -308,9 +308,20 @@ public sealed class CardMenu
             if (await Task.Run(() => _s.Library.Title(card.TitleId)) is not { } title) return;
 
             var files = MatchMover.FilesOf(title);
-            if (files.Count == 0 || await Dialogs.ChooseMatch(title.Name, title.Kind) is not { } choice) return;
+            if (files.Count == 0 || await Dialogs.ChooseMatch(title.Name, title.Kind, title.PickedByHand) is not { } answer) return;
 
-            var (moved, problem) = await MatchMover.MoveAsync(_s.Library, _s.Hub, files, choice);
+            int moved;
+            string? problem;
+            if (answer.Pick is { } choice)
+            {
+                (moved, problem) = await MatchMover.MoveAsync(_s.Library, _s.Hub, files, choice);
+            }
+            else
+            {
+                (var queued, problem) = await MatchMover.ForgetAsync(_s.Library, _s.Hub, card.TitleId);
+                moved = queued.Count;
+            }
+
             if (moved > 0)
             {
                 _ = MatchMover.IdentifyRestAsync(_s);

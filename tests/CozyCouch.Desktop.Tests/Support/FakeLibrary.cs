@@ -248,6 +248,19 @@ internal sealed class FakeLibrary : ILibrary
         return Task.CompletedTask;
     }
 
+    /// <summary>Logs "forget:1" and answers with the files the title page holds.</summary>
+    public IReadOnlyList<int> ForgetMatch(int titleId)
+    {
+        lock (Edits) Edits.Add($"forget:{titleId}");
+        return Details.GetValueOrDefault(titleId) is { } title ? FilesOf(title).ToList() : [];
+    }
+
+    public int? TitleOfFile(int fileId) =>
+        Details.Values.FirstOrDefault(d => FilesOf(d).Contains(fileId))?.TitleId;
+
+    private static IEnumerable<int> FilesOf(TitleDetailsView title) => title.Files.Select(f => f.FileId)
+        .Concat(title.Seasons.SelectMany(s => s.Episodes).Where(e => e.FileId is not null).Select(e => e.FileId!.Value));
+
     public void MarkNotMedia(int fileId)
     {
         lock (Edits) Edits.Add($"notmedia:{fileId}");

@@ -698,6 +698,104 @@ public sealed class LocalLibraryTests : IDisposable
         Assert.Equal(3, _library.Title(realId)!.Seasons.Single().Episodes.Count(e => e.FileId is not null));
     }
 
+    [Fact]
+    public async Task ForgetMatch_SearchesAgain_AndFindsTheShow()
+    {
+        var rels = new List<string>
+        {
+            @"Mystery\Season 1\Mystery.S01E01.mkv", @"Mystery\Season 1\Mystery.S01E02.mkv",
+            @"Mystery\Season 1\Mystery.S01E02.1080p.mkv", // a second copy of an episode
+        };
+        foreach (var rel in rels) _lib.File(rel, 4096);
+        await Scan();
+        TeachTwoShows();
+        await Identify();
+        var right = _titles.ByTmdb(615, TitleKind.Show)!.Id;
+        _library.NotifyChanged();
+        Assert.False(_library.Title(right)!.PickedByHand);
+
+        foreach (var rel in rels) await _library.FixMatchAsync(Row(rel).Id, 777, TitleKind.Show, Ct);
+        rels.Add(@"Mystery\Season 1\Mystery.S01E03.mkv"); // arrives later, so the pick's folder rule places it
+        _lib.File(rels[^1], 4096);
+        await Scan();
+        await Identify();
+        _library.NotifyChanged();
+        var wrong = _titles.ByTmdb(777, TitleKind.Show)!.Id;
+        Assert.Equal("rule", Source(rels[^1]));
+        Assert.True(_library.Title(wrong)!.PickedByHand);
+        var changedBefore = _changed;
+
+        var queued = _library.ForgetMatch(wrong);
+
+        Assert.Equal(rels.Select(r => Row(r).Id).Order(), queued.Order());
+        Assert.All(rels, rel => Assert.Equal("pending", Row(rel).Status));
+        Assert.Null(_matches.FindRule(_folder.Id, "Mystery", "Mystery"));
+        Assert.True(_changed > changedBefore);
+
+        await Identify();
+        _library.NotifyChanged();
+
+        Assert.All(rels, rel =>
+        {
+            Assert.Equal("matched", Row(rel).Status);
+            Assert.Equal("auto", Source(rel));
+            Assert.Equal(right, _library.TitleOfFile(Row(rel).Id));
+        });
+        Assert.False(_library.Title(right)!.PickedByHand);
+        Assert.Null(_library.Title(wrong));
+    }
+
+    [Fact]
+    public async Task ForgetMatch_Offline_KeepsTheFilesOnTheTitle()
+    {
+        const string rel = @"Mystery\Season 1\Mystery.S01E01.mkv";
+        _lib.File(rel, 4096);
+        await Scan();
+        TeachTwoShows();
+        await _library.FixMatchAsync(Row(rel).Id, 777, TitleKind.Show, Ct);
+        var wrong = _titles.ByTmdb(777, TitleKind.Show)!.Id;
+
+        _library.ForgetMatch(wrong);
+        await Identify(online: false);
+
+        Assert.Equal("pending", Row(rel).Status);
+        Assert.Equal(wrong, _library.TitleOfFile(Row(rel).Id));
+    }
+
+    [Fact]
+    public void ForgetMatch_UnknownTitle_QueuesNothing()
+    {
+        Assert.Empty(_library.ForgetMatch(12345));
+        Assert.Null(_library.TitleOfFile(12345));
+    }
+
+    private void TeachTwoShows()
+    {
+        _tmdb.OnSearch("Mystery", null, TitleKind.Show, new SearchCandidate(615, TitleKind.Show, "Mystery", null, 2012, 50, 8, null, null));
+        foreach (var (id, name) in new[] { (615, "Mystery"), (777, "Wrong") })
+        {
+            _tmdb.OnTitle(new TitleDetails(id, TitleKind.Show, name, 2012, null, null, 8, null, 40, [1]))
+                .OnSeason(id, new SeasonDetails(1, [
+                    new EpisodeDetails(1, 1, "First", 40, null),
+                    new EpisodeDetails(1, 2, "Second", 40, null),
+                    new EpisodeDetails(1, 3, "Third", 40, null)]));
+        }
+    }
+
+    private string Source(string rel) =>
+        Scalar<string>("SELECT source FROM file_titles WHERE file_id = @id", new { id = Row(rel).Id });
+
+    private async Task Identify(bool online = true)
+    {
+        var settings = new SettingsStore(Path.Combine(_dir, "settings.json"));
+        settings.Save(new AppSettings { TmdbKey = "key" });
+        var hub = new ActivityHub(_clock);
+        using var connectivity = new Connectivity(_ => Task.FromResult(online), _clock, hub);
+        if (!online) connectivity.ReportOffline();
+        using var identification = new IdentificationService(_db, _tmdb, new NoProbe(), connectivity, settings, hub, _clock);
+        await identification.RunPendingAsync(Ct);
+    }
+
     private sealed class NoProbe : IDurationProbe
     {
         public Task<double?> GetDurationSecondsAsync(string path, CancellationToken ct) => Task.FromResult<double?>(null);
@@ -1296,6 +1394,7 @@ public sealed class LocalLibraryTests : IDisposable
         _library.SetWatched(e1, true);
         _library.SetWatched(e1, false);
         await _library.FixMatchAsync(mystery.Id, 777, TitleKind.Show, Ct);
+        _library.ForgetMatch(_library.TitleOfFile(mystery.Id)!.Value);
         _library.MarkNotMedia(junk.Id);
         _ = _library.PreviewDelete(show);
         _library.NotifyChanged();

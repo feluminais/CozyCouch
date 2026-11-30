@@ -159,7 +159,8 @@ public sealed partial class LocalLibrary
         return new TitleDetailsView(
             title.Id, title.Kind, snapshot.TitleName(title), title.TmdbId, title.Year, title.EndYear, title.Overview,
             title.Rating, snapshot.PosterPath(title), title.TmdbId is null, snapshot.IsTitleHidden(titleId), files.All(f => f.Missing),
-            seasons, loose, UpdatedOf(title), title.TmdbRating, title.ImdbRating, title.RatingFrom);
+            seasons, loose, UpdatedOf(title), title.TmdbRating, title.ImdbRating, title.RatingFrom,
+            files.Any(f => f.PickedByHand));
     }
 
     // When the title's data last came from the source: the cache's time, else when the library row itself was written.

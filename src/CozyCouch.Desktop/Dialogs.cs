@@ -178,12 +178,12 @@ public sealed class Dialogs
         }
     }
 
-    /// <summary>The "Fix match" search for a title; the TMDB title picked, or null.</summary>
-    public async Task<SearchCandidate?> ChooseMatchAsync(Func<Action<SearchCandidate?>, FixMatchPickerViewModel> search, string name)
+    /// <summary>The "Fix match" search for a title; what it was answered with, or null.</summary>
+    public async Task<MatchAnswer?> ChooseMatchAsync(Func<Action<MatchAnswer?>, FixMatchPickerViewModel> search, string name)
     {
         if (ShownOwner() is not { } owner) return null;
 
-        return await new FixMatchDialog(search, name).ShowDialog<SearchCandidate?>(owner);
+        return await new FixMatchDialog(search, name).ShowDialog<MatchAnswer?>(owner);
     }
 
     /// <summary>A picture the user picked, as the PNG kept for a poster; null when they cancelled.</summary>
