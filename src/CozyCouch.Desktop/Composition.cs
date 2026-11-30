@@ -266,7 +266,8 @@ public static class Composition
                     sp.GetRequiredService<ActivityHub>(),
                     sp.GetRequiredService<TimeProvider>(),
                     sp.GetRequiredService<PairingCodes>()),
-                new SharingDialogs((question, yes, danger) => dialogs.ConfirmAsync(question, yes, danger), dialogs.ShowSharingPanelAsync, dialogs.CopyAsync));
+                new SharingDialogs((question, yes, danger) => dialogs.ConfirmAsync(question, yes, danger), dialogs.ShowSharingPanelAsync,
+                    dialogs.CopyAsync, dialogs.ShowSharingGuideAsync));
         });
 
         services.AddSingleton(sp => new PlayerExitPrompt(

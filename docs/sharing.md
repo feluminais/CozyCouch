@@ -3,6 +3,12 @@
 You can let family watch your library from their own PC. Sharing is off until you turn it on in the **Sharing** page, and
 the app must stay running, in the tray at least, for people to connect. It works through CozyCouch on both sides.
 
+<p align="center">
+  <img src="screenshots/sharing-network.png" alt="Your PC and a family PC connect through the router inside your home network. A friend's PC connects through the internet and TCP port 47880, forwarded on the router. Every connection is encrypted." width="600">
+</p>
+
+**How sharing works** on the Sharing page shows this picture with your port.
+
 ## Set it up
 
 1. Turn sharing on. It listens on port `47880` over HTTPS, and on UDP `47880` for devices looking for it, on every
@@ -46,3 +52,36 @@ of time, for the seasons it already knows. Searching outside your library needs 
 Files that a symbolic link or junction brings into a folder are skipped, and the Sharing page counts them. Replacing your
 certificate means everyone needs a new invite. If this PC connects to someone else's server for a while, sharing comes back
 on when you switch back to your own library.
+
+## What protects you
+
+| Protection | How it works |
+| --- | --- |
+| Encrypted connection | HTTPS (TLS 1.2 or 1.3) with your PC's own certificate. A PC that joins remembers it and connects only to it, so nobody in between can read the traffic or pose as your PC. |
+| Invites | Random, usable once, valid for 24 hours. Only a hash of the code is stored. |
+| 6-digit codes | Valid for 10 minutes and 3 tries, and only from your own network. The code itself is never sent (J-PAKE). |
+| Passwords | At least 10 characters, stored as salted PBKDF2 hashes. 5 wrong tries lock a name for 15 minutes, and 20 lock an address for an hour. The Sharing page shows addresses with wrong passwords. |
+| Devices | Each has its own token, which you can sign out. A device unused for 90 days is signed out, and changing a password signs out the other devices. |
+| Your files | People see the folders you choose and can't change or delete files. Folder paths and your API keys stay on your PC. Hidden titles and files behind links that lead outside a folder are left out. |
+| Discovery | Answers only your own network, and gives the library's name only while a code is showing. |
+
+## What can still happen
+
+| Risk | What it means |
+| --- | --- |
+| Someone else uses an invite first | For a new person, whoever opens the invite chooses the password. **Activity** shows who joined. |
+| A weak password gets guessed | Any password of 10 characters or more is accepted, common ones included. |
+| A stranger gets in the way | Someone who can reach your PC can lock a name's sign-in, or use several addresses to fill every connection for a while. A locked name's signed-in devices keep working. |
+| An old version stays installed | CozyCouch doesn't announce new versions, and a new one may fix a security problem. |
+| A library you don't trust | A viewer's player opens the files the server sends. Connect only to someone you trust. |
+
+## Staying safe
+
+- When Windows asks about the firewall, allow Private networks only.
+- Share only with people you know.
+- Send each invite in a private chat, and cancel the ones nobody used.
+- Use long passwords that you use nowhere else.
+- Forward TCP port `47880` only if someone outside your home needs it. Never forward anything else for CozyCouch.
+- Look through **Activity** and each person's devices now and then.
+- Get new versions from the [releases page](https://github.com/feluminais/CozyCouch/releases).
+- Turn sharing off when nobody needs it.
