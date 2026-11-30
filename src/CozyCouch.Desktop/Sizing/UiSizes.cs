@@ -87,8 +87,10 @@ public sealed record UiSizes(double TextScale, double PosterWidth, double Poster
         resources["NavItemHeight"] = Math.Round(36 * TextScale);
         // The widest a column of settings or prose gets, so lines stay the same length in characters as text grows.
         resources["ReadingWidth"] = Math.Round(640 * TextScale);
-        // The same for the width the key guide opens at.
-        resources["KeyGuideWidth"] = Math.Round(420 * TextScale);
+        // The same for the size the guide opens at, and its sidebar.
+        resources["GuideWidth"] = Math.Round(780 * TextScale);
+        resources["GuideHeight"] = Math.Round(590 * TextScale);
+        resources["GuideSidebarWidth"] = Math.Round(190 * TextScale);
         // The title strip stays 40 px (the window buttons are drawn for it), so the search pill stops short of it.
         resources["SearchPillHeight"] = Math.Min(34, Math.Round(28 * TextScale));
         resources["PageMargin"] = new Thickness(PageGutter, 12, PageGutter, 0);

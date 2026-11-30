@@ -15,7 +15,7 @@ public partial class MainWindow : Window
 {
     private MainWindowViewModel? _vm;
     private InputElement? _focusBeforeSearch;
-    private KeyGuideWindow? _guide;
+    private GuideWindow? _guide;
     private bool _guideAsked;
     private InputElement? _guideOpener;
 
@@ -52,7 +52,7 @@ public partial class MainWindow : Window
         {
             _vm.PropertyChanged -= OnViewModelChanged;
             if (_vm.Connection is { } left) left.PropertyChanged -= OnConnectionChanged;
-            if (_vm.KeyGuide is { } guided)
+            if (_vm.Guide is { } guided)
             {
                 guided.PropertyChanged -= OnGuideChanged;
                 guided.Asked -= OnGuideAsked;
@@ -64,7 +64,7 @@ public partial class MainWindow : Window
         {
             _vm.PropertyChanged += OnViewModelChanged;
             if (_vm.Connection is { } connection) connection.PropertyChanged += OnConnectionChanged;
-            if (_vm.KeyGuide is { } guide)
+            if (_vm.Guide is { } guide)
             {
                 guide.PropertyChanged += OnGuideChanged;
                 guide.Asked += OnGuideAsked;
@@ -96,14 +96,14 @@ public partial class MainWindow : Window
 
     private void OnGuideChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(KeyGuideViewModel.IsOpen)) SyncGuide();
+        if (e.PropertyName == nameof(GuideViewModel.IsOpen)) SyncGuide();
     }
 
     // Puts the guide's window on screen while the guide is open and this window is, and closes it with the guide. One
     // that opens by itself takes no focus.
     private void SyncGuide()
     {
-        if (_vm?.KeyGuide is not { IsOpen: true } guide)
+        if (_vm?.Guide is not { IsOpen: true } guide)
         {
             if (_guide is not { } leaving) return;
 
@@ -144,9 +144,9 @@ public partial class MainWindow : Window
             ? focused
             : null;
 
-    private KeyGuideWindow NewGuideWindow(KeyGuideViewModel guide)
+    private GuideWindow NewGuideWindow(GuideViewModel guide)
     {
-        var window = new KeyGuideWindow { DataContext = guide };
+        var window = new GuideWindow { DataContext = guide };
         window.FitInto(this);
         window.Closed += (_, _) =>
         {

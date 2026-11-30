@@ -25,12 +25,12 @@ public sealed class KeyGuidePanelTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    private (Window Window, KeyGuideViewModel Guide) Shown()
+    private (Window Window, GuideViewModel Guide) Shown()
     {
         var keys = new SettingsViewModel(_store, new PlayerDetector(_ => false, () => [], _hub), _hub,
             browsePlayer: () => Task.FromResult<string?>(null), openUrl: _opened.Add);
-        var guide = new KeyGuideViewModel(_store, keys, _hub);
-        var window = new Window { Width = 420, Height = 500, Content = new KeyGuidePanel { DataContext = guide } };
+        var guide = new GuideViewModel(_store, keys, _hub);
+        var window = new Window { Width = 800, Height = 600, Content = new GuidePanel { DataContext = guide } };
         window.Show();
         Ui.Flush();
         return (window, guide);
@@ -103,7 +103,7 @@ public sealed class KeyGuidePanelTests : IDisposable
         var field = Find<TextBox>(window, "GuideTmdbKeyBox");
         field.Focus();
 
-        var empty = new Point(4, 120); // the guide's left margin
+        var empty = new Point(300, 4); // above the page's title
         window.MouseDown(empty, MouseButton.Left);
         window.MouseUp(empty, MouseButton.Left);
         Ui.Flush();

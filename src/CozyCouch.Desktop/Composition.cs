@@ -267,7 +267,12 @@ public static class Composition
                     sp.GetRequiredService<TimeProvider>(),
                     sp.GetRequiredService<PairingCodes>()),
                 new SharingDialogs((question, yes, danger) => dialogs.ConfirmAsync(question, yes, danger), dialogs.ShowSharingPanelAsync,
-                    dialogs.CopyAsync, dialogs.ShowSharingGuideAsync));
+                    dialogs.CopyAsync,
+                    port =>
+                    {
+                        sp.GetRequiredService<GuideViewModel>().OpenSharing(port);
+                        return Task.CompletedTask;
+                    }));
         });
 
         services.AddSingleton(sp => new PlayerExitPrompt(
@@ -358,10 +363,10 @@ public static class Composition
                     : null,
                 // Asked for at the press: the guide is built on this page's view model.
                 capabilities.Connection is null
-                    ? () => sp.GetRequiredService<KeyGuideViewModel>().OpenCommand.Execute(null)
+                    ? () => sp.GetRequiredService<GuideViewModel>().OpenAt(GuidePage.Keys)
                     : null);
         });
-        services.AddSingleton<KeyGuideViewModel>();
+        services.AddSingleton<GuideViewModel>();
         services.AddSingleton(sp =>
         {
             var dialogs = sp.GetRequiredService<Dialogs>();
@@ -421,8 +426,8 @@ public static class Composition
             var dialogs = sp.GetRequiredService<Dialogs>();
             var settingsPage = sp.GetRequiredService<SettingsViewModel>();
             // A viewer's searches and titles are answered with the owner's keys.
-            var keyGuide = sp.GetRequiredService<AppCapabilities>().Connection is null
-                ? sp.GetRequiredService<KeyGuideViewModel>()
+            var guide = sp.GetRequiredService<AppCapabilities>().Connection is null
+                ? sp.GetRequiredService<GuideViewModel>()
                 : null;
             return new MainWindowViewModel(
                 sp.GetRequiredService<ILibrary>(),
@@ -439,7 +444,7 @@ public static class Composition
                 sp.GetRequiredService<AppCapabilities>(),
                 sp.GetService<ConnectionPanelViewModel>(),
                 sp.GetService<IFacetSearch>(),
-                keyGuide);
+                guide);
         });
     }
 

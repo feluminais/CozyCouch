@@ -7,19 +7,19 @@ using CozyCouch.Desktop.ViewModels;
 
 namespace CozyCouch.Desktop.Tests;
 
-public sealed class KeyGuideViewModelTests : IDisposable
+public sealed class GuideViewModelTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("cozycouch-reminder-").FullName;
     private readonly ActivityHub _hub = new();
     private readonly SettingsStore _store;
 
-    public KeyGuideViewModelTests() => _store = new SettingsStore(SettingsPath);
+    public GuideViewModelTests() => _store = new SettingsStore(SettingsPath);
 
     private string SettingsPath => Path.Combine(_dir, "settings.json");
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    private KeyGuideViewModel Create() => new(_store,
+    private GuideViewModel Create() => new(_store,
         new SettingsViewModel(_store, new PlayerDetector(_ => false, () => [], _hub), _hub,
             browsePlayer: () => Task.FromResult<string?>(null), openUrl: _ => { }), _hub);
 
@@ -132,5 +132,84 @@ public sealed class KeyGuideViewModelTests : IDisposable
         await Ui.WaitUntil(() => vm.IsOpen);
 
         Assert.All(onUiThread, Assert.True);
+    }
+
+    // ---- Pages ----
+
+    [AvaloniaFact]
+    public void OpensAtTheKeys_WithNoKey_AndAtTheOverview_WithOne()
+    {
+        Assert.IsType<GuideKeys>(Create().Current);
+
+        SetKeys("abc", null);
+        var guide = Create();
+
+        Assert.IsType<GuideOverview>(guide.Current);
+        Assert.True(guide.Groups[0].Entries.Single().IsSelected);
+    }
+
+    [AvaloniaFact]
+    public void TheSidebar_ListsEveryPageOnce_UnderItsGroup()
+    {
+        var guide = Create();
+
+        var pages = guide.Groups.SelectMany(g => g.Entries).Select(e => e.Page).ToList();
+        Assert.Equal(Enum.GetValues<GuidePage>().Order(), pages.Order());
+        Assert.Null(guide.Groups[0].Name);
+        Assert.Equal(["Getting started", "Your library", "Matching", "Watching", "Sharing", "Settings"],
+            guide.Groups.Skip(1).Select(g => g.Name));
+    }
+
+    [AvaloniaFact]
+    public void Show_ShowsThePage_AndMarksItsEntry_WithoutOpeningTheGuide()
+    {
+        SetKeys("abc", null);
+        var guide = Create();
+
+        guide.ShowCommand.Execute(GuidePage.FixMatch);
+
+        Assert.Equal("Fix match", Assert.IsType<GuideArticle>(guide.Current).Title);
+        Assert.Equal([GuidePage.FixMatch], guide.Groups.SelectMany(g => g.Entries).Where(e => e.IsSelected).Select(e => e.Page));
+        Assert.False(guide.IsOpen);
+    }
+
+    [AvaloniaFact]
+    public void Links_LeadWhereTheAppCanGo_AndTheRestAreLeftOut()
+    {
+        var guide = Create();
+        var opened = new List<string>();
+        guide.Connect(new Dictionary<string, Action> { [MainWindowViewModel.FoldersPage] = () => opened.Add("folders") });
+
+        guide.ShowCommand.Execute(GuidePage.Folders);
+        guide.FollowCommand.Execute(Assert.IsType<GuideArticle>(guide.Current).Link);
+        guide.ShowCommand.Execute(GuidePage.Watchlist);
+
+        Assert.Equal(["folders"], opened);
+        Assert.Null(Assert.IsType<GuideArticle>(guide.Current).Link);
+    }
+
+    [AvaloniaFact]
+    public void OpenSharing_OpensHowSharingWorks_ForThePort()
+    {
+        SetKeys("abc", null);
+        var guide = Create();
+
+        guide.OpenSharing(50123);
+
+        Assert.True(guide.IsOpen);
+        Assert.Equal(50123, Assert.IsType<GuideSharingSafety>(guide.Current).Port);
+    }
+
+    [AvaloniaFact]
+    public void AKeyRemoved_ReopensItAtTheKeys()
+    {
+        SetKeys("abc", null);
+        var guide = Create();
+        guide.ShowCommand.Execute(GuidePage.Players);
+
+        SetKeys(null, null);
+
+        Assert.True(guide.IsOpen);
+        Assert.IsType<GuideKeys>(guide.Current);
     }
 }

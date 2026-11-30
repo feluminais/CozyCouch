@@ -271,16 +271,6 @@ public sealed class Dialogs
         await new SharingDialog(panel).ShowDialog(owner);
     }
 
-    /// <summary>Shows "How sharing works"; finishes when it has closed.</summary>
-    public async Task ShowSharingGuideAsync(int port)
-    {
-        if (ShownOwner() is not { } owner) return;
-
-        var dialog = new SharingGuideDialog(port);
-        FitToScreen(dialog, owner);
-        await dialog.ShowDialog(owner);
-    }
-
     /// <summary>The Connect screen, over the shell; finishes when it has closed. Success restarts the app.</summary>
     public async Task ShowConnectAsync(ConnectViewModel connect)
     {
@@ -295,19 +285,12 @@ public sealed class Dialogs
         if (Owner?.Clipboard is { } clipboard) await clipboard.SetTextAsync(text);
     }
 
-    // A guide is as tall as its text, which can be more than the screen: it then scrolls.
-    private static void FitToScreen(Window dialog, Window owner)
-    {
-        if (owner.Screens.ScreenFromWindow(owner) is { } screen)
-            dialog.MaxHeight = (screen.WorkingArea.Height / screen.Scaling) - 40;
-    }
-
     // The window may be hidden in the tray or never have opened, and a dialog can't open over a hidden owner.
     private Window? ShownOwner()
     {
         if (Owner is { IsVisible: false } hidden) hidden.Show();
-        // A question that comes up while the key guide is in use opens over it.
-        return Owner?.OwnedWindows.OfType<KeyGuideWindow>().FirstOrDefault(guide => guide is { IsVisible: true, IsActive: true })
+        // A question that comes up while the guide is in use opens over it.
+        return Owner?.OwnedWindows.OfType<GuideWindow>().FirstOrDefault(guide => guide is { IsVisible: true, IsActive: true })
             ?? Owner;
     }
 

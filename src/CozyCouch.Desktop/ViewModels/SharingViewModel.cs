@@ -51,7 +51,7 @@ public sealed record SharingServices(
 /// <param name="Confirm">Asks the question with the given yes button, marked as dangerous when the last argument is true; true when the owner agreed.</param>
 /// <param name="ShowPanel">Shows the modal panel and finishes when it has closed.</param>
 /// <param name="Copy">Puts text on the clipboard.</param>
-/// <param name="ShowGuide">Shows "How sharing works" for a port and finishes when it has closed.</param>
+/// <param name="ShowGuide">Opens "How sharing works" in the guide, for a port.</param>
 public sealed record SharingDialogs(
     Func<string, string, bool, Task<bool>> Confirm,
     Func<SharingPanel, Task> ShowPanel,
