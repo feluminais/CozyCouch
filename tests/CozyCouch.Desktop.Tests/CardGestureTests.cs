@@ -919,7 +919,7 @@ public class CardGestureTests
         Assert.Equal(603, (await picked)?.Pick?.TmdbId);
 
         Button? Automatic(Visual window) => window.GetVisualDescendants().OfType<Button>()
-            .SingleOrDefault(b => b.Content as string == "Match automatically" && b.IsEffectivelyVisible);
+            .SingleOrDefault(b => b.Name == "MatchAutomaticallyLink" && b.IsEffectivelyVisible);
         var automatic = Open(automatic: true);
         Ui.Flush();
         var offered = Assert.Single(owner.OwnedWindows);
