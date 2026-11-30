@@ -63,7 +63,7 @@ internal sealed class LibraryBase
         var files = connection.Query<FileDto>(
                 """
                 SELECT f.id, f.folder_id AS FolderId, f.rel_path AS RelPath, f.size, f.first_seen AS FirstSeen,
-                       f.missing, f.status, ft.title_id AS TitleId
+                       f.missing, f.status, ft.title_id AS TitleId, ft.source
                 FROM files f LEFT JOIN file_titles ft ON ft.file_id = f.id
                 WHERE f.status <> 'not_media'
                 """)
@@ -77,6 +77,7 @@ internal sealed class LibraryBase
                 FirstSeen = LibrarySnapshot.ParseTime(r.FirstSeen),
                 Missing = r.Missing != 0,
                 TitleId = (int?)r.TitleId,
+                PickedByHand = r.Source is "user" or "rule",
             })
             .ToList();
         var titles = connection.Query<TitleDto>(
@@ -131,6 +132,7 @@ internal sealed class LibraryBase
         public long Missing { get; set; }
         public string Status { get; set; } = "";
         public long? TitleId { get; set; }
+        public string? Source { get; set; }
     }
 
     private sealed class FileEpisodeDto

@@ -238,6 +238,9 @@ internal sealed class Titles
 
     public int Identified { get; private set; }
 
+    /// <summary>What an identification run does and how long it takes.</summary>
+    public Func<Task>? OnIdentify { get; set; }
+
     public int SettingsOpened { get; private set; }
 
     public int WentBack { get; private set; }
@@ -254,7 +257,7 @@ internal sealed class Titles
     public TitleServices Services() => new(
         Library, Search, Hub, Posters, Launcher, () => Player, preview => ConfirmDelete(preview),
         name => { NotMediaAsked.Add(name); return Task.FromResult(ConfirmNotMedia); },
-        () => { Identified++; return Task.CompletedTask; })
+        () => { Identified++; return OnIdentify?.Invoke() ?? Task.CompletedTask; })
     {
         Time = Clock,
     };

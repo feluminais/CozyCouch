@@ -1,15 +1,14 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
-using CozyCouch.Core.Metadata;
 using CozyCouch.Desktop.Controls;
 using CozyCouch.Desktop.ViewModels;
 
 namespace CozyCouch.Desktop.Views;
 
 /// <summary>
-/// The "Fix match" search for a title opened from its card: closes with the TMDB title picked, or null. Escape clears
-/// the search box first, then closes.
+/// The "Fix match" search for a title opened from its card: closes with the answer, or null. Escape clears the search
+/// box first, then closes.
 /// </summary>
 public partial class FixMatchDialog : Window
 {
@@ -19,9 +18,9 @@ public partial class FixMatchDialog : Window
         DialogFrame.Apply(this, "CozyCouch");
     }
 
-    /// <param name="search">Makes the search, given what to call with the pick (null when cancelled).</param>
+    /// <param name="search">Makes the search, given what to call with the answer (null when cancelled).</param>
     /// <param name="name">The title being fixed.</param>
-    public FixMatchDialog(Func<Action<SearchCandidate?>, FixMatchPickerViewModel> search, string name)
+    public FixMatchDialog(Func<Action<MatchAnswer?>, FixMatchPickerViewModel> search, string name)
         : this()
     {
         var closed = false;

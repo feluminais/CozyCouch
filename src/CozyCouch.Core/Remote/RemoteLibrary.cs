@@ -109,6 +109,10 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
 
     public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => throw new NotSupportedException();
 
+    public IReadOnlyList<int> ForgetMatch(int titleId) => throw new NotSupportedException();
+
+    public int? TitleOfFile(int fileId) => throw new NotSupportedException();
+
     public void MarkNotMedia(int fileId) => throw new NotSupportedException();
 
     /// <summary>The server marks one title at a time, with the files its title page lists.</summary>

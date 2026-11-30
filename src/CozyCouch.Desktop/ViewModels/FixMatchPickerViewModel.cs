@@ -31,6 +31,13 @@ public sealed class MatchChoice(SearchCandidate candidate)
     }.Where(part => part is not null));
 }
 
+/// <summary>What "Fix match" was answered with: a TMDB title, or no pick for matching automatically.</summary>
+public sealed record MatchAnswer(SearchCandidate? Pick)
+{
+    /// <summary>Takes back the earlier pick and searches again.</summary>
+    public static MatchAnswer Automatic { get; } = new((SearchCandidate?)null);
+}
+
 /// <summary>
 /// The "Fix match" search: a box, a kind filter and the TMDB hits (online results only). It searches a short while
 /// after the last keystroke, through a <see cref="BackgroundQuery"/>. Picking a result hands it to the page; the
@@ -44,6 +51,7 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
     private readonly ISearchService _search;
     private readonly Func<SearchCandidate, Task> _pick;
     private readonly Action _cancel;
+    private readonly Func<Task>? _automatic;
     private readonly BackgroundQuery _query;
     private IReadOnlyList<SearchCandidate> _found = [];
     private OnlineState _state = OnlineState.TooShort;
@@ -51,9 +59,12 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
     private CancellationTokenSource? _pause;
     private CancellationTokenSource? _searchCancel;
 
+    /// <param name="automatic">Takes back the earlier pick; null when the title wasn't picked by hand.</param>
     public FixMatchPickerViewModel(
-        ISearchService search, ActivityHub hub, string query, TitleKind kind, Func<SearchCandidate, Task> pick, Action cancel)
+        ISearchService search, ActivityHub hub, string query, TitleKind kind, Func<SearchCandidate, Task> pick, Action cancel,
+        Func<Task>? automatic = null)
     {
+        _automatic = automatic;
         _search = search;
         _pick = pick;
         _cancel = cancel;
@@ -75,6 +86,8 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
     /// <summary>Why there is nothing to pick ("No matches", "Offline", ...); null while there are results or before the first search.</summary>
     [ObservableProperty]
     public partial string? Message { get; private set; }
+
+    public bool CanMatchAutomatically => _automatic is not null;
 
     public IReadOnlyList<MatchFilter> Filters { get; } = [MatchFilter.All, MatchFilter.Movies, MatchFilter.Shows];
 
@@ -151,11 +164,25 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
     private Task PickAsync(MatchChoice? choice) => choice is null ? Task.CompletedTask : _pick(choice.Candidate);
 
     [RelayCommand]
+    private Task MatchAutomaticallyAsync()
+    {
+        if (_automatic is null) return Task.CompletedTask;
+
+        StopSearching();
+        return _automatic();
+    }
+
+    [RelayCommand]
     private void Cancel()
+    {
+        StopSearching();
+        _cancel();
+    }
+
+    private void StopSearching()
     {
         _pause?.Cancel();
         _searchCancel?.Cancel();
         _query.Discard(); // the cancelled request is not a failure to report
-        _cancel();
     }
 }

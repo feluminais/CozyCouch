@@ -81,6 +81,7 @@ public sealed record ContinueItem(
     DateTime LastPlayed,
     CardState? State = null);
 
+/// <param name="PickedByHand">A file is on this title because of a "Fix match" pick, which <see cref="ILibrary.ForgetMatch"/> takes back.</param>
 public sealed record TitleDetailsView(
     int TitleId,
     TitleKind Kind,
@@ -99,7 +100,8 @@ public sealed record TitleDetailsView(
     DateTimeOffset? UpdatedAt = null,
     double? TmdbRating = null,
     double? ImdbRating = null,
-    RatingSource? RatingFrom = null);
+    RatingSource? RatingFrom = null,
+    bool PickedByHand = false);
 
 /// <param name="Id">The target id for <see cref="TargetKind.Season"/> edits.</param>
 public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IReadOnlyList<EpisodeRow> Episodes);

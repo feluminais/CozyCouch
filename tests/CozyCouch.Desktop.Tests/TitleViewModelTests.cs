@@ -689,6 +689,97 @@ public class TitleViewModelTests
         Assert.Equal(0, _t.WentBack);
     }
 
+    private async Task<TitleViewModel> PickedByHand()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Wrong", fileId: 10) with { PickedByHand = true };
+        var page = await Loaded(1);
+        page.FixMatchCommand.Execute(null);
+        return page;
+    }
+
+    private void IdentifyMovesTheFile()
+    {
+        _library.Details.Remove(1);
+        _library.Details[7] = FakeLibrary.Movie(7, "Right", fileId: 10);
+    }
+
+    [AvaloniaFact]
+    public async Task MatchAutomatically_IsOffered_OnlyForAPickByHand()
+    {
+        var picked = await PickedByHand();
+        Assert.True(picked.Picker!.CanMatchAutomatically);
+
+        _library.Details[2] = FakeLibrary.Movie(2, "Heat");
+        var found = await Loaded(2);
+        found.FixMatchCommand.Execute(null);
+        Assert.False(found.Picker!.CanMatchAutomatically);
+    }
+
+    [AvaloniaFact]
+    public async Task MatchAutomatically_SaysItIsSearching_ThenFollowsTheFile()
+    {
+        var search = new TaskCompletionSource();
+        _t.OnIdentify = () => search.Task;
+        var page = await PickedByHand();
+
+        var running = page.Picker!.MatchAutomaticallyCommand.ExecuteAsync(null);
+        await Ui.WaitUntil(() => _t.Identified == 1);
+
+        Assert.Equal(["forget:1"], _library.Edits);
+        Assert.Null(page.Picker);
+        Assert.Equal("Searching again\u2026", page.Notice);
+
+        IdentifyMovesTheFile();
+        search.SetResult();
+        await running;
+
+        Assert.Equal([7], _t.Replaced);
+        Assert.Equal(0, _t.WentBack);
+    }
+
+    [AvaloniaFact]
+    public async Task MatchAutomatically_StaysWhenTheSameTitleIsFound()
+    {
+        var page = await PickedByHand();
+
+        await page.Picker!.MatchAutomaticallyCommand.ExecuteAsync(null);
+
+        Assert.Empty(_t.Replaced);
+        Assert.Equal(0, _t.WentBack);
+        Assert.Null(page.Notice);
+    }
+
+    [AvaloniaFact]
+    public async Task MatchAutomatically_DoesNotMoveAPageThatWasLeft()
+    {
+        var search = new TaskCompletionSource();
+        _t.OnIdentify = () => search.Task;
+        var page = await PickedByHand();
+        var running = page.Picker!.MatchAutomaticallyCommand.ExecuteAsync(null);
+        await Ui.WaitUntil(() => _t.Identified == 1);
+
+        page.Closed();
+        IdentifyMovesTheFile();
+        search.SetResult();
+        await running;
+
+        Assert.Empty(_t.Replaced);
+        Assert.Equal(0, _t.WentBack);
+    }
+
+    [AvaloniaFact]
+    public async Task MatchAutomatically_Offline_SaysWhy_AndChangesNothing()
+    {
+        var page = await PickedByHand();
+        _hub.SetOnline(false);
+
+        await page.Picker!.MatchAutomaticallyCommand.ExecuteAsync(null);
+
+        Assert.Empty(_library.Edits);
+        Assert.Equal(0, _t.Identified);
+        Assert.Equal("Connect to the internet to fix this match", page.Notice);
+    }
+
     [AvaloniaFact]
     public async Task NotAMovieOrShow_MarksEveryFile_AfterConfirm_AndGoesBack()
     {

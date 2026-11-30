@@ -417,6 +417,10 @@ public sealed class SearchServiceTests : IDisposable
         public void SetWatched(int fileId, bool watched) => throw new NotSupportedException();
         public void SetTitleWatched(int titleId, IReadOnlyCollection<int> fileIds, bool watched) => throw new NotSupportedException();
         public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => throw new NotSupportedException();
+
+        public IReadOnlyList<int> ForgetMatch(int titleId) => throw new NotSupportedException();
+
+        public int? TitleOfFile(int fileId) => throw new NotSupportedException();
         public void MarkNotMedia(int fileId) => throw new NotSupportedException();
         public DeletePreview PreviewDelete(int titleId) => throw new NotSupportedException();
         public DeletePreview PreviewDelete(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();

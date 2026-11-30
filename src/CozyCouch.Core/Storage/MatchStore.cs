@@ -83,6 +83,47 @@ public sealed class MatchStore(LibraryDatabase db)
         return requeued;
     }
 
+    /// <summary>
+    /// Takes back the user's picks for a title, in one transaction. Its files' links become automatic ones, which
+    /// identification may replace, and the files are set to "pending"; the rules that point at the title, and those
+    /// that cover its files, are dropped. Returns the files set back.
+    /// </summary>
+    public IReadOnlyList<int> ForgetMatches(int titleId)
+    {
+        using var connection = db.Open();
+        using var transaction = BeginWrite(connection);
+        var files = connection.Query<TitleFileRow>(
+            """
+            SELECT f.id, f.folder_id AS FolderId, f.parsed_json AS ParsedJson
+            FROM files f JOIN file_titles ft ON ft.file_id = f.id
+            WHERE ft.title_id = @titleId AND f.status <> 'not_media'
+            """,
+            new { titleId }, transaction).ToList();
+
+        connection.Execute("DELETE FROM match_rules WHERE title_id = @titleId", new { titleId }, transaction);
+        foreach (var file in files)
+        {
+            var parsed = ParsedJson.Deserialize(file.ParsedJson);
+            connection.Execute(
+                "DELETE FROM match_rules WHERE folder_id = @FolderId AND show_folder = @showFolder AND parsed_title = @key",
+                new { file.FolderId, showFolder = parsed.ShowFolder ?? "", key = TitleNormalizer.Normalize(parsed.Title) },
+                transaction);
+            connection.Execute("UPDATE file_titles SET source = 'auto' WHERE file_id = @Id", new { file.Id }, transaction);
+            SetStatus(connection, transaction, (int)file.Id, "pending");
+        }
+
+        transaction.Commit();
+        return files.Select(f => (int)f.Id).ToList();
+    }
+
+    public int? TitleOf(int fileId)
+    {
+        using var connection = db.Open();
+        var id = connection.ExecuteScalar<long?>(
+            "SELECT title_id FROM file_titles WHERE file_id = @fileId LIMIT 1", new { fileId });
+        return id is { } found ? (int)found : null;
+    }
+
     private static void WriteMatch(
         SqliteConnection connection, SqliteTransaction transaction, int fileId, int titleId,
         IReadOnlyList<int> episodeIds, double confidence, string source)
@@ -106,6 +147,13 @@ public sealed class MatchStore(LibraryDatabase db)
     private sealed class WaitingRow
     {
         public long Id { get; set; }
+        public string ParsedJson { get; set; } = "";
+    }
+
+    private sealed class TitleFileRow
+    {
+        public long Id { get; set; }
+        public long FolderId { get; set; }
         public string ParsedJson { get; set; } = "";
     }
 

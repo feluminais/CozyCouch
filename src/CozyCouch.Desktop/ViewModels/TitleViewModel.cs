@@ -28,6 +28,8 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private readonly BackgroundQuery _query;
     private readonly BackgroundQuery _previewQuery;
     private readonly BackgroundQuery _relocateQuery;
+    private bool _pickedByHand;
+    private bool _closed;
     private readonly Lazy<string?> _player;
     private string? _playerName;
     private bool _playerKnown;
@@ -406,6 +408,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         NotFound = false;
         _kind = d.Kind;
+        _pickedByHand = d.PickedByHand;
 
         Tag = d.Offline ? "Not identified (offline)" : null;
         YearText = YearOf(d.Year, d.EndYear);
@@ -589,6 +592,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     public override void Closed()
     {
+        _closed = true;
         Graph?.Stop();
         _tick?.Dispose();
         _tick = null;
@@ -596,6 +600,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     public override void Opened()
     {
+        _closed = false;
         if (Graph is { IsComplete: false } graph && (IsOnline || _graphCanLoad)) _ = graph.LoadAsync();
 
         // Coming back to a page it left: "Updated 5 min ago" has to catch up and start counting again.
@@ -756,7 +761,9 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         if (_files.Count == 0) return;
 
-        Picker = new FixMatchPickerViewModel(_s.Search, _s.Hub, Header.Name, _kind, PickMatchAsync, () => Picker = null);
+        Picker = new FixMatchPickerViewModel(
+            _s.Search, _s.Hub, Header.Name, _kind, PickMatchAsync, () => Picker = null,
+            _pickedByHand ? MatchAutomaticallyAsync : null);
     }
 
     private string? ConnectionProblem() => MatchProblems.Of(_s.Hub.Current);
@@ -777,6 +784,34 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         _ = MatchMover.IdentifyRestAsync(_s);
         await ShowFixedMatchAsync(choice);
+    }
+
+    // The pick is taken back and the files are identified again; the page goes where they end up.
+    private async Task MatchAutomaticallyAsync()
+    {
+        Picker = null;
+        var (files, problem) = await MatchMover.ForgetAsync(_s.Library, _s.Hub, _titleId);
+        Notice = problem;
+        if (files.Count == 0) return;
+
+        Notice = "Searching again\u2026";
+        await MatchMover.IdentifyRestAsync(_s);
+
+        int? target = null;
+        var stays = true;
+        (bool Stays, int? Target) Find() => _s.Library.Title(_titleId) is not null
+            ? (true, null)
+            : (false, files.Select(_s.Library.TitleOfFile).FirstOrDefault(id => id is not null));
+        await _relocateQuery.RunAsync(Find, found => (stays, target) = found);
+
+        if (stays)
+        {
+            Notice = ConnectionProblem(); // the connection can drop mid-search: the files then wait where they are
+            await RefreshAsync();
+        }
+        else if (_closed) return;
+        else if (target is { } id) _nav.Replace(id);
+        else _nav.Back();
     }
 
     // The file moved to the title TMDB's pick stands for. This page is still there when other files stay on it;

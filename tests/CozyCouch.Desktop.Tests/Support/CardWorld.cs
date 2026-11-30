@@ -61,9 +61,9 @@ internal sealed class CardWorld
 
     public Func<PosterPickerViewModel, Task>? OnChoosePoster { get; set; }
 
-    public SearchCandidate? MatchAnswer { get; set; }
+    public MatchAnswer? MatchAnswer { get; set; }
 
-    public List<(string Name, TitleKind Kind)> MatchesAsked { get; } = [];
+    public List<(string Name, TitleKind Kind, bool OfferAutomatic)> MatchesAsked { get; } = [];
 
     public List<string> Messages { get; } = [];
 
@@ -81,9 +81,9 @@ internal sealed class CardWorld
             return Task.FromResult(ConfirmAnswer);
         },
         picker => OnChoosePoster?.Invoke(picker) ?? Task.CompletedTask,
-        (name, kind) =>
+        (name, kind, offerAutomatic) =>
         {
-            MatchesAsked.Add((name, kind));
+            MatchesAsked.Add((name, kind, offerAutomatic));
             return Task.FromResult(MatchAnswer);
         },
         message =>
