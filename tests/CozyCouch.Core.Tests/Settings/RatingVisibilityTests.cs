@@ -67,6 +67,14 @@ public sealed class RatingVisibilityTests
         Assert.Equal(new RatingVisibility { Movies = false }, settings.VisibleRatings);
     }
 
+    [Fact]
+    public void OnAViewersPc_TheSourceSwitchesSavedEarlierDoNotApply()
+    {
+        var settings = BothKeys(new RatingVisibility { Tmdb = false, Shows = false }) with { Mode = AppMode.Server };
+
+        Assert.Equal(new RatingVisibility { Shows = false }, settings.VisibleRatings);
+    }
+
     [Theory]
     [InlineData(false, true, RatingSource.Tmdb, RatingSource.Imdb)]
     [InlineData(true, false, RatingSource.Imdb, RatingSource.Tmdb)]
