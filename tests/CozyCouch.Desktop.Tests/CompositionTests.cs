@@ -23,6 +23,8 @@ public sealed class CompositionTests : IDisposable
 
         Assert.NotNull(services.GetRequiredService<MainWindowViewModel>());
         Assert.NotNull(services.GetRequiredService<AppHost>());
+        Assert.NotNull(services.GetRequiredService<MainWindowViewModel>().KeyReminder);
+        Assert.True(services.GetRequiredService<SettingsViewModel>().CanOpenKeyGuide);
         Assert.True(services.GetRequiredService<ISearchService>().CanRefresh); // or the Refresh button never shows
         Assert.NotNull(services.GetRequiredService<IPlaybackService>());
 

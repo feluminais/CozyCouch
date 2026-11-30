@@ -236,6 +236,8 @@ public sealed class RemoteCompositionTests
         var shell = viewer.Services.GetRequiredService<MainWindowViewModel>();
 
         Assert.DoesNotContain(shell.NavItems, item => item.Key == MainWindowViewModel.SharingPage);
+        Assert.Null(shell.KeyReminder); // the owner's keys answer for a viewer
+        Assert.False(viewer.Services.GetRequiredService<SettingsViewModel>().CanOpenKeyGuide);
     }
 
     [AvaloniaFact]

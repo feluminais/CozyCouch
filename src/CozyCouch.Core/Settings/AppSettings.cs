@@ -32,6 +32,12 @@ public sealed record AppSettings
         : HasOmdbKey ? RatingSource.Imdb
         : RatingSource.Tmdb;
 
+    /// <summary>The card that says no key is saved was told not to come back.</summary>
+    public bool KeyReminderOff { get; init; }
+
+    /// <summary>The key guide has opened by itself once.</summary>
+    public bool KeyGuideShown { get; init; }
+
     public string? DefaultPlayerId { get; init; }
 
     public string? CustomPlayerPath { get; init; }

@@ -66,8 +66,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SharingViewModel? sharing = null,
         AppCapabilities? capabilities = null,
         ConnectionPanelViewModel? connection = null,
-        IFacetSearch? facets = null)
+        IFacetSearch? facets = null,
+        KeyReminderViewModel? keyReminder = null)
     {
+        KeyReminder = keyReminder;
         _capabilities = capabilities ?? AppCapabilities.Local;
         Connection = connection;
         _library = library;
@@ -88,7 +90,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 Navigate(FoldersPage);
                 folders?.AddFolderCommand.Execute(null); // the picker opens at once
             },
-            addKey: () => Navigate(SettingsPage),
+            addKey: () =>
+            {
+                if (keyReminder is null) Navigate(SettingsPage);
+                else keyReminder.SetUpCommand.Execute(null);
+            },
             _capabilities,
             _cards);
         _reviewCount = new BackgroundQuery(hub, "the review count");
@@ -152,6 +158,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>What stands in for a page the connection has left empty; null on a PC that shows its own library.</summary>
     public ConnectionPanelViewModel? Connection { get; }
+
+    /// <summary>The card that says no key is saved, and the guide behind it; null for a viewer, who needs no key.</summary>
+    public KeyReminderViewModel? KeyReminder { get; }
 
     /// <summary>The connection panel is showing in place of the page, which stays underneath.</summary>
     [ObservableProperty]
