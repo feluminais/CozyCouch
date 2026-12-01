@@ -111,6 +111,19 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
+    public void ScrollLongText_LoadsAndSaves()
+    {
+        var store = Store;
+        var vm = Create(store);
+        Assert.True(vm.ScrollLongText);
+
+        vm.ScrollLongText = false;
+
+        Assert.False(store.Load().ScrollLongText);
+        Assert.False(Create(store).ScrollLongText);
+    }
+
+    [Fact]
     public void TheRatingSwitches_ShowWhatIsSaved()
     {
         var store = Store;

@@ -31,12 +31,13 @@ public sealed class UiSizeController
             if (e.Property == TopLevel.ClientSizeProperty) Refresh();
         };
         window.ScalingChanged += (_, _) => Refresh();
+        window.Activated += (_, _) => Refresh(); // Windows' animation effects may have been switched meanwhile
         Refresh();
     }
 
     private void Refresh()
     {
-        var sizes = UiSizes.For(_settings, _window.ClientSize.Width);
+        var sizes = UiSizes.For(_settings, _window.ClientSize.Width, SystemAnimations.Enabled());
         var scaling = _window.RenderScaling;
         if (sizes == _applied && scaling == _appliedScaling) return;
 

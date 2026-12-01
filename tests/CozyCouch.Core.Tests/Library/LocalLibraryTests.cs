@@ -193,9 +193,14 @@ public sealed class LocalLibraryTests : IDisposable
         var movie = await Linked(@"Heat (1995).mkv", MovieTitle("Heat", 949, 1995));
         Played(movie, 600, 7200, false, 8);
 
+        Sql("UPDATE titles SET imdb_rating = 9.1 WHERE id = @show", new { show });
+
         var items = _library.ContinueWatching(10);
 
         Assert.Equal([(8.5, RatingSource.Tmdb), (7.0, RatingSource.Tmdb)], items.Select(i => (i.Rating!.Value, i.RatingFrom!.Value)));
+        Assert.Equal([(8.5, 9.1), (7.0, null)], items.Select(i => (i.TmdbRating!.Value, i.ImdbRating)));
+        var card = _library.RecentlyAdded(10).Single(c => c.TitleId == show);
+        Assert.Equal((8.5, 9.1), (card.TmdbRating!.Value, card.ImdbRating!.Value));
     }
 
     [Fact]

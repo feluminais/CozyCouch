@@ -78,14 +78,10 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
 
     public bool HasSubtitle => !string.IsNullOrEmpty(Subtitle);
 
-    /// <summary>The rating shown next to the year; null hides it.</summary>
-    public double? Rating { get; private set; }
+    /// <summary>The ratings on the card, each with its source, the one shown first leading.</summary>
+    public IReadOnlyList<RatingPick> Ratings { get; private set; } = [];
 
-    /// <summary>Whose <see cref="Rating"/> is, for the source pill; null shows no pill.</summary>
-    public RatingSource? RatingFrom { get; private set; }
-
-    /// <summary>The line under the name has something to show.</summary>
-    public bool HasSubtitleLine => HasSubtitle || Rating is not null;
+    public bool HasRatings => Ratings.Count > 0;
 
     public bool HasDetail => !string.IsNullOrEmpty(Detail);
 
@@ -123,8 +119,7 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
         {
             Kind = card.Kind,
             IsHidden = card.Hidden,
-            Rating = card.Offline ? null : card.Rating,
-            RatingFrom = card.RatingFrom,
+            Ratings = card.Offline ? [] : RatingProjection.Of(card.Rating, card.RatingFrom, card.TmdbRating, card.ImdbRating),
             State = card.State ?? new CardState(!card.Missing, false, false, false, !card.Missing, false, null),
         };
 
@@ -135,19 +130,17 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
             item.PosterPath, item.IsNext ? 0 : StartedProgress(item), item.Missing, loader, open, remove, openTitle)
         {
             Kind = item.Kind,
-            Rating = item.Rating,
-            RatingFrom = item.RatingFrom,
+            Ratings = RatingProjection.Of(item.Rating, item.RatingFrom, item.TmdbRating, item.ImdbRating),
             State = item.State ?? new CardState(!item.Missing, !item.IsNext, false, false, !item.Missing, false, null),
         };
 
     /// <summary>
-    /// Takes the rating off a card whose source or place is switched off, and the source's icon off one whose icon is.
-    /// For the card's making, before it is shown.
+    /// Takes off the card the ratings whose source or place is switched off, and the icons that are. For the card's
+    /// making, before it is shown.
     /// </summary>
     internal PosterCardViewModel Limit(RatingVisibility visible, RatingPlace place = RatingPlace.Elsewhere)
     {
-        if (!visible.Allows(RatingFrom, place)) Rating = null;
-        RatingFrom = Rating is null ? null : visible.Icon(RatingFrom);
+        Ratings = visible.Shown(Ratings, place);
 
         return this;
     }
@@ -215,7 +208,7 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
     }
 }
 
-/// <summary>Builds the cards of a list, keeping the previous card for every record that didn't change and shows the same rating.</summary>
+/// <summary>Builds the cards of a list, keeping the previous card for every record that didn't change and shows the same ratings.</summary>
 internal static class PosterCards
 {
     /// <summary>
@@ -243,7 +236,7 @@ internal static class PosterCards
             var card = create(record);
             if (previous.TryGetValue(card.Key, out var old))
             {
-                if (old.Source.Equals(card.Source) && old.Rating == card.Rating && old.RatingFrom == card.RatingFrom) card = old;
+                if (old.Source.Equals(card.Source) && old.Ratings.SequenceEqual(card.Ratings)) card = old;
                 else card.Inherit(old);
             }
 

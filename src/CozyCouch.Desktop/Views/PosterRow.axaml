@@ -24,9 +24,17 @@
         <Button Classes="card cardText" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Center"
                 Command="{Binding OpenTitleCommand}" IsTabStop="{Binding CanPlay}">
             <StackPanel Spacing="2">
-                <TextBlock Classes="cardTitle" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                <TextBlock Classes="muted" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis"
-                           IsVisible="{Binding HasSubtitle}" />
+                <controls:Marquee Tip="{Binding Name}">
+                    <TextBlock Classes="cardTitle" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                </controls:Marquee>
+                <controls:Marquee IsVisible="{Binding HasSubtitle}">
+                    <TextBlock Classes="muted" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" />
+                </controls:Marquee>
+                <controls:Marquee IsVisible="{Binding HasRatings}">
+                    <controls:RatingLine Ratings="{Binding Ratings}"
+                                         TextElement.Foreground="{DynamicResource MutedTextBrush}"
+                                         TextElement.FontSize="{DynamicResource SmallFontSize}" />
+                </controls:Marquee>
                 <TextBlock Classes="muted" Text="{Binding Detail}" FontSize="{DynamicResource SmallFontSize}" TextTrimming="CharacterEllipsis"
                            IsVisible="{Binding HasDetail}" />
                 <ProgressBar Height="4" MinHeight="0" Minimum="0" Maximum="1" MaxWidth="240" HorizontalAlignment="Left"

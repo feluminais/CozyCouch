@@ -30,7 +30,9 @@ public sealed record TitleCard(
     bool Watched = false,
     int? TmdbId = null,
     CardState? State = null,
-    RatingSource? RatingFrom = null);
+    RatingSource? RatingFrom = null,
+    double? TmdbRating = null,
+    double? ImdbRating = null);
 
 /// <summary>What a card's menu needs to know about its title, so it offers only what applies.</summary>
 /// <param name="CanPlay">A file of the title can be started.</param>
@@ -82,7 +84,9 @@ public sealed record ContinueItem(
     DateTime LastPlayed,
     CardState? State = null,
     double? Rating = null,
-    RatingSource? RatingFrom = null);
+    RatingSource? RatingFrom = null,
+    double? TmdbRating = null,
+    double? ImdbRating = null);
 
 /// <param name="PickedByHand">A file is on this title because of a "Fix match" pick, which <see cref="ILibrary.ForgetMatch"/> takes back.</param>
 public sealed record TitleDetailsView(

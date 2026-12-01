@@ -346,7 +346,8 @@ public sealed partial class LocalLibrary
         return new ContinueItem(
             title.Id, file.Id, title.Kind, snapshot.TitleName(title), EpisodeLabel(episodes), episodeName, snapshot.PosterPath(title),
             point.IsNext ? 0 : file.Progress?.PositionS ?? 0, file.Progress?.DurationS ?? 0, point.IsNext, file.Missing,
-            point.LastPlayed, StateOf(snapshot, title, file.Missing ? null : file, !point.IsNext), title.Rating, title.RatingFrom);
+            point.LastPlayed, StateOf(snapshot, title, file.Missing ? null : file, !point.IsNext), title.Rating, title.RatingFrom,
+            title.TmdbRating, title.ImdbRating);
     }
 
     private static string EpisodeName(LibrarySnapshot snapshot, EpisodeRef episode) =>
@@ -379,7 +380,7 @@ public sealed partial class LocalLibrary
                 titleId, title.Kind, snapshot.TitleName(title), title.Year, title.EndYear, snapshot.PosterPath(title), title.Rating,
                 title.TmdbId is null, hidden, files.All(f => f.Missing), files.Max(f => f.FirstSeen), title.Facts,
                 IsTitleWatched(title.Kind, files), title.TmdbId, StateOf(snapshot, title, next, next is { InProgress: true }),
-                title.RatingFrom);
+                title.RatingFrom, title.TmdbRating, title.ImdbRating);
         }
     }
 

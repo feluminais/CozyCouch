@@ -41,7 +41,10 @@ public sealed class RatingSwitchesTests : IDisposable
 
     private HomeViewModel Home() => new(_library, _hub, Posters.None(), Actions, () => { }, () => { }, ratings: _switches);
 
-    private static double? RatingOf(IEnumerable<PosterItemViewModel> items) => Assert.Single(items.OfType<PosterCardViewModel>()).Rating;
+    private static double? RatingOf(IEnumerable<PosterItemViewModel> items) =>
+        Assert.Single(items.OfType<PosterCardViewModel>()).Ratings.Select(r => (double?)r.Value).FirstOrDefault();
+
+    private static (double, RatingSource?)[] RatingsOf(PosterCardViewModel card) => card.Ratings.Select(r => (r.Value, r.Icon)).ToArray();
 
     [AvaloniaFact]
     public async Task Home_ContinueWatchingAndRecentlyAdded_FollowTheirOwnSwitches()
@@ -49,7 +52,7 @@ public sealed class RatingSwitchesTests : IDisposable
         var home = Home();
         await home.RefreshAsync();
         Assert.Equal(9.0, RatingOf(home.ContinueWatching));
-        Assert.Equal(RatingSource.Imdb, home.ContinueWatching[0].RatingFrom);
+        Assert.Equal(RatingSource.Imdb, home.ContinueWatching[0].Ratings[0].Icon);
         Assert.Equal(8.0, RatingOf(home.RecentlyAdded));
 
         Switch(r => r with { ContinueWatching = false });
@@ -166,6 +169,23 @@ public sealed class RatingSwitchesTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ACard_ShowsBothRatings_TheChosenOneFirst_AndTheOtherWhereOneSourceIsOff()
+    {
+        _library.Recent[0] = Rated(2, "Heat") with { Rating = 7.9, RatingFrom = RatingSource.Imdb, TmdbRating = 8.0, ImdbRating = 7.9 };
+        var home = Home();
+        await home.RefreshAsync();
+        Assert.Equal([(7.9, RatingSource.Imdb), (8.0, RatingSource.Tmdb)], RatingsOf(Assert.Single(home.RecentlyAdded)));
+
+        Switch(r => r with { Imdb = false });
+        await home.RefreshAsync();
+        Assert.Equal([(8.0, RatingSource.Tmdb)], RatingsOf(Assert.Single(home.RecentlyAdded)));
+
+        Switch(r => r with { Imdb = true, RecentlyAdded = false });
+        await home.RefreshAsync();
+        Assert.False(Assert.Single(home.RecentlyAdded).HasRatings);
+    }
+
+    [AvaloniaFact]
     public async Task ACard_KeepsItsRating_WithoutTheIconThatIsOff()
     {
         var home = Home();
@@ -174,13 +194,12 @@ public sealed class RatingSwitchesTests : IDisposable
         Switch(r => r with { ImdbIcon = false });
         await home.RefreshAsync();
 
-        var imdb = Assert.Single(home.ContinueWatching);
-        Assert.Equal((9.0, null), (imdb.Rating, imdb.RatingFrom));
-        Assert.Equal(RatingSource.Tmdb, Assert.Single(home.RecentlyAdded).RatingFrom);
+        Assert.Equal([(9.0, null)], RatingsOf(Assert.Single(home.ContinueWatching)));
+        Assert.Equal([(8.0, RatingSource.Tmdb)], RatingsOf(Assert.Single(home.RecentlyAdded)));
 
         Switch(r => r with { ImdbIcon = true });
         await home.RefreshAsync();
-        Assert.Equal(RatingSource.Imdb, Assert.Single(home.ContinueWatching).RatingFrom);
+        Assert.Equal([(9.0, RatingSource.Imdb)], RatingsOf(Assert.Single(home.ContinueWatching)));
     }
 
     [AvaloniaFact]
@@ -282,6 +301,6 @@ public sealed class RatingSwitchesTests : IDisposable
         Switch(r => r with { RecentlyAdded = false });
         Dispatcher.UIThread.RunJobs();
 
-        await Ui.WaitUntil(() => home.RecentlyAdded is [{ Rating: null }]);
+        await Ui.WaitUntil(() => home.RecentlyAdded is [{ HasRatings: false }]);
     }
 }

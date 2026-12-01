@@ -96,6 +96,9 @@ public sealed record AppSettings
     /// <summary>Text and posters step up in a wide window (UiSizes in the desktop app); off keeps the chosen sizes at every width.</summary>
     public bool GrowWithWindow { get; init; } = true;
 
+    /// <summary>Text too long for its card scrolls; off, or with Windows animation effects off, it is cut short.</summary>
+    public bool ScrollLongText { get; init; } = true;
+
     public SharingSettings Sharing { get; init; } = new();
 
     /// <summary>Whose library this PC shows. Unset until someone chooses; a PC that already has a library then stays local.</summary>

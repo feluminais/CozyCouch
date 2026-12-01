@@ -160,6 +160,8 @@
                     </Grid>
                     <CheckBox Content="{Binding GrowLabel}" IsChecked="{Binding GrowWithWindow}" />
                     <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding GrowHint}" />
+                    <ToggleSwitch x:Name="ScrollTextSwitch" IsChecked="{Binding ScrollLongText}" OnContent="{Binding ScrollLabel}"
+                                  OffContent="{Binding ScrollLabel}" AutomationProperties.Name="{Binding ScrollLabel}" />
                 </StackPanel>
 
                 <StackPanel Spacing="10" IsVisible="{Binding ShowOtherPlayers}">
