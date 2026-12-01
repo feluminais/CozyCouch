@@ -47,7 +47,7 @@ internal sealed class RequestQueue(TimeProvider? timeProvider = null)
                 response.Dispose();
                 if (attempt >= MaxRetries)
                     throw new MetadataUnavailableException(UnavailableReason.ServerError,
-                        "TMDB is rate limiting requests.");
+                        "TMDB is rate limiting requests.", service: ApiService.Tmdb);
 
                 await Task.Delay(delay, _time, ct).ConfigureAwait(false);
             }

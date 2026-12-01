@@ -23,6 +23,17 @@ public sealed class FakeMetadataProvider : IMetadataProvider
     /// <summary>When set, every call throws <see cref="MetadataUnavailableException"/> with this reason.</summary>
     public UnavailableReason? Unavailable { get; set; }
 
+    /// <summary>The service and the retry time the failure of <see cref="Unavailable"/> carries.</summary>
+    public ApiService? Service { get; set; }
+
+    public DateTimeOffset? RetryAt { get; set; }
+
+    /// <summary>Searches for these titles (lower case) fail with a server error while every other call answers.</summary>
+    public HashSet<string> FailingSearches { get; } = [];
+
+    /// <summary>Titles, and their seasons, that fail with the given exception while every other call answers.</summary>
+    public Dictionary<int, MetadataUnavailableException> FailingTitles { get; } = [];
+
     public FakeMetadataProvider OnSearch(string title, int? year, TitleKind kind, params SearchCandidate[] results)
     {
         _searches[(title.ToLowerInvariant(), year, kind)] = results;
@@ -57,6 +68,8 @@ public sealed class FakeMetadataProvider : IMetadataProvider
     {
         ct.ThrowIfCancellationRequested();
         ThrowIfUnavailable();
+        if (FailingSearches.Contains(title.ToLowerInvariant()))
+            throw new MetadataUnavailableException(UnavailableReason.ServerError, "TMDB answered 500.", service: Service);
         Searches.Add((title, year, kind));
         IReadOnlyList<SearchCandidate> found = _searches.TryGetValue((title.ToLowerInvariant(), year, kind), out var hit) ? hit : [];
         return Task.FromResult(found);
@@ -83,6 +96,7 @@ public sealed class FakeMetadataProvider : IMetadataProvider
     {
         ct.ThrowIfCancellationRequested();
         ThrowIfUnavailable();
+        if (FailingTitles.TryGetValue(tmdbId, out var failure)) throw failure;
         TitleFetches.Add((tmdbId, kind));
         return _titles.TryGetValue((tmdbId, kind), out var hit)
             ? Task.FromResult(hit)
@@ -93,6 +107,7 @@ public sealed class FakeMetadataProvider : IMetadataProvider
     {
         ct.ThrowIfCancellationRequested();
         ThrowIfUnavailable();
+        if (FailingTitles.TryGetValue(showTmdbId, out var failure)) throw failure;
         SeasonFetches.Add((showTmdbId, season));
         return _seasons.TryGetValue((showTmdbId, season), out var hit)
             ? Task.FromResult(hit)
@@ -101,6 +116,6 @@ public sealed class FakeMetadataProvider : IMetadataProvider
 
     private void ThrowIfUnavailable()
     {
-        if (Unavailable is { } reason) throw new MetadataUnavailableException(reason);
+        if (Unavailable is { } reason) throw new MetadataUnavailableException(reason, retryAt: RetryAt, service: Service);
     }
 }

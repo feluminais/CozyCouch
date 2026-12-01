@@ -1,3 +1,4 @@
+using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Core.Activity;
@@ -87,6 +88,9 @@ public sealed class ActivityHub
 
     public void SetPendingIdentification(int count) =>
         Update(s => s.PendingIdentification == count ? s : s with { PendingIdentification = count });
+
+    public void SetIdentificationPause(MetadataProblem? pause) =>
+        Update(s => s.IdentificationPause == pause ? s : s with { IdentificationPause = pause });
 
     public void SetOnline(bool online) =>
         Update(s => s.Online == online ? s : s with { Online = online });

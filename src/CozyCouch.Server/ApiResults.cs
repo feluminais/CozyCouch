@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Remote;
 using Microsoft.AspNetCore.Http;
 
@@ -9,6 +10,10 @@ internal static class ApiResults
     public static IResult Ok<T>(T value) => Results.Json(value, ApiJson.Options);
 
     public static IResult Error(ApiErrorCode code) => Results.Json(ApiErrorBody.For(code), ApiJson.Options, statusCode: StatusOf(code));
+
+    /// <summary>The answer when the owner's metadata source gave none: not found, with the reason for a viewer that reads it.</summary>
+    public static IResult NoAnswer(MetadataProblem? problem) => Results.Json(
+        ApiErrorBody.For(ApiErrorCode.NotFound) with { Problem = problem }, ApiJson.Options, statusCode: StatusOf(ApiErrorCode.NotFound));
 
     /// <returns>Null for a body that isn't the JSON of a <typeparamref name="T"/>.</returns>
     /// <exception cref="BadHttpRequestException">The body broke a limit. <see cref="SharingServer.MapTo"/> answers it.</exception>

@@ -144,16 +144,25 @@ public class TitleViewModelTests
     [AvaloniaTheory]
     [InlineData(RefreshState.Cooldown, "Try again in 40 s")]
     [InlineData(RefreshState.Offline, "Offline")]
-    [InlineData(RefreshState.Limited, "Request limit reached")]
-    [InlineData(RefreshState.NoKey, "Add a TMDB or OMDb key in Settings")]
-    [InlineData(RefreshState.KeyRejected, "TMDB rejected the key")]
-    [InlineData(RefreshState.Failed, "TMDB didn't answer")]
+    [InlineData(RefreshState.Limited, "OMDb request limit reached. Try again later.")]
+    [InlineData(RefreshState.NoKey, "Add an OMDb key in Settings")]
+    [InlineData(RefreshState.KeyRejected, "OMDb rejected the key. Check it in Settings.")]
+    [InlineData(RefreshState.Failed, "OMDb isn't answering. Try again later.")]
     public async Task Refresh_ThatDidNotUpdate_ShowsAShortReason_AndKeepsTheOldTime(RefreshState state, string note)
     {
         AddMovie(1, FetchedAt);
         var page = await Loaded(1);
         var retry = state == RefreshState.Cooldown ? _t.Clock.GetUtcNow().AddSeconds(40) : (DateTimeOffset?)null;
-        _t.Search.Outcome = new RefreshOutcome(state, retry);
+        // The service that could not answer comes with the outcome, as the refresher sends it.
+        MetadataProblem? problem = state switch
+        {
+            RefreshState.Limited => new(UnavailableReason.RateLimited, ApiService.Omdb),
+            RefreshState.NoKey => new(UnavailableReason.NoKey, ApiService.Omdb),
+            RefreshState.KeyRejected => new(UnavailableReason.KeyRejected, ApiService.Omdb),
+            RefreshState.Failed => new(UnavailableReason.ServerError, ApiService.Omdb),
+            _ => null,
+        };
+        _t.Search.Outcome = new RefreshOutcome(state, retry, Problem: problem);
         var before = page.UpdatedText;
 
         await page.RefreshNowCommand.ExecuteAsync(null);
@@ -172,8 +181,7 @@ public class TitleViewModelTests
 
         await page.RefreshNowCommand.ExecuteAsync(null);
 
-        var time = frees.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-        Assert.Equal("Request limit reached. Try again at " + time, page.RefreshNote);
+        Assert.Equal($"Request limit reached. Try again at {ProblemText.Clock(frees, _t.Clock)}.", page.RefreshNote);
     }
 
     [AvaloniaFact]
@@ -379,7 +387,21 @@ public class TitleViewModelTests
         _library.Details[3] = FakeLibrary.Movie(3, "x") with { Offline = true };
 
         Assert.Equal("2015\u20132022", (await Loaded(2)).YearText);
-        Assert.Equal("Not identified (offline)", (await Loaded(3)).Tag);
+        Assert.Equal("Not identified", (await Loaded(3)).Tag); // a run is going, or about to
+    }
+
+    [AvaloniaTheory]
+    [InlineData(UnavailableReason.RateLimited, "Not identified (request limit)")]
+    [InlineData(UnavailableReason.NoKey, "Not identified (no key)")]
+    [InlineData(UnavailableReason.KeyRejected, "Not identified (key rejected)")]
+    [InlineData(UnavailableReason.ServerError, "Not identified (no answer)")]
+    [InlineData(UnavailableReason.Offline, "Not identified (offline)")]
+    public async Task AnUnidentifiedTitle_IsTaggedWithWhatIdentificationWaitsFor(UnavailableReason reason, string tag)
+    {
+        _library.Details[3] = FakeLibrary.Movie(3, "x") with { Offline = true };
+        _hub.SetIdentificationPause(new MetadataProblem(reason, ApiService.Tmdb));
+
+        Assert.Equal(tag, (await Loaded(3)).Tag);
     }
 
     [AvaloniaFact]
@@ -588,10 +610,19 @@ public class TitleViewModelTests
     [InlineData(OnlineState.NoKey, "Add a TMDB or OMDb key in Settings")]
     [InlineData(OnlineState.KeyRejected, "TMDB rejected the key. Check it in Settings.")]
     [InlineData(OnlineState.TooShort, "Type to search")]
+    [InlineData(OnlineState.Failed, "TMDB isn't answering. Try again later.")]
+    [InlineData(OnlineState.Limited, "TMDB request limit reached. Try again later.")]
     public async Task Picker_ExplainsWhyThereAreNoResults(OnlineState state, string message)
     {
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
         _t.Search.State = state;
+        _t.Search.Problem = state switch
+        {
+            OnlineState.KeyRejected => new MetadataProblem(UnavailableReason.KeyRejected, ApiService.Tmdb),
+            OnlineState.Failed => new MetadataProblem(UnavailableReason.ServerError, ApiService.Tmdb),
+            OnlineState.Limited => new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb),
+            _ => null,
+        };
         var page = await Loaded(1);
         page.FixMatchCommand.Execute(null);
 
@@ -735,6 +766,48 @@ public class TitleViewModelTests
 
         Assert.Equal([7], _t.Replaced);
         Assert.Equal(0, _t.WentBack);
+    }
+
+    [AvaloniaFact]
+    public async Task MatchAutomatically_WhileIdentificationWaitsForTheRequestLimit_KeepsThePick_AndSaysUntilWhen()
+    {
+        var free = _t.Clock.GetUtcNow().AddMinutes(30);
+        var page = await PickedByHand();
+        _hub.SetIdentificationPause(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb, free));
+
+        await page.Picker!.MatchAutomaticallyCommand.ExecuteAsync(null);
+
+        Assert.Empty(_library.Edits); // the pick is not taken back for files that would only wait
+        Assert.Equal(0, _t.Identified);
+        Assert.Equal($"TMDB request limit reached. Try again at {ProblemText.Clock(free)}.", page.Notice);
+    }
+
+    [AvaloniaFact]
+    public async Task MatchAutomatically_WhenTheLimitRunsOutMidSearch_SaysSo()
+    {
+        var page = await PickedByHand();
+        _t.OnIdentify = () =>
+        {
+            _hub.SetIdentificationPause(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Omdb));
+            return Task.CompletedTask;
+        };
+
+        await page.Picker!.MatchAutomaticallyCommand.ExecuteAsync(null);
+
+        Assert.Equal("OMDb request limit reached. Try again later.", page.Notice);
+    }
+
+    [AvaloniaFact]
+    public async Task FixMatch_StaysOpenToThePersonsOwnRequests_WhileIdentificationWaitsForTheLimit()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
+        _hub.SetIdentificationPause(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb));
+        var page = await Loaded(1);
+
+        page.FixMatchCommand.Execute(null);
+
+        Assert.NotNull(page.Picker); // background work is paused at its share; a search by hand still has requests
+        Assert.Null(page.Notice);
     }
 
     [AvaloniaFact]
@@ -1270,19 +1343,45 @@ public class TitleViewModelTests
     }
 
     [AvaloniaTheory]
-    [InlineData(KeyState.Ok, "Offline")]
-    [InlineData(KeyState.Missing, "Add a TMDB or OMDb key in Settings")]
-    public async Task OnlineTitle_WhenTmdbCannotAnswer_SaysOffline(KeyState key, string message)
+    [InlineData(UnavailableReason.Offline, null, "Offline", "Connect to the internet to load details.")]
+    [InlineData(UnavailableReason.NoKey, null, "No TMDB or OMDb key", "Add one in Settings.")]
+    [InlineData(UnavailableReason.NoKey, ApiService.Tmdb, "No TMDB key", "Add one in Settings.")]
+    [InlineData(UnavailableReason.KeyRejected, ApiService.Omdb, "OMDb rejected the key", "Check it in Settings.")]
+    [InlineData(UnavailableReason.ServerError, ApiService.Tmdb, "TMDB isn't answering", "Try again later.")]
+    [InlineData(UnavailableReason.RateLimited, ApiService.Omdb, "OMDb request limit reached", "Try again later.")]
+    public async Task OnlineTitle_WhenTheSourceCannotAnswer_SaysWhichStateItIs(
+        UnavailableReason reason, ApiService? service, string message, string advice)
     {
-        _hub.SetKeyState(key);
         _t.Search.Details = null;
+        _t.Search.Problem = new MetadataProblem(reason, service);
         var page = _t.OnlinePage(603, TitleKind.Movie);
 
         await page.RefreshAsync();
 
-        Assert.Equal(message, page.OfflineMessage);
+        Assert.Equal((message, advice), (page.OfflineMessage, page.OfflineAdvice));
         Assert.False(page.ShowActions);
+        Assert.False(page.ShowDetails);
         Assert.Equal("Not in library", page.Tag);
+    }
+
+    [AvaloniaFact]
+    public async Task OnlineTitle_OverTheLimit_SaysWhenItEnds_AndRetryLoadsThePage()
+    {
+        var free = _t.Clock.GetUtcNow().AddMinutes(20);
+        _t.Search.Details = null;
+        _t.Search.Problem = new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb, free);
+        var page = _t.OnlinePage(603, TitleKind.Movie);
+        await page.RefreshAsync();
+        Assert.Equal("TMDB request limit reached", page.OfflineMessage);
+        Assert.Equal($"Try again at {ProblemText.Clock(free, _t.Clock)}.", page.OfflineAdvice);
+
+        _t.Search.Details = Online;
+        await page.RetryOnlineCommand.ExecuteAsync(null);
+
+        Assert.Null(page.OfflineMessage);
+        Assert.Null(page.OfflineAdvice);
+        Assert.True(page.ShowDetails);
+        Assert.Equal(Online.Name, page.Header.Name);
     }
 
     [AvaloniaFact]

@@ -67,6 +67,7 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
     private readonly BackgroundQuery _query;
     private IReadOnlyList<SearchCandidate> _found = [];
     private OnlineState _state = OnlineState.TooShort;
+    private MetadataProblem? _problem;
     private bool _searched;
     private CancellationTokenSource? _pause;
     private CancellationTokenSource? _searchCancel;
@@ -148,6 +149,7 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
             {
                 _found = results.Online.Select(o => o.Candidate).ToList();
                 _state = results.State;
+                _problem = results.Failure;
                 _searched = true;
                 Show();
             });
@@ -168,9 +170,8 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
         {
             OnlineState.Ok => "No matches",
             OnlineState.Offline => "Connect to the internet to search",
-            OnlineState.NoKey => MatchProblems.NoKey,
-            OnlineState.KeyRejected => MatchProblems.KeyRejected,
-            _ => "Type to search",
+            OnlineState.TooShort => "Type to search",
+            _ => ProblemText.Line(_problem ?? new MetadataProblem(UnavailableReason.ServerError)),
         };
     }
 

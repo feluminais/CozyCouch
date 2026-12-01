@@ -448,7 +448,7 @@ public sealed class MetadataCacheTests : IDisposable
         await cache.GetSeasonAsync(1, 2, Ct);
 
         _source = RatingSource.Imdb;
-        _imdb.Unavailable = UnavailableReason.RateLimited;
+        _imdb.Unavailable = UnavailableReason.ServerError;
         var first = await cache.GetSeasonAsync(1, 1, Ct);
         var second = await cache.GetSeasonAsync(1, 2, Ct);
 
@@ -461,6 +461,32 @@ public sealed class MetadataCacheTests : IDisposable
         _imdb.OnSeason("tt100", 1, (1, 8.4));
         Assert.Null((await cache.GetSeasonAsync(1, 1, Ct)).RatingsIssue);
         Assert.Empty(hub.Recent);
+    }
+
+    [Theory]
+    [InlineData(UnavailableReason.RateLimited)]
+    [InlineData(UnavailableReason.KeyRejected)]
+    [InlineData(UnavailableReason.NoKey)]
+    [InlineData(UnavailableReason.Offline)]
+    public async Task AConditionThatHoldsForEveryTitle_LogsNoLinePerTitle(UnavailableReason reason)
+    {
+        var hub = new ActivityHub();
+        var cache = new MetadataCache(_tmdb, _store, (id, _) => _library.Contains(id), () => RatingSource.Imdb, _imdb, _clock, hub: hub);
+        _imdb.Unavailable = reason;
+        for (var id = 1; id <= 5; id++)
+        {
+            InLibrary(id);
+            _tmdb.OnTitle(Show(id, ongoing: true)).OnSeason(id, Season(1));
+            await cache.GetTitleAsync(id, TitleKind.Show, Ct);
+            Assert.Equal(SeasonRatingsIssue.ImdbUnavailable, (await cache.GetSeasonAsync(id, 1, Ct)).RatingsIssue);
+        }
+
+        // The stale copies are served the same way when the title source is the one that cannot answer.
+        _clock.Advance(TimeSpan.FromDays(2));
+        _tmdb.Unavailable = reason;
+        for (var id = 1; id <= 5; id++) await cache.GetTitleAsync(id, TitleKind.Show, Ct);
+
+        Assert.Empty(hub.Recent); // the client, or the job that waits, reports the condition once
     }
 
     [Fact]

@@ -128,6 +128,7 @@ public sealed class FolderActions(
     /// </summary>
     public Task<FolderOutcome> RescanAllAsync() => RunAsync("rescan the library", () =>
     {
+        host.LiftKeyBlock(); // a rescan asked for also asks again with a key that was rejected
         foreach (var folder in folders.All().Where(f => f.Enabled)) StartScan(folder);
         return Task.FromResult(FolderOutcome.Done);
     });

@@ -11,14 +11,19 @@ public sealed class FakeMetadataProvider : IMetadataProvider
 
     public Dictionary<(int TmdbId, int Season), SeasonDetails> Seasons { get; } = [];
 
+    /// <summary>What every question fails with while it is set.</summary>
+    public MetadataUnavailableException? Failure { get; set; }
+
     public Task<IReadOnlyList<SearchCandidate>> SearchAnyAsync(string query, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<SearchCandidate>>(Hits);
+        Failure is null ? Task.FromResult<IReadOnlyList<SearchCandidate>>(Hits) : throw Failure;
 
     public Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) =>
-        Titles.TryGetValue((tmdbId, kind), out var title) ? Task.FromResult(title) : throw new MetadataUnavailableException(UnavailableReason.Offline);
+        Failure is not null ? throw Failure
+        : Titles.TryGetValue((tmdbId, kind), out var title) ? Task.FromResult(title) : throw new MetadataUnavailableException(UnavailableReason.Offline);
 
     public Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct) =>
-        Seasons.TryGetValue((showTmdbId, season), out var details) ? Task.FromResult(details) : throw new MetadataUnavailableException(UnavailableReason.Offline);
+        Failure is not null ? throw Failure
+        : Seasons.TryGetValue((showTmdbId, season), out var details) ? Task.FromResult(details) : throw new MetadataUnavailableException(UnavailableReason.Offline);
 
     public Task<IReadOnlyList<SearchCandidate>> SearchAsync(string title, int? year, TitleKind kind, CancellationToken ct) =>
         throw new NotSupportedException();

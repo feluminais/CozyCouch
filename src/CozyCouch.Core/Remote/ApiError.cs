@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using CozyCouch.Core.Metadata;
 
 namespace CozyCouch.Core.Remote;
 
@@ -39,9 +40,14 @@ public enum ApiErrorCode
 /// Narrows <see cref="ApiErrorCode.PasswordTooShort"/> to <see cref="ApiErrorCode.PasswordTooEasy"/>. A viewer from
 /// before that code would take it for a server it can't reach, so it travels under the one it knows.
 /// </param>
+/// <param name="Problem">
+/// With <see cref="ApiErrorCode.NotFound"/> for a title, season or person the server asked its metadata source for:
+/// why the source gave none. A viewer from before this field reads the code alone.
+/// </param>
 public sealed record ApiErrorBody(
     [property: JsonRequired] ApiErrorCode Code,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool TooEasy = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool TooEasy = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MetadataProblem? Problem = null)
 {
     public static ApiErrorBody For(ApiErrorCode code) => code == ApiErrorCode.PasswordTooEasy
         ? new ApiErrorBody(ApiErrorCode.PasswordTooShort, TooEasy: true)

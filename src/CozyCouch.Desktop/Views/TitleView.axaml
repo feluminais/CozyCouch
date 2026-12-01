@@ -73,8 +73,9 @@
                                 <TextBlock Text="{Binding Tag}" FontSize="{DynamicResource SmallFontSize}" />
                             </Border>
                             <TextBlock Classes="emptyTitle" Text="{Binding OfflineMessage}" />
-                            <TextBlock Classes="muted" Text="Connect to the internet to load details."
-                                       IsVisible="{Binding IsOnline}" />
+                            <TextBlock Classes="muted" Text="{Binding OfflineAdvice}" IsVisible="{Binding HasOfflineAdvice}" />
+                            <Button Content="Retry" Classes="small" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                    Command="{Binding RetryOnlineCommand}" />
                         </StackPanel>
 
                         <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding ShowDetails}">

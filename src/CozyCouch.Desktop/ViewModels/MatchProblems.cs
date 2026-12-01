@@ -8,22 +8,25 @@ internal static class MatchProblems
 {
     public const string NoKey = "Add a TMDB or OMDb key in Settings";
     public const string KeyRejected = "TMDB rejected the key. Check it in Settings.";
+    private const string Offline = "Connect to the internet to fix this match";
 
-    /// <summary>What stands in the way according to the status bar's state; null when TMDB should answer.</summary>
+    /// <summary>What stands in the way of a fix made by hand according to the status bar's state; null when the service should answer.</summary>
     public static string? Of(StatusSnapshot status) => status switch
     {
         { KeyState: KeyState.Missing } => NoKey,
         { KeyState: KeyState.Rejected } => KeyRejected,
-        { Online: false } => "Connect to the internet to fix this match",
+        { Online: false } => Offline,
         _ => null,
     };
 
-    /// <summary>What went wrong when TMDB did not answer a fix.</summary>
-    public static string Of(UnavailableReason reason) => reason switch
-    {
-        UnavailableReason.NoKey => NoKey,
-        UnavailableReason.KeyRejected => KeyRejected,
-        UnavailableReason.Offline => "Connect to the internet to fix this match",
-        _ => "TMDB isn't answering. Try again later.",
-    };
+    /// <summary>
+    /// What stands in the way of matching automatically. That is identification's work, so whatever its queue waits
+    /// for (the request limit, a service that isn't answering) holds a new search up as well.
+    /// </summary>
+    public static string? OfAutomatic(StatusSnapshot status) =>
+        Of(status) ?? (status.IdentificationPause is { } pause ? Of(pause) : null);
+
+    /// <summary>What went wrong when the service did not answer a fix.</summary>
+    public static string Of(MetadataProblem problem) =>
+        problem.Reason == UnavailableReason.Offline ? Offline : ProblemText.Line(problem);
 }

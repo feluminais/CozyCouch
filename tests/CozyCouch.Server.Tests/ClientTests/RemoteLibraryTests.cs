@@ -560,6 +560,24 @@ public sealed class RemoteLibraryTests
     }
 
     [Fact]
+    public async Task Search_WhenTheOwnersSourceCannotAnswer_TheViewerLearnsWhy_AndWhenItEnds()
+    {
+        await using var world = await World.StartAsync();
+        var free = new DateTimeOffset(2026, 12, 1, 14, 32, 0, TimeSpan.Zero);
+        var problem = new MetadataProblem(UnavailableReason.RateLimited, ApiService.Omdb, free);
+        world.Fixture.Provider.Failure = new MetadataUnavailableException(problem.Reason, retryAt: free, service: ApiService.Omdb);
+        var search = new RemoteSearchService(world.Client);
+
+        var details = await search.GetOnlineDetailsAsync(101, TitleKind.Movie, Ct);
+        var season = await search.GetOnlineSeasonAsync(7, 1, Ct);
+        var results = await search.SearchAsync("heat", Ct);
+
+        Assert.Equal((null, problem), (details.Value, details.Problem));
+        Assert.Equal((null, problem), (season.Value, season.Problem));
+        Assert.Equal((OnlineState.Limited, problem), (results.State, results.Problem));
+    }
+
+    [Fact]
     public async Task Search_OnlineDetails_AreNullWhenTheServerHasNone()
     {
         await using var world = await World.StartAsync();
@@ -568,12 +586,12 @@ public sealed class RemoteLibraryTests
         world.Fixture.Provider.Seasons[(7, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Pilot", 45, null)]);
         var search = new RemoteSearchService(world.Client);
 
-        Assert.Equal(Json(details), Json(await search.GetOnlineDetailsAsync(101, TitleKind.Movie, Ct)));
-        Assert.Equal("Pilot", (await search.GetOnlineSeasonAsync(7, 1, Ct))!.Episodes.Single().Name);
+        Assert.Equal(Json(details), Json((await search.GetOnlineDetailsAsync(101, TitleKind.Movie, Ct)).Value));
+        Assert.Equal("Pilot", (await search.GetOnlineSeasonAsync(7, 1, Ct)).Value!.Episodes.Single().Name);
 
         // A miss makes the server think TMDB is offline, so these come last.
-        Assert.Null(await search.GetOnlineDetailsAsync(555, TitleKind.Movie, Ct));
-        Assert.Null(await search.GetOnlineSeasonAsync(7, 2, Ct));
+        Assert.Null((await search.GetOnlineDetailsAsync(555, TitleKind.Movie, Ct)).Value);
+        Assert.Null((await search.GetOnlineSeasonAsync(7, 2, Ct)).Value);
     }
 
     [Theory]
@@ -590,7 +608,7 @@ public sealed class RemoteLibraryTests
                 RatingsIssue = incomplete ? SeasonRatingsIssue.ImdbUnavailable : null,
             };
             search = new RemoteSearchService(world.Client);
-            var first = await search.GetOnlineSeasonAsync(7, 1, Ct);
+            var first = (await search.GetOnlineSeasonAsync(7, 1, Ct)).Value;
             Assert.Equal(incomplete ? SeasonRatingsIssue.ImdbUnavailable : null, first!.RatingsIssue);
         }
         finally
@@ -600,7 +618,7 @@ public sealed class RemoteLibraryTests
 
         // The server is gone: only a kept season can still be answered.
         SeasonDetails? again = null;
-        var error = await Record.ExceptionAsync(async () => again = await search.GetOnlineSeasonAsync(7, 1, Ct));
+        var error = await Record.ExceptionAsync(async () => again = (await search.GetOnlineSeasonAsync(7, 1, Ct)).Value);
         Assert.Equal(incomplete, again is null);
         if (!incomplete) Assert.Null(error);
     }

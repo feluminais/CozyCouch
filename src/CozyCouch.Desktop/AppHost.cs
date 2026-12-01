@@ -39,6 +39,9 @@ public sealed class AppHost(
     ImdbBackfill? imdb = null,
     UpdateChecker? updates = null)
 {
+    // "Rescan library" scans every enabled folder again, and a scan that works clears the failure.
+    private const string RescanHint = "Press Rescan library in the status bar to scan it again.";
+
     private readonly CancellationTokenSource _stopping = new();
     private readonly TaskCompletionSource _sharingSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _keyGate = new();
@@ -48,6 +51,8 @@ public sealed class AppHost(
     private Task _startup = Task.CompletedTask;
     private int _lastPending;
     private int _lastSource;
+    private int _lastService;
+    private MetadataProblem? _lastPause;
     private ITimer? _recheckTimer;
 
     /// <summary>The background startup; completes when the first scans, identification and refresh are done.</summary>
@@ -64,6 +69,7 @@ public sealed class AppHost(
         SyncKeyState(saved);
         SyncRatingsKey(saved);
         _lastSource = (int)saved.LeadRating;
+        _lastService = (int)ServiceInUse(saved);
         hub.SetOnline(connectivity.IsOnline);
 
         settings.Changed += OnSettingsChanged;
@@ -132,7 +138,7 @@ public sealed class AppHost(
             // shows as a rating just follows the keys and the choice, from what is already stored.
             refresher.SyncRatings(settings.Load().LeadRating);
             library.NotifyChanged();
-            imdb?.Resume(); // IMDb ratings the owner agreed to fetch, if they are not all in yet
+            imdb?.FillMissing(); // IMDb ratings the run before, or a scan over OMDb's limit, left out
             await BackfillFactsAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -187,6 +193,25 @@ public sealed class AppHost(
     /// </summary>
     public Task IdentifyPendingAsync() => IdentifyAsync(_stopping.Token);
 
+    /// <summary>
+    /// A key was saved in Settings, changed or not. It counts as working until its service rejects it again, and
+    /// identification asks with it.
+    /// </summary>
+    public void RetryKeys()
+    {
+        var current = settings.Load();
+        lock (_keyGate)
+        {
+            hub.SetKeyState(current.TitleKey is null ? KeyState.Missing : KeyState.Ok);
+            hub.SetRatingsKeyState(KeyState.Ok);
+        }
+
+        identification.LiftKeyBlock();
+    }
+
+    /// <summary>Identification asks again with a key that was rejected, as a rescan the person asked for does.</summary>
+    public void LiftKeyBlock() => identification.LiftKeyBlock();
+
     /// <summary>Forgets a removed or switched-off folder's failed scan and unavailable state, so the status bar stops naming it.</summary>
     public void ForgetFolder(int folderId)
     {
@@ -204,7 +229,7 @@ public sealed class AppHost(
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            hub.Log(ActivityLevel.Error, $"Couldn't scan {folder.Path}: {e.Message}", "Restart CozyCouch to scan it again.");
+            hub.Log(ActivityLevel.Error, $"Couldn't scan {folder.Path}: {e.Message}", RescanHint);
             ShowScanFailed(folder);
             return false;
         }
@@ -246,6 +271,7 @@ public sealed class AppHost(
     {
         await identification.RunPendingAsync(ct).ConfigureAwait(false);
         library.NotifyChanged();
+        imdb?.FillMissing(); // the run may have stored titles while OMDb's allowance was used up
         _ = BackfillFactsAsync(_stopping.Token); // the caller waits for identification only
     }
 
@@ -342,7 +368,7 @@ public sealed class AppHost(
         }
         catch (Exception e)
         {
-            hub.Log(ActivityLevel.Error, $"Couldn't scan {queued.Path}: {e.Message}", "Restart CozyCouch to scan it again.");
+            hub.Log(ActivityLevel.Error, $"Couldn't scan {queued.Path}: {e.Message}", RescanHint);
             ShowScanFailed(queued);
             return null;
         }
@@ -375,12 +401,16 @@ public sealed class AppHost(
     // Watched marks and resume positions show on Home, the grids and the title page.
     private void OnProgressChanged() => library.NotifyProgressChanged();
 
-    // Identification also runs by itself when the connection returns or the key changes. When its queue empties,
-    // the library has new matches to show.
+    // Identification also runs by itself when the connection returns, the key changes or the request limit frees up.
+    // When its queue empties, the library has new matches to show; when what it waits for changes, the titles
+    // without a match say so.
     private void OnStatusChanged(StatusSnapshot status)
     {
         var previous = Interlocked.Exchange(ref _lastPending, status.PendingIdentification);
-        if (previous > 0 && status.PendingIdentification == 0) library.NotifyChanged();
+        var emptied = previous > 0 && status.PendingIdentification == 0;
+        var pauseBefore = Interlocked.Exchange(ref _lastPause, status.IdentificationPause);
+        if (emptied || pauseBefore?.Reason != status.IdentificationPause?.Reason) library.NotifyChanged();
+        if (emptied) imdb?.FillMissing();
     }
 
     private void OnSettingsChanged(AppSettings changed)
@@ -388,7 +418,15 @@ public sealed class AppHost(
         SyncKeyState(changed);
         SyncRatingsKey(changed);
         SyncRatingSource(changed.LeadRating);
+
+        // "Online" is about the service in use: when that changes, the answer may too.
+        var service = (int)ServiceInUse(changed);
+        if (Interlocked.Exchange(ref _lastService, service) != service) connectivity.CheckSoon();
     }
+
+    /// <summary>The service titles are found with: OMDb when only it has a key, TMDB otherwise.</summary>
+    public static ApiService ServiceInUse(AppSettings current) =>
+        current is { HasTmdbKey: false, HasOmdbKey: true } ? ApiService.Omdb : ApiService.Tmdb;
 
     // The rating the library shows first follows the keys and the choice. It is read from the cache, so nothing is fetched.
     private void SyncRatingSource(RatingSource source)

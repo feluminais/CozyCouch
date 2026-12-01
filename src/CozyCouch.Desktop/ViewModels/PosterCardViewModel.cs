@@ -112,8 +112,10 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
         : CanRemove ? [new MenuEntry(CardMenu.RemoveFromList, () => { RemoveCommand.Execute(null); return Task.CompletedTask; })]
         : [];
 
-    public static PosterCardViewModel For(TitleCard card, PosterLoader loader, Action<PosterCardViewModel> open, bool withDate = false) =>
-        new(card, $"t{card.TitleId}", card.TitleId, null, card.Name, TitleSubtitle(card),
+    /// <param name="waiting">What identification waits for, which a title with no match yet names in its subtitle.</param>
+    public static PosterCardViewModel For(
+        TitleCard card, PosterLoader loader, Action<PosterCardViewModel> open, bool withDate = false, MetadataProblem? waiting = null) =>
+        new(card, $"t{card.TitleId}", card.TitleId, null, card.Name, TitleSubtitle(card, waiting),
             withDate ? "Added " + card.DateAdded.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture) : null,
             card.PosterPath, 0, card.Hidden || card.Missing, loader, open)
         {
@@ -194,9 +196,9 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
         request.Dispose();
     }
 
-    private static string? TitleSubtitle(TitleCard card)
+    private static string? TitleSubtitle(TitleCard card, MetadataProblem? waiting)
     {
-        if (card.Offline) return "Not identified (offline)";
+        if (card.Offline) return NotIdentified.Label(waiting);
         if (card.Year is not { } year) return null;
         return card.EndYear is { } end && end != year ? $"{year}–{end}" : year.ToString(CultureInfo.InvariantCulture);
     }

@@ -1,3 +1,5 @@
+using CozyCouch.Core.Metadata;
+
 namespace CozyCouch.Core.Activity;
 
 public enum KeyState { Missing, Ok, Rejected }
@@ -24,6 +26,12 @@ public sealed record StatusSnapshot
     public int ScanTotal { get; init; }
 
     public int PendingIdentification { get; init; }
+
+    /// <summary>
+    /// Why the files in <see cref="PendingIdentification"/> wait though no run is working on them, with the time the
+    /// next run starts when one is set. Null while a run is going or nothing waits.
+    /// </summary>
+    public MetadataProblem? IdentificationPause { get; init; }
 
     public bool Online { get; init; }
 

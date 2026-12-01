@@ -40,16 +40,16 @@ internal static class Search
             if (KindOf(kind) is not { } titleKind) return ApiResults.Error(ApiErrorCode.NotFound);
             if (!tmdb.TryTake(UserOf(context))) return ApiResults.Error(ApiErrorCode.Busy);
 
-            var details = await SearchFor(context, shared).GetOnlineDetailsAsync(tmdbId, titleKind, context.RequestAborted);
-            return details is null ? ApiResults.Error(ApiErrorCode.NotFound) : ApiResults.Ok(details);
+            var answer = await SearchFor(context, shared).GetOnlineDetailsAsync(tmdbId, titleKind, context.RequestAborted);
+            return answer.Value is { } details ? ApiResults.Ok(details) : ApiResults.NoAnswer(answer.Problem);
         });
 
         api.MapGet("online/tv/{tmdbId:int}/seasons/{season:int}", async (HttpContext context, int tmdbId, int season) =>
         {
             if (!tmdb.TryTake(UserOf(context))) return ApiResults.Error(ApiErrorCode.Busy);
 
-            var details = await SearchFor(context, shared).GetOnlineSeasonAsync(tmdbId, season, context.RequestAborted);
-            return details is null ? ApiResults.Error(ApiErrorCode.NotFound) : ApiResults.Ok(details);
+            var answer = await SearchFor(context, shared).GetOnlineSeasonAsync(tmdbId, season, context.RequestAborted);
+            return answer.Value is { } details ? ApiResults.Ok(details) : ApiResults.NoAnswer(answer.Problem);
         });
 
         api.MapGet("images/{width:int}/{name}", async (HttpContext context, int width, string name) =>

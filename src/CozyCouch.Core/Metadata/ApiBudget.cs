@@ -10,8 +10,8 @@ public enum ApiService { Tmdb, Omdb }
 /// How many requests the app lets itself send to each metadata service: a rolling hour for both, and for OMDb (whose
 /// free key allows 1,000 a day) a rolling 24 hours as well. Every request is a row in <c>api_usage</c>, so a restart
 /// does not start the count over. A request the person asked for may use the whole allowance; one made in a
-/// <see cref="BackgroundScope"/> (an identification run) stops at <see cref="BackgroundShare"/> of the hourly one, so
-/// a big scan cannot leave the person's own searches without requests.
+/// <see cref="BackgroundScope"/> (an identification run) stops at <see cref="BackgroundShare"/> of each limit, the
+/// daily one included, so a big scan cannot leave the person's own searches without requests.
 /// </summary>
 public sealed class ApiBudget(LibraryDatabase db, TimeProvider? timeProvider = null)
 {
@@ -47,10 +47,8 @@ public sealed class ApiBudget(LibraryDatabase db, TimeProvider? timeProvider = n
         connection.Execute("DELETE FROM api_usage WHERE at < @cutoff", new { cutoff = Format(now - Day) }, transaction);
 
         var name = Name(service);
-        var inHour = Count(connection, transaction, name, now - Hour);
-        var hourlyCap = IsBackground ? (int)(HourlyLimit(service) * BackgroundShare) : HourlyLimit(service);
-        var allowed = inHour < hourlyCap
-                      && (DailyLimit(service) is not { } dailyCap || Count(connection, transaction, name, now - Day) < dailyCap);
+        var allowed = Count(connection, transaction, name, now - Hour) < Allowance(HourlyLimit(service))
+                      && (DailyLimit(service) is not { } daily || Count(connection, transaction, name, now - Day) < Allowance(daily));
         if (allowed)
             connection.Execute("INSERT INTO api_usage(service, at) VALUES (@name, @at)", new { name, at = Format(now) }, transaction);
 
@@ -58,15 +56,18 @@ public sealed class ApiBudget(LibraryDatabase db, TimeProvider? timeProvider = n
         return allowed;
     }
 
-    /// <summary>When a request would next be allowed (the full allowance, not the background share); null when one is allowed now.</summary>
+    /// <summary>
+    /// When a request like the caller's would next be allowed: against the background share inside a
+    /// <see cref="BackgroundScope"/>, against the whole allowance otherwise. Null when one is allowed now.
+    /// </summary>
     public DateTimeOffset? NextAvailable(ApiService service)
     {
         var now = _time.GetUtcNow();
         using var connection = db.Open();
         var name = Name(service);
 
-        var free = FreeAt(connection, name, now, Hour, HourlyLimit(service));
-        if (DailyLimit(service) is { } dailyCap && FreeAt(connection, name, now, Day, dailyCap) is { } dayFree)
+        var free = FreeAt(connection, name, now, Hour, Allowance(HourlyLimit(service)));
+        if (DailyLimit(service) is { } daily && FreeAt(connection, name, now, Day, Allowance(daily)) is { } dayFree)
             free = free is { } hourFree && hourFree > dayFree ? hourFree : dayFree;
 
         return free;
@@ -91,6 +92,8 @@ public sealed class ApiBudget(LibraryDatabase db, TimeProvider? timeProvider = n
         connection.ExecuteScalar<int>(
             "SELECT COUNT(*) FROM api_usage WHERE service = @name AND at >= @since",
             new { name, since = Format(since) }, transaction);
+
+    private static int Allowance(int limit) => IsBackground ? (int)(limit * BackgroundShare) : limit;
 
     private static int HourlyLimit(ApiService service) => service == ApiService.Omdb ? OmdbPerHour : TmdbPerHour;
 

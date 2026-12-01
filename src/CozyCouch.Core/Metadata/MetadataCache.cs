@@ -360,11 +360,22 @@ public sealed class MetadataCache(
 
     private static string ImdbKey(string imdbId) => $"imdb-ratings:{imdbId}";
 
-    private void LogStored(int tmdbId, TitleKind kind, string? name, MetadataUnavailableException e) =>
-        hub?.Log(ActivityLevel.Warning, $"Showing stored details for {name ?? "a title"}.", e.Message, StoredKey(tmdbId, kind));
+    // A title gets a line of its own only when the source answered with an error for it. A used-up allowance, a
+    // rejected or missing key and a dead connection hold for every title: the client, or the job that waits, reports
+    // each of those once.
+    private static bool IsAboutTitle(MetadataUnavailableException e) => e.Reason == UnavailableReason.ServerError;
 
-    private void LogImdb(string imdbId, string? name, MetadataUnavailableException e) =>
-        hub?.Log(ActivityLevel.Warning, $"Couldn't load IMDb ratings for {name ?? imdbId}.", e.Message, ImdbKey(imdbId));
+    private void LogStored(int tmdbId, TitleKind kind, string? name, MetadataUnavailableException e)
+    {
+        if (IsAboutTitle(e))
+            hub?.Log(ActivityLevel.Warning, $"Showing stored details for {name ?? "a title"}.", e.Message, StoredKey(tmdbId, kind));
+    }
+
+    private void LogImdb(string imdbId, string? name, MetadataUnavailableException e)
+    {
+        if (IsAboutTitle(e))
+            hub?.Log(ActivityLevel.Warning, $"Couldn't load IMDb ratings for {name ?? imdbId}.", e.Message, ImdbKey(imdbId));
+    }
 
     // A lookup that failed is "not looked up" (null), so it is tried again; one IMDb answered, even with nothing, is looked up.
     private async Task<(ImdbRating? Rating, bool Looked)> LookUpAsync(string? imdbId, string? name, CancellationToken ct)

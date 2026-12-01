@@ -31,7 +31,9 @@ public enum RefreshState
 
 /// <param name="RetryAt">For <see cref="RefreshState.Cooldown"/> and <see cref="RefreshState.Limited"/>: when a refresh would work.</param>
 /// <param name="Details">For <see cref="RefreshState.Updated"/>: the title as it is now, for the rating source in use.</param>
-public sealed record RefreshOutcome(RefreshState State, DateTimeOffset? RetryAt = null, TitleDetails? Details = null);
+/// <param name="Problem">When the source could not answer: why, with the service that said so.</param>
+public sealed record RefreshOutcome(
+    RefreshState State, DateTimeOffset? RetryAt = null, TitleDetails? Details = null, MetadataProblem? Problem = null);
 
 /// <summary>
 /// Brings a title's stored data up to date on request: the Refresh button, the daily check of an ongoing show, and the
@@ -131,19 +133,16 @@ public sealed class MetadataRefresher(
 
     private RefreshOutcome OutcomeOf(MetadataUnavailableException e)
     {
-        switch (e.Reason)
+        if (e.Reason == UnavailableReason.Offline) connectivity.ReportOffline();
+
+        var state = e.Reason switch
         {
-            case UnavailableReason.Offline:
-                connectivity.ReportOffline();
-                return new RefreshOutcome(RefreshState.Offline);
-            case UnavailableReason.NoKey:
-                return new RefreshOutcome(RefreshState.NoKey);
-            case UnavailableReason.KeyRejected:
-                return new RefreshOutcome(RefreshState.KeyRejected);
-            case UnavailableReason.RateLimited:
-                return new RefreshOutcome(RefreshState.Limited, e.RetryAt);
-            default:
-                return new RefreshOutcome(RefreshState.Failed);
-        }
+            UnavailableReason.Offline => RefreshState.Offline,
+            UnavailableReason.NoKey => RefreshState.NoKey,
+            UnavailableReason.KeyRejected => RefreshState.KeyRejected,
+            UnavailableReason.RateLimited => RefreshState.Limited,
+            _ => RefreshState.Failed,
+        };
+        return new RefreshOutcome(state, e.RetryAt, Problem: e.Problem);
     }
 }

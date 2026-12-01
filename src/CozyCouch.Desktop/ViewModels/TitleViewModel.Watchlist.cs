@@ -53,14 +53,7 @@ public sealed partial class TitleViewModel
         }
         catch (MetadataUnavailableException e)
         {
-            WatchlistNote = e.Reason switch
-            {
-                UnavailableReason.Offline => "Offline",
-                UnavailableReason.NoKey => "Add a TMDB or OMDb key in Settings",
-                UnavailableReason.KeyRejected => "TMDB rejected the key",
-                UnavailableReason.RateLimited => "Request limit reached",
-                _ => "TMDB didn't answer",
-            };
+            WatchlistNote = e.Reason == UnavailableReason.Offline ? "Offline" : ProblemText.Line(e.Problem, _s.Time);
         }
         catch (Exception e)
         {

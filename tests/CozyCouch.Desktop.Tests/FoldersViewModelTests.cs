@@ -287,7 +287,7 @@ public sealed class FoldersViewModelTests : IDisposable
         await AddAsync(vm, root);
 
         var item = Assert.Single(vm.Folders);
-        Assert.Equal("Scan failed", item.Summary); // not "No videos found"
+        Assert.Equal("Scan failed. Press Rescan library to try again.", item.Summary); // not "No videos found"
         Assert.Equal(["Movies"], _stack.Hub.Current.FailedScans);
         Assert.Contains(_stack.Hub.Recent, e => e.Level == ActivityLevel.Error && e.Message.Contains("disk I/O error"));
     }
@@ -500,7 +500,7 @@ public sealed class FoldersViewModelTests : IDisposable
 
         await vm.RefreshAsync();
 
-        Assert.Equal("Scan failed", vm.Folders.Single(f => f.Id == 1).Summary);
+        Assert.Equal("Scan failed. Press Rescan library to try again.", vm.Folders.Single(f => f.Id == 1).Summary);
         Assert.Equal("No videos found", vm.Folders.Single(f => f.Id == 2).Summary);
     }
 

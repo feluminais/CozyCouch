@@ -7,7 +7,8 @@ namespace CozyCouch.Core.Remote;
 
 /// <summary>
 /// The palette's search for a viewer. The server asks TMDB with the owner's key, so none reaches this PC; a TMDB
-/// answer that can't be had is the same <see cref="OnlineState"/> it is locally, and the library part still shows.
+/// answer that can't be had is the same <see cref="OnlineState"/> it is locally, with the reason the server gave, and
+/// the library part still shows.
 /// </summary>
 public sealed class RemoteSearchService(ApiClient client) : ISearchService
 {
@@ -37,27 +38,27 @@ public sealed class RemoteSearchService(ApiClient client) : ISearchService
         }
         catch (Exception e) when (e is ServerUnreachableException or ApiException)
         {
-            return new SearchResults(await LocalAsync(text, ct), [], OnlineState.Offline);
+            return new SearchResults(await LocalAsync(text, ct), [], OnlineState.Offline, Problem: Unreachable);
         }
     }
 
-    public async Task<TitleDetails?> GetOnlineDetailsAsync(int tmdbId, TitleKind kind, CancellationToken ct)
+    public async Task<OnlineAnswer<TitleDetails>> GetOnlineDetailsAsync(int tmdbId, TitleKind kind, CancellationToken ct)
     {
         var group = kind == TitleKind.Movie ? "movie" : "tv";
         return await TryAsync(() => client.GetAsync<TitleDetails>(string.Create(CultureInfo.InvariantCulture, $"online/{group}/{tmdbId}"), ct));
     }
 
-    public async Task<SeasonDetails?> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct)
+    public async Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct)
     {
         var key = (tmdbId, season);
         lock (_seasons)
         {
-            if (_seasons.TryGetValue(key, out var kept)) return kept;
+            if (_seasons.TryGetValue(key, out var kept)) return new(kept);
         }
 
-        var details = await TryAsync(() => client.GetAsync<SeasonDetails>(string.Create(CultureInfo.InvariantCulture, $"online/tv/{tmdbId}/seasons/{season}"), ct));
+        var answer = await TryAsync(() => client.GetAsync<SeasonDetails>(string.Create(CultureInfo.InvariantCulture, $"online/tv/{tmdbId}/seasons/{season}"), ct));
         // One that came without some of its ratings is asked for again: the server may have them by then.
-        if (details is null || details.RatingsIssue is not null) return details;
+        if (answer.Value is not { RatingsIssue: null } details) return answer;
 
         lock (_seasons)
         {
@@ -65,7 +66,7 @@ public sealed class RemoteSearchService(ApiClient client) : ISearchService
             _seasons[key] = details;
         }
 
-        return details;
+        return answer;
     }
 
     // A viewer never refreshes: the server's refreshes use the owner's request limits.
@@ -103,17 +104,25 @@ public sealed class RemoteSearchService(ApiClient client) : ISearchService
     private async Task<IReadOnlyList<TitleCard>> LocalAsync(string text, CancellationToken ct) =>
         await client.GetAsync<List<TitleCard>>(LocalRoute(text, SearchService.MaxLibraryResults), ct);
 
-    // Null is what the local service gives when TMDB can't answer; the caller can't tell a refusal from a dead link.
-    private static async Task<T?> TryAsync<T>(Func<Task<T>> ask)
+    // A server that can't be reached reads as offline, as it does in the palette.
+    private static MetadataProblem Unreachable => new(UnavailableReason.Offline);
+
+    // The server says why its source gave no answer. A refusal without a reason (the title is not there, the server is
+    // busy) comes back with none.
+    private static async Task<OnlineAnswer<T>> TryAsync<T>(Func<Task<T>> ask)
         where T : class
     {
         try
         {
-            return await ask();
+            return new(await ask());
         }
-        catch (Exception e) when (e is ServerUnreachableException or ApiException)
+        catch (ApiException e)
         {
-            return null;
+            return new(null, e.Problem);
+        }
+        catch (ServerUnreachableException)
+        {
+            return new(null, Unreachable);
         }
     }
 }

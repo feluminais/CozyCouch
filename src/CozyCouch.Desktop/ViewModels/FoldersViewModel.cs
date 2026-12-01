@@ -58,7 +58,7 @@ public sealed partial class FolderItem : ObservableObject
         Ignored = row.IgnoredFolders.Select(name => new IgnoredFolder(name, IgnoredLabel)).ToList();
         _idleSummary = row.Unavailable
             ? "Unavailable. Reconnect the drive, or locate the folder."
-            : scanFailed ? "Scan failed"
+            : scanFailed ? "Scan failed. Press Rescan library to try again."
             : !row.Enabled ? "Disabled"
             : row.FileCount == 0 ? "No videos found"
             : CountTitles(row) ?? (row.FileCount == 1 ? "1 file" : $"{row.FileCount} files");

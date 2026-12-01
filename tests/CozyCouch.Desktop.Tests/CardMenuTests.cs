@@ -543,9 +543,13 @@ public class CardMenuTests
     [InlineData(UnavailableReason.Offline, "Connect to the internet to see more posters")]
     [InlineData(UnavailableReason.NoKey, "Add a TMDB or OMDb key in Settings")]
     [InlineData(UnavailableReason.ServerError, "TMDB isn't answering. Try again later.")]
+    [InlineData(UnavailableReason.RateLimited, "TMDB request limit reached. Try again later.")]
+    [InlineData(UnavailableReason.KeyRejected, "TMDB rejected the key. Check it in Settings.")]
     public async Task ThePicker_SaysWhyThereAreNoMorePosters(UnavailableReason reason, string message)
     {
-        _world.PosterSource.Failure = new MetadataUnavailableException(reason, "x");
+        // The other posters come from TMDB; a missing key names no service when neither has one.
+        _world.PosterSource.Failure = new MetadataUnavailableException(
+            reason, "x", service: reason == UnavailableReason.NoKey ? null : ApiService.Tmdb);
         var picker = Picker(Chosen());
 
         await picker.LoadAsync();

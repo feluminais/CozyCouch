@@ -277,7 +277,9 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
             SeasonDetails? details = null;
             try
             {
-                details = await _search.GetOnlineSeasonAsync(_tmdbId, number, ct);
+                var answer = await _search.GetOnlineSeasonAsync(_tmdbId, number, ct);
+                details = answer.Value;
+                if (answer.Problem is { } problem) _lastError = ProblemText.Line(problem);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {

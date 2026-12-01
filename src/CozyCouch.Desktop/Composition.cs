@@ -80,11 +80,14 @@ public static class Composition
         services.AddSingleton(AppCapabilities.Local);
         services.AddSingleton(_ => new LibraryDatabase(paths.Database));
 
-        services.AddSingleton(sp => new Connectivity(
-            Connectivity.TmdbProbe(sp.GetRequiredService<HttpClient>()),
-            sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ActivityHub>()));
-
+        services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<SettingsStore>();
+            return new Connectivity(
+                Connectivity.ProbeFor(sp.GetRequiredService<HttpClient>(), () => AppHost.ServiceInUse(settings.Load())),
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ActivityHub>());
+        });
         services.AddSingleton(sp => new MetadataCacheStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<EpisodeRatingStore>();
         services.AddSingleton(sp => new ApiBudget(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
@@ -107,7 +110,8 @@ public static class Composition
                 sp.GetRequiredService<HttpClient>(),
                 () => settings.Load().OmdbKey,
                 sp.GetRequiredService<ActivityHub>(),
-                sp.GetRequiredService<ApiBudget>());
+                sp.GetRequiredService<ApiBudget>(),
+                sp.GetRequiredService<TimeProvider>());
         });
 
         // What the app reads titles through: stored answers first, then TMDB, or OMDb when only it has a key or the
@@ -180,10 +184,10 @@ public static class Composition
         services.AddSingleton(sp => new ImdbBackfill(
             sp.GetRequiredService<MetadataCache>(),
             sp.GetRequiredService<MetadataRefresher>(),
-            sp.GetRequiredService<LibraryDatabase>(),
             sp.GetRequiredService<SettingsStore>(),
             sp.GetRequiredService<ActivityHub>(),
-            sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ApiBudget>()));
 
         services.AddSingleton(sp => new FactsBackfill(
             sp.GetRequiredService<MetadataCache>(),
@@ -361,7 +365,7 @@ public static class Composition
                 sp.GetService<AccountViewModel>(),
                 capabilities.Connection is null ? sp.GetRequiredService<ModeSwitch>().ConnectToServerAsync : null,
                 sp.GetService<ImdbBackfill>() is { } backfill
-                    ? new ImdbOffer(backfill.Pending, (question, detail) => dialogs.ConfirmAsync(question, "Fetch ratings", detail: detail), backfill.Start)
+                    ? new ImdbOffer(backfill.Pending, (question, detail) => dialogs.ConfirmAsync(question, "Fetch ratings", detail: detail), backfill.FillMissing)
                     : null,
                 // Asked for at the press: the guide is built on this page's view model.
                 capabilities.Connection is null
@@ -369,7 +373,8 @@ public static class Composition
                     : null,
                 sp.GetService<EpisodeRatingStore>() is { } edits && sp.GetService<MetadataCache>() is { } metadata
                     ? new EditedRatingsViewModel(edits, metadata, sp.GetRequiredService<ActivityHub>())
-                    : null);
+                    : null,
+                sp.GetService<AppHost>() is { } host ? host.RetryKeys : null);
         });
         services.AddSingleton<GuideViewModel>();
         services.AddSingleton<RatingSwitches>();
@@ -430,7 +435,8 @@ public static class Composition
             };
         });
 
-        services.AddSingleton(sp => new StatusBarViewModel(sp.GetRequiredService<ActivityHub>(), sp.GetRequiredService<Dialogs>().OpenUrl));
+        services.AddSingleton(sp => new StatusBarViewModel(
+            sp.GetRequiredService<ActivityHub>(), sp.GetRequiredService<Dialogs>().OpenUrl, sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new ActivityPanelViewModel(
             sp.GetRequiredService<ActivityHub>(), sp.GetRequiredService<Dialogs>().OpenUrl));
         services.AddSingleton(sp =>

@@ -636,4 +636,18 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.Equal(1, opened);
         Assert.False(Create().CanOpenKeyGuide);
     }
+
+    [AvaloniaFact]
+    public void SavingAKeyField_AlsoWithTheKeyUnchanged_AsksForTheKeyToBeTriedAgain()
+    {
+        Store.Save(new AppSettings { TmdbKey = "same", OmdbKey = "same-too" });
+        var saved = 0;
+        var vm = new SettingsViewModel(Store, Detector, _hub, () => Task.FromResult(_browsed), _opened.Add, keySaved: () => saved++);
+
+        vm.SaveKeyCommand.Execute(null); // a key OMDb or TMDB rejected earlier may work now
+        Assert.Equal(1, saved);
+
+        vm.SaveOmdbKeyCommand.Execute(null);
+        Assert.Equal(2, saved);
+    }
 }

@@ -240,6 +240,12 @@ public sealed class IdentificationServiceTests : IDisposable
     {
         public List<(TimeSpan Due, TimerCallback Callback)> Timers { get; } = [];
 
+        public DateTimeOffset Now { get; set; } = new(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             Timers.Add((dueTime, _ => callback(state)));
@@ -273,8 +279,12 @@ public sealed class IdentificationServiceTests : IDisposable
         // The connection is fine, so nothing says offline; the file waits and the log says why.
         Assert.True(_connectivity.IsOnline);
         Assert.Equal("offline", Row("Heat (1995).mkv").Status); // the status a file waits in
-        Assert.Contains(_hub.Recent, e => e.Message.Contains("request limit", StringComparison.OrdinalIgnoreCase));
+        var line = Assert.Single(_hub.Recent);
+        Assert.Equal(("Identification paused until 12:10.", "TMDB request limit reached. 1 left to identify."), (line.Message, line.Hint));
         Assert.Equal(1, _hub.Current.PendingIdentification);
+        Assert.Equal(
+            new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb, held.Now + IdentificationService.ResumeAfterLimit),
+            _hub.Current.IdentificationPause);
 
         // One timer brings it back, and a second pause does not stack another.
         var timer = Assert.Single(held.Timers);
@@ -285,6 +295,167 @@ public sealed class IdentificationServiceTests : IDisposable
         await service.WhenIdleAsync();
 
         Assert.Equal("matched", Row("Heat (1995).mkv").Status);
+        Assert.Null(_hub.Current.IdentificationPause);
+        Assert.Empty(_hub.Recent); // the pause's line left with the pause
+    }
+
+    [Fact]
+    public async Task RequestLimitReached_ResumesWhenTheAllowanceFreesUp_AndSaysSo()
+    {
+        var held = new HeldClock();
+        using var service = new IdentificationService(_db, _tmdb, _probe, _connectivity, _settings, _hub, held);
+        _settings.Save(new AppSettings { OmdbKey = "only-omdb" });
+        (_tmdb.Unavailable, _tmdb.Service, _tmdb.RetryAt) = (UnavailableReason.RateLimited, ApiService.Omdb, held.Now + TimeSpan.FromHours(20));
+        _lib.File(@"Heat (1995).mkv");
+        _lib.File(@"Ronin (1998).mkv");
+        await Scan();
+
+        await service.RunPendingAsync(Ct);
+
+        // An OMDb day: the wait is the one the budget gave, and the time shown is of another day.
+        var due = TimeSpan.FromHours(20) + TimeSpan.FromSeconds(1);
+        Assert.Equal(due, Assert.Single(held.Timers).Due);
+        Assert.Equal(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Omdb, held.Now + due), _hub.Current.IdentificationPause);
+        var line = Assert.Single(_hub.Recent);
+        Assert.Equal(("Identification paused until 29 Oct 08:01.", "OMDb request limit reached. 2 left to identify."), (line.Message, line.Hint));
+        Assert.True(_connectivity.IsOnline);
+    }
+
+    [Fact]
+    public async Task AServerErrorForOneFile_SendsItToReview_AndTheRunGoesOn()
+    {
+        _tmdb.FailingSearches.Add("broken");
+        KnowHeat();
+        _lib.File(@"Broken (2001).mkv");
+        _lib.File(@"Heat (1995).mkv");
+        await Scan();
+
+        await Run();
+
+        var broken = Row("Broken (2001).mkv");
+        Assert.Equal("review", broken.Status);
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM review_candidates WHERE file_id = @id", new { id = broken.Id }));
+        Assert.Equal("matched", Row("Heat (1995).mkv").Status);
+        Assert.True(_connectivity.IsOnline);
+        Assert.Equal(0, _hub.Current.PendingIdentification);
+        Assert.Null(_hub.Current.IdentificationPause);
+        Assert.DoesNotContain(_hub.Recent, e => e.Message.Contains("paused", StringComparison.Ordinal));
+
+        // It is not asked about again a minute later: only a person, or a rescan of a changed file, brings it back.
+        ClearProviderCalls();
+        await Run();
+        Assert.Empty(_tmdb.Searches);
+    }
+
+    [Fact]
+    public async Task ServerErrorsInARow_StopTheRun_NamingTheService_WithATimedResume_AndWithoutGoingOffline()
+    {
+        var held = new HeldClock();
+        using var service = new IdentificationService(_db, _tmdb, _probe, _connectivity, _settings, _hub, held);
+        (_tmdb.Unavailable, _tmdb.Service) = (UnavailableReason.ServerError, ApiService.Tmdb);
+        KnowHeat();
+        string[] files = ["Alien (1979).mkv", "Brazil (1985).mkv", "Casino (1995).mkv", "Heat (1995).mkv", "Ronin (1998).mkv"];
+        foreach (var file in files) _lib.File(file);
+        await Scan();
+
+        await service.RunPendingAsync(Ct);
+
+        // Nothing was answered, so no file is left for a person to review: all five wait for the next run.
+        Assert.All(files, file => Assert.Equal("offline", Row(file).Status));
+        Assert.Equal(5, _hub.Current.PendingIdentification);
+        Assert.True(_connectivity.IsOnline);
+        Assert.Equal(
+            new MetadataProblem(UnavailableReason.ServerError, ApiService.Tmdb, held.Now + IdentificationService.ResumeAfterLimit),
+            _hub.Current.IdentificationPause);
+        var line = Assert.Single(_hub.Recent);
+        Assert.Equal(("Identification paused until 12:10.", "TMDB isn't answering. 5 left to identify."), (line.Message, line.Hint));
+        var timer = Assert.Single(held.Timers);
+        Assert.Equal(IdentificationService.ResumeAfterLimit, timer.Due);
+
+        _tmdb.Unavailable = null;
+        timer.Callback(null);
+        await service.WhenIdleAsync();
+
+        Assert.Equal("matched", Row("Heat (1995).mkv").Status);
+        Assert.Equal(0, _hub.Current.PendingIdentification);
+        Assert.Null(_hub.Current.IdentificationPause);
+        Assert.Empty(_hub.Recent);
+    }
+
+    [Theory]
+    [InlineData(UnavailableReason.Offline, null, "Offline. It resumes when the connection is back.")]
+    [InlineData(UnavailableReason.KeyRejected, ApiService.Tmdb, "TMDB rejected the key. Check it in Settings.")]
+    public async Task AStoppedRun_PublishesWhyItsFilesWait(UnavailableReason reason, ApiService? service, string hint)
+    {
+        (_tmdb.Unavailable, _tmdb.Service) = (reason, service);
+        _networkUp = reason != UnavailableReason.Offline;
+        _lib.File(@"Heat (1995).mkv");
+        await Scan();
+
+        await Run();
+
+        Assert.Equal(new MetadataProblem(reason, ApiService.Tmdb), _hub.Current.IdentificationPause);
+        var line = Assert.Single(_hub.Recent, e => e.Key is not null);
+        Assert.Equal(("Identification paused.", hint), (line.Message, line.Hint));
+    }
+
+    [Fact]
+    public async Task ARejectedKey_IsTriedAgain_WhenTheBlockIsLifted()
+    {
+        _tmdb.Unavailable = UnavailableReason.KeyRejected;
+        KnowHeat();
+        _lib.File(@"Heat (1995).mkv");
+        await Scan();
+        await Run();
+        _tmdb.Unavailable = null; // the same key works now, as after OMDb's activation e-mail
+        await Run();
+        Assert.Equal("offline", Row("Heat (1995).mkv").Status);
+
+        _service.LiftKeyBlock(); // the key was saved again, or the library rescanned
+        await _service.WhenIdleAsync();
+
+        Assert.Equal("matched", Row("Heat (1995).mkv").Status);
+        Assert.Null(_hub.Current.IdentificationPause);
+    }
+
+    [Fact]
+    public async Task ARejectedKey_IsTriedAgain_WhenARequestMadeElsewhereWorksWithIt()
+    {
+        (_tmdb.Unavailable, _tmdb.Service) = (UnavailableReason.KeyRejected, ApiService.Tmdb);
+        _hub.SetKeyState(KeyState.Rejected); // what the client reports with the rejection
+        KnowHeat();
+        _lib.File(@"Heat (1995).mkv");
+        await Scan();
+        _service.Start();
+        await _service.WhenIdleAsync();
+        Assert.Equal("offline", Row("Heat (1995).mkv").Status);
+
+        _tmdb.Unavailable = null;
+        _hub.SetKeyState(KeyState.Ok); // a search the person made got an answer
+        await _service.WhenIdleAsync();
+
+        Assert.Equal("matched", Row("Heat (1995).mkv").Status);
+    }
+
+    [Fact]
+    public async Task ARuleForATmdbShow_WithOnlyAnOmdbKey_SendsItsFileToReview_AndTheRunGoesOn()
+    {
+        _settings.Save(new AppSettings { OmdbKey = "only-omdb" });
+        _tmdb.FailingTitles[4607] = new MetadataUnavailableException(UnavailableReason.NoKey, "No TMDB key is set.", service: ApiService.Tmdb);
+        KnowHeat();
+        _lib.File(@"Lost\Season 1\Lost.S01E05.mkv");
+        _lib.File(@"Zulu\Heat (1995).mkv");
+        await Scan();
+        var showId = _titles.Upsert(ShowTitle(4607, "Lost", 2004, 1, 2));
+        _titles.UpsertEpisodes(showId, Season(1, "Pilot", "Walkabout")); // no fifth episode: the season is asked for again
+        _matches.AddRule(_folder.Id, "Lost", "Lost", showId);
+
+        await Run();
+
+        Assert.Equal("review", Row(@"Lost\Season 1\Lost.S01E05.mkv").Status);
+        Assert.Equal("matched", Row(@"Zulu\Heat (1995).mkv").Status);
+        Assert.Null(_hub.Current.IdentificationPause);
+        Assert.Equal(0, _hub.Current.PendingIdentification);
     }
 
     [Fact]

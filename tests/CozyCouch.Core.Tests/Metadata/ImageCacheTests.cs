@@ -138,15 +138,38 @@ public sealed class ImageCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task NetworkFailure_ReportsOfflineAndReturnsNull()
+    public async Task NetworkFailure_IsThatImagesFailure_AndTheAppStaysOnlineWhileTheServiceAnswers()
     {
         var handler = new StubHandler((_, _) => throw new HttpRequestException("no route"));
+        var cache = CacheWith(handler);
+        var changes = new List<bool>();
+        _connectivity.Changed += changes.Add;
 
-        var path = await CacheWith(handler).GetAsync("/abc123.jpg", 342, Ct);
+        Assert.Null(await cache.GetAsync("/abc123.jpg", 342, Ct));
+        Assert.Null(await cache.GetAsync("/abc123.jpg", 342, Ct)); // remembered, like an answer that was no image
 
-        Assert.Null(path);
-        Assert.False(_connectivity.IsOnline);
+        // The image host failed; the probe of the metadata service still answers, so nothing went offline.
+        await _connectivity.CheckAsync(Ct);
+        Assert.Equal(1, handler.Calls);
+        Assert.True(_connectivity.IsOnline);
+        Assert.Empty(changes);
         Assert.Empty(FilesInCacheDir());
+    }
+
+    [Fact]
+    public async Task NetworkFailure_WithTheServiceUnreachableToo_GoesOfflineThroughTheProbe()
+    {
+        _networkUp = false;
+        var offline = new TaskCompletionSource();
+        _connectivity.Changed += online =>
+        {
+            if (!online) offline.TrySetResult();
+        };
+
+        Assert.Null(await CacheWith(new StubHandler((_, _) => throw new HttpRequestException("no route"))).GetAsync("/abc123.jpg", 342, Ct));
+
+        await offline.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.False(_connectivity.IsOnline);
     }
 
     [Fact]

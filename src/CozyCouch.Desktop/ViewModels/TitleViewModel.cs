@@ -183,14 +183,15 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             ? string.Create(CultureInfo.InvariantCulture, $"Try again in {Math.Max(1, (int)Math.Ceiling((at - _s.Time.GetUtcNow()).TotalSeconds))} s")
             : "Try again in a minute",
         RefreshState.Offline => "Offline",
-        RefreshState.Limited => outcome.RetryAt is { } at
-            ? "Request limit reached. Try again at " + at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
-            : "Request limit reached",
-        RefreshState.NoKey => "Add a TMDB or OMDb key in Settings",
-        RefreshState.KeyRejected => "TMDB rejected the key",
-        RefreshState.Failed => "TMDB didn't answer",
+        RefreshState.Limited => ProblemNote(outcome, UnavailableReason.RateLimited),
+        RefreshState.NoKey => ProblemNote(outcome, UnavailableReason.NoKey),
+        RefreshState.KeyRejected => ProblemNote(outcome, UnavailableReason.KeyRejected),
+        RefreshState.Failed => ProblemNote(outcome, UnavailableReason.ServerError),
         _ => null,
     };
+
+    private string ProblemNote(RefreshOutcome outcome, UnavailableReason reason) =>
+        ProblemText.Line(outcome.Problem ?? new MetadataProblem(reason, RetryAt: outcome.RetryAt), _s.Time);
 
     // What a library page does the first time it has loaded: the daily check of an ongoing show, or, when the page was
     // opened from search, a fresh look at the title. A viewer's page does neither, and nothing is said when it is skipped.
@@ -298,10 +299,17 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     [ObservableProperty]
     public partial string? PosterLocalPath { get; private set; }
 
-    /// <summary>An online title TMDB could not be asked about: "Offline", or why.</summary>
+    /// <summary>An online title the source gave no details for: "Offline", "TMDB request limit reached", or what else it was.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOfflineMessage), nameof(ShowDetails))]
     public partial string? OfflineMessage { get; private set; }
+
+    /// <summary>Under <see cref="OfflineMessage"/>: what ends it, "Try again at 14:32."; null when there is nothing to do.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOfflineAdvice))]
+    public partial string? OfflineAdvice { get; private set; }
+
+    public bool HasOfflineAdvice => OfflineAdvice is not null;
 
     public bool HasOfflineMessage => OfflineMessage is not null;
 
@@ -402,6 +410,10 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             ApplyOnline);
     }
 
+    /// <summary>Asks the source for the online title again, after <see cref="OfflineMessage"/> said it gave none.</summary>
+    [RelayCommand]
+    private Task RetryOnlineAsync() => RefreshOnlineAsync();
+
     private sealed record Loaded(TitleDetailsView? Details, int? NextFileId, string? Player);
 
     private void Apply(Loaded data)
@@ -436,7 +448,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         _showMarked = d.ShowMarkedWatched;
         _pickedByHand = d.PickedByHand;
 
-        Tag = d.Offline ? "Not identified (offline)" : null;
+        Tag = d.Offline ? NotIdentified.Label(_s.Hub.Current.IdentificationPause) : null;
         YearText = YearOf(d.Year, d.EndYear);
         ShowRatings(d.Rating, d.RatingFrom, d.TmdbRating, d.ImdbRating);
         Overview = d.Overview;
@@ -612,19 +624,25 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         CanPlay = _playerName is null || _playFileId is not null;
     }
 
-    private void ApplyOnline(TitleDetails? details)
+    private void ApplyOnline(OnlineAnswer<TitleDetails> answer)
     {
         IsLoaded = true;
         Tag = NotInLibraryTag;
-        if (details is null)
+        if (answer.Value is not { } details)
         {
-            OfflineMessage = _s.Hub.Current.KeyState == KeyState.Missing ? "Add a TMDB or OMDb key in Settings" : "Offline";
+            // An answer with no reason is a viewer's server turning the request down.
+            var problem = answer.Problem ?? new MetadataProblem(UnavailableReason.ServerError);
+            OfflineMessage = ProblemText.Title(problem);
+            OfflineAdvice = problem.Reason == UnavailableReason.Offline
+                ? "Connect to the internet to load details."
+                : ProblemText.Advice(problem, _s.Time, ownKeys: _s.Capabilities.Connection is null);
             return;
         }
 
         _onlineRatings = (_s.VisibleRatings, _s.LeadRating());
         _kind = details.Kind;
         OfflineMessage = null;
+        OfflineAdvice = null;
         Header = new EditableItem(null, TargetKind.Title, 0, details.Name, false);
         YearText = YearOf(details.Year, details.EndYear);
         ShowRatings(details.Rating, details.RatingFrom, details.TmdbValue, details.ImdbRating);
@@ -938,7 +956,8 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         if (stays)
         {
-            Notice = ConnectionProblem(); // the connection can drop mid-search: the files then wait where they are
+            // The connection can drop, or the request limit run out, mid-search: the files then wait where they are.
+            Notice = MatchProblems.OfAutomatic(_s.Hub.Current);
             await RefreshAfterMetadataChangeAsync();
         }
         else if (_closed) return;

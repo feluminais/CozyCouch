@@ -337,6 +337,17 @@ public class EpisodeGraphTests
         season with { Episodes = season.Episodes.Select(e => e with { ImdbRating = 8.1 }).ToList() };
 
     [AvaloniaFact]
+    public async Task ASeasonTheSourceCouldNotGive_LogsWhy()
+    {
+        _t.Search.Problem = new MetadataProblem(UnavailableReason.RateLimited, ApiService.Omdb);
+        var graph = Graph(1399, [1], name: "Dark");
+
+        await graph.LoadAsync();
+
+        Assert.Equal("Season 1 didn't load. OMDb request limit reached. Try again later.", Assert.Single(_hub.Recent).Hint);
+    }
+
+    [AvaloniaFact]
     public async Task SeasonsThatDoNotLoad_AreOneActivityEntryForTheShow_GoneOnceTheyAllArrive()
     {
         _t.Search.Seasons[(1399, 1)] = Season(1, 3);

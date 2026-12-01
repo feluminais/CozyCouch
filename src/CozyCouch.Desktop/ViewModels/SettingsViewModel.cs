@@ -30,6 +30,9 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly Func<Task<string?>>? _connectToServer;
     private readonly BackgroundQuery _query;
     private readonly ImdbOffer? _imdbOffer;
+
+    // Told of every save of a key field, also one that left the key as it was: a rejected key is then tried again.
+    private readonly Action? _keySaved;
     private readonly Action? _openKeyGuide;
     private const string UnreadableMessage = "Settings weren't saved because they couldn't be read. Restart CozyCouch and try again.";
 
@@ -47,9 +50,11 @@ public sealed partial class SettingsViewModel : PageViewModel
         Func<Task<string?>>? connectToServer = null,
         ImdbOffer? imdbOffer = null,
         Action? openKeyGuide = null,
-        EditedRatingsViewModel? editedRatings = null)
+        EditedRatingsViewModel? editedRatings = null,
+        Action? keySaved = null)
         : base("Settings")
     {
+        _keySaved = keySaved;
         _imdbOffer = imdbOffer;
         _openKeyGuide = openKeyGuide;
         _settings = settings;
@@ -169,6 +174,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         TmdbKey = key;
         KeyStatus = KeyStatusAfter(key, saved);
         ReadSavedKeys();
+        if (saved) _keySaved?.Invoke();
     }
 
     [RelayCommand]
@@ -307,6 +313,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         OmdbKey = key;
         OmdbKeyStatus = KeyStatusAfter(key, saved);
         ReadSavedKeys();
+        if (saved) _keySaved?.Invoke();
         if (saved && !hadKey && _savedKeys is (true, true)) _ = OfferImdbRatingsAsync();
     }
 
@@ -331,7 +338,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     }
 
     // A first OMDb key next to a TMDB key: the titles already stored have no IMDb rating, and fetching them all costs a
-    // request each, so it is asked rather than done.
+    // request each. Saying yes starts that now; otherwise it starts after the next identification run.
     private async Task OfferImdbRatingsAsync()
     {
         if (_imdbOffer is not { } offer) return;

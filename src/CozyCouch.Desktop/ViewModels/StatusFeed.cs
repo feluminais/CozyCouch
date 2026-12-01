@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia.Threading;
 using CozyCouch.Core.Activity;
+using CozyCouch.Core.Metadata;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -49,14 +50,20 @@ public static class LibraryBusy
 
     /// <summary>
     /// "Scanning folders…" while a folder scans or waits to, "Identifying 3 files…" while only identification runs,
-    /// null when neither runs and an empty page really is empty.
+    /// "Identification paused until 14:32" while its queue waits, null when nothing is left to find and an empty page
+    /// really is empty.
     /// </summary>
     public static string? Title(StatusSnapshot s) =>
         s.IsScanning || s.FolderScans.Count > 0 ? "Scanning folders…"
+        : s is { PendingIdentification: > 0, IdentificationPause: { } pause } ? Paused(pause)
         : s.PendingIdentification switch
         {
             <= 0 => null,
             1 => "Identifying 1 file…",
             var n => string.Create(CultureInfo.InvariantCulture, $"Identifying {n} files…"),
         };
+
+    /// <summary>The status bar's words for a queue that waits.</summary>
+    public static string Paused(MetadataProblem pause, TimeProvider? time = null) =>
+        pause.RetryAt is { } at ? $"Identification paused until {ProblemText.Clock(at, time)}" : "Identification paused";
 }

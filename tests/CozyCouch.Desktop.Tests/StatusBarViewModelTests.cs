@@ -316,4 +316,56 @@ public class StatusBarViewModelTests
 
         Assert.Equal("Scanning Movies, 3 of 9", vm.Progress);
     }
+
+    [AvaloniaFact]
+    public void APausedQueue_SaysUntilWhen_WithTheReasonAndTheCount_AndIsNotBusy()
+    {
+        var clock = new CozyCouch.Desktop.Tests.Support.ManualClock();
+        var vm = new StatusBarViewModel(_hub, time: clock);
+        _hub.SetPendingIdentification(37);
+        Flush();
+        Assert.Equal("Identifying 37", vm.Identifying);
+        Assert.True(vm.IsBusy);
+        Assert.Null(vm.IdentifyingDetail);
+
+        var free = clock.GetUtcNow().AddMinutes(50);
+        _hub.SetIdentificationPause(new CozyCouch.Core.Metadata.MetadataProblem(
+            CozyCouch.Core.Metadata.UnavailableReason.RateLimited, CozyCouch.Core.Metadata.ApiService.Tmdb, free));
+        Flush();
+
+        Assert.Equal($"Identification paused until {CozyCouch.Core.Metadata.ProblemText.Clock(free, clock)}", vm.Identifying);
+        Assert.Equal("TMDB request limit reached. 37 left to identify.", vm.IdentifyingDetail);
+        Assert.False(vm.IsBusy); // nothing is being worked on
+        Assert.False(vm.IsBusyIndeterminate);
+        Assert.Null(vm.Progress); // and "Up to date" would be wrong
+
+        _hub.SetIdentificationPause(null);
+        Flush();
+        Assert.Equal("Identifying 37", vm.Identifying);
+        Assert.True(vm.IsBusy);
+    }
+
+    [AvaloniaFact]
+    public void AnEmptyPage_SaysTheQueueIsPaused_WhileItWaits()
+    {
+        _hub.SetPendingIdentification(3);
+        Assert.Equal("Identifying 3 files…", LibraryBusy.Title(_hub.Current));
+
+        _hub.SetIdentificationPause(new CozyCouch.Core.Metadata.MetadataProblem(CozyCouch.Core.Metadata.UnavailableReason.KeyRejected));
+
+        Assert.Equal("Identification paused", LibraryBusy.Title(_hub.Current));
+    }
+
+    [AvaloniaFact]
+    public void AQueuePausedWithNoTimeToWaitFor_SaysWhy()
+    {
+        var vm = Create();
+        _hub.SetPendingIdentification(2);
+        _hub.SetIdentificationPause(new CozyCouch.Core.Metadata.MetadataProblem(CozyCouch.Core.Metadata.UnavailableReason.NoKey));
+        Flush();
+
+        Assert.Equal("Identification paused", vm.Identifying);
+        Assert.Equal("No TMDB or OMDb key. 2 left to identify.", vm.IdentifyingDetail);
+        Assert.False(vm.IsBusy);
+    }
 }

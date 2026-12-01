@@ -61,6 +61,17 @@ public class HomeViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task AnUnidentifiedCard_SaysWhatIdentificationWaitsFor()
+    {
+        _library.Recent.Add(FakeLibrary.Card(5, "Up", offline: true));
+        _hub.SetIdentificationPause(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb));
+
+        var (_, home) = await LoadedHome();
+
+        Assert.Equal("Not identified (request limit)", home.RecentlyAdded[0].Subtitle);
+    }
+
+    [AvaloniaFact]
     public async Task Home_TwoRows_ContinueAndRecent()
     {
         _library.Continue.Add(FakeLibrary.Resume(1, "Klaus", poster: "/k.jpg"));
@@ -75,7 +86,7 @@ public class HomeViewModelTests : IDisposable
         Assert.Equal(["Arcane", "Klaus"], home.ContinueWatching.Select(c => c.Name));
         Assert.Equal(["Up", "Heat", "Coco"], home.RecentlyAdded.Select(c => c.Name));
         Assert.Equal("S01E04", home.ContinueWatching[0].Subtitle);
-        Assert.Equal("Not identified (offline)", home.RecentlyAdded[0].Subtitle);
+        Assert.Equal("Not identified", home.RecentlyAdded[0].Subtitle);
         Assert.Equal(HomeViewModel.RowLimit, _library.Limits.First(l => l.Query == "ContinueWatching").Limit);
         Assert.False(home.NothingInProgress);
     }

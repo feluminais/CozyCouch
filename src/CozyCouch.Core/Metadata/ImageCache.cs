@@ -66,8 +66,8 @@ public sealed class ImageCache(
 
     /// <summary>
     /// The local file for a TMDB poster path such as <c>/abc123.jpg</c>, downloading it when it is missing and
-    /// TMDB is reachable. Returns null when the file is missing and cannot be had now: offline, a network
-    /// failure, a non-success answer (not asked again for five minutes), or a path that is not a plain file name.
+    /// TMDB is reachable. Returns null when the file is missing and cannot be had now: offline, a network failure or
+    /// a non-success answer (either is not asked again for five minutes), or a path that is not a plain file name.
     /// A chosen picture has one size, whatever width is asked for.
     /// </summary>
     /// <param name="width">342 or 780 for a poster, 300 for an episode still.</param>
@@ -137,7 +137,10 @@ public sealed class ImageCache(
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
-            connectivity.ReportOffline();
+            // The image host is not the metadata service: this picture failed, and whether the app is online is for
+            // the probe to say.
+            RememberFailure(name);
+            connectivity.CheckSoon();
             return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

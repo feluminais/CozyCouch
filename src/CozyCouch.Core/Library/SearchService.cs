@@ -41,7 +41,7 @@ public sealed class SearchService(
         IReadOnlyList<TitleCard> local = text.Length == 0 ? [] : library.SearchLocal(text, MaxLibraryResults);
 
         if (text.Length < MinOnlineQueryLength) return new SearchResults(local, [], OnlineState.TooShort);
-        if (!connectivity.IsOnline) return new SearchResults(local, [], OnlineState.Offline);
+        if (!connectivity.IsOnline) return new SearchResults(local, [], OnlineState.Offline, Problem: Offline);
 
         try
         {
@@ -53,7 +53,7 @@ public sealed class SearchService(
         }
         catch (MetadataUnavailableException e)
         {
-            return new SearchResults(local, [], StateOf(e.Reason));
+            return new SearchResults(local, [], StateOf(Failure(e).Reason), Problem: e.Problem);
         }
     }
 
@@ -97,58 +97,58 @@ public sealed class SearchService(
         }
     }
 
-    public async Task<TitleDetails?> GetOnlineDetailsAsync(int tmdbId, TitleKind kind, CancellationToken ct)
+    public async Task<OnlineAnswer<TitleDetails>> GetOnlineDetailsAsync(int tmdbId, TitleKind kind, CancellationToken ct)
     {
-        if (!connectivity.IsOnline) return watchlist?.Saved(tmdbId, kind);
+        if (!connectivity.IsOnline) return StoredOrOffline(watchlist?.Saved(tmdbId, kind));
 
         // A title the person already has might have been renewed, and searching for it may be how they check.
         if (CanRefresh && titles.ByTmdb(tmdbId, kind) is not null) await ConfirmTitleAsync(tmdbId, kind, ct).ConfigureAwait(false);
 
         try
         {
-            return await provider.GetTitleAsync(tmdbId, kind, ct).ConfigureAwait(false);
+            return new(await provider.GetTitleAsync(tmdbId, kind, ct).ConfigureAwait(false));
         }
         catch (MetadataUnavailableException e)
         {
-            if (e.Reason == UnavailableReason.Offline) connectivity.ReportOffline();
-            return null;
+            return new(null, Failure(e));
         }
     }
 
-    public async Task<PersonCredits?> GetPersonCreditsAsync(int personId, CancellationToken ct)
+    public async Task<OnlineAnswer<PersonCredits>> GetPersonCreditsAsync(int personId, CancellationToken ct)
     {
-        if (!connectivity.IsOnline) return null;
+        if (!connectivity.IsOnline) return new(null, Offline);
 
         try
         {
-            return await provider.GetPersonCreditsAsync(personId, ct).ConfigureAwait(false);
+            return new(await provider.GetPersonCreditsAsync(personId, ct).ConfigureAwait(false));
         }
         catch (MetadataUnavailableException e)
         {
-            if (e.Reason == UnavailableReason.Offline) connectivity.ReportOffline();
-            return null;
+            return new(null, Failure(e));
         }
     }
 
-    public async Task<SeasonDetails?> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct)
+    public async Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct)
     {
         var key = (tmdbId, season);
         lock (_seasons)
         {
             // Kept with both ratings, so a season kept before the shown rating changed shows the new one.
             if (!provider.KeepsSeasons && _seasons.TryGetValue(key, out var kept))
-                return lead is null ? kept : RatingProjection.Apply(kept, lead());
+                return new(lead is null ? kept : RatingProjection.Apply(kept, lead()));
         }
 
         // Not kept for the run: the next ask, online again, may have a newer one.
         if (!connectivity.IsOnline)
-            return watchlist?.SavedSeason(tmdbId, season) ?? provider.StoredSeason(tmdbId, season);
+        {
+            return StoredOrOffline(watchlist?.SavedSeason(tmdbId, season) ?? provider.StoredSeason(tmdbId, season));
+        }
 
         try
         {
             var details = await provider.GetSeasonWithOverviewsAsync(tmdbId, season, ct).ConfigureAwait(false);
             // A copy kept here would outlive the provider's own, which it refreshes and completes when it is asked.
-            if (provider.KeepsSeasons) return details;
+            if (provider.KeepsSeasons) return new(details);
 
             lock (_seasons)
             {
@@ -156,12 +156,11 @@ public sealed class SearchService(
                 _seasons[key] = details;
             }
 
-            return details;
+            return new(details);
         }
         catch (MetadataUnavailableException e)
         {
-            if (e.Reason == UnavailableReason.Offline) connectivity.ReportOffline();
-            return null;
+            return new(null, Failure(e));
         }
     }
 
@@ -171,21 +170,25 @@ public sealed class SearchService(
 
     public IReadOnlyList<PaletteCommand> Commands(string filter) => PaletteCommands.Filter(AllCommands, filter);
 
-    private OnlineState StateOf(UnavailableReason reason)
+    private static MetadataProblem Offline => new(UnavailableReason.Offline);
+
+    private static OnlineAnswer<T> StoredOrOffline<T>(T? stored)
+        where T : class => new(stored, stored is null ? Offline : null);
+
+    // Why the source could not answer, for the caller. A source that could not be reached is reported, so the next
+    // question waits for the connection instead of failing the same way.
+    private MetadataProblem Failure(MetadataUnavailableException e)
     {
-        switch (reason)
-        {
-            case UnavailableReason.NoKey:
-                return OnlineState.NoKey;
-            case UnavailableReason.KeyRejected:
-                return OnlineState.KeyRejected;
-            case UnavailableReason.RateLimited:
-                return OnlineState.Limited;
-            case UnavailableReason.Offline:
-                connectivity.ReportOffline();
-                return OnlineState.Offline;
-            default:
-                return OnlineState.Offline;
-        }
+        if (e.Reason == UnavailableReason.Offline) connectivity.ReportOffline();
+        return e.Problem;
     }
+
+    private static OnlineState StateOf(UnavailableReason reason) => reason switch
+    {
+        UnavailableReason.NoKey => OnlineState.NoKey,
+        UnavailableReason.KeyRejected => OnlineState.KeyRejected,
+        UnavailableReason.RateLimited => OnlineState.Limited,
+        UnavailableReason.Offline => OnlineState.Offline,
+        _ => OnlineState.Failed,
+    };
 }

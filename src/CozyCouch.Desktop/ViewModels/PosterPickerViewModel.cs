@@ -99,13 +99,9 @@ public sealed partial class PosterPickerViewModel : ObservableObject
         }
         catch (MetadataUnavailableException e)
         {
-            Message = e.Reason switch
-            {
-                UnavailableReason.NoKey => MatchProblems.NoKey,
-                UnavailableReason.KeyRejected => MatchProblems.KeyRejected,
-                UnavailableReason.Offline => "Connect to the internet to see more posters",
-                _ => "TMDB isn't answering. Try again later.",
-            };
+            Message = e.Reason == UnavailableReason.Offline
+                ? "Connect to the internet to see more posters"
+                : ProblemText.Line(e.Problem);
         }
         catch (Exception e)
         {

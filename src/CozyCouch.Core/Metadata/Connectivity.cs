@@ -4,15 +4,16 @@ using CozyCouch.Core.Activity;
 namespace CozyCouch.Core.Metadata;
 
 /// <summary>
-/// Whether TMDB can be reached. It starts out online and goes offline when <see cref="ReportOffline"/> is
-/// called or the network drops. While offline it probes every minute, and whenever Windows reports a
-/// network again, until the probe gets an answer.
+/// Whether the metadata service in use can be reached: TMDB, or OMDb when only it has a key. It starts out online and
+/// goes offline when <see cref="ReportOffline"/> is called, a probe gets no answer or the network drops. While offline
+/// it probes every minute, and whenever Windows reports a network again, until the probe gets an answer.
 /// </summary>
 public sealed class Connectivity : IDisposable
 {
     public static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
     public static readonly Uri ProbeUri = new("https://api.themoviedb.org/3/configuration");
+    public static readonly Uri OmdbProbeUri = new("https://www.omdbapi.com/");
 
     private readonly Func<CancellationToken, Task<bool>> _probe;
     private readonly TimeProvider _time;
@@ -23,6 +24,7 @@ public sealed class Connectivity : IDisposable
     private bool _retrying;
     private bool _subscribed;
     private bool _disposed;
+    private int _checking;
 
     public Connectivity(Func<CancellationToken, Task<bool>> probe, TimeProvider time, ActivityHub hub)
     {
@@ -39,17 +41,20 @@ public sealed class Connectivity : IDisposable
         get { lock (_gate) return _online; }
     }
 
+    /// <summary>The probe of a TMDB setup; see <see cref="ProbeFor"/>.</summary>
+    public static Func<CancellationToken, Task<bool>> TmdbProbe(HttpClient http) => ProbeFor(http, () => ApiService.Tmdb);
+
     /// <summary>
-    /// The usual probe: a HEAD request to TMDB, with no key. Any answer, even a 401, means the host is
-    /// reachable; only a failed or timed-out request means offline.
+    /// The usual probe: a HEAD request, with no key, to the service <paramref name="inUse"/> names when the probe runs.
+    /// Any answer, even a 401, means the host is reachable; only a failed or timed-out request means offline.
     /// </summary>
-    public static Func<CancellationToken, Task<bool>> TmdbProbe(HttpClient http) => async ct =>
+    public static Func<CancellationToken, Task<bool>> ProbeFor(HttpClient http, Func<ApiService> inUse) => async ct =>
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(ProbeTimeout);
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Head, ProbeUri);
+            using var request = new HttpRequestMessage(HttpMethod.Head, inUse() == ApiService.Omdb ? OmdbProbeUri : ProbeUri);
             using var _ = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
             return true;
         }
@@ -72,8 +77,41 @@ public sealed class Connectivity : IDisposable
         _ = Task.Run(() => CheckAsync(_lifetime.Token));
     }
 
-    /// <summary>Called by whoever got no answer from TMDB. Starts the retry loop when not already offline.</summary>
+    /// <summary>Called by whoever got no answer from the metadata service. Starts the retry loop when not already offline.</summary>
     public void ReportOffline() => SetState(false);
+
+    /// <summary>
+    /// Probes in the background, for a caller whose own failure says little about the service: an image host that did
+    /// not answer, or a change of the service in use. One probe at a time; a call made during one is covered by it.
+    /// </summary>
+    public void CheckSoon()
+    {
+        if (Interlocked.Exchange(ref _checking, 1) == 1) return;
+
+        CancellationToken ct;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                Volatile.Write(ref _checking, 0);
+                return;
+            }
+
+            ct = _lifetime.Token;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await CheckAsync(ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                Volatile.Write(ref _checking, 0);
+            }
+        });
+    }
 
     /// <summary>Probes now and applies the answer.</summary>
     public async Task CheckAsync(CancellationToken ct)

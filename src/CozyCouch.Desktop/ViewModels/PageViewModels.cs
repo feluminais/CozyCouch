@@ -215,7 +215,7 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
                     card => PosterCards.Dismiss(_library, _hub, card.TitleId), card => _actions.OpenTitle(card.TitleId))
                 .Limit(visible, RatingPlace.ContinueWatching)));
         var added = PosterCards.Build(_library.RecentlyAdded(RowLimit), known,
-            card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId))
+            card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId), waiting: _hub.Current.IdentificationPause)
                 .Limit(visible, RatingPlace.RecentlyAdded)));
         return new HomeData(false, playing, added);
     }

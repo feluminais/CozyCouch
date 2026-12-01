@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
+using CozyCouch.Core.Metadata;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -18,13 +19,16 @@ public sealed partial class StatusBarViewModel : ObservableObject
     private string? _updateUrl;
     private readonly ActivityHub _hub;
     private readonly Action<string>? _openUrl;
+    private readonly TimeProvider _time;
 
     /// <param name="hub">What the strip shows.</param>
     /// <param name="openUrl">Opens a release's page, or null where nothing can.</param>
-    public StatusBarViewModel(ActivityHub hub, Action<string>? openUrl = null)
+    /// <param name="time">The clock a pause's end is shown by; the system's when null.</param>
+    public StatusBarViewModel(ActivityHub hub, Action<string>? openUrl = null, TimeProvider? time = null)
     {
         _hub = hub;
         _openUrl = openUrl;
+        _time = time ?? TimeProvider.System;
         Apply(hub.Current);
         _ = new StatusFeed(hub, Apply);
         hub.EntryLogged += OnEntryLogged;
@@ -42,9 +46,13 @@ public sealed partial class StatusBarViewModel : ObservableObject
     [ObservableProperty]
     public partial string? Progress { get; private set; }
 
-    /// <summary>"Identifying 37", or null when nothing waits.</summary>
+    /// <summary>"Identifying 37", "Identification paused until 14:32" while the queue waits, or null when nothing waits.</summary>
     [ObservableProperty]
     public partial string? Identifying { get; private set; }
+
+    /// <summary>While identification is paused: why, and how many wait. "TMDB request limit reached. 37 left to identify."</summary>
+    [ObservableProperty]
+    public partial string? IdentifyingDetail { get; private set; }
 
     /// <summary>A scan or identification is running: the strip draws a progress bar and the accent colour.</summary>
     [ObservableProperty]
@@ -198,7 +206,9 @@ public sealed partial class StatusBarViewModel : ObservableObject
 
     private void Apply(StatusSnapshot s)
     {
-        IsBusy = s.IsScanning || s.PendingIdentification > 0;
+        // A queue that waits (for the request limit, a key, the connection) is not work in progress.
+        var paused = s.PendingIdentification > 0 ? s.IdentificationPause : null;
+        IsBusy = s.IsScanning || (s.PendingIdentification > 0 && paused is null);
         IsBusyIndeterminate = IsBusy && !(s.IsScanning && s.ScanTotal > 0); // never animating while hidden
         BusyPercent = IsBusyIndeterminate ? 0 : Math.Clamp(s.ScanDone * 100.0 / s.ScanTotal, 0, 100);
         Progress = s switch
@@ -219,9 +229,12 @@ public sealed partial class StatusBarViewModel : ObservableObject
             1 => $"Scan failed: {s.FailedScans[0]}",
             _ => $"Scans failed: {string.Join(", ", s.FailedScans)}",
         };
-        Identifying = s.PendingIdentification > 0
-            ? string.Create(CultureInfo.InvariantCulture, $"Identifying {s.PendingIdentification}")
-            : null;
+        Identifying = s.PendingIdentification == 0 ? null
+            : paused is null ? string.Create(CultureInfo.InvariantCulture, $"Identifying {s.PendingIdentification}")
+            : LibraryBusy.Paused(paused, _time);
+        IdentifyingDetail = paused is null
+            ? null
+            : string.Create(CultureInfo.InvariantCulture, $"{ProblemText.Title(paused)}. {s.PendingIdentification} left to identify.");
         Connection = _connectionLine ?? (s.Online ? "Online" : "Offline");
         KeyProblem = s.KeyState switch
         {

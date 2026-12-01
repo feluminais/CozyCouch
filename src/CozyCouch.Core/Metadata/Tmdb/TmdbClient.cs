@@ -7,7 +7,8 @@ namespace CozyCouch.Core.Metadata.Tmdb;
 
 /// <summary>
 /// The only place the app talks to TMDB. Failures become <see cref="MetadataUnavailableException"/> and a
-/// matching <see cref="ActivityHub"/> state (online, key). Nothing here retries beyond the 429 back-off in
+/// matching <see cref="ActivityHub"/> state (online, a key that works or was rejected). Whether a key is missing is
+/// for whoever knows both keys to say: titles can come from OMDb. Nothing here retries beyond the 429 back-off in
 /// <see cref="RequestQueue"/>, and the API key never reaches a log line or an exception message.
 /// </summary>
 public sealed class TmdbClient : IMetadataProvider, IPosterSource
@@ -23,6 +24,7 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource
     private readonly Func<string?> _keyAccessor;
     private readonly ActivityHub _hub;
     private readonly RequestQueue _queue;
+    private readonly ServiceLog _log;
 
     private readonly ApiBudget? _budget;
 
@@ -34,6 +36,7 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource
         _hub = hub;
         _budget = budget;
         _queue = new RequestQueue(timeProvider);
+        _log = new ServiceLog(hub, ApiService.Tmdb, timeProvider);
     }
 
     public async Task<IReadOnlyList<SearchCandidate>> SearchAsync(string title, int? year, TitleKind kind,
@@ -174,17 +177,16 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource
     {
         var key = _keyAccessor();
         if (string.IsNullOrWhiteSpace(key))
-        {
-            _hub.SetKeyState(KeyState.Missing);
-            throw new MetadataUnavailableException(UnavailableReason.NoKey, "No TMDB key is set.");
-        }
+            throw new MetadataUnavailableException(UnavailableReason.NoKey, "No TMDB key is set.", service: ApiService.Tmdb);
 
         if (_budget is not null && !_budget.TryTake(ApiService.Tmdb))
         {
-            _hub.Log(ActivityLevel.Warning, "TMDB request limit reached; waiting for it to free up.");
-            throw new MetadataUnavailableException(UnavailableReason.RateLimited, "TMDB request limit reached.",
-                _budget.NextAvailable(ApiService.Tmdb));
+            var retryAt = _budget.NextAvailable(ApiService.Tmdb);
+            _log.Limited(retryAt);
+            throw new MetadataUnavailableException(UnavailableReason.RateLimited, "TMDB request limit reached.", retryAt, ApiService.Tmdb);
         }
+
+        _log.Allowed();
 
         key = key.Trim();
         query.Add(new("language", "en-US"));
@@ -199,45 +201,49 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource
         {
             // No HTTP status means we never reached TMDB. The inner message is dropped on purpose.
             _hub.SetOnline(false);
-            _hub.Log(ActivityLevel.Warning, $"TMDB is unreachable ({ex.GetType().Name}).");
-            throw new MetadataUnavailableException(UnavailableReason.Offline, "TMDB is unreachable.");
+            _log.Unreachable(ex);
+            throw new MetadataUnavailableException(UnavailableReason.Offline, "TMDB is unreachable.", service: ApiService.Tmdb);
         }
         catch (MetadataUnavailableException ex) when (ex.Reason == UnavailableReason.ServerError)
         {
             _hub.SetOnline(true); // rate limited: the server answered
-            _hub.Log(ActivityLevel.Warning, ex.Message);
+            _log.Reached();
+            _log.Failed(ex.Message);
             throw;
         }
 
         using (response)
         {
             _hub.SetOnline(true);
+            _log.Reached();
 
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
                 _hub.SetKeyState(KeyState.Rejected);
-                _hub.Log(ActivityLevel.Error, "TMDB rejected the API key.");
-                throw new MetadataUnavailableException(UnavailableReason.KeyRejected, "TMDB rejected the API key.");
+                _log.KeyRejected();
+                throw new MetadataUnavailableException(UnavailableReason.KeyRejected, "TMDB rejected the API key.", service: ApiService.Tmdb);
             }
 
             if (!response.IsSuccessStatusCode)
             {
                 var message = $"TMDB answered {(int)response.StatusCode}.";
-                _hub.Log(ActivityLevel.Warning, message);
-                throw new MetadataUnavailableException(UnavailableReason.ServerError, message);
+                _log.Failed(message);
+                throw new MetadataUnavailableException(UnavailableReason.ServerError, message, service: ApiService.Tmdb);
             }
 
             _hub.SetKeyState(KeyState.Ok);
             try
             {
                 var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                return JsonSerializer.Deserialize<T>(body, Json)
-                       ?? throw new JsonException("Empty response.");
+                var dto = JsonSerializer.Deserialize<T>(body, Json)
+                          ?? throw new JsonException("Empty response.");
+                _log.Answered();
+                return dto;
             }
             catch (JsonException)
             {
-                _hub.Log(ActivityLevel.Warning, "TMDB sent a response we could not read.");
-                throw new MetadataUnavailableException(UnavailableReason.ServerError, "TMDB sent an unreadable response.");
+                _log.Failed("TMDB sent a response we could not read.");
+                throw new MetadataUnavailableException(UnavailableReason.ServerError, "TMDB sent an unreadable response.", service: ApiService.Tmdb);
             }
         }
     }

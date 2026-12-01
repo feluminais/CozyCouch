@@ -343,7 +343,7 @@ public sealed partial class ReviewViewModel : PageViewModel
         }
         catch (MetadataUnavailableException e)
         {
-            row.Notice = MatchProblems.Of(e.Reason);
+            row.Notice = MatchProblems.Of(e.Problem);
             return;
         }
         catch (Exception e)
@@ -445,7 +445,7 @@ public sealed partial class ReviewViewModel : PageViewModel
     {
         try
         {
-            return _s.Search.GetOnlineDetailsAsync(key.TmdbId, key.Kind, ct).GetAwaiter().GetResult();
+            return _s.Search.GetOnlineDetailsAsync(key.TmdbId, key.Kind, ct).GetAwaiter().GetResult().Value;
         }
         catch (OperationCanceledException)
         {

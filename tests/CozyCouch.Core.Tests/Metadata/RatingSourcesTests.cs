@@ -23,7 +23,6 @@ public sealed class MetadataSourcesTests
     [InlineData(true, true, "tmdb")]
     [InlineData(true, false, "tmdb")]
     [InlineData(false, true, "omdb")]
-    [InlineData(false, false, "tmdb")] // which says there is no key
     public async Task ASearch_GoesToTmdbWhileItHasAKey_ElseToOmdb(bool tmdbKey, bool omdbKey, string asked)
     {
         (_tmdbKey, _omdbKey) = (tmdbKey, omdbKey);
@@ -32,6 +31,18 @@ public sealed class MetadataSourcesTests
 
         Assert.Equal(asked == "tmdb" ? 1 : 0, _tmdb.Searches.Count);
         Assert.Equal(asked == "omdb" ? 1 : 0, _omdb.Searches.Count);
+    }
+
+    [Fact]
+    public async Task ASearch_WithNoKeyAtAll_AsksNobody_AndNamesNoService()
+    {
+        (_tmdbKey, _omdbKey) = (false, false);
+
+        var e = await Assert.ThrowsAsync<MetadataUnavailableException>(() => Sources.SearchAsync("Heat", 1995, TitleKind.Movie, Ct));
+
+        Assert.Equal(new MetadataProblem(UnavailableReason.NoKey), e.Problem); // a key for either service would do
+        Assert.Empty(_tmdb.Searches);
+        Assert.Empty(_omdb.Searches);
     }
 
     [Fact]
@@ -145,7 +156,7 @@ public sealed class LibraryRatingsTests : IDisposable
     }
 
     [Fact]
-    public async Task TheBackfill_FetchesMissingImdbRatings_CopiesThemToTheLibrary_AndForgetsTheAgreementWhenDone()
+    public async Task TheBackfill_FetchesMissingImdbRatings_AndCopiesThemToTheLibrary()
     {
         _titles.Upsert(Heat());
         _tmdb.OnTitle(Heat());
@@ -154,29 +165,81 @@ public sealed class LibraryRatingsTests : IDisposable
         _imdb.OnTitle("tt0113277", 8.3);
         var hub = new ActivityHub(_clock);
         using var backfill = new ImdbBackfill(_cache, new MetadataRefresher(_cache, _titles, new Connectivity(_ => Task.FromResult(true), _clock, hub), hub, _clock),
-            _db, _settings, hub, _clock);
+            _settings, hub, _clock);
         var changed = 0;
         backfill.RatingsChanged += () => changed++;
         Assert.Equal(1, backfill.Pending());
 
-        backfill.Start();
+        backfill.FillMissing();
         await backfill.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         Assert.Equal(0, backfill.Pending());
         Assert.True(changed > 0);
         var row = _titles.ByTmdb(949, TitleKind.Movie)!;
         Assert.Equal((8.3, RatingSource.Imdb, 7.9), (row.Rating, row.RatingFrom, row.TmdbRating));
-        using var connection = _db.Open();
-        Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM meta WHERE key = 'imdb_backfill'"));
     }
 
     [Theory]
     [InlineData(100, 1)]
     [InlineData(300, 3)]
-    [InlineData(900, 8)]
+    [InlineData(720, 6)]
     public void TheEstimate_FollowsTheBackgroundShareOfTheHourlyLimit(int requests, int hours) =>
         Assert.Equal(TimeSpan.FromHours(hours), ImdbBackfill.Estimate(requests));
 
     [Fact]
     public void TheEstimate_PastADay_CountsDays() => Assert.Equal(TimeSpan.FromDays(3), ImdbBackfill.Estimate(2000));
+
+    [Fact]
+    public async Task TheBackfill_OverOmdbsLimit_SaysWhenItGoesOn_WaitsUntilThen_AndFinishes()
+    {
+        _titles.Upsert(Heat());
+        _tmdb.OnTitle(Heat());
+        await _cache.GetTitleAsync(949, TitleKind.Movie, CancellationToken.None); // stored before there was an OMDb key
+        _settings.Update(s => s with { TmdbKey = "tmdb", OmdbKey = "omdb", RatingSource = RatingSource.Imdb });
+        var budget = new ApiBudget(_db, _clock);
+        using (ApiBudget.BackgroundScope())
+        {
+            while (budget.TryTake(ApiService.Omdb))
+            {
+            }
+        }
+
+        _imdb.Unavailable = UnavailableReason.RateLimited; // what OMDb's client throws while the allowance is used up
+        var hub = new ActivityHub(_clock);
+        var paused = new TaskCompletionSource<ActivityEntry>();
+        hub.EntryReplaced += (_, entry) =>
+        {
+            if (!entry.Message.StartsWith("IMDb ratings paused", StringComparison.Ordinal)) return;
+
+            // The wait that follows ends at once on the fake clock: OMDb answers from then on.
+            _imdb.Unavailable = null;
+            _imdb.OnTitle("tt0113277", 8.3);
+            paused.TrySetResult(entry);
+        };
+        using var backfill = new ImdbBackfill(_cache, new MetadataRefresher(_cache, _titles, new Connectivity(_ => Task.FromResult(true), _clock, hub), hub, _clock),
+            _settings, hub, _clock, budget);
+
+        backfill.FillMissing();
+        await backfill.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        var entry = await paused.Task;
+        Assert.Equal(("IMDb ratings paused until 13:00.", "OMDb request limit reached. 1 left to fetch."), (entry.Message, entry.Hint));
+        Assert.Contains(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1), _clock.Delays);
+        Assert.Equal(0, backfill.Pending());
+        Assert.Equal("IMDb ratings are up to date.", Assert.Single(hub.Recent).Message);
+    }
+
+    [Fact]
+    public async Task TheBackfill_WithNothingMissing_SaysNothing()
+    {
+        _settings.Update(s => s with { TmdbKey = "tmdb", OmdbKey = "omdb" });
+        var hub = new ActivityHub(_clock);
+        using var backfill = new ImdbBackfill(_cache, new MetadataRefresher(_cache, _titles, new Connectivity(_ => Task.FromResult(true), _clock, hub), hub, _clock),
+            _settings, hub, _clock);
+
+        backfill.FillMissing();
+        await backfill.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Empty(hub.Recent);
+    }
 }

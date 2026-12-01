@@ -86,6 +86,46 @@ public sealed class AppHostTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task SavingARejectedKeyAgain_CountsItAsWorking_UntilItsServiceRejectsItAgain()
+    {
+        var services = Build(Path.Combine(_dir, "library.db"));
+        services.GetRequiredService<SettingsStore>().Save(new AppSettings { TmdbKey = "abc", OmdbKey = "def" });
+        var hub = services.GetRequiredService<ActivityHub>();
+
+        await RunAsync(services, _ =>
+        {
+            hub.SetKeyState(KeyState.Rejected);
+            hub.SetRatingsKeyState(KeyState.Rejected);
+
+            // The same text, saved again: the key may have been activated since.
+            services.GetRequiredService<SettingsViewModel>().SaveKeyCommand.Execute(null);
+
+            Assert.Equal((KeyState.Ok, KeyState.Ok), (hub.Current.KeyState, hub.Current.RatingsKeyState));
+            return Task.CompletedTask;
+        });
+    }
+
+    [AvaloniaFact]
+    public async Task ATmdbTitleAskedFor_WithOnlyAnOmdbKey_DoesNotTurnTheKeyWarningOn()
+    {
+        var services = Build(Path.Combine(_dir, "library.db"));
+        services.GetRequiredService<SettingsStore>().Save(new AppSettings { OmdbKey = "def" });
+        var hub = services.GetRequiredService<ActivityHub>();
+
+        await RunAsync(services, async _ =>
+        {
+            // What the poster picker, an ongoing show's check and the facts backfill ask for a title with a TMDB id.
+            var tmdb = services.GetRequiredService<CozyCouch.Core.Metadata.Tmdb.TmdbClient>();
+            var refused = await Assert.ThrowsAsync<MetadataUnavailableException>(
+                () => tmdb.GetPostersAsync(550, TitleKind.Movie, CancellationToken.None));
+
+            Assert.Equal(new MetadataProblem(UnavailableReason.NoKey, ApiService.Tmdb), refused.Problem);
+            Assert.Equal(KeyState.Ok, hub.Current.KeyState); // the OMDb key finds titles
+            Assert.Null(services.GetRequiredService<StatusBarViewModel>().KeyProblem);
+        });
+    }
+
     /// <param name="beforeStartupEnds">Runs after Start and before waiting for startup, for a test that acts mid-startup.</param>
     private static async Task RunAsync(ServiceProvider services, Func<MainWindowViewModel, Task> check, Func<Task>? beforeStartupEnds = null)
     {
@@ -340,7 +380,7 @@ public sealed class AppHostTests : IDisposable
             await Ui.WaitUntil(() => page.Folders[0].IsScanning);
             gate.Release();
 
-            await Ui.WaitUntil(() => page.Folders[0].Summary == "Scan failed");
+            await Ui.WaitUntil(() => page.Folders[0].Summary == "Scan failed. Press Rescan library to try again.");
             Assert.False(page.Folders[0].IsScanning);
             Assert.Equal([folder.Id], services.GetRequiredService<ActivityHub>().Current.FailedScanIds);
             Assert.Equal("Scan failed: Movies", vm.StatusBar.FailedScans);

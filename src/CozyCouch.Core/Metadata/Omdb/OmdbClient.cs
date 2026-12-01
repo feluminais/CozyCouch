@@ -20,9 +20,6 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
 {
     public const string BaseUrl = "https://www.omdbapi.com/";
 
-    // Every request refused while the allowance is used up reports under this key, so the log holds one line for it.
-    private const string LimitKey = "omdb-limit";
-
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     private static readonly char[] YearDashes = ['–', '-', '—'];
     private static readonly Lazy<FrozenDictionary<string, string>> LanguageCodes = new(BuildLanguageCodes);
@@ -31,13 +28,16 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
     private readonly Func<string?> _keyAccessor;
     private readonly ActivityHub _hub;
     private readonly ApiBudget? _budget;
+    private readonly ServiceLog _log;
 
-    public OmdbClient(HttpClient http, Func<string?> keyAccessor, ActivityHub hub, ApiBudget? budget = null)
+    public OmdbClient(HttpClient http, Func<string?> keyAccessor, ActivityHub hub, ApiBudget? budget = null,
+        TimeProvider? timeProvider = null)
     {
         _http = http;
         _keyAccessor = keyAccessor;
         _hub = hub;
         _budget = budget;
+        _log = new ServiceLog(hub, ApiService.Omdb, timeProvider);
     }
 
     // ---- IRatingLookup --------------------------------------------------------------------------
@@ -88,7 +88,7 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
     {
         var imdbId = ImdbIdOf(tmdbId);
         var title = await GetAsync<OmdbTitle>([("i", imdbId), ("plot", "short")], t => t.Response, t => t.Error, ct).ConfigureAwait(false)
-                    ?? throw new MetadataUnavailableException(UnavailableReason.ServerError, "OMDb has no such title.");
+                    ?? throw new MetadataUnavailableException(UnavailableReason.ServerError, "OMDb has no such title.", service: ApiService.Omdb);
 
         return Details(tmdbId, KindOf(title.Type) ?? kind, title);
     }
@@ -97,7 +97,7 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
     public async Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct)
     {
         var dto = await GetSeasonDtoAsync(ImdbIdOf(showTmdbId), season, ct).ConfigureAwait(false)
-                  ?? throw new MetadataUnavailableException(UnavailableReason.ServerError, "OMDb has no such season.");
+                  ?? throw new MetadataUnavailableException(UnavailableReason.ServerError, "OMDb has no such season.", service: ApiService.Omdb);
 
         var episodes = new List<EpisodeDetails>();
         foreach (var e in dto.Episodes ?? [])
@@ -136,15 +136,17 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
         if (string.IsNullOrWhiteSpace(key))
         {
             _hub.SetRatingsKeyState(KeyState.Missing);
-            throw new MetadataUnavailableException(UnavailableReason.NoKey, "No OMDb key is set.");
+            throw new MetadataUnavailableException(UnavailableReason.NoKey, "No OMDb key is set.", service: ApiService.Omdb);
         }
 
         if (_budget is not null && !_budget.TryTake(ApiService.Omdb))
         {
             var retryAt = _budget.NextAvailable(ApiService.Omdb);
-            _hub.Log(ActivityLevel.Warning, "OMDb request limit reached. Requests continue as it frees up.", key: LimitKey);
-            throw new MetadataUnavailableException(UnavailableReason.RateLimited, "OMDb request limit reached.", retryAt);
+            _log.Limited(retryAt);
+            throw new MetadataUnavailableException(UnavailableReason.RateLimited, "OMDb request limit reached.", retryAt, ApiService.Omdb);
         }
+
+        _log.Allowed();
 
         var pairs = new List<string> { $"apikey={Uri.EscapeDataString(key.Trim())}" };
         pairs.AddRange(query.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}"));
@@ -159,19 +161,20 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
         catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
             // No HTTP status means we never reached OMDb. The inner message is dropped on purpose: it can carry the URL.
-            _hub.Log(ActivityLevel.Warning, $"OMDb is unreachable ({ex.GetType().Name}).");
-            throw new MetadataUnavailableException(UnavailableReason.Offline, "OMDb is unreachable.");
+            _log.Unreachable(ex);
+            throw new MetadataUnavailableException(UnavailableReason.Offline, "OMDb is unreachable.", service: ApiService.Omdb);
         }
 
         using (reply)
         {
+            _log.Reached();
             if (reply.StatusCode == HttpStatusCode.Unauthorized) throw KeyRejected();
 
             if (!reply.IsSuccessStatusCode)
             {
                 var message = $"OMDb answered {(int)reply.StatusCode}.";
-                _hub.Log(ActivityLevel.Warning, message);
-                throw new MetadataUnavailableException(UnavailableReason.ServerError, message);
+                _log.Failed(message);
+                throw new MetadataUnavailableException(UnavailableReason.ServerError, message, service: ApiService.Omdb);
             }
 
             T? dto;
@@ -182,13 +185,14 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
             }
             catch (JsonException)
             {
-                _hub.Log(ActivityLevel.Warning, "OMDb sent a response we could not read.");
-                throw new MetadataUnavailableException(UnavailableReason.ServerError, "OMDb sent an unreadable response.");
+                _log.Failed("OMDb sent a response we could not read.");
+                throw new MetadataUnavailableException(UnavailableReason.ServerError, "OMDb sent an unreadable response.", service: ApiService.Omdb);
             }
 
             if (!string.Equals(response(dto), "False", StringComparison.OrdinalIgnoreCase))
             {
                 _hub.SetRatingsKeyState(KeyState.Ok);
+                _log.Answered();
                 return dto;
             }
 
@@ -197,11 +201,13 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
 
             if (text.Contains("limit", StringComparison.OrdinalIgnoreCase))
             {
-                _hub.Log(ActivityLevel.Warning, "OMDb says its request limit is reached.");
-                throw new MetadataUnavailableException(UnavailableReason.RateLimited, "OMDb request limit reached.");
+                // OMDb's own count of the day, which can run ahead of ours (the key is used elsewhere too). It gives no time.
+                _log.Failed("OMDb says its request limit is reached.");
+                throw new MetadataUnavailableException(UnavailableReason.RateLimited, "OMDb request limit reached.", service: ApiService.Omdb);
             }
 
             _hub.SetRatingsKeyState(KeyState.Ok); // OMDb answered for our key: it just doesn't know this id or query
+            _log.Answered();
             return null;
         }
     }
@@ -209,13 +215,13 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
     private MetadataUnavailableException KeyRejected()
     {
         _hub.SetRatingsKeyState(KeyState.Rejected);
-        _hub.Log(ActivityLevel.Error, "OMDb rejected the API key.");
-        return new MetadataUnavailableException(UnavailableReason.KeyRejected, "OMDb rejected the API key.");
+        _log.KeyRejected();
+        return new MetadataUnavailableException(UnavailableReason.KeyRejected, "OMDb rejected the API key.", service: ApiService.Omdb);
     }
 
     private static string ImdbIdOf(int id) => OmdbIds.IsOmdb(id)
         ? OmdbIds.ToImdb(id)
-        : throw new MetadataUnavailableException(UnavailableReason.ServerError, "OMDb only knows titles by their IMDb id.");
+        : throw new MetadataUnavailableException(UnavailableReason.ServerError, "OMDb only knows titles by their IMDb id.", service: ApiService.Omdb);
 
     // ---- mapping --------------------------------------------------------------------------------
 

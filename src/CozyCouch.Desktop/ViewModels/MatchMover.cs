@@ -36,7 +36,7 @@ internal static class MatchMover
         }
         catch (MetadataUnavailableException e)
         {
-            problem = MatchProblems.Of(e.Reason);
+            problem = MatchProblems.Of(e.Problem);
         }
         catch (Exception e)
         {
@@ -48,11 +48,14 @@ internal static class MatchMover
         return (moved, problem);
     }
 
-    /// <summary>Takes back the picks behind a title and queues its files, unless TMDB can't be asked right now.</summary>
+    /// <summary>
+    /// Takes back the picks behind a title and queues its files, unless identification can't ask right now: the pick
+    /// stays while the files would only wait.
+    /// </summary>
     /// <returns>The files queued, and why none were; a null problem means nothing went wrong.</returns>
     public static async Task<(IReadOnlyList<int> Files, string? Problem)> ForgetAsync(ILibrary library, ActivityHub hub, int titleId)
     {
-        if (MatchProblems.Of(hub.Current) is { } unreachable) return ([], unreachable);
+        if (MatchProblems.OfAutomatic(hub.Current) is { } unreachable) return ([], unreachable);
 
         try
         {
