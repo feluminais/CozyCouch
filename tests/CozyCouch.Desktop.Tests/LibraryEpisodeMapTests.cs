@@ -384,7 +384,7 @@ public class LibraryEpisodeMapTests
         var reopenedGraph = reopened.Graph!;
         await Ui.WaitUntil(() => !reopenedGraph.IsLoading);
         Assert.True(Assert.Single(reopenedGraph.Seasons[0].Episodes[1].Ratings!).IsEdited);
-        Assert.Equal(["Edit rating", "Restore provider rating"], reopenedGraph.RatingMenu(1, 2).Select(e => e.Header));
+        Assert.Equal(["Edit rating", "Reset rating"], reopenedGraph.RatingMenu(1, 2).Select(e => e.Header));
 
         var restore = reopenedGraph.RatingMenu(1, 2)[1];
         await restore.Run!();

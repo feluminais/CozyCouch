@@ -127,9 +127,9 @@ public sealed partial class EpisodeGraphViewModel
         };
         var edited = sources.Select(s => new EpisodeRatingKey(season, episode, s)).Where(_manualRatings.ContainsKey).ToArray();
         if (edited.Length == 1)
-            entries.Add(new("Restore provider rating", () => SaveRatingAsync(edited[0], null)));
+            entries.Add(new("Reset rating", () => SaveRatingAsync(edited[0], null)));
         else if (edited.Length > 1)
-            entries.Add(new("Restore provider rating")
+            entries.Add(new("Reset rating")
             {
                 Submenu = () => edited.Select(key => new MenuEntry(ProviderLinks.Name(key.Source), () => SaveRatingAsync(key, null))).ToList(),
             });

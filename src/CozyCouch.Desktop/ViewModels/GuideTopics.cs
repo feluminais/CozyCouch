@@ -241,7 +241,7 @@ public static class GuideTopics
                 [
                     "A pencil marks a score you entered wherever it is shown.",
                     "The episode leaves the list on the show's page. The show's entry in Activity counts one fewer, and goes when none is left.",
-                    "To see the provider's score again, right-click the episode and choose Restore provider rating.",
+                    "To see the provider's score again, right-click the episode and choose Reset rating.",
                     "Settings, on the Edited ratings tab, lists every score you entered beside the provider's. Check providers asks IMDb and TMDB again. Use provider rating removes your edit.",
                 ]),
             ]),
