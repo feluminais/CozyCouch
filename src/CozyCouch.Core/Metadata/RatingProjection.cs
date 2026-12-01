@@ -34,6 +34,19 @@ public static class RatingProjection
             : [first];
     }
 
+    /// <summary>
+    /// Every rating of a title as a model carries it: <paramref name="shown"/>, from <paramref name="from"/>, and the
+    /// value of each source. The shown one leads. A model without the two values has only the shown one, with no icon
+    /// when its source isn't recorded.
+    /// </summary>
+    public static IReadOnlyList<RatingPick> Of(double? shown, RatingSource? from, double? tmdb, double? imdb)
+    {
+        var both = Both(tmdb, imdb, from ?? RatingSource.Tmdb);
+        if (both.Count > 0) return both;
+
+        return shown is { } value ? [new RatingPick(value, from ?? RatingSource.Tmdb, HideIcon: from is null)] : [];
+    }
+
     public static TitleDetails Apply(TitleDetails details, RatingSource lead)
     {
         var tmdb = details.TmdbValue;

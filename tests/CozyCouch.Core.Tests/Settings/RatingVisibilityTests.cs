@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Core.Tests.Settings;
@@ -65,6 +66,23 @@ public sealed class RatingVisibilityTests
         };
 
         Assert.Equal(new RatingVisibility { Movies = false }, settings.VisibleRatings);
+    }
+
+    [Fact]
+    public void ARatingWithNoSourceRecorded_StaysWithoutAnIcon()
+    {
+        var picks = RatingProjection.Of(7.5, from: null, tmdb: null, imdb: null);
+
+        Assert.Equal([new RatingPick(7.5, RatingSource.Tmdb, HideIcon: true)], RatingVisibility.All.Shown(picks));
+    }
+
+    [Fact]
+    public void AModelWithBothValues_ListsThemWithTheShownOneFirst()
+    {
+        Assert.Equal(
+            [new RatingPick(8.3, RatingSource.Imdb), new RatingPick(7.9, RatingSource.Tmdb)],
+            RatingProjection.Of(8.3, RatingSource.Imdb, tmdb: 7.9, imdb: 8.3));
+        Assert.Empty(RatingProjection.Of(null, from: null, tmdb: null, imdb: null));
     }
 
     [Fact]

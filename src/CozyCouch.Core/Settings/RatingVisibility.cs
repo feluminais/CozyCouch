@@ -48,9 +48,9 @@ public sealed record RatingVisibility
     public RatingSource? Icon(RatingSource? source) =>
         source == RatingSource.Tmdb && TmdbIcon || source == RatingSource.Imdb && ImdbIcon ? source : null;
 
-    /// <summary>The ratings of sources that are on, each marked when its icon is off.</summary>
-    public IReadOnlyList<RatingPick> Shown(IEnumerable<RatingPick> ratings) =>
-        ratings.Where(r => Allows(r.Source)).Select(r => r with { HideIcon = Icon(r.Source) is null }).ToList();
+    /// <summary>The ratings that show in <paramref name="place"/>, each marked when it goes without an icon.</summary>
+    public IReadOnlyList<RatingPick> Shown(IEnumerable<RatingPick> ratings, RatingPlace place = RatingPlace.Elsewhere) =>
+        ratings.Where(r => Allows(r.Source, place)).Select(r => r with { HideIcon = r.HideIcon || Icon(r.Source) is null }).ToList();
 
     /// <summary>A rating with no source recorded is TMDB's.</summary>
     public bool Allows(RatingSource? source, RatingPlace place = RatingPlace.Elsewhere) =>

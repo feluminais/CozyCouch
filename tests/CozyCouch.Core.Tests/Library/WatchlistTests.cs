@@ -82,6 +82,8 @@ public sealed class WatchlistTests : IDisposable
 
         var entry = Assert.Single(_watchlist.Entries());
         Assert.Equal(("A Show", (int?)null, Facts), (entry.Name, entry.LibraryTitleId, entry.Facts));
+        Assert.NotNull(entry.TmdbRating);
+        Assert.Equal(entry.Rating, entry.TmdbRating);
         Assert.Equal("About", _watchlist.Saved(2, TitleKind.Show)!.Overview);
         Assert.Equal("Pilot", Assert.Single(_watchlist.SavedSeason(2, 1)!.Episodes).Name);
         Assert.Equal(["/s.jpg"], _images);
