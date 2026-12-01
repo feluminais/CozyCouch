@@ -330,7 +330,7 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
     private static string RelinkKey(string fileName, long size) => $"{size}|{fileName.ToUpperInvariant()}";
 
     /// <summary>A download in progress holds its file open without sharing, so opening it for reading fails.</summary>
-    private static bool IsLocked(string path)
+    internal static bool IsLocked(string path)
     {
         try
         {

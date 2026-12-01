@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Scanning;
 using CozyCouch.Core.Storage;
@@ -10,6 +11,9 @@ public sealed class LibraryWatcherTests : IDisposable
 {
     private static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan Never = TimeSpan.FromHours(1); // an interval no test outlives
+    private static readonly TimeSpan HeldCheck = TimeSpan.FromMilliseconds(100);
 
     private readonly TempLibrary _lib = new();
     private readonly string _dbDir = Path.Combine(Path.GetTempPath(), "cozycouch-test-" + Guid.NewGuid().ToString("N"));
@@ -17,7 +21,7 @@ public sealed class LibraryWatcherTests : IDisposable
     private readonly ActivityHub _hub = new();
     private readonly FolderStore _folders;
     private readonly FileStore _files;
-    private readonly LibraryWatcher _watcher;
+    private LibraryWatcher _watcher;
     private readonly List<int> _rescans = [];
     private TaskCompletionSource<int> _next = NewSignal();
     private int _throwOnce;
@@ -28,8 +32,20 @@ public sealed class LibraryWatcherTests : IDisposable
         _db = new LibraryDatabase(Path.Combine(_dbDir, "library.db"));
         _folders = new FolderStore(_db);
         _files = new FileStore(_db);
-        _watcher = new LibraryWatcher(new LibraryScanner(_db, _hub), _folders, _hub, Debounce);
-        _watcher.Rescanned += OnRescanned;
+        _watcher = NewWatcher(Interval);
+    }
+
+    private LibraryWatcher NewWatcher(TimeSpan interval)
+    {
+        var watcher = new LibraryWatcher(new LibraryScanner(_db, _hub), _folders, _hub, Debounce, interval, HeldCheck);
+        watcher.Rescanned += OnRescanned;
+        return watcher;
+    }
+
+    private void UseInterval(TimeSpan interval)
+    {
+        _watcher.Dispose();
+        _watcher = NewWatcher(interval);
     }
 
     public void Dispose()
@@ -222,6 +238,135 @@ public sealed class LibraryWatcherTests : IDisposable
 
         await Within(second, Deadline);
         Assert.Equal(2, RescanCount());
+    }
+
+    [Fact]
+    public async Task FileStillBeingUploaded_DoesNotRescanTheFolderAtEveryPause()
+    {
+        _folders.Add(_lib.Root);
+        UseInterval(Never);
+        _watcher.Start();
+        var first = NextRescan();
+        _lib.File(@"Movies\Heat.1995.mkv", 1024);
+        await Within(first, Deadline);
+
+        // An upload writes, pauses for longer than the debounce, and writes again.
+        for (var i = 2; i <= 4; i++)
+        {
+            _lib.Resize(@"Movies\Heat.1995.mkv", 1024 * i);
+            await Task.Delay(Debounce * 2, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(1, RescanCount());
+    }
+
+    [Fact]
+    public async Task ChangeSoonAfterARescan_WaitsForTheInterval_ThenIsPickedUp()
+    {
+        var folder = _folders.Add(_lib.Root);
+        UseInterval(Debounce * 6);
+        _watcher.Start();
+        var first = NextRescan();
+        _lib.File(@"Movies\Heat.1995.mkv");
+        await Within(first, Deadline);
+        var since = Stopwatch.StartNew();
+
+        var second = NextRescan();
+        _lib.File(@"Movies\Alien.1979.mkv");
+        await Within(second, Deadline);
+
+        // The first rescan ended just before the stopwatch started, so allow for that gap.
+        Assert.True(since.Elapsed > Debounce * 4, $"Rescanned again after {since.Elapsed.TotalSeconds:0.0} s.");
+        Assert.Equal(2, _files.ByFolder(folder.Id).Count);
+    }
+
+    [Fact]
+    public async Task FileHeldByAnotherProgram_IsPickedUpAsSoonAsItIsFree()
+    {
+        var folder = _folders.Add(_lib.Root);
+        UseInterval(Never);
+        _watcher.Start();
+        var first = NextRescan();
+        var copying = Hold(@"Movies\Heat.1995.mkv");
+        await Within(first, Deadline);
+        await Task.Delay(HeldCheck * 5, TestContext.Current.CancellationToken);
+        Assert.Equal(1, RescanCount()); // nothing happens while it is held
+        Assert.Empty(_files.ByFolder(folder.Id));
+
+        var second = NextRescan();
+        copying.Dispose();
+
+        await Within(second, Deadline);
+        Assert.Single(_files.ByFolder(folder.Id));
+    }
+
+    [Fact]
+    public async Task FilesHeldTogether_AreEachPickedUpAsTheyAreFreed()
+    {
+        var folder = _folders.Add(_lib.Root);
+        UseInterval(Never);
+        _watcher.Start();
+        var first = NextRescan();
+        var heat = Hold(@"Movies\Heat.1995.mkv");
+        var alien = Hold(@"Movies\Alien.1979.mkv");
+        await Within(first, Deadline);
+
+        var second = NextRescan();
+        heat.Dispose();
+        await Within(second, Deadline);
+        var third = NextRescan();
+        alien.Dispose();
+
+        await Within(third, Deadline);
+        Assert.Equal(2, _files.ByFolder(folder.Id).Count);
+    }
+
+    // One file after another, as a copy of a whole season makes them: only the first is chased.
+    [Fact]
+    public async Task FileHeldSinceTheLastIntervalRescan_WaitsForTheNextOne()
+    {
+        _folders.Add(_lib.Root);
+        UseInterval(Never);
+        _watcher.Start();
+        var first = NextRescan();
+        var heat = Hold(@"Movies\Heat.1995.mkv");
+        await Within(first, Deadline);
+        var alien = Hold(@"Movies\Alien.1979.mkv");
+        var second = NextRescan();
+        heat.Dispose();
+        await Within(second, Deadline);
+
+        alien.Dispose();
+        await Task.Delay(HeldCheck * 10, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, RescanCount());
+    }
+
+    [Fact]
+    public async Task FileNotChasedByARescan_IsLookedAtAgainAfterTheInterval()
+    {
+        _folders.Add(_lib.Root);
+        UseInterval(Debounce * 8);
+        _watcher.Start();
+        var first = NextRescan();
+        var heat = Hold(@"Movies\Heat.1995.mkv");
+        await Within(first, Deadline);
+        using var alien = Hold(@"Movies\Alien.1979.mkv"); // stays held, and nothing writes to it again
+        var second = NextRescan();
+        heat.Dispose();
+        await Within(second, Deadline);
+
+        await Within(NextRescan(), Deadline);
+    }
+
+    /// <summary>A new file held open without sharing, as a copy in progress holds it.</summary>
+    private FileStream Hold(string relativePath)
+    {
+        _lib.Folder(Path.GetDirectoryName(relativePath)!);
+        var stream = new FileStream(_lib.PathOf(relativePath), FileMode.Create, FileAccess.Write, FileShare.None);
+        stream.Write(new byte[4096]);
+        stream.Flush();
+        return stream;
     }
 
     [Fact]

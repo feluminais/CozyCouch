@@ -218,9 +218,9 @@
     <!-- Root takes the focus from a text box when the viewer presses empty space (it is no tab stop). -->
     <Panel x:Name="Root" Background="Transparent" Focusable="True" IsTabStop="False" PointerPressed="OnRootPressed">
         <DockPanel>
-            <!-- Status bar: always visible. The key segment opens Settings and the sharing segment opens Sharing; the rest
-                 toggles the activity panel. A problem segment (red) shows warnings and errors logged since the panel was
-                 last open. -->
+            <!-- Status bar: always visible. The button at the left rescans the library. The key segment opens Settings and
+                 the sharing segment opens Sharing; the rest toggles the activity panel. A problem segment (red) shows
+                 warnings and errors logged since the panel was last open. -->
             <Border DockPanel.Dock="Bottom" Height="28"
                     Background="{DynamicResource StripBrush}"
                     BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
@@ -241,45 +241,56 @@
                             IsVisible="{Binding StatusBar.Sharing, Converter={x:Static ObjectConverters.IsNotNull}}"
                             Command="{Binding StatusBar.OpenSharingCommand}"
                             ToolTip.Tip="Open Sharing" />
+                    <Button DockPanel.Dock="Left" Classes="strip" x:Name="RescanButton"
+                            Content="Rescan library"
+                            IsVisible="{Binding CanRescan}"
+                            Command="{Binding RescanCommand}"
+                            ToolTip.Tip="Scan every folder now" />
+                    <Border DockPanel.Dock="Left" x:Name="RescanSeparator" Width="1" Margin="0,5"
+                            Background="{DynamicResource DividerBrush}"
+                            IsVisible="{Binding CanRescan}" />
                     <Button Classes="strip" x:Name="StatusStrip" Command="{Binding ToggleActivityCommand}"
                             ToolTip.Tip="Activity">
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" MaxWidth="320" TextTrimming="CharacterEllipsis"
                                        Text="{Binding StatusBar.Connection}" />
-                            <StackPanel Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
-                                <TextBlock x:Name="ProblemText" Text="{Binding StatusBar.Problem}"
-                                           Foreground="{DynamicResource ErrorTextBrush}" MaxWidth="480"
-                                           TextTrimming="CharacterEllipsis"
-                                           IsVisible="{Binding StatusBar.Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                <TextBlock Text="{Binding StatusBar.LibraryProblem}"
-                                           Foreground="{DynamicResource ErrorTextBrush}"
-                                           IsVisible="{Binding StatusBar.LibraryProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                <TextBlock Text="{Binding StatusBar.FailedScans}"
-                                           Foreground="{DynamicResource ErrorTextBrush}" MaxWidth="480" TextTrimming="CharacterEllipsis"
-                                           IsVisible="{Binding StatusBar.FailedScans, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                <!-- Scanning or identifying: a small bar and the accent colour, so it stands out from "Up to date". -->
-                                <StackPanel x:Name="BusySegment" Orientation="Horizontal" Spacing="8"
-                                            Classes.busy="{Binding StatusBar.IsBusy}">
-                                    <ProgressBar x:Name="BusyBar" Width="64" Height="4" MinHeight="0" MinWidth="0"
-                                                 VerticalAlignment="Center" Minimum="0" Maximum="100"
-                                                 Value="{Binding StatusBar.BusyPercent}"
-                                                 IsIndeterminate="{Binding StatusBar.IsBusyIndeterminate}"
-                                                 IsVisible="{Binding StatusBar.IsBusy}" />
-                                    <TextBlock Text="{Binding StatusBar.Progress}"
-                                               IsVisible="{Binding StatusBar.Progress, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                    <TextBlock Text="{Binding StatusBar.Identifying}" Margin="12,0,0,0"
-                                               IsVisible="{Binding StatusBar.Identifying, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            <!-- What doesn't fit is cut off here, not drawn over the connection line. -->
+                            <Border ClipToBounds="True" Margin="0,0,12,0">
+                                <StackPanel Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ProblemText" Text="{Binding StatusBar.Problem}"
+                                               Foreground="{DynamicResource ErrorTextBrush}" MaxWidth="480"
+                                               TextTrimming="CharacterEllipsis"
+                                               IsVisible="{Binding StatusBar.Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                    <TextBlock Text="{Binding StatusBar.LibraryProblem}"
+                                               Foreground="{DynamicResource ErrorTextBrush}"
+                                               IsVisible="{Binding StatusBar.LibraryProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                    <TextBlock Text="{Binding StatusBar.FailedScans}"
+                                               Foreground="{DynamicResource ErrorTextBrush}" MaxWidth="480" TextTrimming="CharacterEllipsis"
+                                               IsVisible="{Binding StatusBar.FailedScans, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                    <!-- Scanning or identifying: a small bar and the accent colour, so it stands out from "Up to date". -->
+                                    <StackPanel x:Name="BusySegment" Orientation="Horizontal" Spacing="8"
+                                                Classes.busy="{Binding StatusBar.IsBusy}">
+                                        <ProgressBar x:Name="BusyBar" Width="64" Height="4" MinHeight="0" MinWidth="0"
+                                                     VerticalAlignment="Center" Minimum="0" Maximum="100"
+                                                     Value="{Binding StatusBar.BusyPercent}"
+                                                     IsIndeterminate="{Binding StatusBar.IsBusyIndeterminate}"
+                                                     IsVisible="{Binding StatusBar.IsBusy}" />
+                                        <TextBlock Text="{Binding StatusBar.Progress}"
+                                                   IsVisible="{Binding StatusBar.Progress, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                        <TextBlock Text="{Binding StatusBar.Identifying}" Margin="12,0,0,0"
+                                                   IsVisible="{Binding StatusBar.Identifying, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding StatusBar.UnavailableFolders}"
+                                               Foreground="{DynamicResource WarningTextBrush}" MaxWidth="480" TextTrimming="CharacterEllipsis"
+                                               IsVisible="{Binding StatusBar.UnavailableFolders, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6"
+                                                IsVisible="{Binding StatusBar.Player, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                        <Path Data="M0 0 L8 4.5 L0 9 Z" Fill="{DynamicResource AccentTextBrush}"
+                                              Width="8" Height="9" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding StatusBar.Player}" />
+                                    </StackPanel>
                                 </StackPanel>
-                                <TextBlock Text="{Binding StatusBar.UnavailableFolders}"
-                                           Foreground="{DynamicResource WarningTextBrush}" MaxWidth="480" TextTrimming="CharacterEllipsis"
-                                           IsVisible="{Binding StatusBar.UnavailableFolders, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                <StackPanel Orientation="Horizontal" Spacing="6"
-                                            IsVisible="{Binding StatusBar.Player, Converter={x:Static ObjectConverters.IsNotNull}}">
-                                    <Path Data="M0 0 L8 4.5 L0 9 Z" Fill="{DynamicResource AccentTextBrush}"
-                                          Width="8" Height="9" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding StatusBar.Player}" />
-                                </StackPanel>
-                            </StackPanel>
+                            </Border>
                         </DockPanel>
                     </Button>
                 </DockPanel>
