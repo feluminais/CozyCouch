@@ -72,12 +72,10 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     public const string OnlineHeader = "Online";
     public const string CommandsHeader = "Commands";
     public const string RecentHeader = "Recent";
-    public const string LimitedNote = "Limit reached";
     public const string OfflineNote = "Offline";
     public const string NoKeyChoice = "Add a TMDB or OMDb key";
     public const string ServerNoKeyNote = "This library has no TMDB or OMDb key";
     public const string SearchingNote = "Searching…";
-    public const string KeyRejectedNote = "TMDB rejected the key";
     public const string NoMatches = "No matches";
     public const string NoCommands = "No commands";
 
@@ -91,6 +89,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     private readonly TimeProvider _time;
     private readonly Action _close;
     private readonly bool _searchesServer;
+    private MetadataProblem? _onlineProblem;
     private readonly BackgroundQuery _libraryQuery;
     private readonly IFacetSearch? _facets;
     private readonly RatingSwitches? _ratings;
@@ -264,6 +263,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
             _onlineHits = results.Online;
             _peopleHits = _actions.Browse is null || _searchesServer ? [] : results.People ?? [];
             _onlineState = results.State;
+            _onlineProblem = results.Failure;
             Rebuild(keepSelection: true);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -293,6 +293,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         _onlineHits = [];
         _peopleHits = [];
         _onlineState = OnlineState.Offline;
+        _onlineProblem = null;
         Rebuild(keepSelection: true);
     }
 
@@ -370,13 +371,15 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     {
         var shown = new HashSet<int>(_libraryHits.Select(h => h.TitleId));
         var group = _libraryHits
-            .Select(card => LibraryItem(card.TitleId, card.Name, card.Year, card.Kind, card.Rating, card.RatingFrom))
+            .Select(card => LibraryItem(card.TitleId, card.Name, card.Year, card.Kind,
+                RatingProjection.Of(card.Rating, card.RatingFrom, card.TmdbRating, card.ImdbRating)))
             .ToList();
 
         foreach (var hit in _onlineHits)
         {
             if (hit.LibraryTitleId is not { } id || !shown.Add(id)) continue;
-            group.Add(LibraryItem(id, hit.Candidate.Name, hit.Candidate.Year, hit.Candidate.Kind, hit.Candidate.Rating, hit.Candidate.RatingFrom));
+            var c = hit.Candidate;
+            group.Add(LibraryItem(id, c.Name, c.Year, c.Kind, RatingProjection.Of(c.Rating, c.RatingFrom, c.TmdbRating, c.ImdbRating)));
         }
 
         if (group.Count == 0) return;
@@ -410,7 +413,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
                 rows.AddRange(hits.Select(c => Item(
                     $"online:{c.Kind}:{c.TmdbId}",
                     c.Name,
-                    Describe(c.Year, c.Kind, c.Rating, c.RatingFrom),
+                    Describe(c.Year, c.Kind, RatingProjection.Of(c.Rating, c.RatingFrom, c.TmdbRating, c.ImdbRating)),
                     Remembering(() => _actions.OpenOnlineTitle(c.TmdbId, c.Kind)))));
                 rows.AddRange(_peopleHits.Select(person => Item(
                     $"person:{person.Id}", person.Name, "Person",
@@ -428,17 +431,26 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
                 break;
             case OnlineState.KeyRejected:
                 rows.Add(Header(OnlineHeader));
-                rows.Add(new PaletteRow("note:rejected", KeyRejectedNote, null, PaletteRowKind.Note, null));
+                rows.Add(new PaletteRow("note:rejected", ProblemNote(UnavailableReason.KeyRejected), null, PaletteRowKind.Note, null));
                 break;
             case OnlineState.Limited:
                 rows.Add(Header(OnlineHeader));
-                rows.Add(new PaletteRow("note:limited", LimitedNote, null, PaletteRowKind.Note, null));
+                rows.Add(new PaletteRow("note:limited", ProblemNote(UnavailableReason.RateLimited), null, PaletteRowKind.Note, null));
+                break;
+            case OnlineState.Failed:
+                rows.Add(Header(OnlineHeader));
+                rows.Add(new PaletteRow("note:failed", ProblemNote(UnavailableReason.ServerError), null, PaletteRowKind.Note, null));
                 break;
         }
     }
 
-    private PaletteRow LibraryItem(int titleId, string name, int? year, TitleKind kind, double? rating, RatingSource? from) =>
-        Item($"title:{titleId}", name, Describe(year, kind, rating, from), Remembering(() => _actions.OpenTitle(titleId)));
+    // Which service it is and when it ends, as the search said; the reason alone when it said no more. A viewer's
+    // searches run on the owner's keys, so a key problem comes without advice there.
+    private string ProblemNote(UnavailableReason reason) =>
+        ProblemText.Line(_onlineProblem ?? new MetadataProblem(reason), _time, ownKeys: !_searchesServer);
+
+    private PaletteRow LibraryItem(int titleId, string name, int? year, TitleKind kind, IReadOnlyList<RatingPick> ratings) =>
+        Item($"title:{titleId}", name, Describe(year, kind, ratings), Remembering(() => _actions.OpenTitle(titleId)));
 
     private static PaletteRow Header(string text) => new($"header:{text}", text, null, PaletteRowKind.Header, null);
 
@@ -467,14 +479,19 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     }
 
     /// <summary>"1999 · Movie · ★ 8.2 IMDb"; a missing year or rating is left out, and so is an unknown source.</summary>
-    private string Describe(int? year, TitleKind kind, double? rating, RatingSource? from)
+    private string Describe(int? year, TitleKind kind, IReadOnlyList<RatingPick> ratings)
     {
         var parts = new List<string>(3);
         if (year is { } y) parts.Add(y.ToString(CultureInfo.InvariantCulture));
         parts.Add(kind == TitleKind.Movie ? "Movie" : "Show");
         var visible = _ratings?.Current ?? RatingVisibility.All;
-        if (rating is { } r && visible.Allows(from))
-            parts.Add("★ " + r.ToString("0.0", CultureInfo.InvariantCulture) + (visible.Icon(from) is { } source ? " " + SourcePill.Name(source) : ""));
+        var shown = visible.Shown(ratings);
+        if (shown.Count > 0)
+        {
+            var first = shown[0];
+            parts.Add("★ " + first.Value.ToString("0.0", CultureInfo.InvariantCulture)
+                + (first.Icon is { } source ? " " + SourcePill.Name(source) : ""));
+        }
         return string.Join(" · ", parts);
     }
 

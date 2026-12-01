@@ -4,6 +4,7 @@ using CozyCouch.Core.Players;
 using CozyCouch.Core.Players.MpcHc;
 using CozyCouch.Core.Tests.Players;
 using CozyCouch.Core.Playback;
+using CozyCouch.Core.Remote;
 using CozyCouch.Core.Settings;
 using CozyCouch.Core.Storage;
 using CozyCouch.Core.Tests.Support;
@@ -343,10 +344,87 @@ public sealed class PlaybackServiceTests : IDisposable
         var asked = new List<(int, string)>();
         _service.AskFinished += (file, title) => asked.Add((file, title));
         await Play("Movie (2020).mkv");
+        Session.Raise(new PlaybackEvent.Loaded(TimeSpan.FromSeconds(Hour)));
 
         Session.Raise(new PlaybackEvent.Closed());
 
         Assert.Empty(asked);
+        Assert.Empty(_hub.Recent);
+    }
+
+    // The player opened the file and never connected back: nothing was saved, and nobody else will say so.
+    [Theory]
+    [InlineData("mpc-hc", "MPC-HC", "Run MPC-HC and CozyCouch with the same rights")]
+    [InlineData("vlc", "VLC", "VLC's web interface")]
+    [InlineData("mpv", "mpv", "Choose another player in Settings.")]
+    public async Task TrackingPlayer_ThatReportedNothing_SaysSo_AndAsksFinished(string playerId, string name, string check)
+    {
+        _settings.Save(new AppSettings { DefaultPlayerId = playerId });
+        var asked = new List<(int, string)>();
+        _service.AskFinished += (file, title) => asked.Add((file, title));
+        var id = await Play("Movie (2020).mkv");
+
+        Session.Raise(new PlaybackEvent.Closed());
+
+        Assert.Equal([(id, "Movie")], asked);
+        Assert.True(_service.EndedWithNews);
+        var entry = Assert.Single(_hub.Recent);
+        Assert.Equal((ActivityLevel.Warning, $"{name} reported no progress"), (entry.Level, entry.Message));
+        Assert.StartsWith("Your position wasn't saved. ", entry.Hint);
+        Assert.Contains(check, entry.Hint);
+        Assert.Null(_progress.Get(Owner, id));
+    }
+
+    [Fact]
+    public async Task APlayerThatStopsReporting_IsOneEntry_ThatLeavesWhenAPlayerIsHeardAgain()
+    {
+        var id = await Play("Movie (2020).mkv");
+        Session.Raise(new PlaybackEvent.Loaded(TimeSpan.FromSeconds(Hour)));
+        Session.Raise(new PlaybackEvent.Position(TimeSpan.FromMinutes(5)));
+
+        Session.Raise(new PlaybackEvent.ReportingStopped());
+        Session.Raise(new PlaybackEvent.ReportingStopped());
+
+        var entry = Assert.Single(_hub.Recent);
+        Assert.Equal((ActivityLevel.Warning, "mpv stopped reporting progress"), (entry.Level, entry.Message));
+        Assert.Equal("Your position is saved up to this point. To save the rest, close mpv and press Play again.", entry.Hint);
+        Assert.Equal("mpv", _service.CurrentPlayer); // the player is still there, and its exit still ends the session
+        AssertProgress(id, 300, Hour);
+
+        await Play("Other (2021).mkv");
+        Session.Raise(new PlaybackEvent.Loaded(TimeSpan.FromSeconds(Hour)));
+
+        Assert.Empty(_hub.Recent);
+    }
+
+    [Fact]
+    public async Task AFollowedPlayerThatStopsReporting_SaysItIsLookedForAgain()
+    {
+        var mpv = new FakeAttachableSession("mpv");
+        await _service.AttachAsync(mpv, CancellationToken.None);
+
+        mpv.Raise(new PlaybackEvent.ReportingStopped());
+
+        Assert.Equal(
+            "Your position is saved up to this point. CozyCouch looks for mpv again in a few seconds.",
+            Assert.Single(_hub.Recent).Hint);
+    }
+
+    // The row went while the player moved on: the outgoing file's last position is the save that fails.
+    [Fact]
+    public async Task FileChanged_WhenTheLeftFileCannotBeSaved_SaysProgressWasNotSaved()
+    {
+        var id = await Play("Movie (2020).mkv");
+        Session.Raise(new PlaybackEvent.Position(TimeSpan.FromMinutes(5)));
+        using (var connection = _db.Open())
+        {
+            connection.Execute("DELETE FROM files WHERE id = @id", new { id });
+        }
+
+        Session.Raise(new PlaybackEvent.FileChanged(null));
+
+        var entry = Assert.Single(_hub.Recent);
+        Assert.Equal(("Couldn't save progress", "Check that the library database is writable"), (entry.Message, entry.Hint));
     }
 
     [Fact]
@@ -857,5 +935,41 @@ public sealed class PlaybackServiceTests : IDisposable
         Assert.Equal("Reconnect the drive or rescan the folder", entry.Hint);
         Assert.Empty(Sessions);
         Assert.Null(_hub.Current.PlayerName);
+    }
+    // The server's refusal already reads as words, and it is the only reason the viewer gets.
+    [Fact]
+    public async Task ARefusalFromTheServer_IsLoggedWithItsReason()
+    {
+        var refusing = new RefusingSource(new ApiException(ApiErrorCode.Disabled));
+        var service = new PlaybackService(refusing, _source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub, _ => new FakePlayerSession());
+
+        await service.PlayAsync(1, fromStart: false, CancellationToken.None);
+
+        var entry = Assert.Single(_hub.Recent);
+        Assert.Equal(("Couldn't open this file", "This account is disabled."), (entry.Message, entry.Hint));
+    }
+
+    // Whoever supplies the files knows what their viewer can do about a missing one.
+    [Fact]
+    public async Task AMissingFile_GetsTheHintOfItsSource()
+    {
+        var refusing = new RefusingSource(null);
+        var service = new PlaybackService(refusing, _source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub, _ => new FakePlayerSession());
+
+        await service.PlayAsync(1, fromStart: false, CancellationToken.None);
+
+        var entry = Assert.Single(_hub.Recent);
+        Assert.Equal(("File missing", "Ask whoever has it"), (entry.Message, entry.Hint));
+    }
+
+    /// <summary>A source with no files: it throws <paramref name="refusal"/>, or knows no file when that is null.</summary>
+    private sealed class RefusingSource(Exception? refusal) : IPlaybackSource
+    {
+        public string MissingFileHint => "Ask whoever has it";
+
+        public Task<PlayTarget?> ResolveAsync(int fileId, CancellationToken ct) =>
+            refusal is null ? Task.FromResult<PlayTarget?>(null) : Task.FromException<PlayTarget?>(refusal);
+
+        public PlayTarget? FindByLocator(string locator) => null;
     }
 }

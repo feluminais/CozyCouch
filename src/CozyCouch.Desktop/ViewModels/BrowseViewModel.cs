@@ -77,9 +77,10 @@ public sealed class BrowseViewModel : CardPageViewModel
         {
             // On the thread pool: counting the request writes to the database before anything is awaited.
             var asked = await Task.Run(() => _s.Search.GetPersonCreditsAsync(_target.PersonId, CancellationToken.None));
-            if (asked is not { } credits)
+            if (asked.Value is not { } credits)
             {
-                Note = UnavailableNote; // the next refresh tries again
+                // The next refresh tries again.
+                Note = asked.Problem is { } problem ? ProblemText.Line(problem, _s.Time) : UnavailableNote;
                 return;
             }
 
@@ -122,7 +123,8 @@ public sealed class BrowseViewModel : CardPageViewModel
 
     private PosterCardViewModel LibraryCard(TitleCard title)
     {
-        var card = PosterCardViewModel.For(title, _s.Posters, c => _openTitle(c.TitleId)).Limit(_s.VisibleRatings);
+        var card = PosterCardViewModel.For(title, _s.Posters, c => _openTitle(c.TitleId), waiting: _s.Hub.Current.IdentificationPause)
+            .Limit(_s.VisibleRatings);
         if (_menu is { } menu) card.Menu = () => menu.ForCard(card, this);
         return card;
     }

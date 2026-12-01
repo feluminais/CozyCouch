@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Library;
+using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Storage;
 
 namespace CozyCouch.Desktop.ViewModels;
@@ -150,6 +151,12 @@ public sealed class FilesHeader
     }
 }
 
+/// <summary>One rating's place in an episode row; a blank one keeps the width of its source's column.</summary>
+public sealed record RatingSlot(RatingPick Pick, bool IsBlank = false)
+{
+    public double Opacity => IsBlank ? 0 : 1;
+}
+
 /// <summary>An episode row, or a file the library could not place in an episode.</summary>
 public sealed partial class EpisodeItem : EditableItem
 {
@@ -166,11 +173,11 @@ public sealed partial class EpisodeItem : EditableItem
 
     public static EpisodeItem Of(TitleViewModel page, EpisodeRow row) =>
         new(page, TargetKind.Episode, row.EpisodeId, row.Name, row.Hidden, $"E{row.Number:00}", $"S{row.Season:00}E{row.Number:00}", row.FileId, row.Watched,
-            row.PositionS, row.DurationS, row.Missing) { Meta = MetaOf(row) };
+            row.PositionS, row.DurationS, row.Missing) { Number = row.Number, SeasonNumber = row.Season, Meta = MetaOf(row), CanRemove = row.CanRemove };
 
     public static EpisodeItem Of(TitleViewModel page, FileView file) =>
         new(page, TargetKind.File, file.FileId, file.Name, file.Hidden, null, null, file.FileId, file.Watched,
-            file.PositionS, file.DurationS, file.Missing) { Meta = file.RelPath };
+            file.PositionS, file.DurationS, file.Missing) { Meta = file.RelPath, CanRemove = file.CanRemove };
 
     // "12 Mar 2021, 24 min": what is known about the episode besides its name; empty when nothing is.
     private static string MetaOf(EpisodeRow row)
@@ -186,8 +193,11 @@ public sealed partial class EpisodeItem : EditableItem
     internal void Refresh(EpisodeRow row)
     {
         Update(row.Name, row.Hidden);
+        Number = row.Number;
+        SeasonNumber = row.Season;
         Set($"E{row.Number:00}", $"S{row.Season:00}E{row.Number:00}", row.FileId, row.Watched, row.PositionS, row.DurationS, row.Missing);
         Meta = MetaOf(row);
+        CanRemove = row.CanRemove;
         RaiseAll();
     }
 
@@ -196,6 +206,7 @@ public sealed partial class EpisodeItem : EditableItem
         Update(file.Name, file.Hidden);
         Set(null, null, file.FileId, file.Watched, file.PositionS, file.DurationS, file.Missing);
         Meta = file.RelPath;
+        CanRemove = file.CanRemove;
         RaiseAll();
     }
 
@@ -228,6 +239,33 @@ public sealed partial class EpisodeItem : EditableItem
 
     /// <summary>"E04"; null for a file with no episode.</summary>
     public string? Label { get; private set; }
+
+    public int Number { get; private set; }
+
+    internal int SeasonNumber { get; private set; }
+
+    /// <summary>The episode's ratings, the one shown first leading; empty for none.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<RatingPick> Ratings { get; private set; } = [];
+
+    /// <summary>
+    /// What the row draws: one place per source the listed season shows, in the same order on every row, blank where
+    /// this episode has no rating from that source. That keeps each source in one column down the list.
+    /// </summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<RatingSlot> RatingSlots { get; private set; } = [];
+
+    /// <param name="columns">The sources the season's rows show, in column order, each as one of its ratings.</param>
+    internal void SetRatings(IReadOnlyList<RatingPick> ratings, IReadOnlyList<RatingPick> columns)
+    {
+        if (!Ratings.SequenceEqual(ratings)) Ratings = ratings;
+
+        var slots = columns
+            .Select(column => ratings.Where(r => r.Source == column.Source).Select(r => new RatingSlot(r)).FirstOrDefault()
+                ?? new RatingSlot(column with { Value = 0, IsEdited = false }, IsBlank: true))
+            .ToList();
+        if (!RatingSlots.SequenceEqual(slots)) RatingSlots = slots;
+    }
 
     /// <summary>"S01E04", for the Play button; null for a file with no episode.</summary>
     public string? Code { get; private set; }
@@ -264,6 +302,31 @@ public sealed partial class EpisodeItem : EditableItem
     public bool CanMarkWatched => FileId is not null;
 
     public string WatchedText => IsWatched ? "Mark unwatched" : "Mark watched";
+
+    /// <summary>
+    /// What the episode's right-click menu offers for playing and progress. "Reset progress" forgets both the watched flag
+    /// and the place the file was left at; unwatching alone keeps a place that isn't the end.
+    /// </summary>
+    public IReadOnlyList<MenuEntry> PlaybackMenu()
+    {
+        if (FileId is null) return [];
+
+        var entries = new List<MenuEntry>(3);
+        if (CanPlay) entries.Add(new("Play", PlayAsync));
+        if (!IsWatched) entries.Add(new("Mark watched", ToggleWatchedAsync));
+        if (IsWatched || PositionS > 0) entries.Add(new("Reset progress", ResetProgressAsync));
+        return entries;
+    }
+
+    /// <summary>The file is missing from a folder that could be read, so it can leave the library.</summary>
+    public bool CanRemove { get; private set; }
+
+    /// <summary>What the row's own right-click menu adds: "Remove from library" for a missing file, on a PC that may edit.</summary>
+    public IReadOnlyList<MenuEntry> RowMenu() => CanRemove && CanEdit
+        ? [new MenuEntry(MissingFiles.Remove, () => _page.RemoveMissingAsync(Kind, Id, Name)) { IsDanger = true }]
+        : [];
+
+    private Task ResetProgressAsync() => FileId is { } file ? _page.ResetProgressAsync(file) : Task.CompletedTask;
 
     [RelayCommand]
     private Task ToggleWatchedAsync() => FileId is { } file ? _page.SetWatchedAsync(file, !IsWatched) : Task.CompletedTask;

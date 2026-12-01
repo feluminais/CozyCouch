@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using CozyCouch.Core.Activity;
 
 namespace CozyCouch.Core.Metadata;
 
@@ -12,9 +13,10 @@ namespace CozyCouch.Core.Metadata;
 /// <param name="time">The clock, or null for the real one.</param>
 /// <param name="maxBytes">Past this the folder has no room for viewers' requests. This PC's own posters still download.</param>
 /// <param name="custom">The pictures chosen as posters, which are served from their own folder and never downloaded.</param>
+/// <param name="hub">Told while the folder can't be written to.</param>
 public sealed class ImageCache(
     HttpClient http, Connectivity connectivity, string imagesDir, TimeProvider? time = null, long maxBytes = 5L * 1024 * 1024 * 1024,
-    CustomPosters? custom = null)
+    CustomPosters? custom = null, ActivityHub? hub = null)
 {
     private const string BaseUrl = "https://image.tmdb.org/t/p/";
     private const int MaxRememberedFailures = 1_000;
@@ -25,6 +27,7 @@ public sealed class ImageCache(
     private static readonly TimeSpan SizeMeasureEvery = TimeSpan.FromMinutes(1);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly PosterWrites _writes = new(hub, imagesDir, time ?? TimeProvider.System);
     private readonly Lock _sizeGate = new();
     private long _size;
     private long _sizeMeasuredAt;
@@ -66,8 +69,9 @@ public sealed class ImageCache(
 
     /// <summary>
     /// The local file for a TMDB poster path such as <c>/abc123.jpg</c>, downloading it when it is missing and
-    /// TMDB is reachable. Returns null when the file is missing and cannot be had now: offline, a network
-    /// failure, a non-success answer (not asked again for five minutes), or a path that is not a plain file name.
+    /// TMDB is reachable. Returns null when the file is missing and cannot be had now: offline, a network failure or
+    /// a non-success answer (either is not asked again for five minutes), a folder that refused a write (nothing is
+    /// fetched for a minute, and the activity log says so), or a path that is not a plain file name.
     /// A chosen picture has one size, whatever width is asked for.
     /// </summary>
     /// <param name="width">342 or 780 for a poster, 300 for an episode still.</param>
@@ -82,7 +86,7 @@ public sealed class ImageCache(
 
         var path = Path.Combine(imagesDir, name);
         if (File.Exists(path)) return path;
-        if (!connectivity.IsOnline || RecentlyFailed(name)) return null;
+        if (!connectivity.IsOnline || RecentlyFailed(name) || _writes.Paused) return null;
 
         // One download per file, shared by everyone who asks meanwhile. Racing threads may each build an entry,
         // but only the one stored wins, and only the winner starts the download (the entry is lazy, so a
@@ -114,7 +118,12 @@ public sealed class ImageCache(
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            Directory.CreateDirectory(imagesDir);
+            await OnDiskAsync(() =>
+            {
+                Directory.CreateDirectory(imagesDir);
+                return ValueTask.CompletedTask;
+            }).ConfigureAwait(false);
+
             using var response = await http
                 .GetAsync(OmdbPosters.UrlOf(posterPath[1..], width) ?? new Uri($"{BaseUrl}w{width}{posterPath}"),
                     HttpCompletionOption.ResponseHeadersRead)
@@ -126,18 +135,24 @@ public sealed class ImageCache(
             }
 
             await using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-            await using (var target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                await source.CopyToAsync(target).ConfigureAwait(false);
+                await SaveAsync(source, temp, path).ConfigureAwait(false);
             }
 
-            // A crash before this line leaves only the temp file, never a half image under the final name.
-            File.Move(temp, path, overwrite: true);
+            _writes.Worked();
             return path;
+        }
+        catch (WriteFailedException e)
+        {
+            _writes.Failed(e.InnerException!);
+            return null;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
-            connectivity.ReportOffline();
+            // The image host is not the metadata service: this picture failed, and whether the app is online is for
+            // the probe to say.
+            RememberFailure(name);
+            connectivity.CheckSoon();
             return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -156,6 +171,51 @@ public sealed class ImageCache(
             }
         }
     }
+
+    // Reads and writes in turn, so a failure is known to be the disk's or the network's: both throw IOException.
+    private static async Task SaveAsync(Stream source, string temp, string path)
+    {
+        FileStream? target = null;
+        await OnDiskAsync(() =>
+        {
+            target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            return ValueTask.CompletedTask;
+        }).ConfigureAwait(false);
+
+        await using (target)
+        {
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await source.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+            {
+                var chunk = buffer.AsMemory(0, read);
+                await OnDiskAsync(() => target!.WriteAsync(chunk)).ConfigureAwait(false);
+            }
+
+            await OnDiskAsync(() => new ValueTask(target!.FlushAsync())).ConfigureAwait(false);
+        }
+
+        // A crash before this line leaves only the temp file, never a half image under the final name.
+        await OnDiskAsync(() =>
+        {
+            File.Move(temp, path, overwrite: true);
+            return ValueTask.CompletedTask;
+        }).ConfigureAwait(false);
+    }
+
+    private static async Task OnDiskAsync(Func<ValueTask> write)
+    {
+        try
+        {
+            await write().ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new WriteFailedException(e);
+        }
+    }
+
+    private sealed class WriteFailedException(Exception inner) : Exception(inner.Message, inner);
 
     private bool RecentlyFailed(string name)
     {

@@ -4,7 +4,7 @@ namespace CozyCouch.Core.Metadata;
 
 /// <summary>A rating and whose it is.</summary>
 /// <param name="HideIcon">The source's icon is switched off.</param>
-public readonly record struct RatingPick(double Value, RatingSource Source, bool HideIcon = false)
+public readonly record struct RatingPick(double Value, RatingSource Source, bool HideIcon = false, bool IsEdited = false)
 {
     /// <summary>The source to label the rating with; null for no icon.</summary>
     public RatingSource? Icon => HideIcon ? null : Source;

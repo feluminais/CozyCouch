@@ -7,12 +7,6 @@ namespace CozyCouch.Desktop.ViewModels;
 /// <summary>Moving a title to the TMDB title picked in "Fix match", for the title page and a card's menu.</summary>
 internal static class MatchMover
 {
-    /// <summary>The files a fix moves: the ones the title page lists, one for each episode and each loose file.</summary>
-    public static IReadOnlyList<int> FilesOf(TitleDetailsView title) =>
-        title.Seasons.SelectMany(s => s.Episodes).Where(e => e.FileId is not null).Select(e => e.FileId!.Value)
-            .Concat(title.Files.Select(f => f.FileId))
-            .Distinct().ToList();
-
     /// <summary>
     /// The library fixes one file at a time, so every file is moved, one after the other. The first failure stops the
     /// run; what already moved stays moved, and the problem says how many did.
@@ -36,7 +30,7 @@ internal static class MatchMover
         }
         catch (MetadataUnavailableException e)
         {
-            problem = MatchProblems.Of(e.Reason);
+            problem = MatchProblems.Of(e.Problem);
         }
         catch (Exception e)
         {
@@ -48,11 +42,14 @@ internal static class MatchMover
         return (moved, problem);
     }
 
-    /// <summary>Takes back the picks behind a title and queues its files, unless TMDB can't be asked right now.</summary>
+    /// <summary>
+    /// Takes back the picks behind a title and queues its files, unless identification can't ask right now: the pick
+    /// stays while the files would only wait.
+    /// </summary>
     /// <returns>The files queued, and why none were; a null problem means nothing went wrong.</returns>
     public static async Task<(IReadOnlyList<int> Files, string? Problem)> ForgetAsync(ILibrary library, ActivityHub hub, int titleId)
     {
-        if (MatchProblems.Of(hub.Current) is { } unreachable) return ([], unreachable);
+        if (MatchProblems.OfAutomatic(hub.Current) is { } unreachable) return ([], unreachable);
 
         try
         {

@@ -2,13 +2,35 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:CozyCouch.Desktop.ViewModels"
              xmlns:players="using:CozyCouch.Core.Players"
+             xmlns:views="using:CozyCouch.Desktop.Views"
              x:Class="CozyCouch.Desktop.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
+    <DockPanel>
+    <!-- Above the scrolling page, so it shows whichever switch went back. -->
+    <TextBlock x:Name="SaveProblemText" DockPanel.Dock="Top" Margin="0,0,0,12" TextWrapping="Wrap"
+               Text="{Binding SaveProblem}" IsVisible="{Binding HasSaveProblem}"
+               Foreground="{DynamicResource ErrorTextBrush}" />
     <ScrollViewer Classes="page">
-        <StackPanel Spacing="20" MaxWidth="{DynamicResource ReadingWidth}" HorizontalAlignment="Left" Margin="0,0,0,16">
+        <!-- One column, as wide as a page of text at most. The settings keep the width they need; the list of edited ratings fills it. -->
+        <Grid Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="{DynamicResource ReadingWidth}" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="20">
             <TextBlock Classes="pageTitle" Text="{Binding Title}" />
 
-            <StackPanel Spacing="40">
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasEditedRatings}">
+                <Button x:Name="GeneralTab" Classes="modeTab" Classes.active="{Binding !ShowsEditedRatings}" Content="General"
+                        Command="{Binding ShowGeneralCommand}" />
+                <Button x:Name="EditedRatingsTab" Classes="modeTab" Classes.active="{Binding ShowsEditedRatings}" Content="Edited ratings"
+                        Command="{Binding ShowEditedRatingsCommand}" />
+            </StackPanel>
+
+            <Panel IsVisible="{Binding ShowsEditedRatings}">
+                <views:EditedRatingsView DataContext="{Binding EditedRatings}" />
+            </Panel>
+
+            <StackPanel Spacing="40" HorizontalAlignment="Left" IsVisible="{Binding !ShowsEditedRatings}">
                 <StackPanel Spacing="10" IsVisible="{Binding ShowAccount}">
                     <TextBlock Classes="rowTitle" Text="Account" />
                     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="4">
@@ -187,7 +209,7 @@
                             </TextBox.InnerRightContent>
                         </TextBox>
                     </DockPanel>
-                    <TextBlock Classes="muted" Text="{Binding FollowStatus}"
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding FollowStatus}"
                                IsVisible="{Binding FollowStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
 
@@ -220,6 +242,8 @@
                     <TextBlock Text="{Binding ImdbCredit}" IsVisible="{Binding ShowImdbCredit}" Classes="muted" />
                 </StackPanel>
             </StackPanel>
-        </StackPanel>
+            </StackPanel>
+        </Grid>
     </ScrollViewer>
+    </DockPanel>
 </UserControl>

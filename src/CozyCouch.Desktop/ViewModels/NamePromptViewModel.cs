@@ -11,6 +11,8 @@ public sealed record NamePrompt(string Heading, string Name, string Confirm)
     /// <summary>A line under the box.</summary>
     public string? Hint { get; init; }
 
+    public string Placeholder { get; init; } = "Name";
+
     /// <summary>An empty name is an answer.</summary>
     public bool AllowEmpty { get; init; }
 
@@ -31,6 +33,8 @@ public sealed partial class NamePromptViewModel(NamePrompt prompt) : ObservableO
     public string? Hint => prompt.Hint;
 
     public bool HasHint => prompt.Hint is not null;
+
+    public string Placeholder => prompt.Placeholder;
 
     public int MaxLength => prompt.MaxLength;
 

@@ -1,0 +1,30 @@
+using System.Globalization;
+using CozyCouch.Core.Settings;
+
+namespace CozyCouch.Core.Metadata;
+
+/// <summary>Addresses of a title's pages on the sites the ratings come from.</summary>
+public static class ProviderLinks
+{
+    public static string Name(RatingSource source) => source == RatingSource.Imdb ? "IMDb" : "TMDB";
+
+    /// <summary>
+    /// The page listing one season's episodes with their ratings; null when the show has no page there (a show read
+    /// from OMDb has none on TMDB) or its IMDb id is not known.
+    /// </summary>
+    /// <param name="showId">The show's id: TMDB's, or below zero for a show read from OMDb (see <see cref="OmdbIds"/>).</param>
+    public static string? EpisodeList(RatingSource source, int showId, string? showImdbId, int season)
+    {
+        if (source == RatingSource.Tmdb)
+            return showId > 0 ? string.Create(CultureInfo.InvariantCulture, $"https://www.themoviedb.org/tv/{showId}/season/{season}") : null;
+
+        var imdbId = OmdbIds.IsOmdb(showId) ? OmdbIds.ToImdb(showId) : showImdbId;
+        return IsImdbId(imdbId)
+            ? string.Create(CultureInfo.InvariantCulture, $"https://www.imdb.com/title/{imdbId}/episodes?season={season}")
+            : null;
+    }
+
+    // "tt" and digits: the id goes into an address as it is.
+    private static bool IsImdbId(string? id) =>
+        id is { Length: > 2 } && id.StartsWith("tt", StringComparison.Ordinal) && id.AsSpan(2).IndexOfAnyExceptInRange('0', '9') < 0;
+}

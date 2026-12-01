@@ -14,6 +14,12 @@ public sealed class FakeRatingLookup : IRatingLookup
     /// <summary>When set, every call throws <see cref="MetadataUnavailableException"/> with this reason.</summary>
     public UnavailableReason? Unavailable { get; set; }
 
+    /// <summary>For a call that throws: when the source says it can answer again.</summary>
+    public DateTimeOffset? RetryAt { get; set; }
+
+    /// <summary>Every season asked for, answered or not, with whether the call was made as background work.</summary>
+    public List<(int Season, bool Background)> SeasonAttempts { get; } = [];
+
     public FakeRatingLookup OnTitle(string imdbId, double rating, int votes = 1000)
     {
         _titles[imdbId] = new ImdbRating(rating, votes);
@@ -35,6 +41,7 @@ public sealed class FakeRatingLookup : IRatingLookup
 
     public Task<IReadOnlyDictionary<int, ImdbRating>> GetSeasonAsync(string showImdbId, int season, CancellationToken ct)
     {
+        SeasonAttempts.Add((season, ApiBudget.IsBackground));
         ThrowIfUnavailable();
         SeasonCalls.Add((showImdbId, season));
         IReadOnlyDictionary<int, ImdbRating> found = _seasons.TryGetValue((showImdbId, season), out var hit)
@@ -45,6 +52,6 @@ public sealed class FakeRatingLookup : IRatingLookup
 
     private void ThrowIfUnavailable()
     {
-        if (Unavailable is { } reason) throw new MetadataUnavailableException(reason);
+        if (Unavailable is { } reason) throw new MetadataUnavailableException(reason, retryAt: RetryAt);
     }
 }

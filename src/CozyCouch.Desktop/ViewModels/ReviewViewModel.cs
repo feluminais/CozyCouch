@@ -53,7 +53,8 @@ public sealed partial class ReviewCandidateViewModel : ObservableObject
 
     /// <summary>Writes the line again: other ratings may be switched on now.</summary>
     internal void ShowDetail(OnlineInfo info) =>
-        Detail = MatchChoice.DetailOf(Candidate.Year, Candidate.Kind, info.Rating, info.RatingFrom, _page.VisibleRatings);
+        Detail = MatchChoice.DetailOf(Candidate.Year, Candidate.Kind, info.Rating, info.RatingFrom, _page.VisibleRatings,
+            info.TmdbRating, info.ImdbRating);
 
     internal void ShowPoster(string? localPath) => PosterLocalPath = localPath;
 
@@ -62,7 +63,7 @@ public sealed partial class ReviewCandidateViewModel : ObservableObject
 }
 
 /// <summary>What TMDB said about a candidate.</summary>
-internal sealed record OnlineInfo(double? Rating, string? PosterPath, RatingSource? RatingFrom = null);
+internal sealed record OnlineInfo(double? Rating, string? PosterPath, RatingSource? RatingFrom, double? TmdbRating, double? ImdbRating);
 
 /// <summary>One file waiting for a decision: where it is, what the name says, its best guesses, and the search box.</summary>
 public sealed partial class ReviewRowViewModel : ObservableObject
@@ -342,7 +343,7 @@ public sealed partial class ReviewViewModel : PageViewModel
         }
         catch (MetadataUnavailableException e)
         {
-            row.Notice = MatchProblems.Of(e.Reason);
+            row.Notice = MatchProblems.Of(e.Problem);
             return;
         }
         catch (Exception e)
@@ -444,7 +445,7 @@ public sealed partial class ReviewViewModel : PageViewModel
     {
         try
         {
-            return _s.Search.GetOnlineDetailsAsync(key.TmdbId, key.Kind, ct).GetAwaiter().GetResult();
+            return _s.Search.GetOnlineDetailsAsync(key.TmdbId, key.Kind, ct).GetAwaiter().GetResult().Value;
         }
         catch (OperationCanceledException)
         {
@@ -461,7 +462,8 @@ public sealed partial class ReviewViewModel : PageViewModel
                 OnlineInfo? found = null;
                 await _details.RunAsync(
                     () => AskTmdb(key, ct),
-                    details => found = details is null ? null : new OnlineInfo(details.Rating, details.PosterPath, details.RatingFrom));
+                    details => found = details is null ? null : new OnlineInfo(details.Rating, details.PosterPath, details.RatingFrom,
+                        details.TmdbRating, details.ImdbRating));
                 if (ct.IsCancellationRequested) break;
 
                 if (found is null)

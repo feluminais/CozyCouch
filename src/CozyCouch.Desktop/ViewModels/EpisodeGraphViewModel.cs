@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Settings;
@@ -32,7 +33,8 @@ public sealed record GraphEpisode(
     int? RuntimeMin = null,
     string? AirDate = null,
     string? StatusText = null,
-    IReadOnlyList<RatingPick>? Ratings = null)
+    IReadOnlyList<RatingPick>? Ratings = null,
+    string? RatingNote = null)
 {
     /// <summary>The rating as drawn on the cell and used for its colour: one decimal, "?" while unrated.</summary>
     public string RatingText => Rating is { } r ? Rounded(r).ToString("0.0", CultureInfo.InvariantCulture) : "?";
@@ -65,9 +67,14 @@ public sealed record LibraryEpisode(
 /// The episode graph of a show: every season's episodes as cells. A show that is not in the library shows TMDB's ratings,
 /// filled in as the seasons arrive (the request queue paces them, so a 30-season show takes a couple of seconds and the
 /// page never waits for it). A library show shows where the viewer is with each episode, and takes TMDB's ratings,
-/// descriptions and stills from the same seasons when it can reach them. A season that did not arrive is listed in
+/// descriptions and stills from the same seasons when it can reach them. A season that did not arrive is counted in
 /// <see cref="Status"/> and <see cref="LoadCommand"/> asks for only those again.
 /// </summary>
+/// <remarks>
+/// Everything here runs on the UI thread. One load runs at a time: <c>_run</c> is its cancellation source, and null
+/// when none runs. <see cref="Stop"/> ends a load by clearing <c>_run</c> and cancelling it; the stopped load checks its
+/// token after every await and leaves without touching the state, so a load started right after sees none of it.
+/// </remarks>
 [SuppressMessage("Design", "CA1001", Justification = "LoadAsync disposes the cancellation source it creates.")]
 public sealed partial class EpisodeGraphViewModel : ObservableObject
 {
@@ -75,10 +82,14 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
     private readonly IReadOnlyList<int> _numbers;
     private readonly ISearchService _search;
     private readonly Dictionary<int, SeasonDetails> _loaded = [];
+    private readonly HashSet<int> _pending; // seasons to ask for; one that failed, or came without some ratings, stays
+    private readonly HashSet<int> _failed = []; // of those, the seasons the last attempt got nothing for
     private readonly RatingVisibility _visible;
+    private readonly ActivityHub? _hub;
+    private readonly string? _showName;
     private IReadOnlyList<LibrarySeason>? _library;
     private CancellationTokenSource? _run;
-    private bool _running;
+    private string? _lastError; // what the last load's failed request said, for Activity
 
     /// <param name="seasonNumbers">The show's seasons; season 0 (the specials) is not part of the graph.</param>
     /// <param name="loadStill">Turns a still's TMDB path into a local file (the poster loader); null when there is none.</param>
@@ -86,18 +97,26 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
     /// <param name="ratings">Which ratings are shown; null shows all.</param>
     public EpisodeGraphViewModel(
         int tmdbId, IEnumerable<int> seasonNumbers, ISearchService search, Func<string, CancellationToken, Task<string?>> loadStill,
-        bool library = false, RatingVisibility? ratings = null)
+        bool library = false, RatingVisibility? ratings = null, ActivityHub? hub = null, string? showName = null)
     {
         _visible = ratings ?? RatingVisibility.All;
         _tmdbId = tmdbId;
-        _numbers = seasonNumbers.Where(n => n > 0).Distinct().Order().ToList();
+        _numbers = SeasonNumbers(seasonNumbers);
+        _pending = [.. _numbers];
         _search = search;
+        _hub = hub;
+        _showName = showName;
         IsLibrary = library;
         Mode = library ? GraphMode.Progress : GraphMode.Ratings;
         Card = new EpisodeCardViewModel(loadStill);
     }
 
     public bool IsLibrary { get; }
+
+    public bool Matches(int tmdbId, IEnumerable<int> numbers, RatingVisibility ratings, RatingSource lead) =>
+        _tmdbId == tmdbId && _visible == ratings && LeadRating == lead && _numbers.SequenceEqual(SeasonNumbers(numbers));
+
+    private static int[] SeasonNumbers(IEnumerable<int> numbers) => numbers.Where(n => n > 0).Distinct().Order().ToArray();
 
     public string Heading => IsLibrary ? "Episodes" : "Episode ratings";
 
@@ -106,7 +125,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
     public partial IReadOnlyList<GraphSeason> Seasons { get; private set; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowProgressLegend), nameof(ShowRatingLegend), nameof(ShowStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowProgressLegend), nameof(ShowRatingLegend))]
     public partial GraphMode Mode { get; set; }
 
     public bool ShowProgressLegend => Mode == GraphMode.Progress;
@@ -115,10 +134,9 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
 
     /// <summary>A library show whose ratings arrived: the viewer can switch between progress and ratings.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowModes))]
     public partial bool HasRatings { get; private set; }
 
-    public bool ShowModes => IsLibrary && HasRatings;
+    public bool ShowModes => IsLibrary && _tmdbId != 0 && _visible.ShowsAnySource;
 
     [RelayCommand]
     private void ShowProgress() => Mode = GraphMode.Progress;
@@ -139,10 +157,9 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
 
     public bool HasStatus => Status is not null;
 
-    /// <summary>The loading line and the failures: for a library show only while its ratings are on screen.</summary>
-    public bool ShowStatus => HasStatus && (!IsLibrary || Mode == GraphMode.Ratings);
+    public bool ShowStatus => HasStatus && (!IsLibrary || _visible.ShowsAnySource);
 
-    /// <summary>Some seasons did not load and nothing is loading now.</summary>
+    /// <summary>The last load ended with seasons still to ask for; false while one runs and after <see cref="Stop"/>.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowRetry))]
     public partial bool CanRetry { get; private set; }
@@ -157,12 +174,43 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
     [ObservableProperty]
     public partial bool HasNoEpisodes { get; private set; }
 
-    public bool IsComplete => _loaded.Count == _numbers.Count;
+    public bool IsComplete => _pending.Count == 0;
 
     /// <summary>The viewer clicked a cell (season and episode) or a season's heading (episode null).</summary>
     public event Action<int, int?>? Chosen;
 
-    public void Choose(int season, int? episode) => Chosen?.Invoke(season, episode);
+    private (int Season, int Episode)? _reveal;
+
+    public event Action<int, int>? RevealRequested;
+
+    public void Choose(int season, int? episode)
+    {
+        if (IsLibrary)
+        {
+            Chosen?.Invoke(season, episode);
+        }
+        else if (episode is { } number)
+        {
+            _reveal = (season, number);
+            RevealIfReady();
+        }
+    }
+
+    private void RevealIfReady()
+    {
+        if (_reveal is not { } target || !Seasons.Any(s => s.Number == target.Season && s.Episodes.Any(e => e.Number == target.Episode)))
+            return;
+
+        _reveal = null;
+        RevealRequested?.Invoke(target.Season, target.Episode);
+    }
+
+    internal Func<int, int, IReadOnlyList<MenuEntry>>? EpisodeMenu { get; set; }
+
+    internal IReadOnlyDictionary<int, IReadOnlyList<RatingPick>> RatingsForSeason(int season) =>
+        Seasons.FirstOrDefault(s => s.Number == season) is { } details
+            ? details.Episodes.GroupBy(e => e.Number).ToDictionary(g => g.Key, g => g.First().Ratings ?? [])
+            : new Dictionary<int, IReadOnlyList<RatingPick>>();
 
     /// <summary>Call on the UI thread. A library show hands over its seasons again whenever the library changed.</summary>
     public void SetLibrary(IReadOnlyList<LibrarySeason> seasons)
@@ -171,77 +219,191 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         Rebuild();
     }
 
-    /// <summary>Loads the seasons that are not here yet. Returns when they all arrived, failed, or <see cref="Stop"/> ran.</summary>
+    /// <summary>
+    /// Reads the ratings entered by hand, then loads the seasons that are not here yet. Returns when they all arrived
+    /// or failed, or <see cref="Stop"/> ran; at once while another load runs.
+    /// </summary>
     [RelayCommand]
     public async Task LoadAsync()
     {
-        if (_running || IsComplete) return;
+        if (_run is not null) return;
 
-        _running = true;
-        var run = _run = new CancellationTokenSource();
-        IsLoading = true;
-        CanRetry = false;
-        var failed = 0;
+        using var run = new CancellationTokenSource();
+        _run = run;
+        var asked = !IsComplete;
+        if (asked) ShowLoading();
         try
         {
-            foreach (var number in _numbers)
+            await ReadRatingEditsAsync(run.Token); // a season that lost its edit elsewhere is asked for again
+            if (!IsComplete)
             {
-                if (_loaded.ContainsKey(number)) continue;
+                asked = true;
+                ShowLoading();
+                await LoadPendingAsync(run.Token);
+            }
+        }
+        catch (OperationCanceledException) when (run.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            _hub?.Log(ActivityLevel.Error, $"Couldn't load episode ratings for {ShowName}.", e.Message);
+        }
 
-                Status = $"Loading {_loaded.Count + 1} of {_numbers.Count}";
-                var details = await _search.GetOnlineSeasonAsync(_tmdbId, number, run.Token); // resumes on the UI thread
-                if (details is null)
-                {
-                    failed++;
-                    continue;
-                }
+        if (!ReferenceEquals(_run, run)) return; // Stop ran, and set the state it leaves
 
-                _loaded[number] = details;
-                Rebuild();
+        _run = null;
+        if (!asked) return; // every season is here, as it was
+
+        IsLoading = false;
+        ShowOutcome();
+    }
+
+    private void ShowLoading()
+    {
+        IsLoading = true;
+        CanRetry = false;
+    }
+
+    // Asks for each pending season once. Every await is followed by a look at the token: after Stop nothing is written.
+    private async Task LoadPendingAsync(CancellationToken ct)
+    {
+        _lastError = null;
+        var asking = _numbers.Where(_pending.Contains).ToArray();
+        var done = _numbers.Count - asking.Length;
+        foreach (var number in asking)
+        {
+            Status = $"Loading {++done} of {_numbers.Count}";
+            SeasonDetails? details = null;
+            try
+            {
+                var answer = await _search.GetOnlineSeasonAsync(_tmdbId, number, ct);
+                details = answer.Value;
+                if (answer.Problem is { } problem) _lastError = ProblemText.Line(problem);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                _lastError = e.Message;
             }
 
-            Status = failed == 0 ? null : failed == 1 ? "1 season didn't load" : $"{failed} seasons didn't load";
-            CanRetry = failed > 0;
-            HasNoEpisodes = !IsLibrary && failed == 0 && Seasons.Count == 0;
-        }
-        catch (OperationCanceledException)
-        {
-            Status = null; // the page left; coming back loads the rest
-        }
-        finally
-        {
-            IsLoading = false;
-            _running = false;
-            if (ReferenceEquals(_run, run)) _run = null;
-            run.Dispose();
+            ct.ThrowIfCancellationRequested();
+            if (details is null)
+            {
+                _failed.Add(number);
+                continue;
+            }
+
+            _failed.Remove(number);
+            _loaded[number] = details;
+            if (RatingsIssueOf(details) is null) _pending.Remove(number);
+            Rebuild();
         }
     }
 
-    /// <summary>The page is not on screen: stop asking TMDB. What already arrived stays.</summary>
-    public void Stop() => _run?.Cancel();
+    // What a finished load leaves on the page and in Activity.
+    private void ShowOutcome()
+    {
+        Rebuild(); // the cells of a season that failed now say so
+        var failed = _failed.Count;
+        Status = _pending.Count > failed ? "Some ratings didn't load"
+            : failed == 1 ? "1 season didn't load"
+            : failed > 1 ? $"{failed} seasons didn't load"
+            : IsLibrary && ShowModes && !HasRatings ? "No episode ratings available"
+            : null;
+        CanRetry = !IsComplete;
+        HasNoEpisodes = !IsLibrary && failed == 0 && Seasons.Count == 0;
+        ReportLoad();
+    }
+
+    /// <summary>
+    /// The page is not on screen: stop asking TMDB. What already arrived stays, and the next <see cref="LoadAsync"/>
+    /// asks for the rest.
+    /// </summary>
+    public void Stop()
+    {
+        if (_run is not { } run) return;
+
+        _run = null;
+        run.Cancel();
+        IsLoading = false;
+        CanRetry = false;
+        Status = null;
+    }
+
+    /// <summary>Asks for every season again; what is on screen stays until its season arrives.</summary>
+    public Task ReloadAsync()
+    {
+        Stop();
+        _pending.UnionWith(_numbers);
+        return LoadAsync();
+    }
 
     private void Rebuild()
     {
-        HasRatings = _loaded.Values.Any(s => s.Episodes.Any(e => RatingOf(e) is not null));
-        if (!HasRatings && Mode == GraphMode.Ratings && IsLibrary) Mode = GraphMode.Progress;
-
         Seasons = _library is { } library ? FromLibrary(library) : FromOnline();
+        HasRatings = Seasons.Any(s => s.Episodes.Any(e => e.Rating is not null));
+        UpdateMissingRatings();
+        RevealIfReady();
     }
 
-    // The rating and votes an episode shows: none while their source is switched off.
-    private double? RatingOf(EpisodeDetails e) => _visible.Allows(e.RatingFrom) ? e.Rating : null;
+    // The season came, but not as the source has it now: null when that takes nothing from what is shown.
+    private SeasonRatingsIssue? RatingsIssueOf(SeasonDetails? details) => details?.RatingsIssue switch
+    {
+        SeasonRatingsIssue.RefreshFailed => SeasonRatingsIssue.RefreshFailed,
+        SeasonRatingsIssue.ImdbUnavailable when _visible.Imdb => SeasonRatingsIssue.ImdbUnavailable,
+        _ => null,
+    };
 
-    private int VotesOf(EpisodeDetails e) => _visible.Allows(e.RatingFrom) ? e.VoteCount : 0;
+    private GraphEpisode WithRatings(GraphEpisode episode, EpisodeDetails? details)
+    {
+        var ratings = RatingsOf(episode.Season, episode.Number, details);
+        if (ratings.Count > 0)
+        {
+            var first = ratings[0];
+            var votes = first.IsEdited || details is null ? 0 : first.Source == RatingSource.Imdb ? details.ImdbVotes
+                : details.RatingFrom != RatingSource.Imdb ? details.VoteCount : 0;
+            return episode with { Rating = first.Value, VoteCount = votes, Ratings = ratings };
+        }
 
-    private IReadOnlyList<RatingPick> RatingsOf(EpisodeDetails e) =>
-        _visible.Shown(RatingProjection.Both(e.TmdbValue, e.ImdbRating, e.RatingFrom ?? RatingSource.Tmdb));
+        return episode with { Ratings = ratings, RatingNote = BlankNote(episode.Season, details) };
+    }
+
+    // Why the cell has no rating, for the hover card.
+    private string BlankNote(int season, EpisodeDetails? details)
+    {
+        if (!_visible.ShowsAnySource) return "Ratings are turned off";
+        if (_tmdbId == 0) return "Match this show to load ratings";
+        if (_failed.Contains(season)) return "This season's ratings didn't load";
+
+        switch (RatingsIssueOf(_loaded.GetValueOrDefault(season)))
+        {
+            case SeasonRatingsIssue.ImdbUnavailable:
+                return "IMDb ratings didn't load";
+            case SeasonRatingsIssue.RefreshFailed:
+                return "No stored rating. The refresh failed.";
+        }
+
+        if (_pending.Contains(season)) return "Ratings are loading";
+        if (details is null) return "Not in the provider's episode list";
+
+        var shown = ShownSources();
+        var hidden = new[] { (Source: RatingSource.Imdb, Value: details.ImdbRating), (Source: RatingSource.Tmdb, Value: details.TmdbValue) }
+            .Where(r => r.Value is > 0 && !_visible.Allows(r.Source))
+            .Select(r => ProviderLinks.Name(r.Source))
+            .FirstOrDefault();
+        var none = $"No {string.Join(" or ", shown.Select(ProviderLinks.Name))} rating";
+        if (hidden is not null) return $"{none}. {hidden} ratings are turned off.";
+
+        return details.AirDate > DateOnly.FromDateTime(DateTime.UtcNow) ? "Not aired yet" : none;
+    }
 
     private List<GraphSeason> FromOnline() =>
         _numbers.Where(_loaded.ContainsKey)
             .Select(n => new GraphSeason(n, _loaded[n].Episodes
                 .Where(e => e.Number > 0)
                 .OrderBy(e => e.Number)
-                .Select(e => new GraphEpisode(n, e.Number, e.Name, RatingOf(e), VotesOf(e), e.Overview, e.StillPath, Ratings: RatingsOf(e)))
+                .Select(e => WithRatings(new GraphEpisode(n, e.Number, e.Name, null, 0, e.Overview, e.StillPath,
+                    RuntimeMin: e.RuntimeMin, AirDate: e.AirDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), e))
                 .ToList()))
             .Where(s => s.Episodes.Count > 0)
             .ToList();
@@ -259,10 +421,8 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
                     .Select(e =>
                     {
                         var extra = online?.GetValueOrDefault(e.Number);
-                        return new GraphEpisode(s.Number, e.Number, e.Name, extra is null ? null : RatingOf(extra),
-                            extra is null ? 0 : VotesOf(extra), extra?.Overview, extra?.StillPath,
-                            e.State, e.Progress, e.Hidden, e.RuntimeMin ?? extra?.RuntimeMin, e.AirDate, e.StatusText,
-                            extra is null ? null : RatingsOf(extra));
+                        return WithRatings(new GraphEpisode(s.Number, e.Number, e.Name, null, 0, extra?.Overview, extra?.StillPath,
+                            e.State, e.Progress, e.Hidden, e.RuntimeMin ?? extra?.RuntimeMin, e.AirDate, e.StatusText), extra);
                     })
                     .ToList());
             })
@@ -281,7 +441,7 @@ public sealed partial class EpisodeCardViewModel(Func<string, CancellationToken,
     private CancellationTokenSource? _still;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsVisible), nameof(Title), nameof(Subtitle), nameof(Facts), nameof(HasFacts), nameof(Overview), nameof(HasOverview), nameof(RatingText), nameof(HasRating), nameof(Ratings))]
+    [NotifyPropertyChangedFor(nameof(IsVisible), nameof(Title), nameof(Subtitle), nameof(Facts), nameof(HasFacts), nameof(Overview), nameof(HasOverview), nameof(RatingText), nameof(HasRating), nameof(Ratings), nameof(RatingNote), nameof(IsRatingEdited))]
     public partial GraphEpisode? Episode { get; private set; }
 
     [ObservableProperty]
@@ -301,8 +461,12 @@ public sealed partial class EpisodeCardViewModel(Func<string, CancellationToken,
 
     public bool HasRating => Episode?.Rating is not null;
 
+    public bool IsRatingEdited => Ratings is { Count: > 0 } && Ratings[0].IsEdited;
+
     /// <summary>Every rating of the episode, each with its source.</summary>
     public IReadOnlyList<RatingPick> Ratings => Episode?.Ratings ?? [];
+
+    public string? RatingNote => Episode?.RatingNote;
 
     public string? Overview => Episode?.Overview;
 

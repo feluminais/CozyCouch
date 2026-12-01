@@ -145,6 +145,15 @@ CREATE TABLE progress (
 CREATE INDEX ix_progress_last_played ON progress(last_played);
 CREATE INDEX ix_progress_file ON progress(file_id);
 
+-- A show marked watched as a whole, whatever its episodes say. A play after marked_at puts it back on Continue watching.
+CREATE TABLE show_watched (
+    user_id   INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+    title_id  INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+    marked_at TEXT    NOT NULL,
+    PRIMARY KEY (user_id, title_id)
+);
+CREATE INDEX ix_show_watched_title ON show_watched(title_id);
+
 -- A title the user removed from Continue watching. played_at is the last_played of what the row showed then: the
 -- title comes back once something is played after it. Progress itself is left alone.
 CREATE TABLE continue_dismissed (
@@ -203,6 +212,16 @@ CREATE TABLE season_cache (
     fetched_at      TEXT    NOT NULL,
     imdb_fetched_at TEXT,
     PRIMARY KEY (scope, tmdb_id, season)
+);
+
+-- An episode rating the user typed in place of a source's own. show_id is the show's TMDB id.
+CREATE TABLE episode_ratings (
+    show_id INTEGER NOT NULL,
+    season  INTEGER NOT NULL,
+    episode INTEGER NOT NULL,
+    source  INTEGER NOT NULL,
+    rating  REAL    NOT NULL CHECK (rating BETWEEN 0 AND 10),
+    PRIMARY KEY (show_id, season, episode, source)
 );
 
 -- One row per request sent to a metadata service, so the hourly and daily limits survive a restart.

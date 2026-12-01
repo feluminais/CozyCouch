@@ -80,12 +80,16 @@ public static class Composition
         services.AddSingleton(AppCapabilities.Local);
         services.AddSingleton(_ => new LibraryDatabase(paths.Database));
 
-        services.AddSingleton(sp => new Connectivity(
-            Connectivity.TmdbProbe(sp.GetRequiredService<HttpClient>()),
-            sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ActivityHub>()));
-
+        services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<SettingsStore>();
+            return new Connectivity(
+                Connectivity.ProbeFor(sp.GetRequiredService<HttpClient>(), () => AppHost.ServiceInUse(settings.Load())),
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ActivityHub>());
+        });
         services.AddSingleton(sp => new MetadataCacheStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<EpisodeRatingStore>();
         services.AddSingleton(sp => new ApiBudget(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
 
         // One TmdbClient: its request pacing is per instance.
@@ -106,7 +110,8 @@ public static class Composition
                 sp.GetRequiredService<HttpClient>(),
                 () => settings.Load().OmdbKey,
                 sp.GetRequiredService<ActivityHub>(),
-                sp.GetRequiredService<ApiBudget>());
+                sp.GetRequiredService<ApiBudget>(),
+                sp.GetRequiredService<TimeProvider>());
         });
 
         // What the app reads titles through: stored answers first, then TMDB, or OMDb when only it has a key or the
@@ -128,7 +133,8 @@ public static class Composition
                 () => settings.Load().LeadRating,
                 sp.GetRequiredService<OmdbClient>(),
                 sp.GetRequiredService<TimeProvider>(),
-                () => settings.Load().HasOmdbKey);
+                () => settings.Load().HasOmdbKey,
+                sp.GetRequiredService<ActivityHub>());
         });
         services.AddSingleton<IMetadataProvider>(sp => sp.GetRequiredService<MetadataCache>());
         // The other posters of a title are looked at once, while choosing one, so they are not cached.
@@ -136,7 +142,7 @@ public static class Composition
         services.AddSingleton(_ => new CustomPosters(paths.Posters));
         services.AddSingleton(sp => new ImageCache(
             sp.GetRequiredService<HttpClient>(), sp.GetRequiredService<Connectivity>(), paths.Images,
-            custom: sp.GetRequiredService<CustomPosters>()));
+            custom: sp.GetRequiredService<CustomPosters>(), hub: sp.GetRequiredService<ActivityHub>()));
 
         services.AddSingleton(sp =>
         {
@@ -178,10 +184,10 @@ public static class Composition
         services.AddSingleton(sp => new ImdbBackfill(
             sp.GetRequiredService<MetadataCache>(),
             sp.GetRequiredService<MetadataRefresher>(),
-            sp.GetRequiredService<LibraryDatabase>(),
             sp.GetRequiredService<SettingsStore>(),
             sp.GetRequiredService<ActivityHub>(),
-            sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ApiBudget>()));
 
         services.AddSingleton(sp => new FactsBackfill(
             sp.GetRequiredService<MetadataCache>(),
@@ -232,7 +238,8 @@ public static class Composition
         services.AddSingleton(sp =>
         {
             var playback = sp.GetRequiredService<PlaybackService>();
-            return new PlayerWatcher(sp.GetRequiredService<SettingsStore>(), playback.AttachAsync, () => playback.CurrentPlayer);
+            return new PlayerWatcher(
+                sp.GetRequiredService<SettingsStore>(), playback.AttachAsync, () => playback.CurrentPlayer, hub: sp.GetRequiredService<ActivityHub>());
         });
 
         AddSharing(services, paths);
@@ -285,7 +292,7 @@ public static class Composition
                 sp.GetRequiredService<IFolderActions>(),
                 sp.GetRequiredService<ActivityHub>(),
                 dialogs.PickFolderAsync,
-                question => dialogs.ConfirmAsync(question, "Remove", danger: true));
+                prompt => dialogs.ConfirmAsync(prompt.Question, prompt.Yes, danger: true, detail: prompt.Detail));
         });
         services.AddSingleton(sp =>
         {
@@ -320,7 +327,13 @@ public static class Composition
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(restart ?? AppRestart.Unavailable);
         services.AddSingleton(sp => new ActivityHub(sp.GetRequiredService<TimeProvider>()));
-        services.AddSingleton(_ => new SettingsStore(paths.Settings));
+        services.AddSingleton(sp =>
+        {
+            var store = new SettingsStore(paths.Settings);
+            // The hub is asked for when it happens: a file can turn corrupt at any read.
+            store.CorruptKept += kept => SettingsNotice.LogReset(sp.GetRequiredService<ActivityHub>(), kept);
+            return store;
+        });
         services.AddSingleton(sp =>
         {
             var settings = sp.GetRequiredService<SettingsStore>();
@@ -358,13 +371,15 @@ public static class Composition
                 capabilities,
                 sp.GetService<AccountViewModel>(),
                 capabilities.Connection is null ? sp.GetRequiredService<ModeSwitch>().ConnectToServerAsync : null,
-                sp.GetService<ImdbBackfill>() is { } backfill
-                    ? new ImdbOffer(backfill.Pending, (question, detail) => dialogs.ConfirmAsync(question, "Fetch ratings", detail: detail), backfill.Start)
-                    : null,
                 // Asked for at the press: the guide is built on this page's view model.
                 capabilities.Connection is null
                     ? () => sp.GetRequiredService<GuideViewModel>().OpenAt(GuidePage.Keys)
-                    : null);
+                    : null,
+                sp.GetService<EpisodeRatingStore>() is { } edits && sp.GetService<MetadataCache>() is { } metadata
+                    ? new EditedRatingsViewModel(edits, metadata, sp.GetRequiredService<ActivityHub>())
+                    : null,
+                sp.GetService<AppHost>() is { } host ? host.RetryKeys : null,
+                capabilities.Connection is null ? FollowChecks.ThisPc : null);
         });
         services.AddSingleton<GuideViewModel>();
         services.AddSingleton<RatingSwitches>();
@@ -388,13 +403,17 @@ public static class Composition
                 () => detector.Resolve(settings.Load())?.Name,
                 dialogs.ConfirmDeleteAsync,
                 name => dialogs.ConfirmAsync(
-                    $"Mark \"{name}\" as not a movie or show? It leaves the library for good. Files stay on disk.", "Mark"),
+                    $"Mark \"{name}\" as not a movie or show? It leaves the library. Files stay on disk.", "Mark",
+                    detail: "To bring it back, use Restore on the Folders page."),
                 sp.GetRequiredService<ShellParts>().IdentifyPending)
             {
                 Capabilities = sp.GetRequiredService<AppCapabilities>(),
                 Ratings = ratings,
+                EpisodeRatings = sp.GetService<EpisodeRatingStore>(),
+                LeadRating = () => ratings.Lead,
                 Watchlist = sp.GetService<IWatchlist>(), // only this PC's own library has one
                 PosterSource = sp.GetService<IPosterSource>(),
+                Confirm = prompt => dialogs.ConfirmAsync(prompt.Question, prompt.Yes, danger: true, detail: prompt.Detail),
                 Dialogs = new CardDialogs(
                     dialogs.AskNameAsync,
                     (question, yes) => dialogs.ConfirmAsync(question, yes, danger: true),
@@ -422,8 +441,10 @@ public static class Composition
             };
         });
 
-        services.AddSingleton(sp => new StatusBarViewModel(sp.GetRequiredService<ActivityHub>(), sp.GetRequiredService<Dialogs>().OpenUrl));
-        services.AddSingleton<ActivityPanelViewModel>();
+        services.AddSingleton(sp => new StatusBarViewModel(
+            sp.GetRequiredService<ActivityHub>(), sp.GetRequiredService<Dialogs>().OpenUrl, sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new ActivityPanelViewModel(
+            sp.GetRequiredService<ActivityHub>(), sp.GetRequiredService<Dialogs>().OpenUrl));
         services.AddSingleton(sp =>
         {
             var parts = sp.GetRequiredService<ShellParts>();

@@ -10,6 +10,14 @@
         <Style Selector=":is(TextBlock).warning">
             <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}" />
         </Style>
+        <Style Selector="Button.activityAction">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="{DynamicResource MetaFontSize}" />
+        </Style>
+        <Style Selector="Button.activityAction TextBlock">
+            <Setter Property="TextDecorations" Value="Underline" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
     </UserControl.Styles>
 
     <Border Background="{DynamicResource PanelBrush}"
@@ -29,13 +37,27 @@
                         <DataTemplate x:DataType="vm:ActivityItem">
                             <Grid ColumnDefinitions="52,*" Margin="0,3">
                                 <TextBlock Classes="muted" Text="{Binding Time}" />
-                                <StackPanel Grid.Column="1">
+                                <StackPanel Grid.Column="1" Spacing="2">
                                     <!-- Selectable, so an error or a path can be copied; no tab stop, the mouse does the selecting. -->
                                     <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap" IsTabStop="False"
                                                          Classes.error="{Binding IsError}"
                                                          Classes.warning="{Binding IsWarning}" />
                                     <SelectableTextBlock Classes="muted" Text="{Binding Hint}" TextWrapping="Wrap" FontSize="{DynamicResource SmallFontSize}" IsTabStop="False"
                                                          IsVisible="{Binding Hint, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                    <ItemsControl ItemsSource="{Binding Links}" IsVisible="{Binding HasLinks}" Margin="0,3,0,0">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel ItemSpacing="16" LineSpacing="6" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:ActivityLinkItem">
+                                                <Button Classes="textLink activityAction" Command="{Binding Command}">
+                                                    <TextBlock Text="{Binding Label}" />
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>

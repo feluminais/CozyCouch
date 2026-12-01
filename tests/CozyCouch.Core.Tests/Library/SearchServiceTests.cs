@@ -72,7 +72,7 @@ public sealed class SearchServiceTests : IDisposable
         await wired.Cache.GetTitleAsync(1399, TitleKind.Show, Ct);
         _tmdb.OnTitle(Show(1399, ongoing: true, 1, 2)); // renewed since
 
-        var details = await wired.Service.GetOnlineDetailsAsync(1399, TitleKind.Show, Ct);
+        var details = (await wired.Service.GetOnlineDetailsAsync(1399, TitleKind.Show, Ct)).Value;
 
         Assert.True(details!.Ongoing);
         Assert.Equal(2, _tmdb.TitleFetches.Count);
@@ -91,6 +91,28 @@ public sealed class SearchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlineSeason_RetriesAnImdbFailureThroughTheMetadataCache()
+    {
+        const string imdbId = "tt0944947";
+        var imdb = new FakeRatingLookup { Unavailable = UnavailableReason.RateLimited };
+        var cache = new MetadataCache(_tmdb, new MetadataCacheStore(_db, _clock), (_, _) => false,
+            () => RatingSource.Imdb, imdb, _clock);
+        var service = new SearchService(_library, cache, _connectivity, _titles);
+        _tmdb.OnTitle(Show(1399, ongoing: false, 1) with { ImdbId = imdbId })
+            .OnSeason(1399, new SeasonDetails(1, [new EpisodeDetails(1, 1, "Pilot", 50, null, Rating: 8.1)]));
+        await cache.GetTitleAsync(1399, TitleKind.Show, Ct);
+
+        var first = (await service.GetOnlineSeasonAsync(1399, 1, Ct)).Value;
+        imdb.Unavailable = null;
+        imdb.OnSeason(imdbId, 1, (1, 9.2));
+        var second = (await service.GetOnlineSeasonAsync(1399, 1, Ct)).Value;
+
+        Assert.Equal(8.1, first!.Episodes[0].Rating);
+        Assert.Equal(9.2, second!.Episodes[0].Rating);
+        Assert.Single(_tmdb.SeasonFetches);
+    }
+
+    [Fact]
     public async Task AConfirmThatUpdated_ClearsTheKeptSeasonsOfThatShow()
     {
         var wired = WireWithRefresher();
@@ -98,11 +120,11 @@ public sealed class SearchServiceTests : IDisposable
         _tmdb.OnTitle(Show(1399, ongoing: true, 1))
             .OnSeason(1399, new SeasonDetails(1, [new EpisodeDetails(1, 1, "Old", 50, null)]));
         await wired.Cache.GetTitleAsync(1399, TitleKind.Show, Ct);
-        var first = await wired.Service.GetOnlineSeasonAsync(1399, 1, Ct);
+        var first = (await wired.Service.GetOnlineSeasonAsync(1399, 1, Ct)).Value;
         _tmdb.OnSeason(1399, new SeasonDetails(1, [new EpisodeDetails(1, 1, "New", 50, null)]));
 
         await wired.Service.ConfirmTitleAsync(1399, TitleKind.Show, Ct);
-        var second = await wired.Service.GetOnlineSeasonAsync(1399, 1, Ct);
+        var second = (await wired.Service.GetOnlineSeasonAsync(1399, 1, Ct)).Value;
 
         Assert.Equal("Old", first!.Episodes[0].Name);
         Assert.Equal("New", second!.Episodes[0].Name);
@@ -233,15 +255,20 @@ public sealed class SearchServiceTests : IDisposable
     [Theory]
     [InlineData(UnavailableReason.NoKey, OnlineState.NoKey)]
     [InlineData(UnavailableReason.KeyRejected, OnlineState.KeyRejected)]
-    [InlineData(UnavailableReason.ServerError, OnlineState.Offline)]
-    public async Task ProviderFailure_MapsToState(UnavailableReason reason, OnlineState expected)
+    [InlineData(UnavailableReason.ServerError, OnlineState.Failed)]
+    [InlineData(UnavailableReason.RateLimited, OnlineState.Limited)]
+    public async Task ProviderFailure_MapsToState_AndCarriesTheServiceAndTheRetryTime(UnavailableReason reason, OnlineState expected)
     {
         _library.Add(Card(1, "Dune"));
         _tmdb.Unavailable = reason;
+        _tmdb.Service = ApiService.Omdb;
+        _tmdb.RetryAt = new DateTimeOffset(2026, 10, 28, 14, 32, 0, TimeSpan.Zero);
 
         var results = await _service.SearchAsync("dune", Ct);
 
         Assert.Equal(expected, results.State);
+        Assert.Equal(new MetadataProblem(reason, ApiService.Omdb, _tmdb.RetryAt), results.Problem);
+        Assert.True(_connectivity.IsOnline); // the service answered, or was never asked
         Assert.Equal([1], results.Library.Select(c => c.TitleId));
         Assert.Empty(results.Online);
     }
@@ -315,7 +342,7 @@ public sealed class SearchServiceTests : IDisposable
         _tmdb.OnTitle(Details(438631, "Dune"));
         _tmdb.Unavailable = reason;
 
-        Assert.Null(await _service.GetOnlineDetailsAsync(438631, TitleKind.Movie, Ct));
+        Assert.Null((await _service.GetOnlineDetailsAsync(438631, TitleKind.Movie, Ct)).Value);
     }
 
     [Fact]
@@ -324,8 +351,8 @@ public sealed class SearchServiceTests : IDisposable
         var season = new SeasonDetails(2, [new EpisodeDetails(2, 1, "Pilot", null, null, "Plot.", 8.4, 90, "/s.jpg")]);
         _tmdb.OnSeason(1399, season);
 
-        Assert.Same(season, await _service.GetOnlineSeasonAsync(1399, 2, Ct));
-        Assert.Same(season, await _service.GetOnlineSeasonAsync(1399, 2, Ct));
+        Assert.Same(season, (await _service.GetOnlineSeasonAsync(1399, 2, Ct)).Value);
+        Assert.Same(season, (await _service.GetOnlineSeasonAsync(1399, 2, Ct)).Value);
 
         Assert.Equal([(1399, 2)], _tmdb.SeasonFetches);
     }
@@ -337,7 +364,7 @@ public sealed class SearchServiceTests : IDisposable
         _tmdb.OnSeason(1399, new SeasonDetails(1, []));
         _tmdb.Unavailable = reason;
 
-        Assert.Null(await _service.GetOnlineSeasonAsync(1399, 1, Ct));
+        Assert.Null((await _service.GetOnlineSeasonAsync(1399, 1, Ct)).Value);
     }
 
     // With no internet the episode list still has its descriptions and stills, which were stored while there was one.
@@ -353,10 +380,10 @@ public sealed class SearchServiceTests : IDisposable
         _clock.Advance(TimeSpan.FromDays(30));
         _connectivity.ReportOffline();
 
-        var stored = await wired.Service.GetOnlineSeasonAsync(1399, 1, Ct);
+        var stored = (await wired.Service.GetOnlineSeasonAsync(1399, 1, Ct)).Value;
 
         Assert.Equal("/s.jpg", Assert.Single(stored!.Episodes).StillPath);
-        Assert.Null(await wired.Service.GetOnlineSeasonAsync(1399, 2, Ct));
+        Assert.Null((await wired.Service.GetOnlineSeasonAsync(1399, 2, Ct)).Value);
         Assert.Empty(_tmdb.SeasonFetches);
     }
 
@@ -365,11 +392,11 @@ public sealed class SearchServiceTests : IDisposable
     {
         _tmdb.OnSeason(1399, new SeasonDetails(1, []));
         _tmdb.Unavailable = UnavailableReason.ServerError;
-        Assert.Null(await _service.GetOnlineSeasonAsync(1399, 1, Ct));
+        Assert.Null((await _service.GetOnlineSeasonAsync(1399, 1, Ct)).Value);
 
         _tmdb.Unavailable = null;
 
-        Assert.NotNull(await _service.GetOnlineSeasonAsync(1399, 1, Ct));
+        Assert.NotNull((await _service.GetOnlineSeasonAsync(1399, 1, Ct)).Value);
     }
 
     [Theory]
@@ -415,6 +442,9 @@ public sealed class SearchServiceTests : IDisposable
         public void Rename(TargetKind kind, int id, string? displayName) => throw new NotSupportedException();
         public void SetHidden(TargetKind kind, int id, bool hidden) => throw new NotSupportedException();
         public void SetWatched(int fileId, bool watched) => throw new NotSupportedException();
+        public void ResetProgress(int fileId) => throw new NotSupportedException();
+        public void SetShowWatched(int titleId, bool watched) => throw new NotSupportedException();
+        public void SetShowEpisodesWatched(int titleId, bool watched) => throw new NotSupportedException();
         public void SetTitleWatched(int titleId, IReadOnlyCollection<int> fileIds, bool watched) => throw new NotSupportedException();
         public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => throw new NotSupportedException();
 
@@ -422,6 +452,9 @@ public sealed class SearchServiceTests : IDisposable
 
         public int? TitleOfFile(int fileId) => throw new NotSupportedException();
         public void MarkNotMedia(int fileId) => throw new NotSupportedException();
+        public IReadOnlyList<int> FileIdsOf(int titleId) => throw new NotSupportedException();
+        public void RestoreNotMedia(int fileId) => throw new NotSupportedException();
+        public int RemoveMissing(TargetKind kind, int id) => throw new NotSupportedException();
         public DeletePreview PreviewDelete(int titleId) => throw new NotSupportedException();
         public DeletePreview PreviewDelete(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
         public Task<DeleteResult> DeleteFromDiskAsync(DeletePreview preview) => throw new NotSupportedException();

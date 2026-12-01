@@ -1,10 +1,13 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Desktop.Tests.Support;
 using CozyCouch.Core.Storage;
 using CozyCouch.Desktop.ViewModels;
+using CozyCouch.Desktop.Views;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CozyCouch.Desktop.Tests;
@@ -12,7 +15,7 @@ namespace CozyCouch.Desktop.Tests;
 public sealed class FoldersViewModelTests : IDisposable
 {
     private readonly ShellStack _stack = new();
-    private readonly List<string> _confirmations = [];
+    private readonly List<ConfirmPrompt> _confirmations = [];
     private string? _picked;
     private bool _confirmAnswer = true;
 
@@ -21,9 +24,9 @@ public sealed class FoldersViewModelTests : IDisposable
     private FoldersViewModel Create() => new(
         _stack.Library, _stack.Actions, _stack.Hub,
         pickFolder: () => Task.FromResult(_picked),
-        confirm: text =>
+        confirm: prompt =>
         {
-            _confirmations.Add(text);
+            _confirmations.Add(prompt);
             return Task.FromResult(_confirmAnswer);
         });
 
@@ -151,10 +154,13 @@ public sealed class FoldersViewModelTests : IDisposable
         await Settle(vm);
 
         Assert.Equal(2, _confirmations.Count);
-        Assert.Equal(
-            "Remove \"Movies\"? Watch progress, renames and hidden items are deleted. Files stay on disk. " +
-            "To keep progress and edits, use Disable, or Locate… if the folder moved.",
-            _confirmations[0]);
+        Assert.Equal("Remove \"Movies\" from the library?", _confirmations[0].Question);
+        Assert.Equal("Remove", _confirmations[0].Yes);
+        // What a re-add can't bring back is named; a title's own name, hide, poster and collection are not, since they stay.
+        foreach (var lost in new[] { "watch progress", "fixed matches", "remembered picks", "\"not a movie or show\" marks", "Viewers lose access" })
+            Assert.Contains(lost, _confirmations[0].Detail);
+        foreach (var kept in new[] { "renames", "poster", "collection" }) Assert.DoesNotContain(kept, _confirmations[0].Detail);
+        Assert.Contains("Locate…", _confirmations[0].Detail);
         Assert.Empty(_stack.Library.Folders());
         Assert.Empty(vm.Folders);
         Assert.True(vm.ShowEmpty);
@@ -266,9 +272,70 @@ public sealed class FoldersViewModelTests : IDisposable
         var here = vm.Folders.Single(f => f.Path == movies);
 
         Assert.True(gone.IsUnavailable);
-        Assert.True(gone.ShowRepoint);
         Assert.Contains("Unavailable", gone.Summary);
-        Assert.False(here.ShowRepoint);
+        Assert.False(here.IsUnavailable);
+
+        // Locate is there for both: the one that is gone, and the one that may have been copied somewhere else.
+        var window = new Window { Width = 1000, Height = 700, Content = new FoldersView { DataContext = vm } };
+        window.Show();
+        Ui.Flush();
+        var locate = window.GetVisualDescendants().OfType<Button>().Where(b => b.Content as string == "Locate…").ToList();
+        var shown = locate.Count(b => b.IsEffectivelyVisible);
+        var accented = locate.Count(b => b.Classes.Contains("accent"));
+        window.Close();
+
+        Assert.Equal(2, shown);
+        Assert.Equal(1, accented); // only the unavailable folder's stands out
+    }
+
+    [AvaloniaFact]
+    public async Task Locate_OnAFolderThatIsStillThere_PointsItAtTheCopy_AndKeepsItsRows()
+    {
+        var root = _stack.MakeLibrary("Movies", "Heat (1995).mkv");
+        var copy = _stack.MakeLibrary("Movies on the new drive", "Heat (1995).mkv");
+        var vm = await LoadedAsync();
+        await AddAsync(vm, root);
+        _stack.LinkMovie(root, "Heat (1995).mkv", "Heat", 949);
+        var files = _stack.Services.GetRequiredService<FileStore>();
+        var folderId = Assert.Single(_stack.Library.Folders()).Id;
+        var fileId = Assert.Single(files.ByFolder(folderId)).Id;
+
+        _picked = copy;
+        await vm.RepointCommand.ExecuteAsync(Assert.Single(vm.Folders));
+        await Settle(vm);
+
+        var row = Assert.Single(_stack.Library.Folders());
+        Assert.Equal(copy, row.Path);
+        Assert.Equal(folderId, row.Id);
+        var file = Assert.Single(files.ByFolder(folderId));
+        Assert.Equal(fileId, file.Id);
+        Assert.False(file.Missing);
+        Assert.Equal("matched", file.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task NotMediaFiles_AreListedUnderTheirFolder_AndRestoreIdentifiesThemAgain()
+    {
+        var root = _stack.MakeLibrary("Movies", "Heat (1995).mkv", @"Extras\bonus.mkv");
+        var vm = await LoadedAsync();
+        await AddAsync(vm, root);
+        var files = _stack.Services.GetRequiredService<FileStore>();
+        var bonus = files.ByFolder(Assert.Single(_stack.Library.Folders()).Id).Single(f => f.RelPath == @"Extras\bonus.mkv");
+        _stack.Library.MarkNotMedia(bonus.Id);
+        await Settle(vm);
+
+        var item = Assert.Single(vm.Folders);
+        Assert.True(item.HasNotMedia);
+        var listed = Assert.Single(item.NotMedia);
+        Assert.Equal(@"Extras\bonus.mkv", listed.RelPath);
+        Assert.Equal("Not a movie or show", listed.Label);
+
+        await vm.RestoreCommand.ExecuteAsync(listed);
+        await Settle(vm);
+
+        Assert.False(Assert.Single(vm.Folders).HasNotMedia);
+        Assert.NotEqual("not_media", files.Get(bonus.Id)!.Status); // identification has it again
+        Assert.Null(vm.Message);
     }
 
     [AvaloniaFact]
@@ -287,7 +354,7 @@ public sealed class FoldersViewModelTests : IDisposable
         await AddAsync(vm, root);
 
         var item = Assert.Single(vm.Folders);
-        Assert.Equal("Scan failed", item.Summary); // not "No videos found"
+        Assert.Equal("Scan failed. Press Rescan library to try again.", item.Summary); // not "No videos found"
         Assert.Equal(["Movies"], _stack.Hub.Current.FailedScans);
         Assert.Contains(_stack.Hub.Recent, e => e.Level == ActivityLevel.Error && e.Message.Contains("disk I/O error"));
     }
@@ -500,7 +567,7 @@ public sealed class FoldersViewModelTests : IDisposable
 
         await vm.RefreshAsync();
 
-        Assert.Equal("Scan failed", vm.Folders.Single(f => f.Id == 1).Summary);
+        Assert.Equal("Scan failed. Press Rescan library to try again.", vm.Folders.Single(f => f.Id == 1).Summary);
         Assert.Equal("No videos found", vm.Folders.Single(f => f.Id == 2).Summary);
     }
 

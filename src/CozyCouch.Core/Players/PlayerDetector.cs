@@ -11,6 +11,10 @@ public sealed class PlayerDetector
 
     private const string MpcHcId = "mpc-hc";
 
+    // Resolve runs at every Play and every title page, so each warning is one entry that leaves when it stops being true.
+    private const string NoPlayerKey = "player-none";
+    private const string ChosenMissingKey = "player-chosen-missing";
+
     private sealed record Known(string Id, string Name, string DisplayNamePrefix, string[] ExeNames);
 
     // Order matters: it is the "first detected" order, and MPC-HC comes first as the default.
@@ -87,7 +91,10 @@ public sealed class PlayerDetector
         return found.OrderBy(p => Array.FindIndex(Players, k => k.Id == p.Id)).ToList();
     }
 
-    /// <summary>The player to play with, or null (after logging why) when there is none.</summary>
+    /// <summary>
+    /// The player to play with, or null when there is none. A missing player is one entry in the activity log however
+    /// often this is asked, and the entry leaves once the player is found.
+    /// </summary>
     public PlayerInfo? Resolve(AppSettings settings)
     {
         if (settings.DefaultPlayerId == CustomId)
@@ -95,31 +102,39 @@ public sealed class PlayerDetector
             var path = settings.CustomPlayerPath;
             if (!string.IsNullOrWhiteSpace(path) && _fileExists(path))
             {
+                _hub.Resolve(ChosenMissingKey);
+                _hub.Resolve(NoPlayerKey);
                 return new PlayerInfo(CustomId, Path.GetFileNameWithoutExtension(path), path, TracksProgress: false);
             }
 
-            _hub.Log(ActivityLevel.Warning, $"Player not found: {path ?? "custom player"}", "Choose another player in Settings");
+            _hub.Log(ActivityLevel.Warning, $"Player not found: {path ?? "custom player"}", "Choose another player in Settings", ChosenMissingKey);
             return null;
         }
 
         var detected = Detect();
 
-        if (!string.IsNullOrEmpty(settings.DefaultPlayerId))
+        var chosen = string.IsNullOrEmpty(settings.DefaultPlayerId) ? null : detected.FirstOrDefault(p => p.Id == settings.DefaultPlayerId);
+        if (chosen is null && !string.IsNullOrEmpty(settings.DefaultPlayerId))
         {
-            var chosen = detected.FirstOrDefault(p => p.Id == settings.DefaultPlayerId);
-            if (chosen is not null) return chosen;
-
             var name = Players.FirstOrDefault(p => p.Id == settings.DefaultPlayerId)?.Name ?? settings.DefaultPlayerId;
-            _hub.Log(ActivityLevel.Warning, $"Player not found: {name}", "Choose another player in Settings");
+            _hub.Log(ActivityLevel.Warning, $"Player not found: {name}", "Choose another player in Settings", ChosenMissingKey);
         }
-
-        var fallback = detected.FirstOrDefault(p => p.Id == MpcHcId) ?? detected.FirstOrDefault();
-        if (fallback is null)
+        else
         {
-            _hub.Log(ActivityLevel.Warning, "No media player found", "Install MPC-HC or choose a player in Settings");
+            _hub.Resolve(ChosenMissingKey);
         }
 
-        return fallback;
+        var player = chosen ?? detected.FirstOrDefault(p => p.Id == MpcHcId) ?? detected.FirstOrDefault();
+        if (player is null)
+        {
+            _hub.Log(ActivityLevel.Warning, "No media player found", "Install MPC-HC or choose a player in Settings", NoPlayerKey);
+        }
+        else
+        {
+            _hub.Resolve(NoPlayerKey);
+        }
+
+        return player;
     }
 
     private string? FindOnPath(string exeName)

@@ -1,8 +1,10 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CozyCouch.Core.Activity;
 using CozyCouch.Desktop.Tests.Support;
 using CozyCouch.Desktop.ViewModels;
@@ -38,6 +40,8 @@ public partial class MainWindowViewModelTests
         public Task<FolderOutcome> SetEnabledAsync(int folderId, bool enabled) => Task.FromResult(FolderOutcome.Done);
 
         public Task<FolderOutcome> RepointAsync(int folderId, string newPath) => Task.FromResult(FolderOutcome.Done);
+
+        public Task<FolderOutcome> RestoreFileAsync(int fileId) => Task.FromResult(FolderOutcome.Done);
 
         public Task WhenIdleAsync() => Task.CompletedTask;
     }
@@ -355,6 +359,147 @@ public partial class MainWindowViewModelTests
 
         Assert.Equal("Folder unavailable: Shows", vm.Entries[0].Message);
         Assert.Equal("Connect the drive", vm.Entries[0].Hint);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(650, false)]
+    [InlineData(230, true)]
+    public void ActivityPanel_RatingLinksAreUnderlinedAndHaveRoom(int width, bool wraps)
+    {
+        var model = new ActivityPanelViewModel(_hub, _ => { });
+        const string warning = "Better Call Saul is missing the IMDb rating of S02E06.";
+        _hub.Log(ActivityLevel.Warning, warning, "The rating service sent no score.", "missing:60059",
+        [
+            new ActivityTarget.LibraryTitle(1).Link("Go to show"),
+            new ActivityTarget.Web("https://www.imdb.com/title/tt3032476/episodes?season=2").Link("IMDb episode list"),
+            new ActivityTarget.Guide(GuidePage.EpisodeRatings).Link("Manual fix"),
+        ]);
+        Flush();
+
+        var panel = new ActivityPanel { DataContext = model };
+        var window = new Window { Width = width, Height = 240, Content = panel };
+        window.Show();
+        Flush();
+        try
+        {
+            var message = Assert.Single(panel.GetVisualDescendants().OfType<SelectableTextBlock>(), text => text.Text == warning);
+            Assert.True(message.IsEffectivelyVisible);
+            var actions = panel.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("activityAction")).ToList();
+            Assert.Equal(["Go to show", "IMDb episode list", "Manual fix"], actions.Select(b => ((TextBlock)b.Content!).Text));
+            Assert.All(actions, b =>
+            {
+                Assert.True(b.IsEffectivelyVisible);
+                Assert.NotNull(b.Command);
+                Assert.NotEmpty(((TextBlock)b.Content!).TextDecorations!);
+            });
+
+            // Each link sits in its own item container, so they are compared where they stand in the panel.
+            Rect InPanel(Button b) => new(b.TranslatePoint(default, panel)!.Value, b.Bounds.Size);
+            Assert.Equal(wraps, InPanel(actions[2]).Y > InPanel(actions[0]).Y);
+            for (var i = 1; i < actions.Count; i++)
+            {
+                var before = InPanel(actions[i - 1]);
+                var after = InPanel(actions[i]);
+                if (before.Y == after.Y) Assert.True(after.Left - before.Right >= 15);
+                else Assert.True(after.Top - before.Bottom >= 5);
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void ActivityPanel_AKeyedEntry_ChangesWhereItStands_AndLeavesWhenResolved()
+    {
+        _hub.Log(ActivityLevel.Warning, "60 ratings missing", key: "missing:1"); // listed from the start
+        var vm = new ActivityPanelViewModel(_hub);
+        _hub.Log(ActivityLevel.Info, "Scanned Movies");
+        _hub.Log(ActivityLevel.Warning, "7 ratings missing", key: "missing:2");
+        Flush();
+        Assert.Equal(["7 ratings missing", "Scanned Movies", "60 ratings missing"], vm.Entries.Select(e => e.Message));
+
+        _hub.Log(ActivityLevel.Warning, "59 ratings missing", key: "missing:1");
+        _hub.Log(ActivityLevel.Warning, "58 ratings missing", key: "missing:1");
+        _hub.Log(ActivityLevel.Warning, "7 ratings missing", key: "missing:2"); // said again
+        Flush();
+        Assert.Equal(["7 ratings missing", "Scanned Movies", "58 ratings missing"], vm.Entries.Select(e => e.Message));
+
+        _hub.Resolve("missing:2");
+        _hub.Log(ActivityLevel.Warning, "1 rating missing", key: "missing:2"); // back before the panel saw it leave
+        _hub.Resolve("missing:1");
+        Flush();
+        Assert.Equal(["1 rating missing", "Scanned Movies"], vm.Entries.Select(e => e.Message));
+
+        _hub.Resolve("missing:2");
+        Flush();
+        Assert.Equal(["Scanned Movies"], vm.Entries.Select(e => e.Message));
+        Assert.False(vm.IsEmpty);
+    }
+
+    [AvaloniaFact]
+    public void ActivityPanel_LeavesOutALinkItCannotOpen()
+    {
+        _hub.Log(ActivityLevel.Warning, "Problem", key: "k", links:
+        [
+            new ActivityLink("Nowhere", "ftp://example"),
+            new ActivityLink("Web", "https://example.com/"),
+            new ActivityTarget.Guide(GuidePage.Keys).Link("Guide"),
+        ]);
+        var opened = new List<ActivityTarget>();
+
+        var withoutBrowser = new ActivityPanelViewModel(_hub);
+        withoutBrowser.ConnectNavigation(opened.Add);
+        var link = Assert.Single(withoutBrowser.Entries[0].Links);
+        link.Command.Execute(null);
+
+        Assert.Equal("Guide", link.Label);
+        Assert.Equal([new ActivityTarget.Guide(GuidePage.Keys)], opened);
+        Assert.Equal(["Web", "Guide"], new ActivityPanelViewModel(_hub, _ => { }).Entries[0].Links.Select(l => l.Label));
+    }
+
+    [Theory]
+    [InlineData("title:12")]
+    [InlineData("show:60059")]
+    [InlineData("show:-3032476")]
+    [InlineData("guide:EpisodeRatings")]
+    [InlineData("https://www.imdb.com/title/tt3032476/episodes?season=2")]
+    public void ActivityTarget_ReadsBackTheTextItWrites(string text) => Assert.Equal(text, ActivityTarget.Parse(text)!.Text);
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("title:")]
+    [InlineData("title:x")]
+    [InlineData("guide:NoSuchPage")]
+    [InlineData("guide:99")]
+    [InlineData("http://plain.example/")]
+    [InlineData("file:///C:/Windows")]
+    public void ActivityTarget_KnowsNoOtherPlace(string text) => Assert.Null(ActivityTarget.Parse(text));
+
+    [AvaloniaFact]
+    public async Task AnActivityLink_OpensTheShowsPage_OnceHoweverOftenItIsPressed()
+    {
+        _library.Details[5] = FakeLibrary.Show(5, "Dark", FakeLibrary.Season(5, 1, FakeLibrary.Episode(501, 1, 1, "Secrets", 51)));
+        var vm = Create();
+        _hub.Log(ActivityLevel.Warning, "Dark is missing 2 IMDb episode ratings.", key: "missing:5",
+            links: [new ActivityTarget.LibraryTitle(5).Link("Go to show"), new ActivityTarget.OnlineShow(1399).Link("Online")]);
+        Flush();
+        var links = vm.Activity.Entries[0].Links;
+
+        links[0].Command.Execute(null);
+        var page = Assert.IsType<TitleViewModel>(vm.CurrentPage);
+        await WaitUntil(() => page.IsLoaded);
+        Assert.Equal("Dark", page.Header.Name);
+
+        links[0].Command.Execute(null);
+        Assert.Same(page, vm.CurrentPage);
+
+        links[1].Command.Execute(null);
+        var online = Assert.IsType<TitleViewModel>(vm.CurrentPage);
+        Assert.True(online.IsOnline);
+        links[1].Command.Execute(null);
+        Assert.Same(online, vm.CurrentPage);
     }
 
     [AvaloniaFact]

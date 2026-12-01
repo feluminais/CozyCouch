@@ -29,6 +29,9 @@ public interface IFolderActions
 
     Task<FolderOutcome> RepointAsync(int folderId, string newPath);
 
+    /// <summary>Takes back "not a movie or show" for one file and starts identification, which places it like a new file.</summary>
+    Task<FolderOutcome> RestoreFileAsync(int fileId);
+
     /// <summary>Completes when the scans and identification runs these calls started have finished.</summary>
     Task WhenIdleAsync();
 }
@@ -122,12 +125,20 @@ public sealed class FolderActions(
         return FolderOutcome.Done;
     });
 
+    public Task<FolderOutcome> RestoreFileAsync(int fileId) => RunAsync("restore the file", () =>
+    {
+        library.RestoreNotMedia(fileId);
+        Track(host.IdentifyPendingAsync());
+        return Task.FromResult(FolderOutcome.Done);
+    });
+
     /// <summary>
     /// The palette's "Rescan library": starts a scan of every enabled folder (each one then refreshes the watcher and
     /// identifies, as after an add) and returns once they are started; the status bar shows the progress.
     /// </summary>
     public Task<FolderOutcome> RescanAllAsync() => RunAsync("rescan the library", () =>
     {
+        host.LiftKeyBlock(); // a rescan asked for also asks again with a key that was rejected
         foreach (var folder in folders.All().Where(f => f.Enabled)) StartScan(folder);
         return Task.FromResult(FolderOutcome.Done);
     });

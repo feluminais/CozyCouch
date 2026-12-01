@@ -105,7 +105,7 @@ public sealed class MetadataCacheStore(LibraryDatabase db, TimeProvider? timePro
                 scope = ScopeText(scope),
                 showTmdbId,
                 season = details.Season,
-                json = JsonSerializer.Serialize(details, Json),
+                json = JsonSerializer.Serialize(details with { RatingsIssue = null }, Json),
                 fetchedAt = FileStore.FormatTime(fetchedAt),
                 imdbFetchedAt = imdbFetchedAt is { } at ? FileStore.FormatTime(at) : null,
             },

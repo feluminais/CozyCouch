@@ -39,6 +39,12 @@ public sealed class AppHost(
     ImdbBackfill? imdb = null,
     UpdateChecker? updates = null)
 {
+    // "Rescan library" scans every enabled folder again, and a scan that works clears the failure.
+    private const string RescanHint = "Press Rescan library in the status bar to scan it again.";
+
+    // One entry while the check for folders that came back fails; it leaves when a check works.
+    private const string RecheckKey = "folder-recheck";
+
     private readonly CancellationTokenSource _stopping = new();
     private readonly TaskCompletionSource _sharingSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _keyGate = new();
@@ -48,6 +54,8 @@ public sealed class AppHost(
     private Task _startup = Task.CompletedTask;
     private int _lastPending;
     private int _lastSource;
+    private int _lastService;
+    private MetadataProblem? _lastPause;
     private ITimer? _recheckTimer;
 
     /// <summary>The background startup; completes when the first scans, identification and refresh are done.</summary>
@@ -64,6 +72,7 @@ public sealed class AppHost(
         SyncKeyState(saved);
         SyncRatingsKey(saved);
         _lastSource = (int)saved.LeadRating;
+        _lastService = (int)ServiceInUse(saved);
         hub.SetOnline(connectivity.IsOnline);
 
         settings.Changed += OnSettingsChanged;
@@ -132,7 +141,7 @@ public sealed class AppHost(
             // shows as a rating just follows the keys and the choice, from what is already stored.
             refresher.SyncRatings(settings.Load().LeadRating);
             library.NotifyChanged();
-            imdb?.Resume(); // IMDb ratings the owner agreed to fetch, if they are not all in yet
+            imdb?.FillMissing(); // IMDb ratings the run before, or a scan over OMDb's limit, left out
             await BackfillFactsAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -141,7 +150,12 @@ public sealed class AppHost(
         }
         catch (Exception e)
         {
-            hub.Log(ActivityLevel.Error, $"Library update stopped: {e.Message}", "Restart CozyCouch to try again.");
+            // A rescan does the scans and the identification over. What startup had not reached yet (watching the
+            // folders, following players) only a restart starts.
+            hub.Log(
+                ActivityLevel.Error,
+                $"Library update stopped: {e.Message}",
+                "Press Rescan library in the status bar to scan the folders again. If the library still doesn't update, restart CozyCouch.");
         }
         finally
         {
@@ -149,8 +163,8 @@ public sealed class AppHost(
         }
     }
 
-    // Creates or upgrades the database here rather than on the UI thread. A locked or corrupt library.db, or a
-    // data folder that can't be written, ends startup: the status bar and Home say so and the activity panel opens.
+    // Creates or upgrades the database here rather than on the UI thread. A library.db that won't open ends startup:
+    // the status bar and Home say what to do about this failure, and the activity panel opens.
     private bool TryOpenDatabase()
     {
         try
@@ -161,11 +175,40 @@ public sealed class AppHost(
         }
         catch (Exception e)
         {
-            var hint = $"Make sure no other program is using {db.FilePath} and that you can write to it, then restart CozyCouch.";
+            var hint = OpenHint(db.Describe(e), db.FilePath);
             hub.Log(ActivityLevel.Error, $"Can't open the library: {e.Message}", hint);
             hub.SetLibraryError(hint);
             return false;
         }
+    }
+
+    /// <summary>
+    /// What to do about a library that won't open. Going back to a backup is done by hand, so the hint names the files
+    /// and their folder; the WAL and its index go out with the database, or SQLite would replay them into the copy.
+    /// </summary>
+    public static string OpenHint(LibraryProblem problem, string databasePath)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(databasePath));
+        var file = Path.GetFileName(databasePath);
+        var moveOut = $"close CozyCouch and move {file}, {file}-wal and {file}-shm out of {folder}";
+        var backup = problem.Backup is null ? null : Path.GetFileName(problem.Backup);
+        return problem.Kind switch
+        {
+            LibraryProblemKind.Damaged when backup is not null =>
+                $"The library file is damaged. To go back to the copy from before an update, {moveOut}, then copy {backup} there as {file}. Changes made after that copy are lost.",
+            LibraryProblemKind.Damaged =>
+                $"The library file is damaged. To start a new library, {moveOut}. Folders and watched marks have to be set again.",
+            LibraryProblemKind.BackupFailed =>
+                $"CozyCouch copies the library before it updates it, and the copy failed. Free some space on the disk with {folder}, check that you can write there, then restart CozyCouch.",
+            LibraryProblemKind.UpgradeFailed when backup is not null =>
+                $"This version couldn't update the library, and the file is unchanged. Restart CozyCouch to try again. If it fails again, install the version you had before. A copy from before the update is {backup} in {folder}.",
+            LibraryProblemKind.UpgradeFailed =>
+                "This version couldn't update the library, and the file is unchanged. Restart CozyCouch to try again. If it fails again, install the version you had before.",
+            LibraryProblemKind.NewerThanApp when backup is not null =>
+                $"A newer CozyCouch saved this library. Install the newest version to open it. To stay on this version, {moveOut}, then copy {backup} there as {file}. Changes the newer version made are lost.",
+            LibraryProblemKind.NewerThanApp => "A newer CozyCouch saved this library. Install the newest version to open it.",
+            _ => $"Make sure no other program is using {databasePath} and that you can write to it, then restart CozyCouch.",
+        };
     }
 
     /// <summary>
@@ -187,6 +230,26 @@ public sealed class AppHost(
     /// </summary>
     public Task IdentifyPendingAsync() => IdentifyAsync(_stopping.Token);
 
+    /// <summary>
+    /// A key was saved in Settings, changed or not. It counts as working until its service rejects it again,
+    /// identification asks with it, and with an OMDb key the IMDb ratings the library lacks start to come in.
+    /// </summary>
+    public void RetryKeys()
+    {
+        var current = settings.Load();
+        lock (_keyGate)
+        {
+            hub.SetKeyState(current.TitleKey is null ? KeyState.Missing : KeyState.Ok);
+            hub.SetRatingsKeyState(KeyState.Ok);
+        }
+
+        identification.LiftKeyBlock();
+        imdb?.FillMissing();
+    }
+
+    /// <summary>Identification asks again with a key that was rejected, as a rescan the person asked for does.</summary>
+    public void LiftKeyBlock() => identification.LiftKeyBlock();
+
     /// <summary>Forgets a removed or switched-off folder's failed scan and unavailable state, so the status bar stops naming it.</summary>
     public void ForgetFolder(int folderId)
     {
@@ -204,7 +267,7 @@ public sealed class AppHost(
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            hub.Log(ActivityLevel.Error, $"Couldn't scan {folder.Path}: {e.Message}", "Restart CozyCouch to scan it again.");
+            hub.Log(ActivityLevel.Error, $"Couldn't scan {folder.Path}: {e.Message}", RescanHint);
             ShowScanFailed(folder);
             return false;
         }
@@ -246,6 +309,7 @@ public sealed class AppHost(
     {
         await identification.RunPendingAsync(ct).ConfigureAwait(false);
         library.NotifyChanged();
+        imdb?.FillMissing(); // the run may have stored titles while OMDb's allowance was used up
         _ = BackfillFactsAsync(_stopping.Token); // the caller waits for identification only
     }
 
@@ -281,6 +345,7 @@ public sealed class AppHost(
         try
         {
             await RecheckFoldersAsync(_stopping.Token).ConfigureAwait(false);
+            hub.Resolve(RecheckKey);
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
         {
@@ -288,7 +353,12 @@ public sealed class AppHost(
         }
         catch (Exception e)
         {
-            hub.Log(ActivityLevel.Error, $"Couldn't check the folders: {e.Message}", "Restart CozyCouch to try again.");
+            // The timer below is set again whatever happened, so the next check is one interval away.
+            hub.Log(
+                ActivityLevel.Error,
+                $"Couldn't check the folders: {e.Message}",
+                "CozyCouch checks again by itself. To scan now, press Rescan library in the status bar.",
+                RecheckKey);
         }
 
         if (!_stopping.IsCancellationRequested) _recheckTimer?.Change(recheck.Interval, Timeout.InfiniteTimeSpan);
@@ -342,7 +412,7 @@ public sealed class AppHost(
         }
         catch (Exception e)
         {
-            hub.Log(ActivityLevel.Error, $"Couldn't scan {queued.Path}: {e.Message}", "Restart CozyCouch to scan it again.");
+            hub.Log(ActivityLevel.Error, $"Couldn't scan {queued.Path}: {e.Message}", RescanHint);
             ShowScanFailed(queued);
             return null;
         }
@@ -375,12 +445,16 @@ public sealed class AppHost(
     // Watched marks and resume positions show on Home, the grids and the title page.
     private void OnProgressChanged() => library.NotifyProgressChanged();
 
-    // Identification also runs by itself when the connection returns or the key changes. When its queue empties,
-    // the library has new matches to show.
+    // Identification also runs by itself when the connection returns, the key changes or the request limit frees up.
+    // When its queue empties, the library has new matches to show; when what it waits for changes, the titles
+    // without a match say so.
     private void OnStatusChanged(StatusSnapshot status)
     {
         var previous = Interlocked.Exchange(ref _lastPending, status.PendingIdentification);
-        if (previous > 0 && status.PendingIdentification == 0) library.NotifyChanged();
+        var emptied = previous > 0 && status.PendingIdentification == 0;
+        var pauseBefore = Interlocked.Exchange(ref _lastPause, status.IdentificationPause);
+        if (emptied || pauseBefore?.Reason != status.IdentificationPause?.Reason) library.NotifyChanged();
+        if (emptied) imdb?.FillMissing();
     }
 
     private void OnSettingsChanged(AppSettings changed)
@@ -388,7 +462,15 @@ public sealed class AppHost(
         SyncKeyState(changed);
         SyncRatingsKey(changed);
         SyncRatingSource(changed.LeadRating);
+
+        // "Online" is about the service in use: when that changes, the answer may too.
+        var service = (int)ServiceInUse(changed);
+        if (Interlocked.Exchange(ref _lastService, service) != service) connectivity.CheckSoon();
     }
+
+    /// <summary>The service titles are found with: OMDb when only it has a key, TMDB otherwise.</summary>
+    public static ApiService ServiceInUse(AppSettings current) =>
+        current is { HasTmdbKey: false, HasOmdbKey: true } ? ApiService.Omdb : ApiService.Tmdb;
 
     // The rating the library shows first follows the keys and the choice. It is read from the cache, so nothing is fetched.
     private void SyncRatingSource(RatingSource source)

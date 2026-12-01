@@ -304,9 +304,10 @@ public class TmdbClientTests
 
         var ex = await Unavailable(() => rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
 
-        Assert.Equal(UnavailableReason.NoKey, ex.Reason);
+        Assert.Equal(new MetadataProblem(UnavailableReason.NoKey, ApiService.Tmdb), ex.Problem);
         Assert.Equal(0, handler.Calls);
-        Assert.Equal(KeyState.Missing, rig.Hub.Current.KeyState);
+        // Titles can come from OMDb, so a call without a TMDB key says nothing about the keys that are set.
+        Assert.Equal(KeyState.Ok, rig.Hub.Current.KeyState);
     }
 
     [Fact]
@@ -557,5 +558,61 @@ public class TmdbClientTests
 
         Assert.Equal(8, handler.Calls);
         Assert.Equal(1, peak);
+    }
+
+    [Fact]
+    public async Task ErrorsAndUnreachable_AreOneLineEach_GoneWhenTmdbAnswersAgain()
+    {
+        var mode = "500";
+        var rig = Build(new StubHandler((_, _) => mode switch
+        {
+            "500" => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+            "down" => throw new HttpRequestException("no route"),
+            _ => Json("""{"results":[]}"""),
+        }));
+
+        for (var i = 0; i < 5; i++) await Unavailable(() => rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
+        Assert.Equal("TMDB answered 500.", Assert.Single(rig.Hub.Recent).Message);
+
+        mode = "down";
+        for (var i = 0; i < 5; i++) await Unavailable(() => rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
+        Assert.Equal(2, rig.Hub.Recent.Count);
+
+        mode = "ok";
+        await rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct);
+        Assert.Empty(rig.Hub.Recent);
+    }
+
+    [Fact]
+    public async Task EveryRequestRefusedByTheBudget_SharesOneLineWithTheTimeItEnds_GoneWhenARequestFitsAgain()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "cozycouch-tmdb-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var hub = new ActivityHub();
+            var clock = new FakeClock();
+            var budget = new ApiBudget(new CozyCouch.Core.Storage.LibraryDatabase(Path.Combine(dir, "library.db")), clock);
+            for (var i = 0; i < ApiBudget.TmdbPerHour; i++) Assert.True(budget.TryTake(ApiService.Tmdb));
+            var client = new TmdbClient(new HttpClient(new StubHandler((_, _) => Json("""{"results":[]}"""))), () => V3Key, hub, clock, budget);
+
+            for (var i = 0; i < 20; i++)
+            {
+                var refused = await Unavailable(() => client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
+                Assert.Equal(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb, clock.GetUtcNow() + TimeSpan.FromHours(1)), refused.Problem);
+            }
+
+            var line = Assert.Single(hub.Recent);
+            Assert.Equal(("TMDB request limit reached.", "Try again at 13:00."), (line.Message, line.Hint));
+
+            clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
+            await client.SearchAsync("Dune", null, TitleKind.Movie, Ct);
+            Assert.Empty(hub.Recent);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(dir, recursive: true);
+        }
     }
 }

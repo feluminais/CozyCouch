@@ -301,20 +301,25 @@ public sealed class CollectionTests : IDisposable
 
         _library.MarkWatched([movie, show], [one, 9999], watched: true);
 
+        // The movie's file and the one named: the show gets its own mark and its three episodes stay as they were.
         Assert.Equal(1, _changed);
-        Assert.Equal(5, Scalar<int>("SELECT COUNT(*) FROM progress WHERE watched = 1"));
+        Assert.Equal(2, Scalar<int>("SELECT COUNT(*) FROM progress WHERE watched = 1"));
         Assert.True(Card(movie).State!.AllWatched);
-        Assert.True(Card(show).State!.AllWatched);
+        Assert.Equal((true, true, false), (Card(show).Watched, Card(show).State!.ShowMarkedWatched, Card(show).State!.AnyWatched));
         Assert.Equal((true, false), (Card(other).State!.AnyWatched, Card(other).State!.AllWatched));
+        Assert.Equal((false, false), (Card(other).Watched, Card(other).State!.ShowMarkedWatched));
 
         _changed = 0;
         _library.MarkWatched([show], [], watched: false);
         Assert.Equal(1, _changed);
-        Assert.False(Card(show).State!.AnyWatched);
+        Assert.Equal((false, false), (Card(show).Watched, Card(show).State!.ShowMarkedWatched));
 
         _changed = 0;
         _library.MarkWatched([show], [], watched: false); // nothing to change
         Assert.Equal(0, _changed);
+
+        _library.MarkWatched([movie], [], watched: false);
+        Assert.False(Card(movie).State!.AnyWatched);
     }
 
     [Fact]

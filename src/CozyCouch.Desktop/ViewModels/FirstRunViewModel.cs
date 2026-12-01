@@ -4,7 +4,7 @@ using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Desktop.ViewModels;
 
-public enum StartStep { Choice, Connect, SettingsProblem }
+public enum StartStep { Choice, Connect, SettingsProblem, SettingsReset }
 
 /// <param name="CarryOn">Opens the app on this PC's library.</param>
 /// <param name="TryAgain">Reads the settings file again.</param>
@@ -13,7 +13,7 @@ public sealed record StartActions(Action CarryOn, Action TryAgain, Action Quit);
 
 /// <summary>
 /// The window before any composition exists: the choice of first run, the Connect screen for a device with no way in, and
-/// the one thing to say when the settings can't be read. Choosing is what sets the mode.
+/// the one thing to say when the settings can't be read or were reset. Choosing is what sets the mode.
 /// </summary>
 public sealed partial class FirstRunViewModel : ObservableObject, IDisposable
 {
@@ -25,8 +25,11 @@ public sealed partial class FirstRunViewModel : ObservableObject, IDisposable
     /// <param name="step">What to show first.</param>
     /// <param name="settingsPath">The settings file, to name it when it can't be read.</param>
     /// <param name="actions">What the app does next.</param>
-    public FirstRunViewModel(SettingsStore settings, ConnectViewModel connect, StartStep step, string settingsPath, StartActions actions)
+    /// <param name="keptSettings">Where a corrupt settings file was moved to, for <see cref="StartStep.SettingsReset"/>.</param>
+    public FirstRunViewModel(
+        SettingsStore settings, ConnectViewModel connect, StartStep step, string settingsPath, StartActions actions, string? keptSettings = null)
     {
+        KeptSettings = keptSettings;
         _settings = settings;
         _actions = actions;
         Connect = connect;
@@ -39,8 +42,11 @@ public sealed partial class FirstRunViewModel : ObservableObject, IDisposable
 
     public string SettingsPath { get; }
 
+    /// <summary>The corrupt settings file, where it is kept now; null when none was moved aside.</summary>
+    public string? KeptSettings { get; }
+
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsChoice), nameof(IsConnect), nameof(IsSettingsProblem))]
+    [NotifyPropertyChangedFor(nameof(IsChoice), nameof(IsConnect), nameof(IsSettingsProblem), nameof(IsSettingsReset))]
     public partial StartStep Step { get; private set; }
 
     /// <summary>Set when Try again found the file still held, so the press shows an answer.</summary>
@@ -52,6 +58,8 @@ public sealed partial class FirstRunViewModel : ObservableObject, IDisposable
     public bool IsConnect => Step == StartStep.Connect;
 
     public bool IsSettingsProblem => Step == StartStep.SettingsProblem;
+
+    public bool IsSettingsReset => Step == StartStep.SettingsReset;
 
     public void Dispose()
     {
@@ -84,6 +92,10 @@ public sealed partial class FirstRunViewModel : ObservableObject, IDisposable
         if (_settings.TryLoad() is SettingsReadResult.Unreadable) ProblemMessage = "Still can't read it.";
         else _actions.TryAgain();
     }
+
+    // The corrupt file is out of the way, so reading again finds none and the app starts as it does without settings.
+    [RelayCommand]
+    private void Continue() => _actions.TryAgain();
 
     [RelayCommand]
     private void Quit() => _actions.Quit();

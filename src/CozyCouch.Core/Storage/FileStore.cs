@@ -17,7 +17,10 @@ public sealed record MediaFileRow(
     string Status,
     double? DurationS);
 
-/// <summary>Read access to the files table. The scanner owns the writes; only a delete from disk removes rows besides it.</summary>
+/// <summary>
+/// Read access to the files table. The scanner owns the writes; besides it, rows go only with a delete from disk, on
+/// the user's "Remove from library" for a missing file, and when a new copy takes a missing file's place (MatchStore).
+/// </summary>
 public sealed class FileStore(LibraryDatabase db)
 {
     private const string Select =
@@ -114,6 +117,49 @@ public sealed class FileStore(LibraryDatabase db)
         using var transaction = connection.BeginTransaction();
         foreach (var id in ids) connection.Execute("DELETE FROM files WHERE id = @id", new { id }, transaction);
         transaction.Commit();
+    }
+
+    /// <summary>
+    /// Forgets these files where they are still marked missing, with their progress and links (by cascade) and the
+    /// names and hides set on the files themselves. A row that is no longer missing stays.
+    /// </summary>
+    /// <returns>How many rows went.</returns>
+    public int RemoveMissing(IEnumerable<int> ids)
+    {
+        using var connection = db.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var removed = 0;
+        foreach (var id in ids)
+        {
+            if (connection.Execute("DELETE FROM files WHERE id = @id AND missing = 1", new { id }, transaction) == 0) continue;
+
+            connection.Execute("DELETE FROM overrides WHERE target_kind = 'file' AND target_id = @id", new { id }, transaction);
+            removed++;
+        }
+
+        transaction.Commit();
+        return removed;
+    }
+
+    /// <summary>The files marked "not a movie or show", by folder and path.</summary>
+    public IReadOnlyList<MediaFileRow> NotMedia() => ByStatus("not_media")
+        .OrderBy(f => f.FolderId).ThenBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Every file linked to the title, missing ones and those in a folder that is switched off included.</summary>
+    public IReadOnlyList<(int Id, int FolderId)> OfTitle(int titleId)
+    {
+        using var connection = db.Open();
+        return connection.Query<(long Id, long FolderId)>(
+                "SELECT f.id, f.folder_id FROM files f JOIN file_titles ft ON ft.file_id = f.id WHERE ft.title_id = @titleId ORDER BY f.id",
+                new { titleId })
+            .Select(r => ((int)r.Id, (int)r.FolderId)).ToList();
+    }
+
+    /// <summary>Sends a file marked "not a movie or show" back to identification. False when it is not marked so.</summary>
+    public bool RestoreNotMedia(int id)
+    {
+        using var connection = db.Open();
+        return connection.Execute("UPDATE files SET status = 'pending' WHERE id = @id AND status = 'not_media'", new { id }) == 1;
     }
 
     /// <summary>The file's absolute path on disk.</summary>

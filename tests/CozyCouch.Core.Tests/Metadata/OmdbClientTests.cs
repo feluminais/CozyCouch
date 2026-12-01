@@ -29,7 +29,7 @@ public sealed class OmdbClientTests : IDisposable
     private static Rig Build(HttpMessageHandler handler, string? key = Key, ApiBudget? budget = null)
     {
         var hub = new ActivityHub();
-        return new Rig(new OmdbClient(new HttpClient(handler), () => key, hub, budget), hub);
+        return new Rig(new OmdbClient(new HttpClient(handler), () => key, hub, budget, new FakeClock()), hub);
     }
 
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
@@ -250,5 +250,59 @@ public sealed class OmdbClientTests : IDisposable
         Assert.Equal(UnavailableReason.RateLimited, ex.Reason);
         Assert.Equal(clock.GetUtcNow() + TimeSpan.FromHours(1), ex.RetryAt);
         Assert.Equal(0, handler.Calls);
+    }
+
+    [Fact]
+    public async Task EveryRequestRefusedByTheBudget_SharesOneActivityLine()
+    {
+        Directory.CreateDirectory(_dir);
+        var budget = new ApiBudget(new LibraryDatabase(Path.Combine(_dir, "library.db")), new FakeClock());
+        for (var i = 0; i < ApiBudget.OmdbPerHour; i++) Assert.True(budget.TryTake(ApiService.Omdb));
+        var rig = Build(Answer("{}"), budget: budget);
+
+        for (var season = 1; season <= 26; season++) await Unavailable(() => rig.Client.GetSeasonAsync("tt1", season, Ct));
+
+        var line = Assert.Single(rig.Hub.Recent);
+        Assert.Equal(("OMDb request limit reached.", "Try again at 13:00."), (line.Message, line.Hint));
+    }
+
+    [Fact]
+    public async Task ARequestRefusedForBackgroundWork_ThrowsWithItsOwnRetryTime_AndLeavesTheLogToTheJobThatWaits()
+    {
+        Directory.CreateDirectory(_dir);
+        var clock = new FakeClock();
+        var budget = new ApiBudget(new LibraryDatabase(Path.Combine(_dir, "library.db")), clock);
+        var allowance = (int)(ApiBudget.OmdbPerHour * ApiBudget.BackgroundShare);
+        for (var i = 0; i < allowance; i++) Assert.True(budget.TryTake(ApiService.Omdb));
+        var rig = Build(Answer("{}"), budget: budget);
+
+        MetadataUnavailableException refused;
+        using (ApiBudget.BackgroundScope()) refused = await Unavailable(() => rig.Client.GetSeasonAsync("tt1", 1, Ct));
+
+        Assert.Equal(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Omdb, clock.GetUtcNow() + TimeSpan.FromHours(1)), refused.Problem);
+        Assert.Empty(rig.Hub.Recent);
+    }
+
+    [Fact]
+    public async Task ErrorsAndUnreachable_AreOneLineEach_GoneWhenOmdbAnswersAgain()
+    {
+        var mode = "500";
+        var rig = Build(new StubHandler((_, _) => mode switch
+        {
+            "500" => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+            "down" => throw new HttpRequestException("no route"),
+            _ => Json("""{"Title":"Heat","imdbRating":"8.3","imdbVotes":"1","Response":"True"}"""),
+        }));
+
+        for (var i = 0; i < 5; i++) await Unavailable(() => rig.Client.GetTitleAsync("tt1", Ct));
+        Assert.Equal("OMDb answered 500.", Assert.Single(rig.Hub.Recent).Message);
+
+        mode = "down";
+        for (var i = 0; i < 5; i++) await Unavailable(() => rig.Client.GetTitleAsync("tt1", Ct));
+        Assert.Equal(2, rig.Hub.Recent.Count);
+
+        mode = "ok";
+        await rig.Client.GetTitleAsync("tt1", Ct);
+        Assert.Empty(rig.Hub.Recent);
     }
 }

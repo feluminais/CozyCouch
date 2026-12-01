@@ -77,7 +77,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _posters = posters;
         _titles = titles;
         _rescanAll = rescanAll;
-        _titleNavigation = new TitleNavigation(GoBack, () => Navigate(SettingsPage), ReplaceTitle);
+        Action? openRatingGuide = guide is null ? null : () => guide.OpenAt(GuidePage.EpisodeRatings);
+        _titleNavigation = new TitleNavigation(GoBack, () => Navigate(SettingsPage), ReplaceTitle, openRatingGuide);
         _actions = new PageActions(OpenTitle, PlayFile, OpenList);
         _cards = new CardMenu(titles, () => Navigate(SettingsPage));
         _home = new HomeViewModel(
@@ -101,6 +102,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _reviewCount = new BackgroundQuery(hub, "the review count");
         StatusBar = statusBar;
         Activity = activity;
+        activity.ConnectNavigation(OpenActivityTarget);
         Search = new SearchPaletteViewModel(
             titles.Search,
             library,
@@ -243,6 +245,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (CurrentPage is PageViewModel current) _back.Push(current);
         Show(TitleViewModel.Online(tmdbId, kind, _titles, _titleNavigation));
+    }
+
+    // A link on an Activity entry. The title page that is already open stays as it is.
+    private void OpenActivityTarget(ActivityTarget target)
+    {
+        var open = CurrentPage as TitleViewModel;
+        switch (target)
+        {
+            case ActivityTarget.LibraryTitle title when open?.ShowsLibraryTitle(title.TitleId) != true:
+                OpenTitle(title.TitleId);
+                break;
+            case ActivityTarget.OnlineShow show when open?.ShowsOnlineTitle(show.TmdbId, TitleKind.Show) != true:
+                OpenOnlineTitle(show.TmdbId, TitleKind.Show);
+                break;
+            case ActivityTarget.Guide page:
+                Guide?.OpenAt(page.Page);
+                break;
+        }
     }
 
     /// <summary>Opens the results page of a genre, person or decade picked in the search.</summary>

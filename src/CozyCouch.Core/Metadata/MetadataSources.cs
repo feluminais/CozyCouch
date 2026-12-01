@@ -3,13 +3,16 @@ namespace CozyCouch.Core.Metadata;
 /// <summary>
 /// Sends each question to the source that can answer it. A title is asked of the source its id belongs to (a negative
 /// id is OMDb's, see <see cref="OmdbIds"/>), so titles found either way keep working whichever keys are set later.
-/// Searches go to TMDB while it has a key and to OMDb when only OMDb has one; with neither key TMDB is asked, and says so.
+/// Searches go to TMDB while it has a key and to OMDb when only OMDb has one; with neither key nothing is asked, and
+/// the failure names no service, since a key for either would do.
 /// </summary>
 public sealed class MetadataSources(IMetadataProvider tmdb, IMetadataProvider omdb, Func<bool> hasTmdbKey, Func<bool> hasOmdbKey)
     : IMetadataProvider
 {
     // Searching picks a source; a title's own id has already picked one.
-    private IMetadataProvider Finder => !hasTmdbKey() && hasOmdbKey() ? omdb : tmdb;
+    private IMetadataProvider Finder => hasTmdbKey() ? tmdb
+        : hasOmdbKey() ? omdb
+        : throw new MetadataUnavailableException(UnavailableReason.NoKey, "No TMDB or OMDb key is set.");
 
     private IMetadataProvider For(int id) => OmdbIds.IsOmdb(id) ? omdb : tmdb;
 

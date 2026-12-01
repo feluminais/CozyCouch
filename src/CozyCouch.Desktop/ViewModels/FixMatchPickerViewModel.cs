@@ -20,20 +20,26 @@ public sealed class MatchChoice(SearchCandidate candidate, RatingVisibility? rat
     public string Name => Candidate.Name;
 
     /// <summary>"2019 · Movie · 8.1": year, kind and rating, whichever TMDB knows.</summary>
-    public string Detail { get; } = DetailOf(candidate.Year, candidate.Kind, candidate.Rating, candidate.RatingFrom, ratings);
+    public string Detail { get; } = DetailOf(candidate.Year, candidate.Kind, candidate.Rating, candidate.RatingFrom,
+        ratings, candidate.TmdbRating, candidate.ImdbRating);
 
     /// <summary>The same line for any title: the picker's results and the candidates on the Needs review page.</summary>
     /// <param name="ratings">Which ratings are shown; null shows all.</param>
     public static string DetailOf(
-        int? year, TitleKind kind, double? rating, RatingSource? from = null, RatingVisibility? ratings = null) => string.Join(" · ", new[]
+        int? year, TitleKind kind, double? rating, RatingSource? from = null, RatingVisibility? ratings = null,
+        double? tmdb = null, double? imdb = null)
     {
-        year?.ToString(CultureInfo.InvariantCulture),
-        kind == TitleKind.Movie ? "Movie" : "Show",
-        rating is { } stars && (ratings ?? RatingVisibility.All).Allows(from)
-            ? stars.ToString("0.0", CultureInfo.InvariantCulture)
-                + ((ratings ?? RatingVisibility.All).Icon(from) is { } source ? " " + SourcePill.Name(source) : "")
-            : null,
-    }.Where(part => part is not null));
+        var shown = (ratings ?? RatingVisibility.All).Shown(RatingProjection.Of(rating, from, tmdb, imdb));
+        return string.Join(" · ", new[]
+        {
+            year?.ToString(CultureInfo.InvariantCulture),
+            kind == TitleKind.Movie ? "Movie" : "Show",
+            shown.Count > 0
+                ? shown[0].Value.ToString("0.0", CultureInfo.InvariantCulture)
+                    + (shown[0].Icon is { } source ? " " + SourcePill.Name(source) : "")
+                : null,
+        }.Where(part => part is not null));
+    }
 }
 
 /// <summary>What "Fix match" was answered with: a TMDB title, or no pick for matching automatically.</summary>
@@ -61,6 +67,7 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
     private readonly BackgroundQuery _query;
     private IReadOnlyList<SearchCandidate> _found = [];
     private OnlineState _state = OnlineState.TooShort;
+    private MetadataProblem? _problem;
     private bool _searched;
     private CancellationTokenSource? _pause;
     private CancellationTokenSource? _searchCancel;
@@ -142,6 +149,7 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
             {
                 _found = results.Online.Select(o => o.Candidate).ToList();
                 _state = results.State;
+                _problem = results.Failure;
                 _searched = true;
                 Show();
             });
@@ -162,9 +170,8 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
         {
             OnlineState.Ok => "No matches",
             OnlineState.Offline => "Connect to the internet to search",
-            OnlineState.NoKey => MatchProblems.NoKey,
-            OnlineState.KeyRejected => MatchProblems.KeyRejected,
-            _ => "Type to search",
+            OnlineState.TooShort => "Type to search",
+            _ => ProblemText.Line(_problem ?? new MetadataProblem(UnavailableReason.ServerError)),
         };
     }
 

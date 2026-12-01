@@ -31,6 +31,7 @@ public sealed partial class LocalLibrary
         if (limit <= 0) return [];
 
         var snapshot = Snapshot();
+        var unread = UnreadFolders();
         var items = new List<ContinueItem>();
         foreach (var (titleId, title) in snapshot.Titles)
         {
@@ -38,7 +39,9 @@ public sealed partial class LocalLibrary
             if (ResumePoint(title, snapshot.FilesByTitle[titleId]) is not { } point) continue;
             // Removed by the user; it returns when the title is played again.
             if (snapshot.ContinueDismissed.TryGetValue(titleId, out var dismissedAt) && point.LastPlayed <= dismissedAt) continue;
-            items.Add(ContinueItemOf(snapshot, title, point));
+            // A show marked watched is done with until something of it is played after the mark.
+            if (snapshot.MarkedShows.TryGetValue(titleId, out var markedAt) && point.LastPlayed <= markedAt) continue;
+            items.Add(ContinueItemOf(snapshot, title, point, unread));
         }
 
         return items.OrderByDescending(i => i.LastPlayed).ThenBy(i => i.TitleName, StringComparer.OrdinalIgnoreCase).Take(limit).ToList();
@@ -124,6 +127,7 @@ public sealed partial class LocalLibrary
         if (!snapshot.Titles.TryGetValue(titleId, out var title)) return null;
 
         var files = snapshot.FilesByTitle[titleId];
+        var unread = UnreadFolders();
         var filesByEpisode = new Dictionary<int, List<FileEntry>>();
         foreach (var file in files)
         {
@@ -142,7 +146,7 @@ public sealed partial class LocalLibrary
 
             // An episode the viewer may not see is not listed, not even as an empty row with its name.
             var rows = group.Where(e => snapshot.SeesHidden || !snapshot.IsHidden(TargetKind.Episode, e.Id))
-                .Select(e => EpisodeRowOf(snapshot, e, filesByEpisode.GetValueOrDefault(e.Id))).ToList();
+                .Select(e => EpisodeRowOf(snapshot, e, filesByEpisode.GetValueOrDefault(e.Id), unread)).ToList();
             var id = LibraryIds.Season(titleId, group.Key);
             var fallbackName = group.Key == 0 ? "Specials" : $"Season {group.Key}";
             seasons.Add(new SeasonView(
@@ -153,14 +157,14 @@ public sealed partial class LocalLibrary
         var loose = files.Where(f => f.Episodes.Count == 0).OrderBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase)
             .Select(f => new FileView(
                 f.Id, snapshot.NameOverride(TargetKind.File, f.Id) ?? f.Name, f.RelPath, f.Hidden, f.Watched,
-                f.Progress?.PositionS ?? 0, f.Progress?.DurationS ?? 0, f.Missing))
+                f.Progress?.PositionS ?? 0, f.Progress?.DurationS ?? 0, f.Missing, CanRemove([f], unread)))
             .ToList();
 
         return new TitleDetailsView(
             title.Id, title.Kind, snapshot.TitleName(title), title.TmdbId, title.Year, title.EndYear, title.Overview,
             title.Rating, snapshot.PosterPath(title), title.TmdbId is null, snapshot.IsTitleHidden(titleId), files.All(f => f.Missing),
             seasons, loose, UpdatedOf(title), title.TmdbRating, title.ImdbRating, title.RatingFrom,
-            files.Any(f => f.PickedByHand));
+            files.Any(f => f.PickedByHand), snapshot.MarkedShows.ContainsKey(titleId), CanRemove(files, unread));
     }
 
     // When the title's data last came from the source: the cache's time, else when the library row itself was written.
@@ -173,7 +177,7 @@ public sealed partial class LocalLibrary
     }
 
     /// <summary>One file stands for an episode held by several (two versions): a present one, then the last played.</summary>
-    private static EpisodeRow EpisodeRowOf(LibrarySnapshot snapshot, StoredEpisode episode, List<FileEntry>? held)
+    private static EpisodeRow EpisodeRowOf(LibrarySnapshot snapshot, StoredEpisode episode, List<FileEntry>? held, HashSet<int> unread)
     {
         var name = snapshot.NameOverride(TargetKind.Episode, episode.Id)
                    ?? (string.IsNullOrWhiteSpace(episode.Name) ? $"Episode {episode.Number}" : episode.Name);
@@ -183,8 +187,15 @@ public sealed partial class LocalLibrary
         return new EpisodeRow(
             episode.Id, episode.Season, episode.Number, name, episode.AirDate, episode.RuntimeMin, hidden,
             file?.Id, held?.Any(f => f.Watched) ?? false, file?.Progress?.PositionS ?? 0, file?.Progress?.DurationS ?? 0,
-            file?.Missing ?? false);
+            file?.Missing ?? false, held is not null && CanRemove(held, unread));
     }
+
+    /// <summary>The folders the last scan found unavailable. Their missing files may only be on a drive that is not connected.</summary>
+    private HashSet<int> UnreadFolders() => _scans.Where(s => s.Value.Unavailable).Select(s => s.Key).ToHashSet();
+
+    /// <summary>"Remove from library" applies: every one of the files is missing, and none from a folder that could not be read.</summary>
+    private static bool CanRemove(List<FileEntry> files, HashSet<int> unread) =>
+        files.Count > 0 && files.All(f => f.Missing && !unread.Contains(f.FolderId));
 
     // ---- Needs review and folders ----
 
@@ -239,6 +250,7 @@ public sealed partial class LocalLibrary
     {
         var snapshot = Snapshot();
         var counts = snapshot.FileCountByFolder;
+        var notMedia = _files.NotMedia().ToLookup(f => f.FolderId, f => new NotMediaFile(f.Id, f.RelPath));
         return snapshot.Folders.Select(folder =>
         {
             var scan = _scans.GetValueOrDefault(folder.Id);
@@ -246,7 +258,7 @@ public sealed partial class LocalLibrary
             return new FolderRow(
                 folder.Id, folder.Path, folder.Enabled, snapshot.IsHidden(TargetKind.Folder, folder.Id),
                 (scan?.Unavailable ?? false) || !Directory.Exists(folder.Path), counts.GetValueOrDefault(folder.Id),
-                scan?.IgnoredFolders ?? [], shows, movies);
+                scan?.IgnoredFolders ?? [], shows, movies, notMedia[folder.Id].ToList());
         }).ToList();
     }
 
@@ -273,12 +285,13 @@ public sealed partial class LocalLibrary
         return regular.FirstOrDefault(f => !IsWatched(f, watched)) ?? regular.FirstOrDefault();
     }
 
-    private static CardState StateOf(LibrarySnapshot snapshot, TitleRow title, FileEntry? next, bool resumes)
+    private static CardState StateOf(LibrarySnapshot snapshot, TitleRow title, FileEntry? next, bool resumes, HashSet<int> unread)
     {
         var files = snapshot.FilesByTitle[title.Id];
         return new CardState(
             next is not null, resumes, files.Any(f => f.Watched), files.All(f => f.Watched), files.Any(f => !f.Missing),
-            snapshot.IsHidden(TargetKind.Title, title.Id), snapshot.CollectionOf(title.Id));
+            snapshot.IsHidden(TargetKind.Title, title.Id), snapshot.CollectionOf(title.Id), snapshot.MarkedShows.ContainsKey(title.Id),
+            files.Any(f => snapshot.IsHidden(TargetKind.File, f.Id)), CanRemove(files, unread));
     }
 
     private readonly record struct Resume(FileEntry File, bool IsNext, DateTime LastPlayed);
@@ -334,7 +347,7 @@ public sealed partial class LocalLibrary
     private static bool IsWatched(FileEntry file, HashSet<int> watchedEpisodes) =>
         file.Watched || (file.Episodes.Count > 0 && file.Episodes.All(e => watchedEpisodes.Contains(e.EpisodeId)));
 
-    private static ContinueItem ContinueItemOf(LibrarySnapshot snapshot, TitleRow title, Resume point)
+    private static ContinueItem ContinueItemOf(LibrarySnapshot snapshot, TitleRow title, Resume point, HashSet<int> unread)
     {
         var file = point.File;
         var episodes = file.Episodes.OrderBy(e => e.Key).ToList();
@@ -346,7 +359,7 @@ public sealed partial class LocalLibrary
         return new ContinueItem(
             title.Id, file.Id, title.Kind, snapshot.TitleName(title), EpisodeLabel(episodes), episodeName, snapshot.PosterPath(title),
             point.IsNext ? 0 : file.Progress?.PositionS ?? 0, file.Progress?.DurationS ?? 0, point.IsNext, file.Missing,
-            point.LastPlayed, StateOf(snapshot, title, file.Missing ? null : file, !point.IsNext), title.Rating, title.RatingFrom,
+            point.LastPlayed, StateOf(snapshot, title, file.Missing ? null : file, !point.IsNext, unread), title.Rating, title.RatingFrom,
             title.TmdbRating, title.ImdbRating);
     }
 
@@ -367,8 +380,9 @@ public sealed partial class LocalLibrary
 
     // ---- Cards ----
 
-    private static IEnumerable<TitleCard> Cards(LibrarySnapshot snapshot, bool includeHidden)
+    private IEnumerable<TitleCard> Cards(LibrarySnapshot snapshot, bool includeHidden)
     {
+        var unread = UnreadFolders();
         foreach (var (titleId, title) in snapshot.Titles)
         {
             var files = snapshot.FilesByTitle[titleId];
@@ -379,7 +393,8 @@ public sealed partial class LocalLibrary
             yield return new TitleCard(
                 titleId, title.Kind, snapshot.TitleName(title), title.Year, title.EndYear, snapshot.PosterPath(title), title.Rating,
                 title.TmdbId is null, hidden, files.All(f => f.Missing), files.Max(f => f.FirstSeen), title.Facts,
-                IsTitleWatched(title.Kind, files), title.TmdbId, StateOf(snapshot, title, next, next is { InProgress: true }),
+                snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(title.Kind, files),
+                title.TmdbId, StateOf(snapshot, title, next, next is { InProgress: true }, unread),
                 title.RatingFrom, title.TmdbRating, title.ImdbRating);
         }
     }

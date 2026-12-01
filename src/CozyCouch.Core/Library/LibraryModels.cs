@@ -10,7 +10,7 @@ namespace CozyCouch.Core.Library;
 /// <param name="Missing">Every file of the title is missing from disk.</param>
 /// <param name="DateAdded">When the most recently added file of the title was first seen, in UTC.</param>
 /// <param name="Facts">Genres and people, for the filters; null until fetched.</param>
-/// <param name="Watched">A watched movie, or a show with every file watched.</param>
+/// <param name="Watched">A watched movie, or a show marked watched or with every file watched.</param>
 /// <param name="TmdbId">Null for a title TMDB does not know.</param>
 /// <param name="State">What can be done with the title from its card.</param>
 /// <param name="Rating">The rating shown first; <see cref="RatingFrom"/> says whose it is.</param>
@@ -42,6 +42,9 @@ public sealed record TitleCard(
 /// <param name="OnDisk">A file of the title is on disk, so there is something to delete.</param>
 /// <param name="HiddenByEdit">The title itself was hidden. A title can also be out of sight because its folder or files are.</param>
 /// <param name="CollectionId">The collection the title is in, or null. Only this PC's owner is told.</param>
+/// <param name="ShowMarkedWatched">The show is marked watched as a whole (see <see cref="ILibrary.SetShowWatched"/>).</param>
+/// <param name="HiddenFiles">A file of the title was hidden on its own, which showing the title undoes.</param>
+/// <param name="CanRemoveMissing">Every file is missing from a folder the last scan could read, so <see cref="ILibrary.RemoveMissing"/> applies.</param>
 public sealed record CardState(
     bool CanPlay,
     bool Resumes,
@@ -49,7 +52,10 @@ public sealed record CardState(
     bool AllWatched,
     bool OnDisk,
     bool HiddenByEdit,
-    int? CollectionId);
+    int? CollectionId,
+    bool ShowMarkedWatched = false,
+    bool HiddenFiles = false,
+    bool CanRemoveMissing = false);
 
 /// <summary>A collection with the titles of it that the library lists, movies and shows together.</summary>
 public sealed record CollectionView(int Id, string Name, IReadOnlyList<TitleCard> Titles);
@@ -89,6 +95,8 @@ public sealed record ContinueItem(
     double? ImdbRating = null);
 
 /// <param name="PickedByHand">A file is on this title because of a "Fix match" pick, which <see cref="ILibrary.ForgetMatch"/> takes back.</param>
+/// <param name="ShowMarkedWatched">The show is marked watched as a whole. The episodes say what each of them is.</param>
+/// <param name="CanRemoveMissing">Every file is missing from a folder the last scan could read, so <see cref="ILibrary.RemoveMissing"/> applies.</param>
 public sealed record TitleDetailsView(
     int TitleId,
     TitleKind Kind,
@@ -108,7 +116,9 @@ public sealed record TitleDetailsView(
     double? TmdbRating = null,
     double? ImdbRating = null,
     RatingSource? RatingFrom = null,
-    bool PickedByHand = false);
+    bool PickedByHand = false,
+    bool ShowMarkedWatched = false,
+    bool CanRemoveMissing = false);
 
 /// <param name="Id">The target id for <see cref="TargetKind.Season"/> edits.</param>
 public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IReadOnlyList<EpisodeRow> Episodes);
@@ -116,6 +126,7 @@ public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IR
 /// <param name="EpisodeId">The target id for <see cref="TargetKind.Episode"/> edits.</param>
 /// <param name="FileId">The file that holds the episode; null when the library has no file for it.</param>
 /// <param name="Watched">A file that holds the episode is watched (one file can hold several episodes).</param>
+/// <param name="CanRemove">Every file of the episode is missing from a folder the last scan could read.</param>
 public sealed record EpisodeRow(
     int EpisodeId,
     int Season,
@@ -128,9 +139,11 @@ public sealed record EpisodeRow(
     bool Watched,
     double PositionS,
     double DurationS,
-    bool Missing);
+    bool Missing,
+    bool CanRemove = false);
 
 /// <summary>A file of the title that is not linked to an episode: a movie, or an episode nobody could place.</summary>
+/// <param name="CanRemove">The file is missing from a folder the last scan could read.</param>
 public sealed record FileView(
     int FileId,
     string Name,
@@ -139,7 +152,8 @@ public sealed record FileView(
     bool Watched,
     double PositionS,
     double DurationS,
-    bool Missing);
+    bool Missing,
+    bool CanRemove = false);
 
 public sealed record ReviewCandidate(int TmdbId, TitleKind Kind, string Name, int? Year);
 
@@ -162,6 +176,7 @@ public sealed record ReviewItem(
 /// <param name="IgnoredFolders">Top-level folders with no video below them ("Ignored: no video"), as relative paths.</param>
 /// <param name="ShowCount">Shows the folder's files belong to; a show spread over several folders counts in each.</param>
 /// <param name="MovieCount">Movies the folder's files belong to.</param>
+/// <param name="NotMedia">The folder's files marked "not a movie or show", by path.</param>
 public sealed record FolderRow(
     int Id,
     string Path,
@@ -171,7 +186,11 @@ public sealed record FolderRow(
     int FileCount,
     IReadOnlyList<string> IgnoredFolders,
     int ShowCount = 0,
-    int MovieCount = 0);
+    int MovieCount = 0,
+    IReadOnlyList<NotMediaFile>? NotMedia = null);
+
+/// <summary>A file the user marked "not a movie or show". <see cref="ILibrary.RestoreNotMedia"/> takes the mark back.</summary>
+public sealed record NotMediaFile(int FileId, string RelPath);
 
 /// <param name="MayDeletePermanently">
 /// The file is not on a fixed local disk (network or removable drive), where Windows may delete for good instead of

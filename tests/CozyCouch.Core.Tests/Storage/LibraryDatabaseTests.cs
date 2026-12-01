@@ -29,12 +29,12 @@ public sealed class LibraryDatabaseTests : IDisposable
 
         using (var first = db.Open())
         {
-            Assert.Equal(8, first.ExecuteScalar<int>("PRAGMA user_version"));
+            Assert.Equal(10, first.ExecuteScalar<int>("PRAGMA user_version"));
             first.Execute("INSERT INTO folders(path, enabled, added_at) VALUES ('X:\\Media', 1, '2026-01-01')");
         }
 
         using var second = db.Open();
-        Assert.Equal(8, second.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(10, second.ExecuteScalar<int>("PRAGMA user_version"));
         // A second open must not re-run the schema.
         Assert.Equal(1, second.ExecuteScalar<int>("SELECT COUNT(*) FROM folders"));
     }
@@ -46,7 +46,7 @@ public sealed class LibraryDatabaseTests : IDisposable
             conn.Execute("INSERT INTO folders(path, enabled, added_at) VALUES ('X:\\Media', 1, '2026-01-01')");
 
         using var again = new LibraryDatabase(DbPath).Open();
-        Assert.Equal(8, again.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(10, again.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(1, again.ExecuteScalar<int>("SELECT COUNT(*) FROM folders"));
     }
 
@@ -67,7 +67,7 @@ public sealed class LibraryDatabaseTests : IDisposable
         SqliteConnection.ClearAllPools();
         using var again = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(8, again.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(10, again.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("matched", again.ExecuteScalar<string>("SELECT status FROM files WHERE rel_path = 'a.mkv'"));
         Assert.Null(again.ExecuteScalar<string?>("SELECT value FROM meta WHERE key = 'parser_version'"));
     }
@@ -85,7 +85,7 @@ public sealed class LibraryDatabaseTests : IDisposable
         SqliteConnection.ClearAllPools();
         using var again = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(8, again.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(10, again.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(1, again.ExecuteScalar<int>("SELECT COUNT(*) FROM folders"));
         Assert.Equal(0, again.ExecuteScalar<int>("SELECT COUNT(*) FROM continue_dismissed"));
     }
@@ -96,7 +96,7 @@ public sealed class LibraryDatabaseTests : IDisposable
         await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
         {
             using var conn = new LibraryDatabase(DbPath).Open();
-            Assert.Equal(8, conn.ExecuteScalar<int>("PRAGMA user_version"));
+            Assert.Equal(10, conn.ExecuteScalar<int>("PRAGMA user_version"));
         })));
     }
 
@@ -145,5 +145,90 @@ public sealed class LibraryDatabaseTests : IDisposable
         Assert.Throws<SqliteException>(() => conn.Execute(
             "INSERT INTO files(folder_id, rel_path, size, mtime, first_seen, missing, parsed_json, status) " +
             "VALUES (@folderId, 'a.mkv', 1, 1, '2026-01-01', 0, '{}', 'bogus')", new { folderId }));
+    }
+    // ---- Why a database won't open ----
+
+    private LibraryProblem ProblemOpening(LibraryDatabase db)
+    {
+        var e = Assert.ThrowsAny<Exception>(() => db.Open().Dispose());
+        return db.Describe(e);
+    }
+
+    [Fact]
+    public void Describe_AFileThatIsNoDatabase_IsDamaged_AndNamesTheNewestBackup()
+    {
+        File.WriteAllText(DbPath, new string('x', 4096));
+        var db = new LibraryDatabase(DbPath);
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.Damaged, null), ProblemOpening(db));
+
+        File.WriteAllText(Path.Combine(_dir, "library.v3.bak"), "");
+        File.WriteAllText(Path.Combine(_dir, "library.v9.bak"), "");
+        File.WriteAllText(Path.Combine(_dir, "library.v10.bak.tmp"), "");
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.Damaged, Path.Combine(_dir, "library.v9.bak")), ProblemOpening(db));
+    }
+
+    [Fact]
+    public void Describe_APathThatCannotBeOpened_IsBusy()
+    {
+        Directory.CreateDirectory(DbPath);
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.Busy, null), ProblemOpening(new LibraryDatabase(DbPath)));
+    }
+
+    // A downgraded app must not read or write tables whose meaning it doesn't know.
+    [Fact]
+    public void Open_ADatabaseFromANewerVersion_IsRefused_AndNamesTheBackupOfThisVersion()
+    {
+        using (var connection = new LibraryDatabase(DbPath).Open())
+        {
+            connection.Execute("PRAGMA user_version = 11");
+        }
+
+        SqliteConnection.ClearAllPools();
+        var db = new LibraryDatabase(DbPath);
+
+        var e = Assert.Throws<LibraryNewerException>(() => db.Open().Dispose());
+
+        Assert.Equal((11, 10), (e.Found, e.Supported));
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.NewerThanApp, null), db.Describe(e));
+
+        File.WriteAllText(Path.Combine(_dir, "library.v10.bak"), "");
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.NewerThanApp, Path.Combine(_dir, "library.v10.bak")), db.Describe(e));
+    }
+
+    [Fact]
+    public void Describe_AnUpgradeStepThatFails_IsUpgradeFailed_NamesItsBackup_AndLeavesTheFileAsItWas()
+    {
+        using (var connection = new LibraryDatabase(DbPath).Open())
+        {
+            // Version 9 with version 10's table already there: the step that creates it fails.
+            connection.Execute("PRAGMA user_version = 9");
+        }
+
+        SqliteConnection.ClearAllPools();
+        var db = new LibraryDatabase(DbPath);
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.UpgradeFailed, Path.Combine(_dir, "library.v9.bak")), ProblemOpening(db));
+
+        SqliteConnection.ClearAllPools();
+        using var raw = new SqliteConnection($"Data Source={DbPath};Pooling=False");
+        raw.Open();
+        Assert.Equal(9, raw.ExecuteScalar<int>("PRAGMA user_version"));
+    }
+
+    [Fact]
+    public void Describe_ABackupThatCannotBeWritten_IsBackupFailed()
+    {
+        using (var connection = new LibraryDatabase(DbPath).Open())
+        {
+            SchemaV10Tests.DowngradeToV9(connection);
+        }
+
+        SqliteConnection.ClearAllPools();
+        Directory.CreateDirectory(Path.Combine(_dir, "library.v9.bak.tmp")); // where the copy is written first
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.BackupFailed, null), ProblemOpening(new LibraryDatabase(DbPath)));
     }
 }

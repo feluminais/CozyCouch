@@ -1,10 +1,13 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Playback;
 using CozyCouch.Core.Players;
 using CozyCouch.Core.Settings;
 using CozyCouch.Desktop.Tests.Support;
 using CozyCouch.Desktop.ViewModels;
+using CozyCouch.Desktop.Views;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CozyCouch.Desktop.Tests;
@@ -239,48 +242,6 @@ public sealed class SettingsViewModelTests : IDisposable
         vm.OmdbKey = "";
         vm.SaveOmdbKeyCommand.Execute(null);
         Assert.False(vm.ShowRatingOrder);
-    }
-
-    [AvaloniaFact]
-    public async Task AFirstOmdbKey_NextToATmdbKey_OffersTheMissingImdbRatings()
-    {
-        var store = Store;
-        store.Save(new AppSettings { TmdbKey = "tmdb" });
-        var asked = new List<(string Question, string Detail)>();
-        var started = new TaskCompletionSource();
-        var vm = new SettingsViewModel(store, Detector, _hub, () => Task.FromResult(_browsed), _opened.Add,
-            imdbOffer: new ImdbOffer(() => 300, (question, detail) =>
-            {
-                asked.Add((question, detail));
-                return Task.FromResult(true);
-            }, () => started.SetResult()));
-
-        vm.OmdbKey = "omdb";
-        vm.SaveOmdbKeyCommand.Execute(null);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-
-        var (question, detail) = Assert.Single(asked);
-        Assert.Equal("Fetch IMDb ratings for your library?", question);
-        Assert.Equal("That's 300 requests to OMDb. They run in the background and take about 3 hours.", detail);
-
-        vm.OmdbKey = "other";
-        vm.SaveOmdbKeyCommand.Execute(null); // a changed key is no first key: nothing is asked again
-        Ui.Flush();
-        Assert.Single(asked);
-    }
-
-    [AvaloniaFact]
-    public void AnOmdbKey_WithoutATmdbKey_AsksNothing()
-    {
-        var asked = 0;
-        var vm = new SettingsViewModel(Store, Detector, _hub, () => Task.FromResult(_browsed), _opened.Add,
-            imdbOffer: new ImdbOffer(() => 300, (_, _) => { asked++; return Task.FromResult(true); }, () => { }));
-
-        vm.OmdbKey = "omdb";
-        vm.SaveOmdbKeyCommand.Execute(null);
-        Ui.Flush();
-
-        Assert.Equal(0, asked);
     }
 
     [Fact]
@@ -635,5 +596,249 @@ public sealed class SettingsViewModelTests : IDisposable
 
         Assert.Equal(1, opened);
         Assert.False(Create().CanOpenKeyGuide);
+    }
+
+    [AvaloniaFact]
+    public void SavingAKeyField_AlsoWithTheKeyUnchanged_AsksForTheKeyToBeTriedAgain()
+    {
+        Store.Save(new AppSettings { TmdbKey = "same", OmdbKey = "same-too" });
+        var saved = 0;
+        var vm = new SettingsViewModel(Store, Detector, _hub, () => Task.FromResult(_browsed), _opened.Add, keySaved: () => saved++);
+
+        vm.SaveKeyCommand.Execute(null); // a key OMDb or TMDB rejected earlier may work now
+        Assert.Equal(1, saved);
+
+        vm.SaveOmdbKeyCommand.Execute(null);
+        Assert.Equal(2, saved);
+    }
+    // ---- A switch whose save failed ----
+
+    private string SettingsFile => Path.Combine(_dir, "settings.json");
+
+    /// <summary>Lets the settings file be read and refuses writes to it, until disposed.</summary>
+    private sealed class ReadOnlyFile : IDisposable
+    {
+        private readonly string _path;
+
+        public ReadOnlyFile(string path)
+        {
+            _path = path;
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+        }
+
+        public void Dispose() => File.SetAttributes(_path, FileAttributes.Normal);
+    }
+
+    [AvaloniaFact]
+    public void ASwitch_WhoseSaveFails_GoesBackOnThePage_WhichSaysSo_UntilASaveWorks()
+    {
+        var store = Store;
+        store.Save(new AppSettings { CheckForUpdates = true });
+        var vm = Create(store);
+        var view = new SettingsView { DataContext = vm };
+        var window = new Window { Width = 520, Height = 600, Content = view };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var toggle = view.FindControl<ToggleSwitch>("UpdateSwitch")!;
+            var problem = view.FindControl<TextBlock>("SaveProblemText")!;
+            Assert.True(toggle.IsChecked);
+            Assert.False(problem.IsVisible);
+
+            using (new ReadOnlyFile(SettingsFile))
+            {
+                toggle.IsChecked = false;
+                Ui.Flush();
+            }
+
+            Assert.True(toggle.IsChecked); // the control shows what is saved
+            Assert.True(vm.CheckForUpdates);
+            Assert.True(store.Load().CheckForUpdates);
+            Assert.True(problem.IsVisible);
+            Assert.Equal("Couldn't save that change. See the activity panel.", problem.Text);
+            Assert.StartsWith("Couldn't save settings: ", _hub.Recent[^1].Message);
+
+            toggle.IsChecked = false;
+            Ui.Flush();
+
+            Assert.False(store.Load().CheckForUpdates);
+            Assert.False(toggle.IsChecked);
+            Assert.False(problem.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void EverySwitchAndChoice_WhoseSaveFails_GoesBack()
+    {
+        var store = Store;
+        store.Save(new AppSettings { TmdbKey = "tmdb", OmdbKey = "omdb" });
+        var vm = Create(store);
+        var before = Shown(vm);
+
+        using (new ReadOnlyFile(SettingsFile))
+        {
+            vm.ImdbRatings = !vm.ImdbRatings;
+            vm.TmdbRatingsOn = !vm.TmdbRatingsOn;
+            vm.ImdbRatingsOn = !vm.ImdbRatingsOn;
+            vm.ContinueWatchingRatings = !vm.ContinueWatchingRatings;
+            vm.RecentlyAddedRatings = !vm.RecentlyAddedRatings;
+            vm.MovieRatings = !vm.MovieRatings;
+            vm.ShowsRatings = !vm.ShowsRatings;
+            vm.TmdbIconOn = !vm.TmdbIconOn;
+            vm.ImdbIconOn = !vm.ImdbIconOn;
+            vm.FollowOtherPlayers = !vm.FollowOtherPlayers;
+            vm.GrowWithWindow = !vm.GrowWithWindow;
+            vm.ScrollLongText = !vm.ScrollLongText;
+            vm.CheckForUpdates = !vm.CheckForUpdates;
+            vm.SelectedUiSize = vm.UiSizeOptions.First(o => o != vm.SelectedUiSize);
+            vm.SelectedPosterSize = vm.PosterSizeOptions.First(o => o != vm.SelectedPosterSize);
+        }
+
+        Assert.Equal(before, Shown(vm));
+        Ui.Flush(); // what is told to the controls afterwards ends on the saved values too, and saves nothing
+        Assert.Equal(before, Shown(vm));
+        Assert.Equal(new AppSettings { TmdbKey = "tmdb", OmdbKey = "omdb" }, store.Load());
+        Assert.True(vm.HasSaveProblem);
+
+        static object[] Shown(SettingsViewModel vm) =>
+        [
+            vm.ImdbRatings, vm.TmdbRatingsOn, vm.ImdbRatingsOn, vm.ContinueWatchingRatings, vm.RecentlyAddedRatings, vm.MovieRatings,
+            vm.ShowsRatings, vm.TmdbIconOn, vm.ImdbIconOn, vm.FollowOtherPlayers, vm.GrowWithWindow, vm.ScrollLongText,
+            vm.CheckForUpdates, vm.SelectedUiSize!, vm.SelectedPosterSize!,
+        ];
+    }
+
+    // A file that can't be read must not come back as defaults on the page.
+    [AvaloniaFact]
+    public void ASwitch_WhenTheSettingsFileCannotBeRead_GoesBack_AndSaysWhy()
+    {
+        var store = Store;
+        store.Save(new AppSettings { ScrollLongText = false });
+        var vm = Create(store);
+
+        using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.Delete))
+        {
+            vm.ScrollLongText = true;
+        }
+
+        Ui.Flush();
+        Assert.False(vm.ScrollLongText);
+        Assert.False(store.Load().ScrollLongText);
+        Assert.Equal("Settings weren't saved because they couldn't be read. Restart CozyCouch and try again.", vm.SaveProblem);
+    }
+
+    [AvaloniaFact]
+    public async Task ChoosingAPlayer_WhoseSaveFails_GoesBackToThePlayerInUse()
+    {
+        _existingFiles.Add(Path.Combine(ProgramFiles, "MPC-HC", "mpc-hc64.exe"));
+        _existingFiles.Add(Path.Combine(ProgramFiles, "mpv", "mpv.exe"));
+        var store = Store;
+        store.Save(new AppSettings());
+        var vm = Create(store);
+        await LoadAsync(vm);
+
+        using (new ReadOnlyFile(SettingsFile))
+        {
+            vm.SelectedPlayer = vm.Players.Single(p => p.Id == "mpv");
+        }
+
+        Ui.Flush();
+        Assert.Equal("mpc-hc", vm.SelectedPlayer?.Id);
+        Assert.Null(store.Load().DefaultPlayerId);
+        Assert.True(vm.HasSaveProblem);
+    }
+
+    // ---- Trying the follow settings on the player ----
+
+    private SettingsViewModel CreateFollowing(FollowCheck? vlc = null, FollowCheck? mpc = null, List<string>? asked = null) => new(
+        Store, Detector, _hub, () => Task.FromResult(_browsed), _opened.Add,
+        followChecks: new FollowChecks(
+            (port, password, _) =>
+            {
+                asked?.Add($"vlc {port} {password}");
+                return Task.FromResult(vlc);
+            },
+            (port, _) =>
+            {
+                asked?.Add($"mpc {port}");
+                return Task.FromResult(mpc);
+            }));
+
+    [Theory]
+    [InlineData(WebProbe.Answered, "Saved. VLC answered on port 9090.")]
+    [InlineData(WebProbe.WrongPassword, "Saved. VLC refused the password on port 9090. Enter the Lua password set in VLC.")]
+    [InlineData(WebProbe.OtherProgram, "Saved. Another program answered on port 9090. Enter the port set in VLC.")]
+    [InlineData(WebProbe.NoAnswer, "Saved. VLC didn't answer on port 9090. Check that its web interface is on and uses this port.")]
+    public async Task SaveVlc_WhileVlcRuns_SaysWhatVlcAnswered(WebProbe result, string expected)
+    {
+        var asked = new List<string>();
+        var vm = CreateFollowing(vlc: new FollowCheck("VLC", result), asked: asked);
+        vm.VlcPort = "9090";
+        vm.VlcPassword = "secret";
+
+        await vm.SaveVlcCommand.ExecuteAsync(null);
+
+        Assert.Equal(["vlc 9090 secret"], asked);
+        Assert.Equal(expected, vm.FollowStatus);
+    }
+
+    [Fact]
+    public async Task SaveMpc_WhileItRuns_SaysWhatItAnswered_ByItsName()
+    {
+        var asked = new List<string>();
+        var vm = CreateFollowing(mpc: new FollowCheck("MPC-BE", WebProbe.NoAnswer), asked: asked);
+        vm.MpcPort = "13580";
+
+        await vm.SaveMpcCommand.ExecuteAsync(null);
+
+        Assert.Equal(["mpc 13580"], asked);
+        Assert.Equal("Saved. MPC-BE didn't answer on port 13580. Check that its web interface is on and uses this port.", vm.FollowStatus);
+    }
+
+    [Fact]
+    public async Task SaveFollow_WhileThePlayerIsNotRunning_OnlySaysSaved()
+    {
+        var vm = CreateFollowing();
+
+        await vm.SaveVlcCommand.ExecuteAsync(null);
+        Assert.Equal("Saved", vm.FollowStatus);
+
+        await vm.SaveMpcCommand.ExecuteAsync(null);
+        Assert.Equal("Saved", vm.FollowStatus);
+    }
+
+    [Fact]
+    public async Task SaveFollow_ABadPort_AsksNoPlayer()
+    {
+        var asked = new List<string>();
+        var vm = CreateFollowing(vlc: new FollowCheck("VLC", WebProbe.Answered), asked: asked);
+        vm.VlcPort = "abc";
+
+        await vm.SaveVlcCommand.ExecuteAsync(null);
+
+        Assert.Empty(asked);
+        Assert.Equal("The port is a number from 1 to 65535.", vm.FollowStatus);
+    }
+
+    // The answer is about what was saved, so it must not land on what was typed since.
+    [Fact]
+    public async Task SaveFollow_AnAnswerThatComesAfterAnEdit_IsNotShown()
+    {
+        var answer = new TaskCompletionSource<FollowCheck?>();
+        var vm = new SettingsViewModel(
+            Store, Detector, _hub, () => Task.FromResult(_browsed), _opened.Add,
+            followChecks: new FollowChecks((_, _, _) => answer.Task, (_, _) => Task.FromResult<FollowCheck?>(null)));
+        var saving = vm.SaveVlcCommand.ExecuteAsync(null);
+
+        vm.VlcPort = "9091";
+        answer.SetResult(new FollowCheck("VLC", WebProbe.NoAnswer));
+        await saving;
+
+        Assert.Equal("", vm.FollowStatus);
     }
 }

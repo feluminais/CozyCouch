@@ -138,14 +138,32 @@ public sealed class RemoteUiTests : IDisposable
 
         var window = Show(new TitleView { DataContext = page });
         var buttons = ButtonsShown((Control)window.Content!);
-        var menuShown = ((Control)window.Content!).GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton").IsEffectivelyVisible;
+        var more = ((Control)window.Content!).GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
+        var menuShown = more.IsEffectivelyVisible;
+        var menu = MoreMenu.Open(more).Select(i => i.Header as string).ToList();
         window.Close();
 
-        Assert.False(menuShown); // the menu holds the edits
-        foreach (var edit in new[] { "Rename", "Hide", "Show", "Fix match", "Not a movie or show", "Delete from disk" }) Assert.DoesNotContain(edit, buttons);
+        // A viewer's own progress is theirs to change, so the menu is there for that and holds no edit.
+        Assert.True(menuShown);
+        Assert.Equal(["Mark every episode watched"], menu);
+        foreach (var edit in new[] { "Rename", "Hide", "Show", "Fix match", "Not a movie or show", "Delete from disk", "Remove from library" }) Assert.DoesNotContain(edit, buttons);
         Assert.Contains(page.PlayText, buttons);
         Assert.Contains("Play", buttons);
         Assert.Contains("Mark watched", buttons);
+    }
+
+    [AvaloniaFact]
+    public async Task Title_Remote_AMovieHasNoMenu()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", fileId: 10);
+        var page = new TitleViewModel(1, _titles.Services() with { Capabilities = AppCapabilities.Remote(Monitor()) }, _titles.Navigation());
+        await page.RefreshAsync();
+
+        var window = Show(new TitleView { DataContext = page });
+        var menuShown = ((Control)window.Content!).GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton").IsEffectivelyVisible;
+        window.Close();
+
+        Assert.False(menuShown); // every entry it would hold is an edit
     }
 
     // Every command that ends in a member RemoteLibrary refuses, on every kind of row: hiding a button doesn't stop a key.
@@ -153,11 +171,17 @@ public sealed class RemoteUiTests : IDisposable
     public async Task Title_Remote_NoRefusedEditCanRun()
     {
         var capabilities = AppCapabilities.Remote(Monitor());
-        _library.Details[1] = FakeLibrary.Show(1, "Slow Horses", FakeLibrary.Season(1, 1, FakeLibrary.Episode(10, 1, 1, "Failure's Contagious", fileId: 7)));
+        // The server's answer says the files are gone and could be removed; that is the owner's to do.
+        _library.Details[1] = FakeLibrary.Show(1, "Slow Horses", FakeLibrary.Season(1, 1,
+            FakeLibrary.Episode(10, 1, 1, "Failure's Contagious", fileId: 7, missing: true) with { CanRemove = true })) with { CanRemoveMissing = true };
         var page = new TitleViewModel(1, _titles.Services() with { Capabilities = capabilities }, _titles.Navigation());
         await page.RefreshAsync();
         var season = page.ListedSeason!;
         var episode = season.Episodes[0];
+
+        Assert.False(page.ShowRemoveMissing);
+        Assert.False(page.RemoveMissingCommand.CanExecute(null));
+        Assert.Empty(episode.RowMenu());
 
         Assert.False(page.CanEdit);
         Assert.False(page.ToggleHiddenCommand.CanExecute(null));

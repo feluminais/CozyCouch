@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
+using CozyCouch.Core.Playback;
 using Dapper;
 using Microsoft.Data.Sqlite;
 
@@ -61,16 +62,29 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
     }
 
     /// <summary>
-    /// Marks the file watched, keeping its position. Marking it unwatched also forgets the position, so the next play
-    /// starts at the beginning instead of the end.
+    /// Marks the file watched or unwatched, keeping its position. The one position unwatched forgets is a finished one
+    /// (<see cref="WatchRules.IsWatched"/>), so the next play starts at the beginning instead of the end.
     /// </summary>
     public void SetWatched(int userId, int fileId, bool watched) => SetWatched(userId, [fileId], watched);
 
-    /// <summary>All of them or none, so a failure can't leave half a show marked.</summary>
-    public void SetWatched(int userId, IReadOnlyCollection<int> fileIds, bool watched)
+    /// <summary>
+    /// All of them or none, so a failure can't leave half a show marked. <paramref name="showIds"/> are shows whose own
+    /// mark is set or cleared in the same step (see <see cref="SetShowWatched"/>).
+    /// </summary>
+    public void SetWatched(int userId, IReadOnlyCollection<int> fileIds, bool watched, IReadOnlyCollection<int>? showIds = null)
     {
         using var connection = db.Open();
         using var transaction = connection.BeginTransaction();
+        if (showIds is { Count: > 0 })
+        {
+            // A show already marked keeps the time of its mark.
+            var sql = watched
+                ? "INSERT INTO show_watched(user_id, title_id, marked_at) VALUES (@userId, @titleId, @now) ON CONFLICT DO NOTHING"
+                : "DELETE FROM show_watched WHERE user_id = @userId AND title_id = @titleId";
+            var now = Now();
+            connection.Execute(sql, showIds.Select(titleId => new { userId, titleId, now }), transaction);
+        }
+
         foreach (var fileId in fileIds)
         {
             if (watched)
@@ -86,14 +100,33 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
             }
             else
             {
+                // The CASE is WatchRules.IsWatched, written in SQL.
                 connection.Execute(
-                    "UPDATE progress SET watched = 0, position_s = 0 WHERE user_id = @userId AND file_id = @fileId",
+                    """
+                    UPDATE progress SET watched = 0,
+                        position_s = CASE WHEN duration_s > 0 AND position_s * 10 >= duration_s * 9 THEN 0 ELSE position_s END
+                    WHERE user_id = @userId AND file_id = @fileId
+                    """,
                     new { userId, fileId },
                     transaction);
             }
         }
 
         transaction.Commit();
+    }
+
+    /// <summary>
+    /// Sets or clears the watched mark of a whole show. The progress of its episodes is not touched, so clearing the mark
+    /// gives back what was there before it.
+    /// </summary>
+    public void SetShowWatched(int userId, int titleId, bool watched) => SetWatched(userId, [], watched, [titleId]);
+
+    /// <summary>Forgets that the file was watched and where it was left. Its length and when it was last played stay.</summary>
+    public void ResetProgress(int userId, int fileId)
+    {
+        using var connection = db.Open();
+        connection.Execute(
+            "UPDATE progress SET watched = 0, position_s = 0 WHERE user_id = @userId AND file_id = @fileId", new { userId, fileId });
     }
 
     /// <summary>

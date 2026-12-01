@@ -18,7 +18,8 @@ public class CardMenuTests
 
     private static CardState State(
         bool canPlay = true, bool resumes = false, bool any = false, bool all = false, bool onDisk = true, bool hidden = false,
-        int? collection = null) => new(canPlay, resumes, any, all, onDisk, hidden, collection);
+        int? collection = null, bool hiddenFiles = false, bool removable = false) =>
+        new(canPlay, resumes, any, all, onDisk, hidden, collection, HiddenFiles: hiddenFiles, CanRemoveMissing: removable);
 
     private async Task<(TitleGridViewModel Grid, PosterCardViewModel Card)> One(CardState state, bool hidden = false)
     {
@@ -62,6 +63,49 @@ public class CardMenuTests
         var headers = card.MenuEntries().Headers();
 
         Assert.Equal(["Open", "Mark unwatched", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide"], headers);
+    }
+
+    private async Task<PosterCardViewModel> OneShow(CardState state)
+    {
+        _world.Library.TitleCards.Add(Card(1, "Dark", state, TitleKind.Show));
+        var grid = await _world.Grid(TitleKind.Show);
+        return grid.Card("Dark");
+    }
+
+    private static string[] WatchedEntries(PosterCardViewModel card) =>
+        card.MenuEntries().Headers().Where(h => h.StartsWith("Mark ", StringComparison.Ordinal)).ToArray();
+
+    [AvaloniaFact]
+    public async Task AShowCard_MarksTheShowItself_SoItOffersUnwatchedOnlyOnceTheShowIsMarked()
+    {
+        var started = await OneShow(State(any: true)); // some episodes watched, the show itself not marked
+
+        Assert.Equal(["Mark watched"], WatchedEntries(started));
+
+        await started.MenuEntries().Choose("Mark watched");
+
+        Assert.Contains("markwatched:1::True", _world.Library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task AMarkedShowCard_OffersMarkUnwatched_WhateverItsEpisodesSay()
+    {
+        var marked = await OneShow(State(any: true) with { ShowMarkedWatched = true });
+
+        Assert.Equal(["Mark unwatched"], WatchedEntries(marked));
+
+        await marked.MenuEntries().Choose("Mark unwatched");
+
+        Assert.Contains("markwatched:1::False", _world.Library.Edits);
+        Assert.Empty(_world.Confirmations); // the episodes are not touched, so there is nothing to confirm
+    }
+
+    [AvaloniaFact]
+    public async Task AShowCardWithEveryEpisodeWatched_HasNothingToMark()
+    {
+        var finished = await OneShow(State(any: true, all: true));
+
+        Assert.Empty(WatchedEntries(finished));
     }
 
     [AvaloniaTheory]
@@ -500,9 +544,13 @@ public class CardMenuTests
     [InlineData(UnavailableReason.Offline, "Connect to the internet to see more posters")]
     [InlineData(UnavailableReason.NoKey, "Add a TMDB or OMDb key in Settings")]
     [InlineData(UnavailableReason.ServerError, "TMDB isn't answering. Try again later.")]
+    [InlineData(UnavailableReason.RateLimited, "TMDB request limit reached. Try again later.")]
+    [InlineData(UnavailableReason.KeyRejected, "TMDB rejected the key. Check it in Settings.")]
     public async Task ThePicker_SaysWhyThereAreNoMorePosters(UnavailableReason reason, string message)
     {
-        _world.PosterSource.Failure = new MetadataUnavailableException(reason, "x");
+        // The other posters come from TMDB; a missing key names no service when neither has one.
+        _world.PosterSource.Failure = new MetadataUnavailableException(
+            reason, "x", service: reason == UnavailableReason.NoKey ? null : ApiService.Tmdb);
         var picker = Picker(Chosen());
 
         await picker.LoadAsync();
@@ -573,5 +621,102 @@ public class CardMenuTests
         title.Text = " ";
         Assert.True(title.CanConfirm);
         Assert.Equal("", title.Answer);
+    }
+
+    // ---- A hide that came with the files ----
+
+    [AvaloniaFact]
+    public async Task ACardHiddenThroughItsFiles_OffersShow_WhichShowsTheTitle()
+    {
+        var (_, card) = await One(State(hiddenFiles: true), hidden: true);
+
+        var headers = card.MenuEntries().Headers();
+        Assert.Contains("Show", headers);
+        Assert.DoesNotContain("Hide", headers);
+
+        await card.MenuEntries().Choose("Show");
+
+        Assert.Contains("titleshidden:1:False", _world.Library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task AVisibleCardWithOneHiddenFile_StillOffersHide_AndNoShow()
+    {
+        var (_, card) = await One(State(hiddenFiles: true));
+
+        var headers = card.MenuEntries().Headers();
+
+        Assert.Contains("Hide", headers);
+        Assert.DoesNotContain("Show", headers);
+    }
+
+    // ---- Fix match takes every file ----
+
+    [AvaloniaFact]
+    public async Task FixMatch_MovesTheFilesTheTitlePageDoesNotList_Too()
+    {
+        _world.Library.Details[1] = FakeLibrary.Movie(1, "Heat");
+        _world.Library.UnlistedFiles[1] = [11, 12]; // a second version, and a missing duplicate
+        var (_, card) = await One(State());
+        _world.MatchAnswer = new MatchAnswer(new SearchCandidate(603, TitleKind.Movie, "The Matrix", null, 1999, 1, null, null, null));
+
+        await card.MenuEntries().Choose("Fix match");
+
+        Assert.Equal(["fix:10:603:Movie", "fix:11:603:Movie", "fix:12:603:Movie"], _world.Library.Edits);
+    }
+
+    // ---- Remove from library ----
+
+    [AvaloniaFact]
+    public async Task ACardWhoseFilesAreGone_OffersRemoveFromLibrary_BehindAQuestion()
+    {
+        var (_, card) = await One(State(canPlay: false, onDisk: false, removable: true));
+        Assert.Equal("Remove from library", card.MenuEntries().Headers()[^1]);
+        Assert.True(card.MenuEntries().Entry("Remove from library").IsDanger);
+
+        _world.Titles.ConfirmAnswer = false;
+        await card.MenuEntries().Choose("Remove from library");
+        Assert.Empty(_world.Library.Edits);
+
+        _world.Titles.ConfirmAnswer = true;
+        await card.MenuEntries().Choose("Remove from library");
+
+        Assert.Equal(["removemissing:Title:1"], _world.Library.Edits);
+        var asked = _world.Titles.Confirmations[^1];
+        Assert.Equal("Remove \"Heat\" from the library?", asked.Question);
+        Assert.Equal("Its files are missing. Their watch progress is deleted too.", asked.Detail);
+        Assert.Empty(_world.Messages);
+    }
+
+    [AvaloniaFact]
+    public async Task RemoveFromLibrary_IsNotOffered_WhileTheFolderIsUnavailableOrAFileIsOnDisk()
+    {
+        var (_, card) = await One(State(canPlay: false, onDisk: false)); // missing, on a drive that is not connected
+
+        Assert.DoesNotContain("Remove from library", card.MenuEntries().Headers());
+    }
+
+    [AvaloniaFact]
+    public async Task RemoveFromLibrary_ThatRemovedNothing_SaysSo()
+    {
+        var (_, card) = await One(State(canPlay: false, onDisk: false, removable: true));
+        _world.Library.RemoveMissingResult = 0;
+
+        await card.MenuEntries().Choose("Remove from library");
+
+        Assert.Equal(["Nothing was removed. The files are back on disk, or their folder can't be read right now."], _world.Messages);
+    }
+
+    [AvaloniaFact]
+    public async Task AViewer_IsNotOfferedRemoveFromLibraryOrShow()
+    {
+        _world.Capabilities = AppCapabilities.Local with { CanEditLibrary = false };
+        var (grid, card) = await One(State(canPlay: false, onDisk: false, hiddenFiles: true, removable: true), hidden: true);
+
+        var headers = card.MenuEntries().Headers();
+
+        Assert.DoesNotContain("Remove from library", headers);
+        Assert.DoesNotContain("Show", headers);
+        Assert.Empty(_world.Menu.ForSelection([card], grid));
     }
 }

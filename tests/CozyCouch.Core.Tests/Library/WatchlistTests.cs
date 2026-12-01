@@ -160,8 +160,8 @@ public sealed class WatchlistTests : IDisposable
         offline.ReportOffline();
         var search = new SearchService(_library, _tmdb, offline, _titles, watchlist: _watchlist);
 
-        Assert.Equal("A Show", (await search.GetOnlineDetailsAsync(2, TitleKind.Show, Ct))!.Name);
-        Assert.NotNull(await search.GetOnlineSeasonAsync(2, 1, Ct));
-        Assert.Null(await search.GetOnlineDetailsAsync(1, TitleKind.Movie, Ct));
+        Assert.Equal("A Show", (await search.GetOnlineDetailsAsync(2, TitleKind.Show, Ct)).Value!.Name);
+        Assert.NotNull((await search.GetOnlineSeasonAsync(2, 1, Ct)).Value);
+        Assert.Null((await search.GetOnlineDetailsAsync(1, TitleKind.Movie, Ct)).Value);
     }
 }

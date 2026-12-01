@@ -1,4 +1,5 @@
 using Dapper;
+using CozyCouch.Core.Playback;
 using CozyCouch.Core.Storage;
 using CozyCouch.Core.Tests.Support;
 using Microsoft.Data.Sqlite;
@@ -85,7 +86,7 @@ public sealed class ProgressStoreTests : IDisposable
     }
 
     [Fact]
-    public void SetWatched_False_ForgetsThePosition()
+    public void SetWatched_False_ForgetsAFinishedPosition()
     {
         _store.Save(Owner, _fileId, 2900, 3000);
         _store.SetWatched(Owner, _fileId, true);
@@ -95,6 +96,130 @@ public sealed class ProgressStoreTests : IDisposable
         var saved = _store.Get(Owner, _fileId)!;
         Assert.False(saved.Watched);
         Assert.Equal(0, saved.PositionS);
+    }
+
+    [Fact]
+    public void SetWatched_False_KeepsAMidwayPosition()
+    {
+        _store.Save(Owner, _fileId, 1200, 3000);
+        _store.SetWatched(Owner, _fileId, true);
+
+        _store.SetWatched(Owner, _fileId, false);
+
+        Assert.Equal(new Progress(_fileId, 1200, 3000, false, _clock.GetUtcNow().UtcDateTime), _store.Get(Owner, _fileId));
+    }
+
+    // The position goes exactly when WatchRules calls it finished; an unknown length never is.
+    [Theory]
+    [InlineData(2699, 3000)]
+    [InlineData(2700, 3000)]
+    [InlineData(3000, 3000)]
+    [InlineData(500, 0)]
+    public void SetWatched_False_ForgetsThePosition_ExactlyWhenItCountsAsFinished(double positionS, double durationS)
+    {
+        _store.Save(Owner, _fileId, positionS, durationS);
+
+        _store.SetWatched(Owner, _fileId, false);
+
+        Assert.Equal(WatchRules.IsWatched(positionS, durationS) ? 0 : positionS, _store.Get(Owner, _fileId)!.PositionS);
+    }
+
+    [Fact]
+    public void ResetProgress_ForgetsTheFlagAndThePosition_AndKeepsTheRest()
+    {
+        _store.Save(Owner, _fileId, 1200, 3000);
+        _store.SetWatched(Owner, _fileId, true);
+
+        _store.ResetProgress(Owner, _fileId);
+
+        Assert.Equal(new Progress(_fileId, 0, 3000, false, _clock.GetUtcNow().UtcDateTime), _store.Get(Owner, _fileId));
+    }
+
+    [Fact]
+    public void ResetProgress_WithoutARow_CreatesNothing()
+    {
+        _store.ResetProgress(Owner, _fileId);
+
+        Assert.Null(_store.Get(Owner, _fileId));
+    }
+
+    // ---- The mark of a whole show ----
+
+    private int AddShow()
+    {
+        using var connection = _db.Open();
+        return connection.ExecuteScalar<int>("INSERT INTO titles(kind, name) VALUES ('show', 'Dark') RETURNING id");
+    }
+
+    private string? MarkedAt(int titleId)
+    {
+        using var connection = _db.Open();
+        return connection.ExecuteScalar<string?>(
+            "SELECT marked_at FROM show_watched WHERE user_id = @Owner AND title_id = @titleId", new { Owner, titleId });
+    }
+
+    [Fact]
+    public void SetShowWatched_SetsAndClearsTheMark_AndTouchesNoProgress()
+    {
+        var show = AddShow();
+        _store.Save(Owner, _fileId, 1200, 3000);
+        var before = _store.Get(Owner, _fileId);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+
+        _store.SetShowWatched(Owner, show, true);
+
+        Assert.Equal(FileStore.FormatTime(_clock.GetUtcNow()), MarkedAt(show));
+        Assert.Equal(before, _store.Get(Owner, _fileId));
+
+        _store.SetShowWatched(Owner, show, false);
+
+        Assert.Null(MarkedAt(show));
+        Assert.Equal(before, _store.Get(Owner, _fileId));
+    }
+
+    [Fact]
+    public void SetShowWatched_OnAMarkedShow_KeepsTheTimeOfTheMark()
+    {
+        var show = AddShow();
+        _store.SetShowWatched(Owner, show, true);
+        var first = MarkedAt(show);
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        _store.SetShowWatched(Owner, show, true);
+
+        Assert.Equal(first, MarkedAt(show));
+    }
+
+    [Fact]
+    public void SetShowWatched_IsPerUser()
+    {
+        var show = AddShow();
+        using (var connection = _db.Open())
+            connection.Execute("INSERT INTO users(id, name, role, created_at) VALUES (2, 'Sam', 'viewer', '2026-01-01')");
+
+        _store.SetShowWatched(2, show, true);
+
+        Assert.Null(MarkedAt(show));
+    }
+
+    [Fact]
+    public void SetWatched_FilesAndShows_AllOrNone()
+    {
+        var show = AddShow();
+
+        var thrown = Assert.ThrowsAny<Exception>(() => _store.SetWatched(Owner, [_fileId, _fileId + 999], true, [show]));
+
+        Assert.True(ProgressStore.IsUnknownFile(thrown));
+        Assert.Null(MarkedAt(show));
+        Assert.Null(_store.Get(Owner, _fileId));
+    }
+
+    [Fact]
+    public void SetShowWatched_UnknownShow_FailsLikeAnUnknownFile()
+    {
+        var thrown = Assert.ThrowsAny<Exception>(() => _store.SetShowWatched(Owner, 99999, true));
+
+        Assert.True(ProgressStore.IsUnknownFile(thrown));
     }
 
     [Fact]

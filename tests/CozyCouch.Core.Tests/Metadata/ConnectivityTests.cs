@@ -77,4 +77,59 @@ public sealed class ConnectivityTests
 
         Assert.Equal(1, changes);
     }
+
+    [Theory]
+    [InlineData(ApiService.Tmdb, "api.themoviedb.org")]
+    [InlineData(ApiService.Omdb, "www.omdbapi.com")]
+    public async Task TheProbe_AsksTheServiceInUse(ApiService inUse, string host)
+    {
+        var asked = new List<string>();
+        using var http = new HttpClient(new StubHandler((_, request) =>
+        {
+            asked.Add(request.RequestUri!.Host);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized); // any answer means reachable
+        }));
+
+        Assert.True(await Connectivity.ProbeFor(http, () => inUse)(Ct));
+
+        Assert.Equal([host], asked);
+    }
+
+    [Fact]
+    public async Task CheckSoon_ProbesInTheBackground_AndGoesOfflineOnlyWhenTheProbeFails()
+    {
+        var up = true;
+        var probes = 0;
+        using var connectivity = new Connectivity(
+            _ =>
+            {
+                Interlocked.Increment(ref probes);
+                return Task.FromResult(up);
+            },
+            new FakeClock(),
+            _hub);
+        var offline = new TaskCompletionSource();
+        connectivity.Changed += online =>
+        {
+            if (!online) offline.TrySetResult();
+        };
+
+        connectivity.CheckSoon();
+        await WaitFor(() => Volatile.Read(ref probes) >= 1);
+        Assert.True(connectivity.IsOnline);
+
+        up = false;
+        await WaitFor(() =>
+        {
+            connectivity.CheckSoon();
+            return !connectivity.IsOnline;
+        });
+        await offline.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
+
+    private static async Task WaitFor(Func<bool> done)
+    {
+        for (var i = 0; i < 500 && !done(); i++) await Task.Delay(10, Ct);
+        Assert.True(done());
+    }
 }

@@ -155,11 +155,19 @@ public sealed class CardMenu
         // listed because it isn't watched yet.
         var episodes = cards.All(c => c.FileId is not null) && cards.Any(c => c.Kind == TitleKind.Show);
         var noun = !episodes ? "" : one ? "episode " : "episodes ";
-        if (cards.Any(c => c.FileId is not null || !c.State.AllWatched))
+        if (cards.Any(c => c.FileId is not null || !IsWatched(c)))
             yield return new MenuEntry($"Mark {noun}watched", () => MarkAsync(cards, true, page));
-        if (cards.Any(c => c.FileId is null && c.State.AnyWatched))
+        if (cards.Any(c => c.FileId is null && CanUnmark(c)))
             yield return new MenuEntry("Mark unwatched", () => MarkAsync(cards.Where(c => c.FileId is null).ToList(), false, page));
     }
+
+    // A show's card sets or clears the show's own mark and leaves its episodes alone, so only that mark can be taken
+    // back from here. A show with every episode watched has nothing to mark.
+    private static bool IsWatched(PosterCardViewModel card) =>
+        card.State.AllWatched || (card.Kind == TitleKind.Show && card.State.ShowMarkedWatched);
+
+    private static bool CanUnmark(PosterCardViewModel card) =>
+        card.Kind == TitleKind.Show ? card.State.ShowMarkedWatched : card.State.AnyWatched;
 
     private Task MarkAsync(IReadOnlyList<PosterCardViewModel> cards, bool watched, ICardPage page)
     {
@@ -206,17 +214,45 @@ public sealed class CardMenu
 
     private IEnumerable<MenuEntry> HideEntries(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
     {
-        // A title out of sight because of its folder or files is neither: hiding it again or showing it changes nothing.
+        // A title out of sight because of its folder alone is neither: hiding it again or showing it changes nothing.
         if (cards.Any(c => !c.IsHidden && !c.State.HiddenByEdit))
             yield return new MenuEntry("Hide", () => EditAsync("hide", library => library.SetTitlesHidden(IdsOf(cards), true), cards, page));
-        if (cards.Any(c => c.State.HiddenByEdit))
+        if (cards.Any(CanShow))
             yield return new MenuEntry("Show", () => EditAsync("show", library => library.SetTitlesHidden(IdsOf(cards), false), cards, page));
     }
+
+    // Hidden itself, or through files hidden one by one, which showing the title undoes as well.
+    private static bool CanShow(PosterCardViewModel card) =>
+        card.State.HiddenByEdit || (card.IsHidden && card.State.HiddenFiles);
 
     private IEnumerable<MenuEntry> DeleteEntries(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
     {
         if (cards.Any(c => c.State.OnDisk))
             yield return new MenuEntry("Delete from disk", () => DeleteAsync(cards, page)) { IsDanger = true };
+        if (cards.Any(c => c.State.CanRemoveMissing))
+            yield return new MenuEntry(MissingFiles.Remove, () => RemoveMissingAsync(cards, page)) { IsDanger = true };
+    }
+
+    // The titles whose files are all gone leave the library, with their progress. Nothing goes without the answer.
+    private async Task RemoveMissingAsync(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    {
+        var gone = cards.Where(c => c.State.CanRemoveMissing).DistinctBy(c => c.TitleId).ToList();
+        if (gone.Count == 0) return;
+        if (!await _s.Confirm(gone.Count == 1 ? MissingFiles.Prompt(gone[0].Name) : MissingFiles.Prompt(gone.Count))) return;
+
+        int removed;
+        try
+        {
+            removed = await Task.Run(() => gone.Sum(c => _s.Library.RemoveMissing(TargetKind.Title, c.TitleId)));
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Error, $"Couldn't remove from the library: {e.Message}");
+            return;
+        }
+
+        await page.AfterEditAsync([.. gone]);
+        if (removed == 0) await Dialogs.Message(MissingFiles.NothingRemoved);
     }
 
     private async Task DeleteAsync(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
@@ -307,7 +343,8 @@ public sealed class CardMenu
         {
             if (await Task.Run(() => _s.Library.Title(card.TitleId)) is not { } title) return;
 
-            var files = MatchMover.FilesOf(title);
+            // Every file of the title, the versions and missing files its page doesn't list included.
+            var files = await Task.Run(() => _s.Library.FileIdsOf(card.TitleId));
             if (files.Count == 0 || await Dialogs.ChooseMatch(title.Name, title.Kind, title.PickedByHand) is not { } answer) return;
 
             int moved;

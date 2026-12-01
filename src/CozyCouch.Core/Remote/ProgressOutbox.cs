@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Threading.Channels;
+using CozyCouch.Core.Activity;
 using CozyCouch.Core.Playback;
 using CozyCouch.Core.Storage;
 
@@ -23,8 +24,13 @@ public sealed record PendingProgress(int FileId, double? PositionS, double Durat
 /// <param name="path">The outbox file.</param>
 /// <param name="time">The clock.</param>
 /// <param name="canSend">False while sending can't work, such as after a sign-out. Entries wait on disk. Null always sends.</param>
-public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time, Func<bool>? canSend = null) : IProgressSink, IAsyncDisposable
+/// <param name="hub">Told when the file can't be read or written, which is when progress can be lost.</param>
+public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time, Func<bool>? canSend = null, ActivityHub? hub = null)
+    : IProgressSink, IAsyncDisposable
 {
+    // One entry while the file can't be written; it leaves when a write works.
+    private const string UnwrittenKey = "outbox-unwritten";
+
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(10);
 
     // A player reports about once a second. A crash can lose this much of a position, and a pause or an end writes at once.
@@ -83,9 +89,11 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
             ReadFile();
             _waiting.TryGetValue(fileId, out var earlier);
 
-            // Unwatched forgets the position, as it does locally, and only the watched route does that on the server. With
-            // no row there yet, a beat would be stored after all, so the position goes from here too.
-            _waiting[fileId] = new PendingProgress(fileId, watched ? earlier?.PositionS : null, earlier?.DurationS ?? 0, watched, time.GetUtcNow());
+            // Unwatched keeps the place, as it does locally, unless that place is the end: then the next play starts over.
+            // With no position waiting, the watched route applies the same rule to the one the server has.
+            var position = earlier?.PositionS;
+            if (!watched && position is { } at && WatchRules.IsWatched(at, earlier!.DurationS)) position = 0;
+            _waiting[fileId] = new PendingProgress(fileId, position, earlier?.DurationS ?? 0, watched, time.GetUtcNow());
             if (!watched && _last?.FileId == fileId) _last = null;
             Write();
         }
@@ -178,6 +186,11 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
             }
 
             _read = true;
+            if (_readFailed && !_unwritten)
+            {
+                _readFailed = false;
+                hub?.Resolve(UnwrittenKey); // nothing was saved meanwhile, so nothing is owed to the file
+            }
         }
         catch (JsonException e)
         {
@@ -185,6 +198,10 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
 
             // The type alone: a message can hold the path.
             Trace.TraceWarning($"The saved progress outbox can't be understood and starts empty: {e.GetType().Name}");
+            hub?.Log(
+                ActivityLevel.Warning,
+                "Lost progress that was waiting to be sent",
+                "What you watched while the server was out of reach may be missing there. Mark those files watched by hand.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -192,6 +209,7 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
 
             _readFailed = true;
             Trace.TraceWarning($"The saved progress outbox can't be opened yet: {e.GetType().Name}");
+            LogUnwritten(); // nothing is written over a file that wasn't read
         }
     }
 
@@ -311,6 +329,11 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
             File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(_waiting.Values, ApiJson.Options));
             File.Move(temp, path, overwrite: true);
             _unwritten = false;
+            if (_writeFailed || _readFailed)
+            {
+                (_writeFailed, _readFailed) = (false, false);
+                hub?.Resolve(UnwrittenKey);
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -318,6 +341,14 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
 
             _writeFailed = true;
             Trace.TraceWarning($"The progress outbox can't be written: {e.GetType().Name}");
+            LogUnwritten();
         }
     }
+
+    // Until the file takes a write, what waits for the server is in memory only and goes with the app.
+    private void LogUnwritten() => hub?.Log(
+        ActivityLevel.Warning,
+        "Couldn't save progress on this PC",
+        $"It still goes to the server while CozyCouch is open, so keep the app open until the server can be reached. Check that you can write to {Path.GetDirectoryName(Path.GetFullPath(path))}.",
+        UnwrittenKey);
 }

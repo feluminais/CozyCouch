@@ -1,3 +1,4 @@
+using CozyCouch.Core.Activity;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Settings;
 using CozyCouch.Core.Storage;
@@ -326,6 +327,189 @@ public sealed class MetadataCacheTests : IDisposable
 
         Assert.Equal([9.0, 6.5], imdbMode.Episodes.Select(e => e.Rating));
         Assert.Equal([6.0, 6.5], tmdbMode.Episodes.Select(e => e.Rating));
+    }
+
+    [Fact]
+    public async Task APartialImdbRefresh_KeepsThePreviousScoreForTheOmittedEpisode()
+    {
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false)).OnSeason(1, Season(1));
+        _imdb.OnSeason("tt100", 1, (1, 8.4), (2, 8.7));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetSeasonAsync(1, 1, Ct);
+
+        _imdb.OnSeason("tt100", 1, (2, 8.8));
+        await _cache.RefreshAsync(1, TitleKind.Show, full: true, Ct);
+        var season = await _cache.GetSeasonAsync(1, 1, Ct);
+
+        Assert.Equal([8.4, 8.8], season.Episodes.Select(e => e.ImdbRating));
+    }
+
+    [Fact]
+    public async Task AnIncompleteCachedSeason_ChecksImdbAgainTheNextDayWithoutFetchingTmdb()
+    {
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false)).OnSeason(1, Season(1));
+        _imdb.OnSeason("tt100", 1, (2, 8.7));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await _cache.GetSeasonAsync(1, 1, Ct);
+
+        _imdb.OnSeason("tt100", 1, (1, 8.4), (2, 8.7));
+        Assert.Null((await _cache.GetSeasonAsync(1, 1, Ct)).Episodes[0].ImdbRating);
+        _clock.Advance(TimeSpan.FromDays(1));
+        var season = await _cache.GetSeasonAsync(1, 1, Ct);
+        _clock.Advance(TimeSpan.FromDays(1));
+        await _cache.GetSeasonAsync(1, 1, Ct);
+
+        Assert.Equal(8.4, season.Episodes[0].ImdbRating);
+        Assert.Equal(2, _imdb.SeasonCalls.Count);
+        Assert.Single(_tmdb.SeasonFetches);
+    }
+
+    // A season stored with IMDb scores for all but episode 1, which TMDB has votes for.
+    private async Task StoreSeasonWithAGap(int season, DateOnly? aired)
+    {
+        _tmdb.OnSeason(1, new SeasonDetails(season,
+        [
+            new EpisodeDetails(season, 1, "E1", 50, aired, Rating: 6.0, VoteCount: 10),
+            new EpisodeDetails(season, 2, "E2", 50, aired, Rating: 6.5, VoteCount: 10),
+        ]));
+        _imdb.OnSeason("tt100", season, (2, 8.7));
+        await _cache.GetSeasonAsync(1, season, Ct);
+    }
+
+    [Fact]
+    public async Task AnIncompleteSeasonOfOldEpisodes_ChecksImdbAgainOnlyAfterAWeek()
+    {
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await StoreSeasonWithAGap(1, DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime).AddDays(-MetadataCache.NewEpisodeDays - 1));
+        _imdb.OnSeason("tt100", 1, (1, 8.4), (2, 8.7));
+
+        _clock.Advance(TimeSpan.FromDays(6));
+        Assert.Null((await _cache.GetSeasonAsync(1, 1, Ct)).Episodes[0].ImdbRating);
+        Assert.Single(_imdb.SeasonAttempts);
+
+        _clock.Advance(TimeSpan.FromDays(1));
+        Assert.Equal(8.4, (await _cache.GetSeasonAsync(1, 1, Ct)).Episodes[0].ImdbRating);
+        Assert.Equal([(1, false), (1, true)], _imdb.SeasonAttempts); // the first look is the viewer's, the second background work
+        Assert.Single(_tmdb.SeasonFetches);
+    }
+
+    [Fact]
+    public async Task ARecheckOmdbRefuses_ShowsTheStoredSeasons_AsksForNoOtherSeason_AndLogsNothingOfItsOwn()
+    {
+        var hub = new ActivityHub();
+        var cache = new MetadataCache(_tmdb, _store, (id, _) => _library.Contains(id), () => _source, _imdb, _clock, hub: hub);
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false, seasons: Enumerable.Range(1, 26).ToArray()));
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        for (var season = 1; season <= 26; season++) await StoreSeasonWithAGap(season, aired: null);
+        _imdb.SeasonAttempts.Clear();
+
+        _clock.Advance(TimeSpan.FromDays(1));
+        _imdb.Unavailable = UnavailableReason.RateLimited;
+        _imdb.RetryAt = _clock.GetUtcNow() + TimeSpan.FromHours(2);
+        var seasons = new List<SeasonDetails>();
+        for (var season = 1; season <= 26; season++) seasons.Add(await cache.GetSeasonAsync(1, season, Ct));
+
+        Assert.Equal([(1, true)], _imdb.SeasonAttempts);
+        Assert.All(seasons, s =>
+        {
+            Assert.Null(s.RatingsIssue);
+            Assert.Equal([null, 8.7], s.Episodes.Select(e => e.ImdbRating));
+        });
+        Assert.Empty(hub.Recent);
+
+        _imdb.Unavailable = null;
+        _clock.Advance(TimeSpan.FromHours(1));
+        await cache.GetSeasonAsync(1, 2, Ct);
+        Assert.Single(_imdb.SeasonAttempts); // OMDb said two hours
+
+        _clock.Advance(TimeSpan.FromHours(1));
+        await cache.GetSeasonAsync(1, 2, Ct);
+        Assert.Equal([(1, true), (2, true)], _imdb.SeasonAttempts);
+    }
+
+    [Fact]
+    public async Task SeasonsWhoseFirstImdbLookupFails_LogOneLineForTheShow_GoneOnceImdbAnswers()
+    {
+        var hub = new ActivityHub();
+        var cache = new MetadataCache(_tmdb, _store, (id, _) => _library.Contains(id), () => _source, _imdb, _clock, hub: hub);
+        InLibrary(1);
+        _tmdb.OnTitle(Show(1, ongoing: false)).OnSeason(1, Season(1)).OnSeason(1, Season(2));
+        await cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await cache.GetSeasonAsync(1, 1, Ct); // stored in TMDB mode, so IMDb was never asked
+        await cache.GetSeasonAsync(1, 2, Ct);
+
+        _source = RatingSource.Imdb;
+        _imdb.Unavailable = UnavailableReason.ServerError;
+        var first = await cache.GetSeasonAsync(1, 1, Ct);
+        var second = await cache.GetSeasonAsync(1, 2, Ct);
+
+        Assert.Equal(SeasonRatingsIssue.ImdbUnavailable, first.RatingsIssue);
+        Assert.Equal(SeasonRatingsIssue.ImdbUnavailable, second.RatingsIssue);
+        var line = Assert.Single(hub.Recent);
+        Assert.Equal("Couldn't load IMDb ratings for Show.", line.Message);
+
+        _imdb.Unavailable = null;
+        _imdb.OnSeason("tt100", 1, (1, 8.4));
+        Assert.Null((await cache.GetSeasonAsync(1, 1, Ct)).RatingsIssue);
+        Assert.Empty(hub.Recent);
+    }
+
+    [Theory]
+    [InlineData(UnavailableReason.RateLimited)]
+    [InlineData(UnavailableReason.KeyRejected)]
+    [InlineData(UnavailableReason.NoKey)]
+    [InlineData(UnavailableReason.Offline)]
+    public async Task AConditionThatHoldsForEveryTitle_LogsNoLinePerTitle(UnavailableReason reason)
+    {
+        var hub = new ActivityHub();
+        var cache = new MetadataCache(_tmdb, _store, (id, _) => _library.Contains(id), () => RatingSource.Imdb, _imdb, _clock, hub: hub);
+        _imdb.Unavailable = reason;
+        for (var id = 1; id <= 5; id++)
+        {
+            InLibrary(id);
+            _tmdb.OnTitle(Show(id, ongoing: true)).OnSeason(id, Season(1));
+            await cache.GetTitleAsync(id, TitleKind.Show, Ct);
+            Assert.Equal(SeasonRatingsIssue.ImdbUnavailable, (await cache.GetSeasonAsync(id, 1, Ct)).RatingsIssue);
+        }
+
+        // The stale copies are served the same way when the title source is the one that cannot answer.
+        _clock.Advance(TimeSpan.FromDays(2));
+        _tmdb.Unavailable = reason;
+        for (var id = 1; id <= 5; id++) await cache.GetTitleAsync(id, TitleKind.Show, Ct);
+
+        Assert.Empty(hub.Recent); // the client, or the job that waits, reports the condition once
+    }
+
+    [Fact]
+    public async Task ASourceThatStopsAnswering_LogsOneStoredDetailsLineForTheShow_GoneAfterTheNextFetch()
+    {
+        var hub = new ActivityHub();
+        var cache = new MetadataCache(_tmdb, _store, (id, _) => _library.Contains(id), () => _source, _imdb, _clock, hub: hub);
+        _tmdb.OnTitle(Show(1, ongoing: true)).OnSeason(1, Season(1)).OnSeason(1, Season(2));
+        await cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        await cache.GetSeasonAsync(1, 1, Ct);
+        await cache.GetSeasonAsync(1, 2, Ct);
+
+        _clock.Advance(TimeSpan.FromDays(2));
+        _tmdb.Unavailable = UnavailableReason.ServerError;
+        await cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        Assert.Equal(SeasonRatingsIssue.RefreshFailed, (await cache.GetSeasonAsync(1, 1, Ct)).RatingsIssue);
+        await cache.GetSeasonAsync(1, 2, Ct);
+
+        Assert.Equal("Showing stored details for Show.", Assert.Single(hub.Recent).Message);
+
+        _tmdb.Unavailable = null;
+        await cache.GetSeasonAsync(1, 1, Ct);
+        Assert.Empty(hub.Recent);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
@@ -29,9 +30,13 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly Action<string> _openUrl;
     private readonly Func<Task<string?>>? _connectToServer;
     private readonly BackgroundQuery _query;
-    private readonly ImdbOffer? _imdbOffer;
+    private readonly FollowChecks? _followChecks;
+
+    // Told of every save of a key field, also one that left the key as it was: a rejected key is then tried again.
+    private readonly Action? _keySaved;
     private readonly Action? _openKeyGuide;
     private const string UnreadableMessage = "Settings weren't saved because they couldn't be read. Restart CozyCouch and try again.";
+    private const string NotSavedMessage = "Couldn't save that change. See the activity panel.";
 
     private bool _applying;
     private bool _readFailed;
@@ -45,11 +50,14 @@ public sealed partial class SettingsViewModel : PageViewModel
         AppCapabilities? capabilities = null,
         AccountViewModel? account = null,
         Func<Task<string?>>? connectToServer = null,
-        ImdbOffer? imdbOffer = null,
-        Action? openKeyGuide = null)
+        Action? openKeyGuide = null,
+        EditedRatingsViewModel? editedRatings = null,
+        Action? keySaved = null,
+        FollowChecks? followChecks = null)
         : base("Settings")
     {
-        _imdbOffer = imdbOffer;
+        _keySaved = keySaved;
+        _followChecks = followChecks;
         _openKeyGuide = openKeyGuide;
         _settings = settings;
         _detector = detector;
@@ -59,6 +67,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         _connectToServer = connectToServer;
         ShowsOwnerParts = (capabilities ?? AppCapabilities.Local).Connection is null;
         Account = account;
+        EditedRatings = editedRatings;
         _query = new BackgroundQuery(hub, "the players");
         var saved = settings.Load();
         TmdbKey = saved.TmdbKey ?? "";
@@ -94,6 +103,25 @@ public sealed partial class SettingsViewModel : PageViewModel
     }
 
     private bool ShowsOwnerParts { get; }
+
+    public EditedRatingsViewModel? EditedRatings { get; }
+
+    public bool HasEditedRatings => EditedRatings is not null;
+
+    /// <summary>The page shows the list of edited ratings in place of the settings.</summary>
+    [ObservableProperty]
+    public partial bool ShowsEditedRatings { get; set; }
+
+    [RelayCommand]
+    private void ShowGeneral() => ShowsEditedRatings = false;
+
+    [RelayCommand]
+    private void ShowEditedRatings() => ShowsEditedRatings = HasEditedRatings;
+
+    partial void OnShowsEditedRatingsChanged(bool value)
+    {
+        if (value && EditedRatings is { } ratings) _ = ratings.LoadAsync();
+    }
 
     // ---- Account and server ----
 
@@ -148,6 +176,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         TmdbKey = key;
         KeyStatus = KeyStatusAfter(key, saved);
         ReadSavedKeys();
+        if (saved) _keySaved?.Invoke();
     }
 
     [RelayCommand]
@@ -198,10 +227,8 @@ public sealed partial class SettingsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool ImdbRatings { get; set; }
 
-    partial void OnImdbRatingsChanged(bool value)
-    {
-        if (!_applying) Update(s => s with { RatingSource = value ? RatingSource.Imdb : RatingSource.Tmdb });
-    }
+    partial void OnImdbRatingsChanged(bool value) =>
+        SaveChoice(s => s with { RatingSource = value ? RatingSource.Imdb : RatingSource.Tmdb }, v => ImdbRatings = v, value, !value);
 
     // ---- Which ratings are shown ----
 
@@ -219,48 +246,46 @@ public sealed partial class SettingsViewModel : PageViewModel
     [NotifyPropertyChangedFor(nameof(ShowRatingOrder), nameof(ShowTmdbIconSwitch))]
     public partial bool TmdbRatingsOn { get; set; }
 
-    partial void OnTmdbRatingsOnChanged(bool value) => SaveRatings(r => r with { Tmdb = value });
+    partial void OnTmdbRatingsOnChanged(bool value) => SaveRatings(r => r with { Tmdb = value }, v => TmdbRatingsOn = v, value);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowRatingOrder), nameof(ShowImdbIconSwitch))]
     public partial bool ImdbRatingsOn { get; set; }
 
-    partial void OnImdbRatingsOnChanged(bool value) => SaveRatings(r => r with { Imdb = value });
+    partial void OnImdbRatingsOnChanged(bool value) => SaveRatings(r => r with { Imdb = value }, v => ImdbRatingsOn = v, value);
 
     [ObservableProperty]
     public partial bool ContinueWatchingRatings { get; set; }
 
-    partial void OnContinueWatchingRatingsChanged(bool value) => SaveRatings(r => r with { ContinueWatching = value });
+    partial void OnContinueWatchingRatingsChanged(bool value) => SaveRatings(r => r with { ContinueWatching = value }, v => ContinueWatchingRatings = v, value);
 
     [ObservableProperty]
     public partial bool RecentlyAddedRatings { get; set; }
 
-    partial void OnRecentlyAddedRatingsChanged(bool value) => SaveRatings(r => r with { RecentlyAdded = value });
+    partial void OnRecentlyAddedRatingsChanged(bool value) => SaveRatings(r => r with { RecentlyAdded = value }, v => RecentlyAddedRatings = v, value);
 
     [ObservableProperty]
     public partial bool MovieRatings { get; set; }
 
-    partial void OnMovieRatingsChanged(bool value) => SaveRatings(r => r with { Movies = value });
+    partial void OnMovieRatingsChanged(bool value) => SaveRatings(r => r with { Movies = value }, v => MovieRatings = v, value);
 
     [ObservableProperty]
     public partial bool ShowsRatings { get; set; }
 
-    partial void OnShowsRatingsChanged(bool value) => SaveRatings(r => r with { Shows = value });
+    partial void OnShowsRatingsChanged(bool value) => SaveRatings(r => r with { Shows = value }, v => ShowsRatings = v, value);
 
     [ObservableProperty]
     public partial bool TmdbIconOn { get; set; }
 
-    partial void OnTmdbIconOnChanged(bool value) => SaveRatings(r => r with { TmdbIcon = value });
+    partial void OnTmdbIconOnChanged(bool value) => SaveRatings(r => r with { TmdbIcon = value }, v => TmdbIconOn = v, value);
 
     [ObservableProperty]
     public partial bool ImdbIconOn { get; set; }
 
-    partial void OnImdbIconOnChanged(bool value) => SaveRatings(r => r with { ImdbIcon = value });
+    partial void OnImdbIconOnChanged(bool value) => SaveRatings(r => r with { ImdbIcon = value }, v => ImdbIconOn = v, value);
 
-    private void SaveRatings(Func<RatingVisibility, RatingVisibility> change)
-    {
-        if (!_applying) Update(s => s with { Ratings = change(s.Ratings) });
-    }
+    private void SaveRatings(Func<RatingVisibility, RatingVisibility> change, Action<bool> show, bool value) =>
+        SaveChoice(s => s with { Ratings = change(s.Ratings) }, show, value, !value);
 
     /// <summary>OMDb answers a viewer through the owner's key.</summary>
     public bool ShowOmdbKey => ShowsOwnerParts;
@@ -280,13 +305,12 @@ public sealed partial class SettingsViewModel : PageViewModel
     private void SaveOmdbKey()
     {
         var key = OmdbKey.Trim();
-        var hadKey = _savedKeys.Omdb;
         var saved = Update(s => s with { OmdbKey = key.Length == 0 ? null : key });
 
         OmdbKey = key;
         OmdbKeyStatus = KeyStatusAfter(key, saved);
         ReadSavedKeys();
-        if (saved && !hadKey && _savedKeys is (true, true)) _ = OfferImdbRatingsAsync();
+        if (saved) _keySaved?.Invoke();
     }
 
     private void ReadSavedKeys()
@@ -308,35 +332,6 @@ public sealed partial class SettingsViewModel : PageViewModel
         OnPropertyChanged(nameof(ShowImdbCredit));
         OnPropertyChanged(nameof(KeyGuideCloseText));
     }
-
-    // A first OMDb key next to a TMDB key: the titles already stored have no IMDb rating, and fetching them all costs a
-    // request each, so it is asked rather than done.
-    private async Task OfferImdbRatingsAsync()
-    {
-        if (_imdbOffer is not { } offer) return;
-
-        try
-        {
-            var pending = await Task.Run(offer.Pending);
-            if (pending == 0) return;
-
-            var requests = pending == 1 ? "1 request" : $"{pending.ToString("N0", CultureInfo.InvariantCulture)} requests";
-            if (await offer.Ask("Fetch IMDb ratings for your library?",
-                    $"That's {requests} to OMDb. They run in the background and take {Duration(ImdbBackfill.Estimate(pending))}."))
-            {
-                offer.Start();
-            }
-        }
-        catch (Exception e)
-        {
-            _hub.Log(ActivityLevel.Error, $"Couldn't fetch IMDb ratings: {e.Message}");
-        }
-    }
-
-    private static string Duration(TimeSpan time) =>
-        time.TotalHours < 24
-            ? time.TotalHours <= 1 ? "up to an hour" : $"about {time.TotalHours.ToString("0", CultureInfo.InvariantCulture)} hours"
-            : $"about {time.TotalDays.ToString("0", CultureInfo.InvariantCulture)} days";
 
     [RelayCommand]
     private void OpenOmdbHelp() => OpenInBrowser(OmdbHelpUrl);
@@ -365,11 +360,13 @@ public sealed partial class SettingsViewModel : PageViewModel
     [ObservableProperty]
     public partial string InUseDetail { get; private set; } = "";
 
-    partial void OnSelectedPlayerChanged(PlayerInfo? value)
+    partial void OnSelectedPlayerChanged(PlayerInfo? oldValue, PlayerInfo? newValue)
     {
-        if (_applying || value is null) return;
+        if (_applying || newValue is null) return;
 
-        if (Update(s => s with { DefaultPlayerId = value.Id })) _ = LoadPlayersAsync();
+        var saved = false;
+        SaveChoice(s => s with { DefaultPlayerId = newValue.Id }, v => SelectedPlayer = v, newValue, oldValue, () => saved = true);
+        if (saved) _ = LoadPlayersAsync();
     }
 
     [RelayCommand]
@@ -413,7 +410,13 @@ public sealed partial class SettingsViewModel : PageViewModel
         }
     });
 
-    public override void Opened() => _ = LoadPlayersAsync(); // a player may have been installed since
+    public override void Opened()
+    {
+        _ = LoadPlayersAsync(); // a player may have been installed since
+        if (ShowsEditedRatings && EditedRatings is { } ratings) _ = ratings.LoadAsync();
+    }
+
+    public override void Closed() => EditedRatings?.Stop();
 
     // Thread pool: detection reads the registry and probes install folders, which can be slow.
     private PlayersData ReadPlayers() => new(_detector.Detect(), _detector.Resolve(_settings.Load()));
@@ -449,29 +452,70 @@ public sealed partial class SettingsViewModel : PageViewModel
     [ObservableProperty]
     public partial string VlcPassword { get; set; } = "";
 
-    /// <summary>"Saved", or why the VLC port or password was not saved; empty while the user edits.</summary>
+    /// <summary>
+    /// "Saved", then what the player said when the port and password were tried on it, or why they were not saved;
+    /// empty while the user edits.
+    /// </summary>
     [ObservableProperty]
     public partial string FollowStatus { get; private set; } = "";
 
-    partial void OnFollowOtherPlayersChanged(bool value)
+    // Counts the edits of the follow fields, so an answer that comes back after one is not shown for what was typed since.
+    private int _followEdits;
+
+    partial void OnFollowOtherPlayersChanged(bool value) =>
+        SaveChoice(s => s with { FollowOtherPlayers = value }, v => FollowOtherPlayers = v, value, !value);
+
+    partial void OnMpcPortChanged(string value) => FollowEdited();
+
+    partial void OnVlcPortChanged(string value) => FollowEdited();
+
+    partial void OnVlcPasswordChanged(string value) => FollowEdited();
+
+    private void FollowEdited()
     {
-        if (!_applying) Update(s => s with { FollowOtherPlayers = value });
+        _followEdits++;
+        FollowStatus = "";
     }
 
-    partial void OnMpcPortChanged(string value) => FollowStatus = "";
-
-    partial void OnVlcPortChanged(string value) => FollowStatus = "";
-
-    partial void OnVlcPasswordChanged(string value) => FollowStatus = "";
-
     [RelayCommand]
-    private void SaveMpc()
+    private async Task SaveMpcAsync()
     {
         if (!TryReadPort(MpcPort, out var port)) return;
 
         var saved = Update(s => s with { MpcWebPort = port });
         MpcPort = port.ToString(CultureInfo.InvariantCulture);
         FollowStatus = SaveStatus(saved);
+        if (saved && _followChecks is { } checks) await ShowFollowCheckAsync(ct => checks.Mpc(port, ct), port);
+    }
+
+    /// <summary>
+    /// Tries what was just saved on the player, when it runs: a wrong port or password otherwise only shows as nothing
+    /// being followed. A player that is not running leaves "Saved" as it is.
+    /// </summary>
+    private async Task ShowFollowCheckAsync(Func<CancellationToken, Task<FollowCheck?>> ask, int port)
+    {
+        var edits = _followEdits;
+        FollowCheck? check;
+        try
+        {
+            check = await ask(CancellationToken.None);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Trying the follow settings failed: {e.GetType().Name}");
+            return;
+        }
+
+        if (check is null || edits != _followEdits) return;
+
+        var number = port.ToString(CultureInfo.InvariantCulture);
+        FollowStatus = check.Result switch
+        {
+            WebProbe.Answered => $"Saved. {check.Player} answered on port {number}.",
+            WebProbe.WrongPassword => $"Saved. {check.Player} refused the password on port {number}. Enter the Lua password set in {check.Player}.",
+            WebProbe.OtherProgram => $"Saved. Another program answered on port {number}. Enter the port set in {check.Player}.",
+            _ => $"Saved. {check.Player} didn't answer on port {number}. Check that its web interface is on and uses this port.",
+        };
     }
 
     private bool TryReadPort(string text, out int port)
@@ -485,7 +529,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private string SaveStatus(bool saved) => _readFailed ? UnreadableMessage : saved ? "Saved" : "Couldn't save. See the activity panel.";
 
     [RelayCommand]
-    private void SaveVlc()
+    private async Task SaveVlcAsync()
     {
         if (!TryReadPort(VlcPort, out var port)) return;
 
@@ -494,6 +538,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         VlcPort = port.ToString(CultureInfo.InvariantCulture);
         VlcPassword = password;
         FollowStatus = SaveStatus(saved);
+        if (saved && _followChecks is { } checks) await ShowFollowCheckAsync(ct => checks.Vlc(port, password, ct), port);
     }
 
     // ---- Display ----
@@ -524,14 +569,14 @@ public sealed partial class SettingsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool GrowWithWindow { get; set; }
 
-    partial void OnSelectedUiSizeChanged(UiSizeOption? value)
+    partial void OnSelectedUiSizeChanged(UiSizeOption? oldValue, UiSizeOption? newValue)
     {
-        if (!_applying && value is not null) Update(s => s with { UiSizePercent = value.Percent });
+        if (newValue is not null) SaveChoice(s => s with { UiSizePercent = newValue.Percent }, v => SelectedUiSize = v, newValue, oldValue);
     }
 
-    partial void OnSelectedPosterSizeChanged(PosterSizeOption? value)
+    partial void OnSelectedPosterSizeChanged(PosterSizeOption? oldValue, PosterSizeOption? newValue)
     {
-        if (!_applying && value is not null) Update(s => s with { PosterSize = value.Size });
+        if (newValue is not null) SaveChoice(s => s with { PosterSize = newValue.Size }, v => SelectedPosterSize = v, newValue, oldValue);
     }
 
     public string ScrollLabel => "Scroll long text";
@@ -539,15 +584,11 @@ public sealed partial class SettingsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool ScrollLongText { get; set; }
 
-    partial void OnScrollLongTextChanged(bool value)
-    {
-        if (!_applying) Update(s => s with { ScrollLongText = value });
-    }
+    partial void OnScrollLongTextChanged(bool value) =>
+        SaveChoice(s => s with { ScrollLongText = value }, v => ScrollLongText = v, value, !value);
 
-    partial void OnGrowWithWindowChanged(bool value)
-    {
-        if (!_applying) Update(s => s with { GrowWithWindow = value });
-    }
+    partial void OnGrowWithWindowChanged(bool value) =>
+        SaveChoice(s => s with { GrowWithWindow = value }, v => GrowWithWindow = v, value, !value);
 
     // ---- About ----
 
@@ -564,12 +605,60 @@ public sealed partial class SettingsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool CheckForUpdates { get; set; }
 
-    partial void OnCheckForUpdatesChanged(bool value)
-    {
-        if (!_applying) Update(s => s with { CheckForUpdates = value });
-    }
+    partial void OnCheckForUpdatesChanged(bool value) =>
+        SaveChoice(s => s with { CheckForUpdates = value }, v => CheckForUpdates = v, value, !value);
 
     // ---- Saving ----
+
+    /// <summary>Why the switch or choice just changed went back to what it was; null once a save works.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSaveProblem))]
+    public partial string? SaveProblem { get; private set; }
+
+    public bool HasSaveProblem => SaveProblem is not null;
+
+    /// <summary>
+    /// Saves a switch or a choice the page shows changed already, from <paramref name="before"/> to
+    /// <paramref name="tried"/>. When the save fails, the page goes back to the saved value and says why; the keys and
+    /// ports have status lines of their own.
+    /// </summary>
+    /// <param name="show">Sets the property the control is bound to.</param>
+    private void SaveChoice<T>(Func<AppSettings, AppSettings> change, Action<T> show, T tried, T before, Action? saved = null)
+    {
+        if (_applying) return;
+
+        if (Update(change))
+        {
+            saved?.Invoke();
+            return;
+        }
+
+        SaveProblem = _readFailed ? UnreadableMessage : NotSavedMessage;
+        Show(show, before);
+
+        // The control is still writing its new value here, and its binding hands on a value only when it differs
+        // from the last one it handed on, which is the saved one. So once the write is done the binding is given
+        // the value that was tried and then the saved one, and the control follows.
+        Dispatcher.UIThread.Post(() =>
+        {
+            Show(show, tried);
+            Show(show, before);
+        });
+    }
+
+    // Showing a value must not save it.
+    private void Show<T>(Action<T> show, T value)
+    {
+        _applying = true;
+        try
+        {
+            show(value);
+        }
+        finally
+        {
+            _applying = false;
+        }
+    }
 
     // Reads the file again, so a change made elsewhere is kept. False when the file can't be read (then nothing is
     // written: saving defaults over it would lose the key) or can't be written.
@@ -579,6 +668,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         try
         {
             _settings.Update(change);
+            SaveProblem = null;
             return true;
         }
         catch (SettingsUnreadableException e)
@@ -595,11 +685,16 @@ public sealed partial class SettingsViewModel : PageViewModel
     }
 }
 
-/// <summary>What saving a first OMDb key next to a TMDB key offers: IMDb ratings for the titles stored without one.</summary>
-/// <param name="Pending">How many OMDb requests that takes.</param>
-/// <param name="Ask">Asks a question with an explanation under it; true to go ahead.</param>
-/// <param name="Start">Starts fetching in the background.</param>
-public sealed record ImdbOffer(Func<int> Pending, Func<string, string, Task<bool>> Ask, Action Start);
+/// <summary>Tries the saved follow settings on a running player; each gives null when its player is not running.</summary>
+/// <param name="Vlc">Port and password.</param>
+/// <param name="Mpc">Port.</param>
+public sealed record FollowChecks(
+    Func<int, string, CancellationToken, Task<FollowCheck?>> Vlc,
+    Func<int, CancellationToken, Task<FollowCheck?>> Mpc)
+{
+    /// <summary>Asks the players on this PC.</summary>
+    public static FollowChecks ThisPc { get; } = new(PlayerWatcher.CheckVlcAsync, PlayerWatcher.CheckMpcAsync);
+}
 
 public sealed record UiSizeOption(int Percent, string Label);
 

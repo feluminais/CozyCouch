@@ -1,6 +1,10 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CozyCouch.Desktop.Controls;
 using CozyCouch.Desktop.ViewModels;
@@ -13,22 +17,71 @@ public partial class EpisodeGraphView : UserControl
 {
     private const double CardWidth = 380;
     private const double CardOffset = 8;
+    private const double PlotGap = 24;
+    private const double MinimumPlotWidth = 240;
 
     public static IReadOnlyList<LegendEntry> Legend { get; } =
         RatingBands.Legend.Select(b => new LegendEntry(RatingBands.Name(b), RatingBands.Fill(b))).ToList();
 
     private ScrollViewer? _scroller;
+    private EpisodeGraphViewModel? _model;
+    private double _progressWidth;
+    private double _ratingsWidth;
 
     public EpisodeGraphView()
     {
         InitializeComponent();
-        Graph.HoverChanged += OnHoverChanged;
-        Graph.Chosen += (_, e) => (DataContext as EpisodeGraphViewModel)?.Choose(e.Season, e.Episode);
+        Wire(Graph);
+        Wire(ProgressPlot);
+        Plots.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged) return;
+            ClearHover();
+            UpdateLayoutMode();
+        };
+    }
+
+    private void Wire(EpisodeGraph graph)
+    {
+        graph.HoverChanged += OnHoverChanged;
+        graph.Chosen += (_, e) => _model?.Choose(e.Season, e.Episode);
+        var menu = new ContextMenu { Placement = PlacementMode.Pointer };
+        graph.ContextMenu = menu;
+        graph.AddHandler(ContextRequestedEvent, (_, e) =>
+        {
+            var entries = e.TryGetPosition(graph, out var position) && graph.EpisodeAt(position) is { } episode
+                ? MenuFor(episode.Season, episode.Number)
+                : null;
+            if (entries is not { Count: > 0 })
+            {
+                e.Handled = true;
+                return;
+            }
+
+            graph.Hover(null);
+            menu.ItemsSource = MenuViews.Items(entries);
+        }, RoutingStrategies.Tunnel);
+    }
+
+    private IReadOnlyList<MenuEntry> MenuFor(int season, int episode)
+    {
+        if (_model is not { } model) return [];
+        var playback = model.EpisodeMenu?.Invoke(season, episode) ?? [];
+        var ratings = model.RatingMenu(season, episode);
+        return playback.Count > 0 && ratings.Count > 0 ? [.. playback, MenuEntry.Separator, .. ratings]
+            : playback.Count > 0 ? playback : ratings;
+    }
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (this.IsAttachedToVisualTree()) Observe(DataContext as EpisodeGraphViewModel);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        Observe(DataContext as EpisodeGraphViewModel);
         _scroller = this.FindAncestorOfType<ScrollViewer>();
         if (_scroller is not null) _scroller.ScrollChanged += OnScrolled;
     }
@@ -38,39 +91,159 @@ public partial class EpisodeGraphView : UserControl
         base.OnDetachedFromVisualTree(e);
         if (_scroller is not null) _scroller.ScrollChanged -= OnScrolled;
         _scroller = null;
-        Graph.Hover(null);
+        ClearHover();
+        Observe(null);
+    }
+
+    private void Observe(EpisodeGraphViewModel? model)
+    {
+        if (_model is not null)
+        {
+            _model.PropertyChanged -= OnModelChanged;
+            _model.RevealRequested -= Reveal;
+        }
+        _model = model;
+        if (_model is not null)
+        {
+            _model.PropertyChanged += OnModelChanged;
+            _model.RevealRequested += Reveal;
+        }
+        UpdatePlotWidths();
+    }
+
+    private void Reveal(int season, int episode) => Dispatcher.UIThread.Post(() =>
+    {
+        if (Graph.CellFor(season, episode) is { } cell) Graph.BringIntoView(cell);
+    }, DispatcherPriority.Loaded);
+
+    private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(EpisodeGraphViewModel.Seasons)) UpdatePlotWidths();
+        else if (e.PropertyName is nameof(EpisodeGraphViewModel.Mode) or nameof(EpisodeGraphViewModel.HasRatings)
+            or nameof(EpisodeGraphViewModel.ShowStatus)) UpdateLayoutMode();
+    }
+
+    private void UpdatePlotWidths()
+    {
+        if (_model is { ShowModes: true } model)
+        {
+            var counts = model.Seasons.Select(s => s.Episodes.Count).ToList();
+            _progressWidth = PlotWidth(counts, labels: false);
+            _ratingsWidth = PlotWidth(counts, labels: true);
+        }
+
+        UpdateLayoutMode();
+    }
+
+    private static double PlotWidth(IReadOnlyList<int> counts, bool labels) =>
+        Math.Max(MinimumPlotWidth, GraphLayout.Compute(counts, double.PositiveInfinity, GraphMetrics.Compact, labels).Size.Width);
+
+    private void UpdateLayoutMode()
+    {
+        var showModes = _model?.ShowModes == true;
+        var dual = showModes && _model!.HasRatings && Plots.Bounds.Width >= _progressWidth + PlotGap + _ratingsWidth;
+        var mode = _model?.Mode ?? GraphMode.Ratings;
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        var moveFocus = dual && ModeButtons.IsVisible && (focused == ProgressButton || focused == RatingsButton);
+
+        var extraWidth = Plots.Bounds.Width - _progressWidth - PlotGap - _ratingsWidth;
+        Plots.ColumnDefinitions[0].Width = new GridLength(dual ? _progressWidth + Math.Floor(extraWidth / 2) : 0);
+        Plots.ColumnDefinitions[1].Width = new GridLength(dual ? PlotGap : 0);
+        Grid.SetColumn(ProgressLegend, dual ? 0 : 2);
+        ModeButtons.IsVisible = showModes && !dual;
+        ProgressPlot.IsVisible = ProgressHeading.IsVisible = RatingsHeading.IsVisible = dual;
+        ProgressLegend.IsVisible = dual || mode == GraphMode.Progress;
+        RatingsLegend.IsVisible = dual || mode == GraphMode.Ratings;
+        StatusPanel.IsVisible = _model?.ShowStatus == true && (dual || mode == GraphMode.Ratings);
+        Graph.Mode = dual ? GraphMode.Ratings : mode;
+
+        if (moveFocus)
+            Dispatcher.UIThread.Post(() =>
+            {
+                var focusManager = TopLevel.GetTopLevel(this)?.FocusManager;
+                if (focusManager?.GetFocusedElement() is null or Button { IsEffectivelyVisible: false })
+                    focusManager?.FindFirstFocusableElement()?.Focus();
+            }, DispatcherPriority.Input);
     }
 
     // The cells moved under a pointer that did not: the card would point at the wrong one, so it goes until the pointer moves.
-    private void OnScrolled(object? sender, ScrollChangedEventArgs e) => Graph.Hover(null);
+    private void OnScrolled(object? sender, ScrollChangedEventArgs e) => ClearHover();
+
+    private void ClearHover()
+    {
+        Graph.Hover(null);
+        ProgressPlot.Hover(null);
+    }
 
     private void OnHoverChanged(object? sender, GraphHoverEventArgs e)
     {
-        if (DataContext is not EpisodeGraphViewModel vm) return;
+        if (_model is not { } vm) return;
 
         vm.Card.Show(e.Episode);
-        if (e.Episode is not null) Place(e.Cell);
+        if (e.Episode is not null && sender is EpisodeGraph graph && graph.TranslatePoint(e.Cell.Position, Plots) is { } origin)
+            Place(new Rect(origin, e.Cell.Size));
     }
 
-    // Below the cell; above it when below would run off the visible part of the page; kept inside the graph's width.
+    // Each placement stays entirely on one side of the cell, even when the card must fit less space.
     private void Place(Rect cell)
     {
-        CardBox.Measure(new Size(CardWidth, double.PositiveInfinity));
-        var height = CardBox.DesiredSize.Height - CardBox.Margin.Top; // the desired size includes the margin that placed the card last time
-        var x = Math.Clamp(cell.X, 0, Math.Max(0, Host.Bounds.Width - CardWidth));
-
+        var viewport = CardViewport();
+        var width = Math.Min(CardWidth, viewport.Width);
+        CardBox.MaxHeight = double.PositiveInfinity;
+        CardBox.Width = width;
+        CardBox.Measure(Size.Infinity);
+        var height = CardBox.DesiredSize.Height;
+        var x = Math.Clamp(cell.X, viewport.Left, viewport.Right - width);
         var below = cell.Bottom + CardOffset;
-        var above = cell.Y - CardOffset - height;
-        double top = 0, bottom = double.PositiveInfinity;
-        if (_scroller is not null && Graph.TranslatePoint(default, _scroller) is { } origin)
-        {
-            top = -origin.Y;
-            bottom = top + _scroller.Viewport.Height;
-        }
+        var above = cell.Top - CardOffset;
+        var belowRoom = Math.Max(0, viewport.Bottom - below);
+        var aboveRoom = Math.Max(0, above - viewport.Top);
+        var right = cell.Right + CardOffset;
+        var left = cell.Left - CardOffset;
+        var rightRoom = Math.Max(0, viewport.Right - right);
+        var leftRoom = Math.Max(0, left - viewport.Left);
 
-        var y = below + height <= bottom ? below
-            : above >= top ? above
-            : Math.Max(top, bottom - height);
-        CardBox.Margin = new Thickness(x, Math.Max(0, y), 0, 0);
+        if (belowRoom >= height)
+            SetCardPosition(x, below);
+        else if (aboveRoom >= height)
+            SetCardPosition(x, above - height);
+        else if (width > 0 && Math.Max(rightRoom, leftRoom) >= width)
+        {
+            CardBox.MaxHeight = viewport.Height;
+            var y = Math.Clamp(cell.Top, viewport.Top, viewport.Bottom - Math.Min(height, viewport.Height));
+            SetCardPosition(rightRoom >= leftRoom ? right : left - width, y);
+        }
+        else if (Math.Max(belowRoom, aboveRoom) > 0)
+        {
+            var useBelow = belowRoom >= aboveRoom;
+            CardBox.MaxHeight = useBelow ? belowRoom : aboveRoom;
+            SetCardPosition(x, useBelow ? below : above - aboveRoom);
+        }
+        else
+        {
+            var useRight = rightRoom >= leftRoom;
+            CardBox.Width = useRight ? rightRoom : leftRoom;
+            CardBox.MaxHeight = viewport.Height;
+            SetCardPosition(useRight ? right : viewport.Left, viewport.Top);
+        }
+    }
+
+    private Rect CardViewport()
+    {
+        var host = (Control?)_scroller ?? TopLevel.GetTopLevel(this);
+        var size = _scroller?.Viewport ?? host?.Bounds.Size ?? Plots.Bounds.Size;
+        if (host?.TranslatePoint(default, Plots) is not { } topLeft
+            || host.TranslatePoint(new Point(size.Width, size.Height), Plots) is not { } bottomRight)
+            return new Rect(Plots.Bounds.Size);
+
+        var left = Math.Clamp(topLeft.X, 0, Plots.Bounds.Width);
+        var right = Math.Clamp(bottomRight.X, left, Plots.Bounds.Width);
+        return new Rect(left, topLeft.Y, right - left, Math.Max(0, bottomRight.Y - topLeft.Y));
+    }
+
+    private void SetCardPosition(double x, double y)
+    {
+        Canvas.SetLeft(CardBox, x);
+        Canvas.SetTop(CardBox, y);
     }
 }

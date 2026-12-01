@@ -15,10 +15,13 @@ Live means position is saved while you watch. [Following a player you opened you
 has the setup.
 
 Players are found in the standard install folders, the registry's uninstall entries and `PATH`. You install the player
-yourself, and the status bar tells you if none is found.
+yourself. When none is found, **Settings** and the activity panel say so.
 
 Position is saved every few seconds, on pause, at the end of the stream and when the player closes. A file counts as
 watched at 90% of its duration. A file stopped before that point stays in progress.
+
+A player that opens the file and never reports back has no position to save. When it closes, the activity panel says
+that it reported no progress, and CozyCouch asks whether you finished.
 
 ## Following a player you opened yourself
 

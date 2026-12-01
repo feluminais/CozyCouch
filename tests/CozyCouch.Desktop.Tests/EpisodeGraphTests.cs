@@ -4,6 +4,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
 using CozyCouch.Desktop.Controls;
 using CozyCouch.Desktop.Tests.Support;
 using CozyCouch.Desktop.ViewModels;
@@ -211,6 +212,306 @@ public class EpisodeGraphTests
         Assert.False(graph.ShowRetry);
     }
 
+    private static readonly RatingVisibility ImdbOnly = RatingVisibility.All with { Tmdb = false };
+
+    private EpisodeGraphViewModel Graph(int tmdbId, int[] seasons, RatingVisibility? ratings = null, string? name = null) =>
+        new(tmdbId, seasons, _t.Search, (_, _) => Task.FromResult<string?>(null), ratings: ratings, hub: _hub, showName: name);
+
+    [AvaloniaFact]
+    public async Task ImdbOnly_ExplainsAndLogsAnEpisodeWithOnlyATmdbScore()
+    {
+        _t.Search.Seasons[(60059, 2)] = new SeasonDetails(2,
+            [new EpisodeDetails(2, 6, "Bali Ha'i", 46, null, Rating: 8.0)]);
+        var graph = Graph(60059, [2], ImdbOnly, "Better Call Saul");
+
+        await graph.LoadAsync();
+
+        var episode = Assert.Single(Assert.Single(graph.Seasons).Episodes);
+        Assert.Null(episode.Rating);
+        Assert.Equal("No IMDb rating. TMDB ratings are turned off.", episode.RatingNote);
+        Assert.Equal("1 IMDb rating unavailable", graph.MissingRatingsSummary);
+        var entry = Assert.Single(_hub.Recent);
+        Assert.Equal(ActivityLevel.Warning, entry.Level);
+        Assert.Equal("Better Call Saul is missing the IMDb rating of S02E06.", entry.Message);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, false, 8.0, null, true, "IMDb ratings didn't load")]
+    [InlineData(true, true, null, null, false, "No IMDb or TMDB rating")]
+    [InlineData(false, true, null, 8.8, false, "No TMDB rating. IMDb ratings are turned off.")]
+    [InlineData(false, false, 8.0, 8.8, false, "Ratings are turned off")]
+    public async Task ABlankCell_SaysWhy(bool imdb, bool tmdb, double? tmdbScore, double? imdbScore, bool imdbFailed, string note)
+    {
+        _t.Search.Seasons[(60059, 1)] = new SeasonDetails(1,
+            [new EpisodeDetails(1, 1, "Uno", 46, null, Rating: tmdbScore, ImdbRating: imdbScore)])
+        {
+            RatingsIssue = imdbFailed ? SeasonRatingsIssue.ImdbUnavailable : null,
+        };
+        var graph = Graph(60059, [1], new RatingVisibility { Imdb = imdb, Tmdb = tmdb });
+
+        await graph.LoadAsync();
+
+        var cell = graph.Seasons[0].Episodes[0];
+        Assert.Null(cell.Rating);
+        Assert.Equal(note, cell.RatingNote);
+    }
+
+    [AvaloniaFact]
+    public async Task ASeasonThatFailed_AndAnEpisodeNotAiredYet_SayWhyTheyAreBlank()
+    {
+        var nextYear = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(1);
+        _t.Search.Seasons[(60059, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Uno", 46, nextYear)]);
+        var online = Graph(60059, [1]);
+        await online.LoadAsync();
+        Assert.Equal("Not aired yet", online.Seasons[0].Episodes[0].RatingNote);
+        Assert.Empty(online.MissingRatings);
+
+        var library = new EpisodeGraphViewModel(60059, [2], _t.Search, (_, _) => Task.FromResult<string?>(null), library: true, hub: _hub);
+        library.SetLibrary([new LibrarySeason(2, [new LibraryEpisode(1, "Switch", null, 46, false, EpisodeState.Unwatched, 0, "")])]);
+        Assert.Equal("Ratings are loading", library.Seasons[0].Episodes[0].RatingNote);
+        await library.LoadAsync();
+        Assert.Equal("This season's ratings didn't load", library.Seasons[0].Episodes[0].RatingNote);
+    }
+
+    [AvaloniaFact]
+    public async Task ReopeningAShow_DoesNotDuplicateTheActivityWarning()
+    {
+        _t.Search.Seasons[(60059, 4)] = new SeasonDetails(4,
+            [new EpisodeDetails(4, 1, "Smoke", 49, null, Rating: 8.0)]) { ShowImdbId = "tt3032476" };
+        var opened = new List<string>();
+        var activity = new ActivityPanelViewModel(_hub, opened.Add);
+        var status = new StatusBarViewModel(_hub);
+
+        for (var i = 0; i < 2; i++)
+        {
+            var graph = Graph(60059, [4], ImdbOnly, "Better Call Saul");
+            await graph.LoadAsync();
+            Assert.Equal("S04E01", Assert.Single(graph.MissingRatings).EpisodeCode);
+        }
+
+        Ui.Flush();
+        var entry = Assert.Single(activity.Entries);
+        Assert.Equal(["Go to show", "IMDb episode list"], entry.Links.Select(l => l.Label));
+        entry.Links[1].Command.Execute(null);
+        Assert.Equal(["https://www.imdb.com/title/tt3032476/episodes?season=4"], opened);
+        Assert.Equal(entry.Message, status.Problem);
+    }
+
+    [AvaloniaFact]
+    public async Task AShowMissingSixtyRatings_IsOneActivityEntry_ThatFollowsTheCount_AndLeavesWhenTheyArrive()
+    {
+        for (var season = 1; season <= 3; season++) _t.Search.Seasons[(2190, season)] = Season(season, 20);
+        var activity = new ActivityPanelViewModel(_hub);
+        var status = new StatusBarViewModel(_hub);
+        _hub.Log(ActivityLevel.Info, "before");
+        var graph = Graph(2190, [1, 2, 3], ImdbOnly, "South Park");
+
+        await graph.LoadAsync();
+        _hub.Log(ActivityLevel.Info, "after");
+        Ui.Flush();
+
+        Assert.Equal(60, graph.MissingRatings.Count);
+        Assert.True(graph.HasManyMissingRatings);
+        Assert.False(graph.ShowMissingRatingLinks); // a count until the viewer opens it
+        Assert.Equal("60 IMDb ratings unavailable", graph.MissingRatingsSummary);
+        Assert.Equal(["after", "South Park is missing 60 IMDb episode ratings.", "before"], activity.Entries.Select(e => e.Message));
+        Assert.Equal("South Park is missing 60 IMDb episode ratings.", status.Problem);
+
+        // Season 3 now has its scores: the entry stays where it is and says 40.
+        _t.Search.Seasons[(2190, 3)] = WithImdb(Season(3, 20));
+        await graph.ReloadAsync();
+        Ui.Flush();
+        Assert.Equal(["after", "South Park is missing 40 IMDb episode ratings.", "before"], activity.Entries.Select(e => e.Message));
+        Assert.Equal("South Park is missing 40 IMDb episode ratings.", status.Problem);
+        Assert.Equal(3, _hub.Recent.Count);
+
+        for (var season = 1; season <= 2; season++) _t.Search.Seasons[(2190, season)] = WithImdb(Season(season, 20));
+        await graph.ReloadAsync();
+        Ui.Flush();
+        Assert.Equal(["after", "before"], activity.Entries.Select(e => e.Message));
+        Assert.Null(status.Problem);
+        Assert.Empty(graph.MissingRatings);
+    }
+
+    private static SeasonDetails WithImdb(SeasonDetails season) =>
+        season with { Episodes = season.Episodes.Select(e => e with { ImdbRating = 8.1 }).ToList() };
+
+    [AvaloniaFact]
+    public async Task ASeasonTheSourceCouldNotGive_LogsWhy()
+    {
+        _t.Search.Problem = new MetadataProblem(UnavailableReason.RateLimited, ApiService.Omdb);
+        var graph = Graph(1399, [1], name: "Dark");
+
+        await graph.LoadAsync();
+
+        Assert.Equal("Season 1 didn't load. OMDb request limit reached. Try again later.", Assert.Single(_hub.Recent).Hint);
+    }
+
+    [AvaloniaFact]
+    public async Task SeasonsThatDoNotLoad_AreOneActivityEntryForTheShow_GoneOnceTheyAllArrive()
+    {
+        _t.Search.Seasons[(1399, 1)] = Season(1, 3);
+        var graph = Graph(1399, [1, 2, 3], name: "Dark");
+
+        await graph.LoadAsync();
+
+        Assert.Equal("2 seasons didn't load", graph.Status);
+        Assert.True(graph.CanRetry);
+        Assert.False(graph.IsLoading);
+        var entry = Assert.Single(_hub.Recent);
+        Assert.Equal("Couldn't load every episode rating for Dark.", entry.Message);
+        Assert.Equal("Seasons 2 and 3 didn't load.", entry.Hint);
+
+        _t.Search.Seasons[(1399, 2)] = Season(2, 3);
+        await graph.LoadAsync();
+        Assert.Equal("Season 3 didn't load.", Assert.Single(_hub.Recent).Hint);
+
+        _t.Search.Seasons[(1399, 3)] = Season(3, 3);
+        await graph.LoadAsync();
+        Assert.Empty(_hub.Recent);
+        Assert.Null(graph.Status);
+        Assert.False(graph.CanRetry);
+        Assert.True(graph.IsComplete);
+    }
+
+    // ---- One load at a time ----
+
+    // Holds every season request until the test answers it.
+    private List<(int Season, TaskCompletionSource<SeasonDetails?> Answer)> HoldSeasons()
+    {
+        var held = new List<(int, TaskCompletionSource<SeasonDetails?>)>();
+        _t.Search.OnSeason = (_, season, _) =>
+        {
+            var answer = new TaskCompletionSource<SeasonDetails?>();
+            held.Add((season, answer));
+            return answer.Task;
+        };
+        return held;
+    }
+
+    [AvaloniaFact]
+    public async Task Stop_MidLoad_LeavesTheGraphIdle_AndTheStoppedLoadsAnswerIsDropped()
+    {
+        var held = HoldSeasons();
+        var graph = Graph(1399, [1, 2]);
+
+        var load = graph.LoadAsync();
+        Assert.True(graph.IsLoading);
+        Assert.Equal("Loading 1 of 2", graph.Status);
+        graph.Stop();
+
+        Assert.False(graph.IsLoading);
+        Assert.Null(graph.Status);
+        Assert.False(graph.CanRetry);
+
+        held[0].Answer.SetResult(Season(1, 3));
+        await load;
+        Assert.Empty(graph.Seasons);
+        Assert.Null(graph.Status);
+        Assert.False(graph.IsLoading);
+        Assert.False(graph.ShowRetry);
+        Assert.Single(held); // season 2 was never asked for
+        Assert.Empty(_hub.Recent);
+    }
+
+    [AvaloniaFact]
+    public async Task ALoadStartedWhileTheStoppedOneUnwinds_RunsAlone_AndEndsRight()
+    {
+        var held = HoldSeasons();
+        var graph = Graph(1399, [1, 2]);
+
+        var first = graph.LoadAsync();
+        graph.Stop();
+        var second = graph.LoadAsync();
+        Assert.True(graph.IsLoading);
+        Assert.Equal("Loading 1 of 2", graph.Status);
+
+        held[0].Answer.SetResult(Season(1, 3, _ => 1.0)); // the stopped load's answer, after the new load began
+        await first;
+        Assert.True(graph.IsLoading);
+        Assert.Equal("Loading 1 of 2", graph.Status);
+        Assert.Empty(graph.Seasons);
+
+        held[1].Answer.SetResult(Season(1, 3, _ => 9.0));
+        await Ui.WaitUntil(() => held.Count == 3);
+        Assert.Equal("Loading 2 of 2", graph.Status);
+        held[2].Answer.SetResult(Season(2, 3));
+        await second;
+
+        Assert.False(graph.IsLoading);
+        Assert.Null(graph.Status);
+        Assert.False(graph.CanRetry);
+        Assert.True(graph.IsComplete);
+        Assert.Equal(9.0, graph.Seasons[0].Episodes[0].Rating);
+        Assert.Equal([1, 1, 2], held.Select(h => h.Season));
+    }
+
+    [AvaloniaFact]
+    public async Task Reload_MidLoad_AsksForEverySeasonAgain_AndShowsOnlyTheNewAnswers()
+    {
+        _t.Search.Seasons[(1399, 1)] = Season(1, 3, _ => 5.0);
+        var graph = Graph(1399, [1, 2]);
+        await graph.LoadAsync(); // season 1 is here, season 2 failed
+        Assert.True(graph.CanRetry);
+
+        var held = HoldSeasons();
+        var retry = graph.LoadAsync();
+        Assert.Equal("Loading 2 of 2", graph.Status);
+        var reload = graph.ReloadAsync();
+        Assert.Equal("Loading 1 of 2", graph.Status);
+        Assert.Equal(5.0, graph.Seasons[0].Episodes[0].Rating); // what is on screen stays until its season arrives
+
+        held[0].Answer.SetResult(Season(2, 3, _ => 1.0));
+        await retry;
+        Assert.Equal([1], graph.Seasons.Select(s => s.Number));
+
+        held[1].Answer.SetResult(Season(1, 3, _ => 9.0));
+        await Ui.WaitUntil(() => held.Count == 3);
+        held[2].Answer.SetResult(Season(2, 3, _ => 9.5));
+        await reload;
+
+        Assert.Equal([9.0, 9.5], graph.Seasons.Select(s => s.Episodes[0].Rating));
+        Assert.False(graph.IsLoading);
+        Assert.False(graph.CanRetry);
+        Assert.Null(graph.Status);
+        Assert.Empty(_hub.Recent);
+    }
+
+    [AvaloniaFact]
+    public async Task ALoadAskedForTwice_RunsOnce()
+    {
+        var held = HoldSeasons();
+        var graph = Graph(1399, [1]);
+
+        var first = graph.LoadAsync();
+        var second = graph.LoadAsync();
+        Assert.True(second.IsCompleted);
+        held[0].Answer.SetResult(Season(1, 3));
+        await first;
+
+        Assert.Single(held);
+        Assert.True(graph.IsComplete);
+        await graph.LoadAsync(); // nothing is left to ask for
+        Assert.Single(held);
+        Assert.False(graph.IsLoading);
+    }
+
+    [AvaloniaFact]
+    public async Task ARequestThatTimesOutOrThrows_IsASeasonThatDidNotLoad()
+    {
+        _t.Search.OnSeason = (_, season, _) => season == 1
+            ? Task.FromException<SeasonDetails?>(new TaskCanceledException("The request timed out."))
+            : Task.FromException<SeasonDetails?>(new InvalidOperationException("Broken reply."));
+        var graph = Graph(1399, [1, 2], name: "Dark");
+
+        await graph.LoadAsync();
+
+        Assert.False(graph.IsLoading);
+        Assert.Equal("2 seasons didn't load", graph.Status);
+        Assert.True(graph.ShowRetry);
+        Assert.Equal("Seasons 1 and 2 didn't load. Broken reply.", Assert.Single(_hub.Recent).Hint);
+    }
+
     [AvaloniaFact]
     public async Task LeavingThePage_StopsAskingTmdb_AndComingBackFinishesTheRest()
     {
@@ -279,6 +580,118 @@ public class EpisodeGraphTests
 
     // ---- The view, on a show with over a thousand episodes ----
 
+    [AvaloniaTheory]
+    [InlineData(320, 140)]
+    [InlineData(820, 220)]
+    public async Task HoverCard_LeavesItsCellVisible_WhenItCannotFitAboveOrBelow(int width, int height)
+    {
+        var season = Season(1, 24);
+        _t.Search.Seasons[(60059, 1)] = season with
+        {
+            Episodes = season.Episodes.Select(e => e with
+            {
+                Overview = "Jimmy struggles to cope with Chuck's tragic death. Mike ponders his role at Madrigal. "
+                    + "Howard makes a startling confession. Kim tries to find time to help Jimmy while keeping up with her own work.",
+            }).ToList(),
+        };
+        var model = new EpisodeGraphViewModel(60059, [1], _t.Search, (_, _) => Task.FromResult<string?>(null));
+        await model.LoadAsync();
+        var view = new EpisodeGraphView { DataContext = model };
+        var scroller = new ScrollViewer { Content = view };
+        var window = new Window { Width = width, Height = height, Content = scroller };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var graph = view.FindControl<EpisodeGraph>("Graph")!;
+            var column = graph.Layout.Columns[0];
+            var cell = graph.Layout.CellRect(column, 14);
+            var origin = graph.TranslatePoint(cell.Position, scroller)!.Value;
+            scroller.Offset = new Vector(0, origin.Y - (scroller.Viewport.Height - cell.Height) / 2);
+            Ui.Flush();
+            window.UpdateLayout();
+
+            graph.Hover((0, 14));
+            window.UpdateLayout();
+            var box = view.FindControl<Border>("CardBox")!;
+            var card = new Rect(box.TranslatePoint(default, scroller)!.Value, box.Bounds.Size);
+            var hovered = new Rect(graph.TranslatePoint(cell.Position, scroller)!.Value, cell.Size);
+
+            Assert.True(box.IsEffectivelyVisible);
+            Assert.False(card.Intersects(hovered), $"Hover card {card} covers episode cell {hovered}.");
+            Assert.True(card.Top >= -1 && card.Bottom <= scroller.Viewport.Height + 1);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(700, 420)]
+    [InlineData(420, 300)]
+    public async Task HoverCard_NeverCoversItsCell_WhereverTheCellStandsInTheWindow(int width, int height)
+    {
+        const string plot = "Jimmy struggles to cope with Chuck's tragic death. Mike ponders his role at Madrigal. "
+            + "Howard makes a startling confession. Kim tries to find time to help Jimmy while keeping up with her own work.";
+        var numbers = Enumerable.Range(1, 12).ToArray();
+        foreach (var number in numbers)
+        {
+            var season = Season(number, 24);
+            _t.Search.Seasons[(60059, number)] = season with { Episodes = season.Episodes.Select(e => e with { Overview = plot }).ToList() };
+        }
+
+        var model = new EpisodeGraphViewModel(60059, numbers, _t.Search, (_, _) => Task.FromResult<string?>(null));
+        await model.LoadAsync();
+        var view = new EpisodeGraphView { DataContext = model };
+        var scroller = new ScrollViewer { Content = view };
+        var window = new Window { Width = width, Height = height, Content = scroller };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var graph = view.FindControl<EpisodeGraph>("Graph")!;
+            var box = view.FindControl<Border>("CardBox")!;
+            var checkedCells = 0;
+            foreach (var column in graph.Layout.Columns)
+            {
+                foreach (var row in new[] { 0, column.Count / 2, column.Count - 1 })
+                {
+                    var cell = graph.Layout.CellRect(column, row);
+                    var top = graph.TranslatePoint(cell.Position, view)!.Value.Y;
+                    var room = scroller.Viewport.Height - cell.Height;
+
+                    // The cell at the top edge of what is on screen, in the middle, and at the bottom edge.
+                    foreach (var offset in new[] { top, top - room / 2, top - room })
+                    {
+                        graph.Hover(null);
+                        scroller.Offset = new Vector(0, Math.Max(0, offset));
+                        Ui.Flush();
+                        window.UpdateLayout();
+                        var hovered = new Rect(graph.TranslatePoint(cell.Position, scroller)!.Value, cell.Size);
+                        if (hovered.Top < 0 || hovered.Bottom > scroller.Viewport.Height) continue; // the page ends before it gets there
+
+                        graph.Hover((column.Season, column.Start + row));
+                        window.UpdateLayout();
+                        var card = new Rect(box.TranslatePoint(default, scroller)!.Value, box.Bounds.Size);
+
+                        Assert.True(box.IsEffectivelyVisible);
+                        Assert.False(card.Intersects(hovered), $"The card {card} covers the cell {hovered}.");
+                        Assert.True(card.Left >= -1 && card.Right <= scroller.Viewport.Width + 1, $"The card {card} leaves the window sideways.");
+                        Assert.True(card.Top >= -1 && card.Bottom <= scroller.Viewport.Height + 1, $"The card {card} leaves the window.");
+                        checkedCells++;
+                    }
+                }
+            }
+
+            Assert.True(checkedCells >= graph.Layout.Columns.Count * 3, $"Only {checkedCells} cells were on screen to check.");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public async Task LongShow_FillsTheWidth_DrawsFast_AndTheCardFollowsThePointer()
     {
@@ -293,7 +706,7 @@ public class EpisodeGraphTests
         window.Show();
         Ui.Flush();
         var graphView = view.GetVisualDescendants().OfType<EpisodeGraphView>().Single();
-        var graph = graphView.GetVisualDescendants().OfType<EpisodeGraph>().Single();
+        var graph = graphView.GetVisualDescendants().OfType<EpisodeGraph>().Single(g => g.IsVisible);
         window.UpdateLayout();
 
         Assert.Equal(OnePiece.Sum(), page.Graph!.Seasons.Sum(s => s.Episodes.Count));
@@ -304,7 +717,7 @@ public class EpisodeGraphTests
         var box = graphView.FindControl<Border>("CardBox")!;
         Assert.True(box.IsVisible);
         Assert.Contains("Episode 5", box.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
-        Assert.True(box.Margin.Left >= 0 && box.Margin.Top > 0);
+        Assert.True(double.IsFinite(Canvas.GetLeft(box)) && double.IsFinite(Canvas.GetTop(box)));
 
         graph.Hover(null);
         Assert.False(box.IsVisible);

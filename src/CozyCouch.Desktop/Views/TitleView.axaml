@@ -73,8 +73,9 @@
                                 <TextBlock Text="{Binding Tag}" FontSize="{DynamicResource SmallFontSize}" />
                             </Border>
                             <TextBlock Classes="emptyTitle" Text="{Binding OfflineMessage}" />
-                            <TextBlock Classes="muted" Text="Connect to the internet to load details."
-                                       IsVisible="{Binding IsOnline}" />
+                            <TextBlock Classes="muted" Text="{Binding OfflineAdvice}" IsVisible="{Binding HasOfflineAdvice}" />
+                            <Button Content="Retry" Classes="small" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                    Command="{Binding RetryOnlineCommand}" />
                         </StackPanel>
 
                         <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding ShowDetails}">
@@ -111,7 +112,7 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="metadata:RatingPick">
-                                                <controls:RatingLabel Value="{Binding Value}" Source="{Binding Icon}" />
+                                                <controls:RatingLabel Value="{Binding Value}" Source="{Binding Icon}" IsEdited="{Binding IsEdited}" />
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
@@ -151,17 +152,26 @@
                                         <Button Content="{Binding WatchedText}" Command="{Binding ToggleWatchedCommand}"
                                                 IsEnabled="{Binding CanMarkWatched}" />
                                         <Button x:Name="MoreButton" Width="44" Padding="0" HorizontalContentAlignment="Center"
-                                                VerticalContentAlignment="Center" VerticalAlignment="Stretch" IsVisible="{Binding CanEdit}"
+                                                VerticalContentAlignment="Center" VerticalAlignment="Stretch" IsVisible="{Binding ShowMore}"
                                                 ToolTip.Tip="More actions" AutomationProperties.Name="More actions">
                                             <TextBlock Text="&#x22EF;" FontSize="18" />
                                             <Button.Flyout>
                                                 <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                                                    <MenuItem Header="Rename" Command="{Binding Header.BeginRenameCommand}" />
-                                                    <MenuItem Header="Fix match" Command="{Binding FixMatchCommand}" />
-                                                    <MenuItem Header="{Binding HideText}" Command="{Binding ToggleHiddenCommand}" />
-                                                    <MenuItem Header="Not a movie or show" Command="{Binding NotMediaCommand}" />
-                                                    <Separator />
-                                                    <MenuItem Classes="danger" Header="Delete from disk" Command="{Binding DeleteCommand}" />
+                                                    <!-- A show's episodes, all at once: the one place that does it. A viewer gets these two and no edit. -->
+                                                    <MenuItem Header="Mark every episode watched" Command="{Binding MarkEpisodesWatchedCommand}"
+                                                              IsVisible="{Binding CanMarkEpisodesWatched}" />
+                                                    <MenuItem Header="Mark every episode unwatched" Command="{Binding MarkEpisodesUnwatchedCommand}"
+                                                              IsVisible="{Binding CanMarkEpisodesUnwatched}" />
+                                                    <Separator IsVisible="{Binding ShowEpisodeMarksSeparator}" />
+                                                    <MenuItem Header="Rename" Command="{Binding Header.BeginRenameCommand}" IsVisible="{Binding CanEdit}" />
+                                                    <MenuItem Header="Fix match" Command="{Binding FixMatchCommand}" IsVisible="{Binding CanEdit}" />
+                                                    <MenuItem Header="{Binding HideText}" Command="{Binding ToggleHiddenCommand}" IsVisible="{Binding CanEdit}" />
+                                                    <MenuItem Header="Not a movie or show" Command="{Binding NotMediaCommand}" IsVisible="{Binding CanEdit}" />
+                                                    <Separator IsVisible="{Binding CanEdit}" />
+                                                    <MenuItem Classes="danger" Header="Delete from disk" Command="{Binding DeleteCommand}"
+                                                              IsVisible="{Binding CanEdit}" />
+                                                    <MenuItem Classes="danger" Header="Remove from library" Command="{Binding RemoveMissingCommand}"
+                                                              IsVisible="{Binding ShowRemoveMissing}" />
                                                 </MenuFlyout>
                                             </Button.Flyout>
                                         </Button>
@@ -246,6 +256,9 @@
                     <!-- One episode, or one loose file: label, name (renamed in place), status, and the row's buttons. -->
                     <DataTemplate DataType="vm:EpisodeItem">
                     <Border Classes="episodeRow" Classes.dimmed="{Binding IsHidden}">
+                        <Border.ContextMenu>
+                            <ContextMenu />
+                        </Border.ContextMenu>
                         <Grid ColumnDefinitions="3,56,*,132,Auto">
                             <!-- The episode Play starts -->
                             <Border Width="3" Margin="0,12" CornerRadius="2" Background="{DynamicResource AccentBrush}" IsVisible="{Binding IsNext}" />
@@ -255,7 +268,27 @@
                             <!-- Name and meta, renamed in place: both lines are always there, so every row is the same height. -->
                             <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0" IsVisible="{Binding !IsEditing}">
                                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Classes="muted" FontSize="{DynamicResource SmallFontSize}" Text="{Binding Meta}" TextTrimming="CharacterEllipsis" MinHeight="16" />
+                                <DockPanel MinHeight="16">
+                                    <!-- The ratings, each source in its own column down the list. A row too narrow for them shows none. -->
+                                    <controls:WholeOrNothing DockPanel.Dock="Right">
+                                        <ItemsControl ItemsSource="{Binding RatingSlots}" Margin="8,0,0,0"
+                                                      TextElement.FontSize="{DynamicResource SmallFontSize}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal" Spacing="8" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:RatingSlot">
+                                                    <controls:RatingLabel Value="{Binding Pick.Value}" Source="{Binding Pick.Icon}" IsEdited="{Binding Pick.IsEdited}"
+                                                                          AlignInRows="True" Opacity="{Binding Opacity}" IsHitTestVisible="{Binding !IsBlank}" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </controls:WholeOrNothing>
+                                    <TextBlock Classes="muted" FontSize="{DynamicResource SmallFontSize}" Text="{Binding Meta}"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                </DockPanel>
                             </StackPanel>
                             <TextBlock Grid.Column="3" Classes="muted" FontSize="{DynamicResource MetaFontSize}" Text="{Binding StatusText}" VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis" IsVisible="{Binding !IsEditing}" />

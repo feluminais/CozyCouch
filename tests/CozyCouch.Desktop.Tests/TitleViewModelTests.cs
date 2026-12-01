@@ -144,16 +144,25 @@ public class TitleViewModelTests
     [AvaloniaTheory]
     [InlineData(RefreshState.Cooldown, "Try again in 40 s")]
     [InlineData(RefreshState.Offline, "Offline")]
-    [InlineData(RefreshState.Limited, "Request limit reached")]
-    [InlineData(RefreshState.NoKey, "Add a TMDB or OMDb key in Settings")]
-    [InlineData(RefreshState.KeyRejected, "TMDB rejected the key")]
-    [InlineData(RefreshState.Failed, "TMDB didn't answer")]
+    [InlineData(RefreshState.Limited, "OMDb request limit reached. Try again later.")]
+    [InlineData(RefreshState.NoKey, "Add an OMDb key in Settings")]
+    [InlineData(RefreshState.KeyRejected, "OMDb rejected the key. Check it in Settings.")]
+    [InlineData(RefreshState.Failed, "OMDb isn't answering. Try again later.")]
     public async Task Refresh_ThatDidNotUpdate_ShowsAShortReason_AndKeepsTheOldTime(RefreshState state, string note)
     {
         AddMovie(1, FetchedAt);
         var page = await Loaded(1);
         var retry = state == RefreshState.Cooldown ? _t.Clock.GetUtcNow().AddSeconds(40) : (DateTimeOffset?)null;
-        _t.Search.Outcome = new RefreshOutcome(state, retry);
+        // The service that could not answer comes with the outcome, as the refresher sends it.
+        MetadataProblem? problem = state switch
+        {
+            RefreshState.Limited => new(UnavailableReason.RateLimited, ApiService.Omdb),
+            RefreshState.NoKey => new(UnavailableReason.NoKey, ApiService.Omdb),
+            RefreshState.KeyRejected => new(UnavailableReason.KeyRejected, ApiService.Omdb),
+            RefreshState.Failed => new(UnavailableReason.ServerError, ApiService.Omdb),
+            _ => null,
+        };
+        _t.Search.Outcome = new RefreshOutcome(state, retry, Problem: problem);
         var before = page.UpdatedText;
 
         await page.RefreshNowCommand.ExecuteAsync(null);
@@ -172,8 +181,7 @@ public class TitleViewModelTests
 
         await page.RefreshNowCommand.ExecuteAsync(null);
 
-        var time = frees.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-        Assert.Equal("Request limit reached. Try again at " + time, page.RefreshNote);
+        Assert.Equal($"Request limit reached. Try again at {ProblemText.Clock(frees, _t.Clock)}.", page.RefreshNote);
     }
 
     [AvaloniaFact]
@@ -379,7 +387,21 @@ public class TitleViewModelTests
         _library.Details[3] = FakeLibrary.Movie(3, "x") with { Offline = true };
 
         Assert.Equal("2015\u20132022", (await Loaded(2)).YearText);
-        Assert.Equal("Not identified (offline)", (await Loaded(3)).Tag);
+        Assert.Equal("Not identified", (await Loaded(3)).Tag); // a run is going, or about to
+    }
+
+    [AvaloniaTheory]
+    [InlineData(UnavailableReason.RateLimited, "Not identified (request limit)")]
+    [InlineData(UnavailableReason.NoKey, "Not identified (no key)")]
+    [InlineData(UnavailableReason.KeyRejected, "Not identified (key rejected)")]
+    [InlineData(UnavailableReason.ServerError, "Not identified (no answer)")]
+    [InlineData(UnavailableReason.Offline, "Not identified (offline)")]
+    public async Task AnUnidentifiedTitle_IsTaggedWithWhatIdentificationWaitsFor(UnavailableReason reason, string tag)
+    {
+        _library.Details[3] = FakeLibrary.Movie(3, "x") with { Offline = true };
+        _hub.SetIdentificationPause(new MetadataProblem(reason, ApiService.Tmdb));
+
+        Assert.Equal(tag, (await Loaded(3)).Tag);
     }
 
     [AvaloniaFact]
@@ -588,10 +610,19 @@ public class TitleViewModelTests
     [InlineData(OnlineState.NoKey, "Add a TMDB or OMDb key in Settings")]
     [InlineData(OnlineState.KeyRejected, "TMDB rejected the key. Check it in Settings.")]
     [InlineData(OnlineState.TooShort, "Type to search")]
+    [InlineData(OnlineState.Failed, "TMDB isn't answering. Try again later.")]
+    [InlineData(OnlineState.Limited, "TMDB request limit reached. Try again later.")]
     public async Task Picker_ExplainsWhyThereAreNoResults(OnlineState state, string message)
     {
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
         _t.Search.State = state;
+        _t.Search.Problem = state switch
+        {
+            OnlineState.KeyRejected => new MetadataProblem(UnavailableReason.KeyRejected, ApiService.Tmdb),
+            OnlineState.Failed => new MetadataProblem(UnavailableReason.ServerError, ApiService.Tmdb),
+            OnlineState.Limited => new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb),
+            _ => null,
+        };
         var page = await Loaded(1);
         page.FixMatchCommand.Execute(null);
 
@@ -738,6 +769,48 @@ public class TitleViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task MatchAutomatically_WhileIdentificationWaitsForTheRequestLimit_KeepsThePick_AndSaysUntilWhen()
+    {
+        var free = _t.Clock.GetUtcNow().AddMinutes(30);
+        var page = await PickedByHand();
+        _hub.SetIdentificationPause(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb, free));
+
+        await page.Picker!.MatchAutomaticallyCommand.ExecuteAsync(null);
+
+        Assert.Empty(_library.Edits); // the pick is not taken back for files that would only wait
+        Assert.Equal(0, _t.Identified);
+        Assert.Equal($"TMDB request limit reached. Try again at {ProblemText.Clock(free)}.", page.Notice);
+    }
+
+    [AvaloniaFact]
+    public async Task MatchAutomatically_WhenTheLimitRunsOutMidSearch_SaysSo()
+    {
+        var page = await PickedByHand();
+        _t.OnIdentify = () =>
+        {
+            _hub.SetIdentificationPause(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Omdb));
+            return Task.CompletedTask;
+        };
+
+        await page.Picker!.MatchAutomaticallyCommand.ExecuteAsync(null);
+
+        Assert.Equal("OMDb request limit reached. Try again later.", page.Notice);
+    }
+
+    [AvaloniaFact]
+    public async Task FixMatch_StaysOpenToThePersonsOwnRequests_WhileIdentificationWaitsForTheLimit()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
+        _hub.SetIdentificationPause(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb));
+        var page = await Loaded(1);
+
+        page.FixMatchCommand.Execute(null);
+
+        Assert.NotNull(page.Picker); // background work is paused at its share; a search by hand still has requests
+        Assert.Null(page.Notice);
+    }
+
+    [AvaloniaFact]
     public async Task MatchAutomatically_StaysWhenTheSameTitleIsFound()
     {
         var page = await PickedByHand();
@@ -849,22 +922,136 @@ public class TitleViewModelTests
         Assert.False(page.Seasons[0].Episodes[1].IsWatched);
     }
 
+    private static List<(int? FileId, bool Watched, double PositionS)> EpisodeStates(TitleViewModel page) =>
+        page.Seasons.SelectMany(s => s.Episodes).Select(e => (e.FileId, e.IsWatched, e.PositionS)).ToList();
+
     [AvaloniaFact]
-    public async Task MarkWatched_WholeTitle_MarksEveryFile_ThenUnmarksThem()
+    public async Task MarkWatched_OnAShow_SetsTheShowsOwnMark_AndUnmarkingGivesEveryEpisodeBack()
     {
         AddShow();
         var page = await Loaded(2);
+        var before = EpisodeStates(page);
         Assert.Equal("Mark watched", page.WatchedText);
 
         await page.ToggleWatchedCommand.ExecuteAsync(null);
 
-        Assert.Equal(["watched:24:True", "watched:25:True"], _library.Edits); // 26 already was
+        Assert.Equal(["showwatched:2:True"], _library.Edits);
         Assert.Equal("Mark unwatched", page.WatchedText);
+        Assert.Equal(before, EpisodeStates(page)); // the page keeps showing what each episode is
 
-        _library.Edits.Clear();
         await page.ToggleWatchedCommand.ExecuteAsync(null);
 
-        Assert.Equal(["watched:24:False", "watched:25:False", "watched:26:False"], _library.Edits);
+        Assert.Equal(["showwatched:2:True", "showwatched:2:False"], _library.Edits);
+        Assert.Equal("Mark watched", page.WatchedText);
+        Assert.Equal(before, EpisodeStates(page));
+        Assert.Empty(_t.Confirmations); // nothing is lost, so nothing is asked
+    }
+
+    [AvaloniaFact]
+    public async Task MarkWatched_OnAMovie_UnmarkingKeepsAMidwayPlace()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", position: 1500, watched: true, fileId: 10);
+        _library.Next[1] = 10;
+        var page = await Loaded(1);
+        Assert.Equal("Mark unwatched", page.WatchedText);
+
+        await page.ToggleWatchedCommand.ExecuteAsync(null);
+
+        Assert.Equal(["watched:10:False"], _library.Edits);
+        var file = Assert.Single(_library.Details[1].Files);
+        Assert.Equal((false, 1500.0), (file.Watched, file.PositionS));
+        Assert.Equal("Resume in MPC-HC, 25:00", page.PlayText);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MarkEveryEpisode_AsksFirst_ThenReplacesWhatEveryEpisodeSays(bool watched)
+    {
+        AddShow();
+        var page = await Loaded(2);
+
+        await (watched ? page.MarkEpisodesWatchedCommand : page.MarkEpisodesUnwatchedCommand).ExecuteAsync(null);
+
+        var asked = Assert.Single(_t.Confirmations);
+        Assert.Equal(
+            new ConfirmPrompt(
+                watched ? "Mark every episode watched?" : "Mark every episode unwatched?",
+                "This replaces their current watched state and can't be undone.",
+                watched ? "Mark watched" : "Mark unwatched"),
+            asked);
+        Assert.Equal([$"episodeswatched:2:{watched}"], _library.Edits);
+        Assert.All(EpisodeStates(page).Where(e => e.FileId is not null), e => Assert.Equal(watched, e.Watched));
+        Assert.Equal(1390, page.Seasons[0].Episodes[0].PositionS); // E04 keeps the place it was left at
+        Assert.Equal("Mark watched", page.WatchedText); // the show's own mark is another thing, and stays as it was
+        Assert.Equal((!watched, watched), (page.CanMarkEpisodesWatched, page.CanMarkEpisodesUnwatched));
+    }
+
+    [AvaloniaFact]
+    public async Task MarkEveryEpisode_Cancelled_ChangesNothing()
+    {
+        AddShow();
+        var page = await Loaded(2);
+        var before = EpisodeStates(page);
+        _t.ConfirmAnswer = false;
+
+        await page.MarkEpisodesWatchedCommand.ExecuteAsync(null);
+        await page.MarkEpisodesUnwatchedCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, _t.Confirmations.Count);
+        Assert.Empty(_library.Edits);
+        Assert.Equal(before, EpisodeStates(page));
+        Assert.Equal("Mark watched", page.WatchedText);
+    }
+
+    [AvaloniaFact]
+    public async Task MarkEveryEpisode_IsForShows_AndOnlyWhereItWouldChangeSomething()
+    {
+        AddShow();
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", fileId: 10);
+        _library.Details[3] = FakeLibrary.Show(3, "New", FakeLibrary.Season(3, 1, FakeLibrary.Episode(301, 1, 1, "Pilot", 31)));
+
+        var started = await Loaded(2);
+        var untouched = await Loaded(3);
+        var movie = await Loaded(1);
+
+        Assert.Equal((true, true), (started.CanMarkEpisodesWatched, started.CanMarkEpisodesUnwatched));
+        Assert.Equal((true, false), (untouched.CanMarkEpisodesWatched, untouched.CanMarkEpisodesUnwatched));
+        Assert.Equal((false, false), (movie.CanMarkEpisodesWatched, movie.CanMarkEpisodesUnwatched));
+    }
+
+    [AvaloniaFact]
+    public async Task Episode_MarkedUnwatched_KeepsItsPlace_AndResetProgressForgetsIt()
+    {
+        AddShow();
+        var page = await Loaded(2);
+        var episode = page.Seasons[0].Episodes[0]; // E04, left at 23:10
+
+        await episode.ToggleWatchedCommand.ExecuteAsync(null);
+        await episode.ToggleWatchedCommand.ExecuteAsync(null);
+
+        Assert.Equal((false, 1390.0), (episode.IsWatched, episode.PositionS));
+        Assert.Equal(["Play", "Mark watched", "Reset progress"], episode.PlaybackMenu().Headers());
+
+        await episode.PlaybackMenu().Choose("Reset progress");
+
+        Assert.Equal("reset:24", _library.Edits[^1]);
+        Assert.Equal((false, 0.0), (episode.IsWatched, episode.PositionS));
+        Assert.Equal(["Play", "Mark watched"], episode.PlaybackMenu().Headers());
+    }
+
+    [AvaloniaFact]
+    public async Task Episode_ResetProgress_UnwatchesAWatchedEpisode()
+    {
+        AddShow();
+        var page = await Loaded(2);
+        var episode = page.Seasons[0].Episodes[2]; // E06, watched
+        Assert.Equal(["Play", "Reset progress"], episode.PlaybackMenu().Headers());
+
+        await episode.PlaybackMenu().Choose("Reset progress");
+
+        Assert.Equal(["reset:26"], _library.Edits);
+        Assert.False(episode.IsWatched);
     }
 
     [AvaloniaFact]
@@ -1156,19 +1343,45 @@ public class TitleViewModelTests
     }
 
     [AvaloniaTheory]
-    [InlineData(KeyState.Ok, "Offline")]
-    [InlineData(KeyState.Missing, "Add a TMDB or OMDb key in Settings")]
-    public async Task OnlineTitle_WhenTmdbCannotAnswer_SaysOffline(KeyState key, string message)
+    [InlineData(UnavailableReason.Offline, null, "Offline", "Connect to the internet to load details.")]
+    [InlineData(UnavailableReason.NoKey, null, "No TMDB or OMDb key", "Add one in Settings.")]
+    [InlineData(UnavailableReason.NoKey, ApiService.Tmdb, "No TMDB key", "Add one in Settings.")]
+    [InlineData(UnavailableReason.KeyRejected, ApiService.Omdb, "OMDb rejected the key", "Check it in Settings.")]
+    [InlineData(UnavailableReason.ServerError, ApiService.Tmdb, "TMDB isn't answering", "Try again later.")]
+    [InlineData(UnavailableReason.RateLimited, ApiService.Omdb, "OMDb request limit reached", "Try again later.")]
+    public async Task OnlineTitle_WhenTheSourceCannotAnswer_SaysWhichStateItIs(
+        UnavailableReason reason, ApiService? service, string message, string advice)
     {
-        _hub.SetKeyState(key);
         _t.Search.Details = null;
+        _t.Search.Problem = new MetadataProblem(reason, service);
         var page = _t.OnlinePage(603, TitleKind.Movie);
 
         await page.RefreshAsync();
 
-        Assert.Equal(message, page.OfflineMessage);
+        Assert.Equal((message, advice), (page.OfflineMessage, page.OfflineAdvice));
         Assert.False(page.ShowActions);
+        Assert.False(page.ShowDetails);
         Assert.Equal("Not in library", page.Tag);
+    }
+
+    [AvaloniaFact]
+    public async Task OnlineTitle_OverTheLimit_SaysWhenItEnds_AndRetryLoadsThePage()
+    {
+        var free = _t.Clock.GetUtcNow().AddMinutes(20);
+        _t.Search.Details = null;
+        _t.Search.Problem = new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb, free);
+        var page = _t.OnlinePage(603, TitleKind.Movie);
+        await page.RefreshAsync();
+        Assert.Equal("TMDB request limit reached", page.OfflineMessage);
+        Assert.Equal($"Try again at {ProblemText.Clock(free, _t.Clock)}.", page.OfflineAdvice);
+
+        _t.Search.Details = Online;
+        await page.RetryOnlineCommand.ExecuteAsync(null);
+
+        Assert.Null(page.OfflineMessage);
+        Assert.Null(page.OfflineAdvice);
+        Assert.True(page.ShowDetails);
+        Assert.Equal(Online.Name, page.Header.Name);
     }
 
     [AvaloniaFact]
@@ -1233,8 +1446,84 @@ public class TitleViewModelTests
         Assert.Contains("Mark watched", buttons);
         Assert.DoesNotContain("Not in library", texts);
         var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
-        Assert.Equal(["Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
+        Assert.Equal(
+            ["Mark every episode watched", "Mark every episode unwatched", "Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
             MoreMenu.Open(more).Select(i => i.Header as string));
         window.Close();
+    }
+
+    // ---- Every file of the title, and files that are gone ----
+
+    [AvaloniaFact]
+    public async Task FixMatch_MovesTheVersionsAndMissingFilesThePageDoesNotList()
+    {
+        AddShow(); // lists files 24, 25, 26
+        _library.UnlistedFiles[2] = [30, 31];
+        var page = await Loaded(2);
+
+        await PickFirst(page, 99, TitleKind.Show);
+
+        Assert.Equal(["fix:24:99:Show", "fix:25:99:Show", "fix:26:99:Show", "fix:30:99:Show", "fix:31:99:Show"], _library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task NotAMovieOrShow_MarksTheFilesThePageDoesNotList_Too()
+    {
+        AddShow();
+        _library.UnlistedFiles[2] = [30];
+        var page = await Loaded(2);
+
+        await page.NotMediaCommand.ExecuteAsync(null);
+
+        Assert.Equal(["notmedia:24", "notmedia:25", "notmedia:26", "notmedia:30"], _library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task RemoveFromLibrary_ShowsForATitleWhoseFilesAreGone_AsksFirst_AndGoesBack()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", missing: true) with { CanRemoveMissing = true };
+        var page = await Loaded(1);
+        Assert.True(page.ShowRemoveMissing);
+
+        _t.ConfirmAnswer = false;
+        await page.RemoveMissingCommand.ExecuteAsync(null);
+        Assert.Empty(_library.Edits);
+
+        _t.ConfirmAnswer = true;
+        await page.RemoveMissingCommand.ExecuteAsync(null);
+
+        Assert.Equal(["removemissing:Title:1"], _library.Edits);
+        Assert.Equal("Remove \"Klaus\" from the library?", _t.Confirmations[^1].Question);
+        Assert.Equal(1, _t.WentBack);
+    }
+
+    [AvaloniaFact]
+    public async Task RemoveFromLibrary_IsNotShown_WhileTheFolderIsUnavailable()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", missing: true); // missing, and the library can't say it is gone
+        var page = await Loaded(1);
+
+        Assert.False(page.ShowRemoveMissing);
+        Assert.Empty(page.Files[0].RowMenu());
+    }
+
+    [AvaloniaFact]
+    public async Task AMissingEpisodesRow_OffersRemoveFromLibrary_AndThePageStays()
+    {
+        _library.Details[2] = FakeLibrary.Show(2, "Dark",
+            FakeLibrary.Season(2, 1,
+                FakeLibrary.Episode(204, 1, 4, "Alone", 24, missing: true) with { CanRemove = true },
+                FakeLibrary.Episode(205, 1, 5, "Dark Matter", 25)));
+        var page = await Loaded(2);
+        var gone = page.ListedSeason!.Episodes[0];
+        Assert.Empty(page.ListedSeason.Episodes[1].RowMenu());
+        _library.RemoveMissingResult = 0;
+
+        await gone.RowMenu().Choose("Remove from library");
+
+        Assert.Equal(["removemissing:Episode:204"], _library.Edits);
+        Assert.Equal("Remove \"Alone\" from the library?", _t.Confirmations[^1].Question);
+        Assert.Equal(0, _t.WentBack);
+        Assert.Equal("Nothing was removed. The files are back on disk, or their folder can't be read right now.", page.Notice);
     }
 }

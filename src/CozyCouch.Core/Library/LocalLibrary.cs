@@ -166,6 +166,52 @@ public sealed partial class LocalLibrary : ILibrary
         NotifyProgressChanged();
     }
 
+    public void ResetProgress(int fileId)
+    {
+        RequireFile(fileId);
+        _progress.ResetProgress(_viewer.UserId, fileId);
+        NotifyProgressChanged();
+    }
+
+    public void SetShowWatched(int titleId, bool watched) => MarkShow(titleId, watched);
+
+    /// <summary>What <see cref="SetShowWatched"/> does. A show already that way is left alone.</summary>
+    /// <returns>Whether the mark changed.</returns>
+    /// <exception cref="ArgumentException">The viewer has no show with this id.</exception>
+    public bool MarkShow(int titleId, bool watched)
+    {
+        var snapshot = Snapshot();
+        RequireShow(snapshot, titleId);
+        if (snapshot.MarkedShows.ContainsKey(titleId) == watched) return false;
+
+        _progress.SetShowWatched(_viewer.UserId, titleId, watched);
+        NotifyProgressChanged();
+        return true;
+    }
+
+    public void SetShowEpisodesWatched(int titleId, bool watched) => MarkShowEpisodes(titleId, watched);
+
+    /// <summary>What <see cref="SetShowEpisodesWatched"/> does. A file already that way is left alone.</summary>
+    /// <returns>How many files changed.</returns>
+    /// <exception cref="ArgumentException">The viewer has no show with this id.</exception>
+    public int MarkShowEpisodes(int titleId, bool watched)
+    {
+        var snapshot = Snapshot();
+        RequireShow(snapshot, titleId);
+        var changing = snapshot.FilesByTitle[titleId].Where(f => f.Watched != watched).Select(f => f.Id).ToList();
+        if (changing.Count == 0) return 0;
+
+        _progress.SetWatched(_viewer.UserId, changing, watched);
+        NotifyProgressChanged();
+        return changing.Count;
+    }
+
+    private static void RequireShow(LibrarySnapshot snapshot, int titleId)
+    {
+        if (!snapshot.Titles.TryGetValue(titleId, out var title) || title.Kind != TitleKind.Show)
+            throw new ArgumentException($"There is no show with id {titleId}.", nameof(titleId));
+    }
+
     public void SetTitleWatched(int titleId, IReadOnlyCollection<int> fileIds, bool watched) => MarkTitle(titleId, fileIds, watched);
 
     /// <summary>What <see cref="SetTitleWatched"/> does. A file that isn't this title's, or is already that way, is left alone.</summary>
@@ -192,16 +238,58 @@ public sealed partial class LocalLibrary : ILibrary
         RaiseChanged();
     }
 
+    public void RestoreNotMedia(int fileId)
+    {
+        RequireFile(fileId);
+        if (_files.RestoreNotMedia(fileId)) RaiseChanged();
+    }
+
+    public IReadOnlyList<int> FileIdsOf(int titleId) =>
+        _files.OfTitle(titleId).Where(f => _viewer.CanReach(f.FolderId)).Select(f => f.Id).ToList();
+
+    /// <summary>
+    /// The disk is asked again for every file, whatever its row says: a file that is back, or whose folder can't be
+    /// read right now, keeps its row.
+    /// </summary>
+    public int RemoveMissing(TargetKind kind, int id)
+    {
+        var snapshot = Snapshot();
+        IEnumerable<FileEntry> files = kind switch
+        {
+            TargetKind.Title => snapshot.FilesByTitle.GetValueOrDefault(id) ?? [],
+            TargetKind.Episode => snapshot.Files.Where(f => f.Episodes.Any(e => e.EpisodeId == id)),
+            TargetKind.File => snapshot.FilesById.TryGetValue(id, out var file) ? [file] : [],
+            _ => throw new ArgumentException("Only a title, an episode or a file has missing files to remove.", nameof(kind)),
+        };
+
+        var folders = snapshot.Folders.ToDictionary(f => f.Id, f => f.Path);
+        var gone = files
+            .Where(f => f.Missing && folders.TryGetValue(f.FolderId, out var folder) && FilePresence.IsGone(folder, f.RelPath))
+            .Select(f => f.Id).ToList();
+        var removed = gone.Count == 0 ? 0 : _files.RemoveMissing(gone);
+        if (removed > 0)
+        {
+            _titles.DeleteOrphanProvisional();
+            RaiseChanged();
+        }
+
+        return removed;
+    }
+
     /// <summary>A title or file that is not in the library, or already that way, is left alone.</summary>
     public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched)
     {
         var snapshot = Snapshot();
-        var named = titleIds.Where(snapshot.Titles.ContainsKey).SelectMany(id => snapshot.FilesByTitle[id])
+        var titles = titleIds.Distinct().Where(snapshot.Titles.ContainsKey).ToLookup(id => snapshot.Titles[id].Kind);
+
+        // A show gets its own mark, which leaves its episodes as they are; a movie is its files.
+        var shows = titles[TitleKind.Show].Where(id => snapshot.MarkedShows.ContainsKey(id) != watched).ToList();
+        var named = titles[TitleKind.Movie].SelectMany(id => snapshot.FilesByTitle[id])
             .Concat(fileIds.Where(snapshot.FilesById.ContainsKey).Select(id => snapshot.FilesById[id]));
         var changing = named.Where(f => f.Watched != watched).Select(f => f.Id).Distinct().ToList();
-        if (changing.Count == 0) return;
+        if (changing.Count == 0 && shows.Count == 0) return;
 
-        _progress.SetWatched(_viewer.UserId, changing, watched);
+        _progress.SetWatched(_viewer.UserId, changing, watched, shows);
         NotifyProgressChanged();
     }
 

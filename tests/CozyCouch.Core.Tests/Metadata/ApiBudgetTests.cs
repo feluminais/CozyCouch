@@ -135,4 +135,45 @@ public sealed class ApiBudgetTests : IDisposable
 
         Assert.Equal(1, results.Count(taken => taken));
     }
+
+    [Fact]
+    public void BackgroundWork_LeavesAShareOfTheDailyLimit_ForWhatThePersonAsksFor()
+    {
+        var perHour = (int)(ApiBudget.OmdbPerHour * ApiBudget.BackgroundShare);
+        var perDay = (int)(ApiBudget.OmdbPerDay * ApiBudget.BackgroundShare);
+        var first = _clock.GetUtcNow();
+        var taken = 0;
+        using (ApiBudget.BackgroundScope())
+        {
+            // Hour after hour a scan takes all it may. The daily share stops it long before the day's allowance is gone.
+            for (var hour = 0; hour < 12; hour++)
+            {
+                taken += Take(ApiService.Omdb, perHour + 5);
+                _clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
+            }
+
+            Assert.Equal(perDay, taken);
+            Assert.False(_budget.TryTake(ApiService.Omdb));
+            Assert.Equal(first + TimeSpan.FromHours(24), _budget.NextAvailable(ApiService.Omdb));
+        }
+
+        // A search, a Fix match or a rating the person opens still has requests today.
+        Assert.Null(_budget.NextAvailable(ApiService.Omdb));
+        Assert.True(_budget.TryTake(ApiService.Omdb));
+    }
+
+    [Fact]
+    public void NextAvailable_ForBackgroundWork_IsMeasuredAgainstItsShare()
+    {
+        var first = _clock.GetUtcNow();
+        Take(ApiService.Tmdb, (int)(ApiBudget.TmdbPerHour * ApiBudget.BackgroundShare));
+
+        using (ApiBudget.BackgroundScope())
+        {
+            Assert.False(_budget.TryTake(ApiService.Tmdb));
+            Assert.Equal(first + TimeSpan.FromHours(1), _budget.NextAvailable(ApiService.Tmdb));
+        }
+
+        Assert.Null(_budget.NextAvailable(ApiService.Tmdb)); // the person's own requests still fit
+    }
 }

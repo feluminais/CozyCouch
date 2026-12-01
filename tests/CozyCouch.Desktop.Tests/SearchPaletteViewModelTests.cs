@@ -164,12 +164,27 @@ public class SearchPaletteViewModelTests
     {
         var rig = WithLibrary();
         rig.Search.State = OnlineState.Limited;
+        var free = rig.Clock.GetUtcNow().AddMinutes(45);
+        rig.Search.Problem = new MetadataProblem(UnavailableReason.RateLimited, ApiService.Omdb, free);
 
         await rig.TypeAsync("matrix");
         await rig.PauseAsync();
 
-        Assert.Equal(["Online", SearchPaletteViewModel.LimitedNote], rig.Texts);
+        Assert.Equal(["Online", $"OMDb request limit reached. Try again at {ProblemText.Clock(free, rig.Clock)}."], rig.Texts);
         Assert.True(rig.Palette.Rows[1].IsNote);
+    }
+
+    [AvaloniaFact]
+    public async Task AServiceThatAnswersWithAnError_IsNamed_AndIsNotCalledOffline()
+    {
+        var rig = WithLibrary();
+        rig.Search.State = OnlineState.Failed;
+        rig.Search.Problem = new MetadataProblem(UnavailableReason.ServerError, ApiService.Tmdb);
+
+        await rig.TypeAsync("matrix");
+        await rig.PauseAsync();
+
+        Assert.Equal(["Online", "TMDB isn't answering. Try again later."], rig.Texts);
     }
 
     [AvaloniaFact]
@@ -281,11 +296,12 @@ public class SearchPaletteViewModelTests
     {
         var rig = WithLibrary();
         rig.Search.State = OnlineState.KeyRejected;
+        rig.Search.Problem = new MetadataProblem(UnavailableReason.KeyRejected, ApiService.Omdb);
 
         await rig.TypeAsync("heat");
         await rig.PauseAsync();
 
-        Assert.Equal(["Online", "TMDB rejected the key"], rig.Texts);
+        Assert.Equal(["Online", "OMDb rejected the key. Check it in Settings."], rig.Texts);
         Assert.False(rig.Palette.Rows[^1].IsSelectable);
     }
 

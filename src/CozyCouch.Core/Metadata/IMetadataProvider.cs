@@ -33,4 +33,13 @@ public interface IMetadataProvider
 
     /// <summary>An episode's description by the episode's own IMDb id; null from a source that has none.</summary>
     Task<string?> GetEpisodeOverviewAsync(string episodeImdbId, CancellationToken ct) => Task.FromResult<string?>(null);
+
+    /// <summary>
+    /// The provider stores the seasons it hands out and decides itself when one is fetched again, so asking it twice
+    /// costs no second request and a caller keeps no copy of its own.
+    /// </summary>
+    bool KeepsSeasons => false;
+
+    /// <summary>The season as the provider last stored it, without asking the source; null when it stores none.</summary>
+    SeasonDetails? StoredSeason(int showTmdbId, int season) => null;
 }

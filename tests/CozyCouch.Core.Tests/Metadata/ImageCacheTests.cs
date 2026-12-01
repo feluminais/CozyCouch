@@ -138,15 +138,38 @@ public sealed class ImageCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task NetworkFailure_ReportsOfflineAndReturnsNull()
+    public async Task NetworkFailure_IsThatImagesFailure_AndTheAppStaysOnlineWhileTheServiceAnswers()
     {
         var handler = new StubHandler((_, _) => throw new HttpRequestException("no route"));
+        var cache = CacheWith(handler);
+        var changes = new List<bool>();
+        _connectivity.Changed += changes.Add;
 
-        var path = await CacheWith(handler).GetAsync("/abc123.jpg", 342, Ct);
+        Assert.Null(await cache.GetAsync("/abc123.jpg", 342, Ct));
+        Assert.Null(await cache.GetAsync("/abc123.jpg", 342, Ct)); // remembered, like an answer that was no image
 
-        Assert.Null(path);
-        Assert.False(_connectivity.IsOnline);
+        // The image host failed; the probe of the metadata service still answers, so nothing went offline.
+        await _connectivity.CheckAsync(Ct);
+        Assert.Equal(1, handler.Calls);
+        Assert.True(_connectivity.IsOnline);
+        Assert.Empty(changes);
         Assert.Empty(FilesInCacheDir());
+    }
+
+    [Fact]
+    public async Task NetworkFailure_WithTheServiceUnreachableToo_GoesOfflineThroughTheProbe()
+    {
+        _networkUp = false;
+        var offline = new TaskCompletionSource();
+        _connectivity.Changed += online =>
+        {
+            if (!online) offline.TrySetResult();
+        };
+
+        Assert.Null(await CacheWith(new StubHandler((_, _) => throw new HttpRequestException("no route"))).GetAsync("/abc123.jpg", 342, Ct));
+
+        await offline.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.False(_connectivity.IsOnline);
     }
 
     [Fact]
@@ -290,5 +313,79 @@ public sealed class ImageCacheTests : IDisposable
             await gate.WaitAsync(cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
         }
+    }
+    // A folder that can't be written fails every poster the same way, so one entry says it and the cards stop asking.
+    [Fact]
+    public async Task AFolderThatRefusesWrites_IsOneEntry_PausesTheFetching_AndLeavesWhenAWriteWorks()
+    {
+        await File.WriteAllTextAsync(_dir, "a file where the folder should be", Ct);
+        var handler = Serving(Image);
+        _http = new HttpClient(handler);
+        var cache = new ImageCache(_http, _connectivity, _dir, _clock, hub: _hub);
+        try
+        {
+            Assert.Null(await cache.GetAsync("/a.jpg", 342, Ct));
+            Assert.Null(await cache.GetAsync("/b.jpg", 342, Ct));
+            Assert.Null(await cache.GetAsync("/c.jpg", 342, Ct));
+
+            var entry = Assert.Single(_hub.Recent);
+            Assert.Equal(ActivityLevel.Warning, entry.Level);
+            Assert.StartsWith("Couldn't save posters: ", entry.Message);
+            Assert.Equal($"Check that you can write to {_dir} and that its disk has free space. CozyCouch tries again in a minute.", entry.Hint);
+            Assert.Equal(0, handler.Calls); // nothing is fetched that can't be kept
+        }
+        finally
+        {
+            File.Delete(_dir);
+        }
+
+        Assert.Null(await cache.GetAsync("/d.jpg", 342, Ct)); // still inside the pause
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.NotNull(await cache.GetAsync("/d.jpg", 342, Ct));
+
+        Assert.Empty(_hub.Recent);
+    }
+
+    // A download that breaks off is the network's failure, and must not read as a disk that refuses writes.
+    [Fact]
+    public async Task ADownloadThatBreaksOff_SaysNothingAboutTheFolder()
+    {
+        _http = new HttpClient(new StubHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new BrokenStream()) }));
+        var cache = new ImageCache(_http, _connectivity, _dir, _clock, hub: _hub);
+
+        Assert.Null(await cache.GetAsync("/a.jpg", 342, Ct));
+
+        Assert.Empty(_hub.Recent);
+        Assert.Empty(FilesInCacheDir());
+    }
+
+    private sealed class BrokenStream : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new IOException("The connection was reset.");
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

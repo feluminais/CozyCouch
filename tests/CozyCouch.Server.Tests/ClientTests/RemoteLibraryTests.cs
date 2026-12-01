@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CozyCouch.Core.Accounts;
+using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Remote;
@@ -25,6 +26,9 @@ public sealed class RemoteLibraryTests
         "ForgetMatch",
         "TitleOfFile",
         "MarkNotMedia",
+        "FileIdsOf",
+        "RestoreNotMedia",
+        "RemoveMissing",
         "PreviewDelete",
         "DeleteFromDisk",
         "SetTitlesHidden",
@@ -262,6 +266,100 @@ public sealed class RemoteLibraryTests
     }
 
     [Fact]
+    public async Task ResetProgress_ReachesTheServer_WhereUnwatchedAloneKeepsThePlace()
+    {
+        await using var world = await World.StartAsync();
+        world.Fixture.Progress.SaveIfNewer(world.Sam.Id, world.HeatFile, new ProgressEntry(600, 6000, true, world.Clock.GetUtcNow()));
+
+        world.Library.SetWatched(world.HeatFile, false);
+        Assert.Equal((false, 600.0), (Saved(world).Watched, Saved(world).PositionS));
+
+        world.Library.ResetProgress(world.HeatFile);
+        Assert.Equal((false, 0.0), (Saved(world).Watched, Saved(world).PositionS));
+
+        Assert.Throws<ApiException>(() => world.Library.ResetProgress(9999));
+    }
+
+    private static Progress Saved(World world) => world.Fixture.Progress.Get(world.Sam.Id, world.HeatFile)!;
+
+    // A show of two episodes, the first left half-way by Sam.
+    private static async Task<(int Show, int First, int Second)> AddShowAsync(World world)
+    {
+        var folder = world.Fixture.Folders.All().Single();
+        var show = world.Fixture.Show("Severance", 201, 2);
+        var first = await world.Fixture.AddFileAsync(folder, "s1e1.mkv", show, (1, 1));
+        var second = await world.Fixture.AddFileAsync(folder, "s1e2.mkv", show, (1, 2));
+        world.Fixture.Progress.SaveIfNewer(world.Sam.Id, first, new ProgressEntry(600, 3000, false, world.Clock.GetUtcNow().AddMinutes(-5)));
+        return (show, first, second);
+    }
+
+    [Fact]
+    public async Task SetShowWatched_MarksTheShowOnTheServer_AndTheViewerSeesItOnTheCardAndThePage()
+    {
+        await using var world = await World.StartAsync();
+        var (show, first, second) = await AddShowAsync(world);
+        var before = world.Fixture.Progress.Get(world.Sam.Id, first);
+
+        world.Library.SetShowWatched(show, true);
+
+        Assert.True(world.Library.Title(show)!.ShowMarkedWatched);
+        var card = Assert.Single(world.Library.Titles(TitleKind.Show, TitleSort.Name, false));
+        Assert.Equal((true, true), (card.Watched, card.State!.ShowMarkedWatched));
+        Assert.Empty(world.Library.ContinueWatching(10));
+        Assert.Equal(before, world.Fixture.Progress.Get(world.Sam.Id, first));
+        Assert.Null(world.Fixture.Progress.Get(world.Sam.Id, second));
+        Assert.False(world.Fixture.Owner.Title(show)!.ShowMarkedWatched); // the owner's own mark is another
+
+        world.Library.SetShowWatched(show, false);
+
+        Assert.False(world.Library.Title(show)!.ShowMarkedWatched);
+        Assert.Equal(first, Assert.Single(world.Library.ContinueWatching(10)).FileId);
+        Assert.Equal(before, world.Fixture.Progress.Get(world.Sam.Id, first));
+        Assert.Throws<ApiException>(() => world.Library.SetShowWatched(world.Heat, true)); // a movie has no such mark
+    }
+
+    [Fact]
+    public async Task SetShowEpisodesWatched_MarksEveryEpisodeOnTheServer()
+    {
+        await using var world = await World.StartAsync();
+        var (show, first, second) = await AddShowAsync(world);
+
+        world.Library.SetShowEpisodesWatched(show, true);
+
+        Assert.True(world.Fixture.Progress.Get(world.Sam.Id, first)!.Watched);
+        Assert.True(world.Fixture.Progress.Get(world.Sam.Id, second)!.Watched);
+        Assert.False(world.Library.Title(show)!.ShowMarkedWatched);
+
+        world.Library.SetShowEpisodesWatched(show, false);
+
+        Assert.Equal((false, 600.0), (world.Fixture.Progress.Get(world.Sam.Id, first)!.Watched, world.Fixture.Progress.Get(world.Sam.Id, first)!.PositionS));
+        Assert.False(world.Fixture.Progress.Get(world.Sam.Id, second)!.Watched);
+    }
+
+    [Fact]
+    public async Task MarkWatched_OnAShow_SetsItsOwnMark_AsTheLocalLibraryDoes()
+    {
+        await using var world = await World.StartAsync();
+        var (show, first, second) = await AddShowAsync(world);
+        var before = world.Fixture.Progress.Get(world.Sam.Id, first);
+
+        world.Library.MarkWatched([show, world.Heat], [world.UpFile], watched: true);
+
+        Assert.True(world.Library.Title(show)!.ShowMarkedWatched);
+        Assert.Equal(before, world.Fixture.Progress.Get(world.Sam.Id, first));
+        Assert.Null(world.Fixture.Progress.Get(world.Sam.Id, second));
+        Assert.True(world.Fixture.Progress.Get(world.Sam.Id, world.HeatFile)!.Watched);
+        Assert.True(world.Fixture.Progress.Get(world.Sam.Id, world.UpFile)!.Watched);
+
+        world.Library.MarkWatched([show, world.Heat], [], watched: false);
+
+        Assert.False(world.Library.Title(show)!.ShowMarkedWatched);
+        Assert.Equal(before, world.Fixture.Progress.Get(world.Sam.Id, first));
+        Assert.False(world.Fixture.Progress.Get(world.Sam.Id, world.HeatFile)!.Watched);
+        Assert.True(world.Fixture.Progress.Get(world.Sam.Id, world.UpFile)!.Watched);
+    }
+
+    [Fact]
     public async Task Dismiss_ReachesServer()
     {
         await using var world = await World.StartAsync();
@@ -294,6 +392,9 @@ public sealed class RemoteLibraryTests
             "ForgetMatch" => () => library.ForgetMatch(1),
             "TitleOfFile" => () => library.TitleOfFile(1),
             "MarkNotMedia" => () => library.MarkNotMedia(1),
+            "FileIdsOf" => () => library.FileIdsOf(1),
+            "RestoreNotMedia" => () => library.RestoreNotMedia(1),
+            "RemoveMissing" => () => library.RemoveMissing(TargetKind.Title, 1),
             "PreviewDelete" => () => library.PreviewDelete(1),
             "DeleteFromDisk" => () => library.DeleteFromDiskAsync(new DeletePreview(1, "x", [])).GetAwaiter().GetResult(),
             "SetTitlesHidden" => () => library.SetTitlesHidden([1], hidden: true),
@@ -333,6 +434,43 @@ public sealed class RemoteLibraryTests
         var local = await images.GetAsync(poster, 342, Ct);
         Assert.Equal(picture, await File.ReadAllBytesAsync(local!, Ct));
         Assert.Equal(0, world.Fixture.ImageRequests); // the picture is the owner's own file: nothing went to TMDB
+    }
+
+    // A viewer's poster folder that refuses writes fails every card the same way: one entry, and no fetch that can't be kept.
+    [Fact]
+    public async Task Images_AFolderThatRefusesWrites_IsOneEntry_PausesTheFetching_AndLeavesWhenAWriteWorks()
+    {
+        await using var world = await World.StartAsync();
+        world.Fixture.Owner.SetPosterImage(world.Heat, [9, 8, 7, 6]);
+        var poster = world.Fixture.Owner.Poster(world.Heat)!.Path!;
+        var dir = Path.Combine(Path.GetTempPath(), "cozycouch-remote-images-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var folder = Path.Combine(dir, "remote");
+        await File.WriteAllTextAsync(folder, "a file where the folder should be", Ct);
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var hub = new ActivityHub();
+        var images = new RemoteImages(world.Client, dir, clock, hub);
+        try
+        {
+            Assert.Null(await images.GetAsync(poster, 342, Ct));
+            Assert.Null(await images.GetAsync(poster, 780, Ct));
+
+            var entry = Assert.Single(hub.Recent);
+            Assert.StartsWith("Couldn't save posters: ", entry.Message);
+            Assert.Equal($"Check that you can write to {folder} and that its disk has free space. CozyCouch tries again in a minute.", entry.Hint);
+
+            File.Delete(folder);
+            Assert.Null(await images.GetAsync(poster, 780, Ct)); // still inside the pause
+
+            clock.Advance(TimeSpan.FromMinutes(1));
+            Assert.NotNull(await images.GetAsync(poster, 780, Ct));
+
+            Assert.Empty(hub.Recent);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]
@@ -466,6 +604,24 @@ public sealed class RemoteLibraryTests
     }
 
     [Fact]
+    public async Task Search_WhenTheOwnersSourceCannotAnswer_TheViewerLearnsWhy_AndWhenItEnds()
+    {
+        await using var world = await World.StartAsync();
+        var free = new DateTimeOffset(2026, 12, 1, 14, 32, 0, TimeSpan.Zero);
+        var problem = new MetadataProblem(UnavailableReason.RateLimited, ApiService.Omdb, free);
+        world.Fixture.Provider.Failure = new MetadataUnavailableException(problem.Reason, retryAt: free, service: ApiService.Omdb);
+        var search = new RemoteSearchService(world.Client);
+
+        var details = await search.GetOnlineDetailsAsync(101, TitleKind.Movie, Ct);
+        var season = await search.GetOnlineSeasonAsync(7, 1, Ct);
+        var results = await search.SearchAsync("heat", Ct);
+
+        Assert.Equal((null, problem), (details.Value, details.Problem));
+        Assert.Equal((null, problem), (season.Value, season.Problem));
+        Assert.Equal((OnlineState.Limited, problem), (results.State, results.Problem));
+    }
+
+    [Fact]
     public async Task Search_OnlineDetails_AreNullWhenTheServerHasNone()
     {
         await using var world = await World.StartAsync();
@@ -474,12 +630,41 @@ public sealed class RemoteLibraryTests
         world.Fixture.Provider.Seasons[(7, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Pilot", 45, null)]);
         var search = new RemoteSearchService(world.Client);
 
-        Assert.Equal(Json(details), Json(await search.GetOnlineDetailsAsync(101, TitleKind.Movie, Ct)));
-        Assert.Equal("Pilot", (await search.GetOnlineSeasonAsync(7, 1, Ct))!.Episodes.Single().Name);
+        Assert.Equal(Json(details), Json((await search.GetOnlineDetailsAsync(101, TitleKind.Movie, Ct)).Value));
+        Assert.Equal("Pilot", (await search.GetOnlineSeasonAsync(7, 1, Ct)).Value!.Episodes.Single().Name);
 
         // A miss makes the server think TMDB is offline, so these come last.
-        Assert.Null(await search.GetOnlineDetailsAsync(555, TitleKind.Movie, Ct));
-        Assert.Null(await search.GetOnlineSeasonAsync(7, 2, Ct));
+        Assert.Null((await search.GetOnlineDetailsAsync(555, TitleKind.Movie, Ct)).Value);
+        Assert.Null((await search.GetOnlineSeasonAsync(7, 2, Ct)).Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Search_ASeasonIsKeptForTheRun_UnlessItCameWithoutSomeOfItsRatings(bool incomplete)
+    {
+        var world = await World.StartAsync();
+        RemoteSearchService search;
+        try
+        {
+            world.Fixture.Provider.Seasons[(7, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Pilot", 45, null)])
+            {
+                RatingsIssue = incomplete ? SeasonRatingsIssue.ImdbUnavailable : null,
+            };
+            search = new RemoteSearchService(world.Client);
+            var first = (await search.GetOnlineSeasonAsync(7, 1, Ct)).Value;
+            Assert.Equal(incomplete ? SeasonRatingsIssue.ImdbUnavailable : null, first!.RatingsIssue);
+        }
+        finally
+        {
+            await world.DisposeAsync();
+        }
+
+        // The server is gone: only a kept season can still be answered.
+        SeasonDetails? again = null;
+        var error = await Record.ExceptionAsync(async () => again = (await search.GetOnlineSeasonAsync(7, 1, Ct)).Value);
+        Assert.Equal(incomplete, again is null);
+        if (!incomplete) Assert.Null(error);
     }
 
     [Fact]

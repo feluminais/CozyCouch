@@ -183,6 +183,40 @@ public sealed class MetadataRefresherTests : IDisposable
         Assert.Equal(RefreshState.Updated, (await refresher.RefreshAsync(10, TitleKind.Movie, Ct)).State);
     }
 
+    [Fact]
+    public async Task ARefreshThatFails_LogsOneLineForTheTitle_GoneAfterARefreshThatWorked()
+    {
+        _titles.Upsert(Film(10, "Old"));
+        var broken = Refresher(new FailingProvider(UnavailableReason.ServerError));
+
+        await broken.RefreshAsync(10, TitleKind.Movie, Ct);
+        await broken.RefreshAsync(10, TitleKind.Movie, Ct);
+
+        var line = Assert.Single(_hub.Recent, e => e.Level == ActivityLevel.Warning);
+        Assert.Equal("Couldn't refresh Old.", line.Message);
+        Assert.NotNull(line.Hint);
+
+        _tmdb.OnTitle(Film(10, "New"));
+        await Refresher().RefreshAsync(10, TitleKind.Movie, Ct);
+        Assert.DoesNotContain(_hub.Recent, e => e.Level == ActivityLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Offline_TheRefreshButtonIsLogged_AndOpeningATitleIsNot()
+    {
+        _titles.Upsert(Film(10, "Old"));
+        var refresher = Refresher();
+        await GoOfflineAsync();
+        var before = _hub.Recent.Count;
+
+        await refresher.ConfirmAsync(10, TitleKind.Movie, Ct);
+        Assert.Equal(before, _hub.Recent.Count);
+
+        await refresher.RefreshAsync(10, TitleKind.Movie, Ct);
+        Assert.Equal("Couldn't refresh Old.", _hub.Recent[^1].Message);
+        Assert.Equal("The app is offline.", _hub.Recent[^1].Hint);
+    }
+
     [Theory]
     [InlineData(UnavailableReason.NoKey, RefreshState.NoKey)]
     [InlineData(UnavailableReason.KeyRejected, RefreshState.KeyRejected)]

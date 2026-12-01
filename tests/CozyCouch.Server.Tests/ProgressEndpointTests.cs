@@ -72,6 +72,37 @@ public sealed class ProgressEndpointTests
         public Task<HttpResponseMessage> PutTitleWatchedAsync(int titleId, string json) =>
             PutAsync($"/api/v1/titles/{titleId}/watched", new StringContent(json, Encoding.UTF8, "application/json"), null);
 
+        /// <summary>The route that sets a show's own mark ("show-watched") or marks its every episode ("episodes-watched").</summary>
+        public Task<HttpResponseMessage> PutShowAsync(string route, int titleId, string json) =>
+            PutAsync($"/api/v1/titles/{titleId}/{route}", new StringContent(json, Encoding.UTF8, "application/json"), null);
+
+        public async Task<HttpResponseMessage> DeleteProgressAsync(int? fileId = null)
+        {
+            using var request = Fixture.Request("DELETE", $"/api/v1/files/{fileId ?? File}/progress", Phone.Token);
+            return await Fixture.Client.SendAsync(request, Ct);
+        }
+
+        public async Task<T> GetAsync<T>(string route)
+        {
+            using var request = Fixture.Request("GET", $"/api/v1/{route}", Phone.Token);
+            var response = await Fixture.Client.SendAsync(request, Ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<T>(ApiJson.Options, Ct))!;
+        }
+
+        /// <summary>A show of three episodes in the folder Sam may reach: the first watched, the second left half-way.</summary>
+        public async Task<(int Show, int First, int Second, int Third)> AddStartedShowAsync()
+        {
+            var folder = Fixture.Folders.All().Single(f => f.Path.EndsWith("open", StringComparison.Ordinal));
+            var show = Fixture.Show("Severance", 201, 3);
+            var first = await Fixture.AddFileAsync(folder, "s1e1.mkv", show, (1, 1));
+            var second = await Fixture.AddFileAsync(folder, "s1e2.mkv", show, (1, 2));
+            var third = await Fixture.AddFileAsync(folder, "s1e3.mkv", show, (1, 3));
+            Fixture.Progress.SaveIfNewer(Sam.Id, first, new ProgressEntry(2900, 3000, true, Start.AddMinutes(-20)));
+            Fixture.Progress.SaveIfNewer(Sam.Id, second, new ProgressEntry(600, 3000, false, Start.AddMinutes(-10)));
+            return (show, first, second, third);
+        }
+
         /// <summary>The file's row goes in the moment a write reaches it, after the access check passed.</summary>
         public void DeleteTheFileAsTheWriteLands()
         {
@@ -377,7 +408,7 @@ public sealed class ProgressEndpointTests
     }
 
     [Fact]
-    public async Task Watched_Put_SetsTheFlag_AndClearingForgetsThePosition()
+    public async Task Watched_Put_SetsTheFlag_AndClearingKeepsAMidwayPosition()
     {
         await using var world = await World.StartAsync();
         await world.PutProgressAsync(Entry(100, Start));
@@ -388,7 +419,206 @@ public sealed class ProgressEndpointTests
 
         Assert.Equal(HttpStatusCode.NoContent, (await world.PutWatchedAsync("{\"watched\":false}")).StatusCode);
         Assert.False(world.Saved!.Watched);
+        Assert.Equal(100, world.Saved.PositionS);
+    }
+
+    [Fact]
+    public async Task Watched_Put_Clearing_StartsAFinishedFileOver()
+    {
+        await using var world = await World.StartAsync();
+        await world.PutProgressAsync(Entry(2900, Start, watched: true));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await world.PutWatchedAsync("{\"watched\":false}")).StatusCode);
+
+        Assert.False(world.Saved!.Watched);
         Assert.Equal(0, world.Saved.PositionS);
+    }
+
+    // ---- Reset progress ----
+
+    [Fact]
+    public async Task Progress_Delete_ForgetsTheFlagAndThePosition()
+    {
+        await using var world = await World.StartAsync();
+        await world.PutProgressAsync(Entry(100, Start, watched: true));
+
+        var response = await world.DeleteProgressAsync();
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal((false, 0.0, 3000.0), (world.Saved!.Watched, world.Saved.PositionS, world.Saved.DurationS));
+        Assert.Equal(HttpStatusCode.NoContent, (await world.DeleteProgressAsync()).StatusCode); // nothing left to forget
+    }
+
+    [Fact]
+    public async Task Progress_Delete_OnlyForAReachableFile_AndOnlyTheViewersOwn()
+    {
+        await using var world = await World.StartAsync();
+        world.Fixture.Progress.SaveIfNewer(world.Sam.Id, world.ForbiddenFile, Entry(100, Start, watched: true));
+        world.Fixture.Progress.SaveIfNewer(LibraryDatabase.OwnerId, world.File, Entry(700, Start, watched: true));
+
+        foreach (var id in new[] { world.ForbiddenFile, 99999 })
+        {
+            var response = await world.DeleteProgressAsync(id);
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal(ApiErrorCode.NotFound, await ServerFixture.CodeOf(response));
+        }
+
+        await world.DeleteProgressAsync();
+
+        Assert.Equal(100, world.Fixture.Progress.Get(world.Sam.Id, world.ForbiddenFile)!.PositionS);
+        Assert.Equal((true, 700.0), (world.Fixture.Progress.Get(LibraryDatabase.OwnerId, world.File)!.Watched,
+            world.Fixture.Progress.Get(LibraryDatabase.OwnerId, world.File)!.PositionS));
+    }
+
+    // ---- A show's own mark, and its every episode ----
+
+    private static int MarkedShows(World world, int userId)
+    {
+        using var connection = world.Fixture.Db.Open();
+        return connection.ExecuteScalar<int>("SELECT COUNT(*) FROM show_watched WHERE user_id = @userId", new { userId });
+    }
+
+    [Fact]
+    public async Task ShowWatched_SetsTheShowsOwnMark_LeavesItsEpisodesAlone_AndClearingGivesEverythingBack()
+    {
+        await using var world = await World.StartAsync();
+        var (show, first, second, third) = await world.AddStartedShowAsync();
+        var before = new[] { first, second, third }.Select(id => world.Fixture.Progress.Get(world.Sam.Id, id)).ToList();
+        Assert.Equal(second, Assert.Single(await world.GetAsync<List<ContinueItem>>("continue")).FileId);
+
+        var response = await world.PutShowAsync("show-watched", show, """{"watched":true}""");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(before, new[] { first, second, third }.Select(id => world.Fixture.Progress.Get(world.Sam.Id, id)));
+        Assert.Equal((1, 0), (MarkedShows(world, world.Sam.Id), MarkedShows(world, LibraryDatabase.OwnerId)));
+
+        // What the viewer's app is sent carries the mark, and each episode still says what it is.
+        var page = await world.GetAsync<TitleDetailsView>($"titles/{show}");
+        Assert.True(page.ShowMarkedWatched);
+        Assert.Equal([(true, 2900.0), (false, 600.0), (false, 0.0)], page.Seasons[0].Episodes.Select(e => (e.Watched, e.PositionS)));
+        var card = Assert.Single(await world.GetAsync<List<TitleCard>>("titles?kind=Show"));
+        Assert.Equal((true, true, false), (card.Watched, card.State!.ShowMarkedWatched, card.State.AllWatched));
+        Assert.Empty(await world.GetAsync<List<ContinueItem>>("continue"));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await world.PutShowAsync("show-watched", show, """{"watched":false}""")).StatusCode);
+
+        Assert.Equal(before, new[] { first, second, third }.Select(id => world.Fixture.Progress.Get(world.Sam.Id, id)));
+        Assert.False((await world.GetAsync<TitleDetailsView>($"titles/{show}")).ShowMarkedWatched);
+        Assert.False(Assert.Single(await world.GetAsync<List<TitleCard>>("titles?kind=Show")).Watched);
+        Assert.Equal(second, Assert.Single(await world.GetAsync<List<ContinueItem>>("continue")).FileId);
+    }
+
+    [Fact]
+    public async Task ShowWatched_ComesBackToContinueWatching_OnceSomethingIsPlayedAfterTheMark()
+    {
+        await using var world = await World.StartAsync();
+        var (show, _, second, _) = await world.AddStartedShowAsync();
+        await world.PutShowAsync("show-watched", show, """{"watched":true}""");
+
+        // The fixture's library stamps the mark by the real clock, so the play is dated after that.
+        world.Clock.SetUtcNow(DateTimeOffset.UtcNow.AddMinutes(1));
+        await world.PutProgressAsync(Entry(900, world.Clock.GetUtcNow()), fileId: second);
+
+        var resume = Assert.Single(await world.GetAsync<List<ContinueItem>>("continue"));
+        Assert.Equal((second, 900.0), (resume.FileId, resume.PositionS));
+        Assert.True((await world.GetAsync<TitleDetailsView>($"titles/{show}")).ShowMarkedWatched);
+    }
+
+    [Fact]
+    public async Task ShowWatched_LogsFinished_OnlyWhenTheMarkIsNewlySet()
+    {
+        await using var world = await World.StartAsync();
+        var (show, _, _, _) = await world.AddStartedShowAsync();
+
+        await world.PutShowAsync("show-watched", show, """{"watched":false}""");
+        Assert.Empty(Finished(world));
+
+        await world.PutShowAsync("show-watched", show, """{"watched":true}""");
+        await world.PutShowAsync("show-watched", show, """{"watched":true}""");
+
+        var entry = Assert.Single(Finished(world));
+        Assert.Equal((world.Sam.Id, "Severance"), (entry.UserId, entry.Detail));
+    }
+
+    [Fact]
+    public async Task EpisodesWatched_MarksEveryFileOfTheShow_AllAtOnce_AndLeavesTheShowsOwnMark()
+    {
+        await using var world = await World.StartAsync();
+        var (show, first, second, third) = await world.AddStartedShowAsync();
+        await world.PutShowAsync("show-watched", show, """{"watched":true}""");
+        var finishes = Finished(world).Count();
+
+        var response = await world.PutShowAsync("episodes-watched", show, """{"watched":true}""");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.All(new[] { first, second, third }, id => Assert.True(world.Fixture.Progress.Get(world.Sam.Id, id)!.Watched));
+        Assert.Null(world.Fixture.Progress.Get(LibraryDatabase.OwnerId, first));
+        Assert.Equal(finishes, Finished(world).Count()); // once a day per title, and the show's mark logged it
+
+        Assert.Equal(HttpStatusCode.NoContent, (await world.PutShowAsync("episodes-watched", show, """{"watched":false}""")).StatusCode);
+
+        // The finished file starts over, the one left half-way keeps its place, and the show is still marked.
+        Assert.Equal(
+            [(false, 0.0), (false, 600.0), (false, 0.0)],
+            new[] { first, second, third }.Select(id => world.Fixture.Progress.Get(world.Sam.Id, id)!).Select(p => (p.Watched, p.PositionS)));
+        Assert.True((await world.GetAsync<TitleDetailsView>($"titles/{show}")).ShowMarkedWatched);
+    }
+
+    [Fact]
+    public async Task EpisodesWatched_LogsFinished_OnlyWhenSomethingChanged()
+    {
+        await using var world = await World.StartAsync();
+        var (show, _, _, _) = await world.AddStartedShowAsync();
+
+        await world.PutShowAsync("episodes-watched", show, """{"watched":true}""");
+        await world.PutShowAsync("episodes-watched", show, """{"watched":true}""");
+
+        Assert.Equal("Severance", Assert.Single(Finished(world)).Detail);
+    }
+
+    [Theory]
+    [InlineData("show-watched")]
+    [InlineData("episodes-watched")]
+    public async Task ShowRoutes_Unreachable_Unknown_OrAMovie_404(string route)
+    {
+        await using var world = await World.StartAsync();
+        var closed = world.Fixture.Folders.All().Single(f => f.Path.EndsWith("closed", StringComparison.Ordinal));
+        var elsewhere = world.Fixture.Show("Elsewhere", 202, 1);
+        var hidden = await world.Fixture.AddFileAsync(closed, "e1.mkv", elsewhere, (1, 1));
+
+        foreach (var id in new[] { elsewhere, 99999, world.Movie })
+        {
+            var response = await world.PutShowAsync(route, id, """{"watched":true}""");
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal(ApiErrorCode.NotFound, await ServerFixture.CodeOf(response));
+        }
+
+        Assert.Equal(0, MarkedShows(world, world.Sam.Id));
+        Assert.Null(world.Fixture.Progress.Get(world.Sam.Id, hidden));
+        Assert.Null(world.Saved);
+        Assert.Empty(Finished(world));
+    }
+
+    [Theory]
+    [InlineData("show-watched", "{}")]
+    [InlineData("show-watched", "null")]
+    [InlineData("show-watched", "not json")]
+    [InlineData("episodes-watched", "{}")]
+    [InlineData("episodes-watched", "{\"watched\":\"maybe\"}")]
+    [InlineData("episodes-watched", "not json")]
+    public async Task ShowRoutes_BadBody_400(string route, string json)
+    {
+        await using var world = await World.StartAsync();
+        var (show, _, second, _) = await world.AddStartedShowAsync();
+
+        var response = await world.PutShowAsync(route, show, json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(ApiErrorCode.BadRequest, await ServerFixture.CodeOf(response));
+        Assert.Equal(0, MarkedShows(world, world.Sam.Id));
+        Assert.False(world.Fixture.Progress.Get(world.Sam.Id, second)!.Watched);
     }
 
     [Theory]

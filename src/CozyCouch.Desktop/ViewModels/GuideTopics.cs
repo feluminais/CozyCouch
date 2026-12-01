@@ -15,6 +15,7 @@ public enum GuidePage
     Search,
     Review,
     FixMatch,
+    EpisodeRatings,
     NotMedia,
     Players,
     Progress,
@@ -215,6 +216,35 @@ public static class GuideTopics
                 ]),
             ],
             new("Open search", SearchTarget)),
+
+        new(GuidePage.EpisodeRatings, "Your library", "Fix episode ratings",
+            "The rating service sometimes sends no score for an episode. You can enter the score yourself.",
+            [
+                new("Find the episodes",
+                [
+                    "Open the show's page. A line above the graph, such as 2 IMDb ratings unavailable, lists the episodes. With more than three, click the count to open the list.",
+                    "Click an episode in the list to go to it.",
+                    "Point at a blank cell in the graph to read why it has no rating.",
+                ]),
+                new("Find the score",
+                [
+                    "Open Activity. A show with missing ratings has one entry there.",
+                    "Click IMDb episode list or TMDB episode list on that entry. The provider's page for the season opens in your browser.",
+                    "Find the episode by its number and note its rating out of 10.",
+                ], Numbered: true),
+                new("Enter the score",
+                [
+                    "Right-click the episode in the Progress graph, the Ratings graph or the episode list, and choose Edit rating. If the menu lists IMDb and TMDB, pick the one you looked up.",
+                    "Type the score, from 1 to 10, and click Save.",
+                ], Numbered: true),
+                new("Good to know",
+                [
+                    "A pencil marks a score you entered wherever it is shown.",
+                    "The episode leaves the list on the show's page. The show's entry in Activity counts one fewer, and goes when none is left.",
+                    "To see the provider's score again, right-click the episode and choose Restore provider rating.",
+                    "Settings, on the Edited ratings tab, lists every score you entered beside the provider's. Check providers asks IMDb and TMDB again. Use provider rating removes your edit.",
+                ]),
+            ]),
 
         new(GuidePage.Review, "Matching", "Needs review",
             "A file CozyCouch can't place for sure waits in Needs review. Its entry shows at the bottom of the sidebar, with a count, while a file waits.",

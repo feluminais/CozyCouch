@@ -126,7 +126,8 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
                         card => PosterCards.Dismiss(_library, _hub, card.TitleId), card => _actions.OpenTitle(card.TitleId))
                     .Limit(visible, RatingPlace.ContinueWatching)))
             : PosterCards.Build(_library.RecentlyAdded(int.MaxValue), known,
-                card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId), withDate: true)
+                card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId), withDate: true,
+                        waiting: _hub.Current.IdentificationPause)
                     .Limit(visible, RatingPlace.RecentlyAdded)));
     }
 
@@ -167,6 +168,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
 
     private readonly TitleKind _kind;
     private readonly ILibrary _library;
+    private readonly ActivityHub _hub;
     private readonly PosterLoader _posters;
     private readonly PageActions _actions;
     private readonly BackgroundQuery _query;
@@ -188,6 +190,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
     {
         _kind = kind;
         _library = library;
+        _hub = hub;
         _posters = posters;
         _actions = actions;
         _capabilities = capabilities ?? AppCapabilities.Local;
@@ -409,7 +412,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
     private PosterCardViewModel Card(TitleCard title)
     {
         // A collection also holds the other kind; the page's switch covers all it shows.
-        var card = PosterCardViewModel.For(title, _posters, c => _actions.OpenTitle(c.TitleId))
+        var card = PosterCardViewModel.For(title, _posters, c => _actions.OpenTitle(c.TitleId), waiting: _hub.Current.IdentificationPause)
             .Limit(_ratings?.Current ?? RatingVisibility.All, _kind == TitleKind.Movie ? RatingPlace.Movies : RatingPlace.Shows);
         if (_menu is { } menu)
         {

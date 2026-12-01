@@ -1063,7 +1063,34 @@ public sealed class LocalLibraryTests : IDisposable
     // ---- Watched and next episode ----
 
     [Fact]
-    public async Task SetWatched_MarksTheEpisodeAndUnwatchedResetsPosition()
+    public async Task ShowWatched_CardActionCanBeUndoneWithoutChangingEpisodeProgress()
+    {
+        var show = ShowTitle("Severance", 123, 3);
+        var first = await Linked("Severance.S01E01.mkv", show, (1, 1));
+        var second = await Linked("Severance.S01E02.mkv", show, (1, 2));
+        await Linked("Severance.S01E03.mkv", show, (1, 3));
+        Played(first, 2400, 2700, true, 10);
+        Played(second, 600, 2700, false, 11);
+        var progress = new ProgressStore(_db);
+        var before = new[] { progress.Get(LibraryDatabase.OwnerId, first), progress.Get(LibraryDatabase.OwnerId, second) };
+
+        _library.MarkWatched([show], [], true);
+
+        Assert.True(Assert.Single(_library.Titles(TitleKind.Show, TitleSort.Name, false)).Watched);
+        Assert.Empty(_library.ContinueWatching(10));
+        Assert.Equal(before, new[] { progress.Get(LibraryDatabase.OwnerId, first), progress.Get(LibraryDatabase.OwnerId, second) });
+
+        _library.MarkWatched([show], [], false);
+
+        Assert.False(Assert.Single(_library.Titles(TitleKind.Show, TitleSort.Name, false)).Watched);
+        var resume = Assert.Single(_library.ContinueWatching(10));
+        Assert.Equal(second, resume.FileId);
+        Assert.Equal(600, resume.PositionS);
+        Assert.Equal(before, new[] { progress.Get(LibraryDatabase.OwnerId, first), progress.Get(LibraryDatabase.OwnerId, second) });
+    }
+
+    [Fact]
+    public async Task SetWatched_MarksTheEpisode_AndUnwatchedKeepsAMidwayPosition()
     {
         var show = ShowTitle("Lost", 4607, 2);
         var e1 = await Linked(@"Lost\Lost.S01E01.mkv", show, (1, 1));
@@ -1079,8 +1106,142 @@ public sealed class LocalLibraryTests : IDisposable
 
         var episode = _library.Title(show)!.Seasons[0].Episodes[0];
         Assert.False(episode.Watched);
-        Assert.Equal(0, episode.PositionS);
+        Assert.Equal(900, episode.PositionS);
+        Assert.Equal(e1, Assert.Single(_library.ContinueWatching(10)).FileId); // it resumes where it was
         Assert.Equal(changedBefore + 2, _changed);
+    }
+
+    [Fact]
+    public async Task SetWatched_Unwatched_StartsAFinishedFileOver()
+    {
+        var movie = MovieTitle("Heat", 949);
+        var file = await Linked("Heat.mkv", movie);
+        Played(file, 9800, 10200, true, 10);
+
+        _library.SetWatched(file, false);
+
+        var view = Assert.Single(_library.Title(movie)!.Files);
+        Assert.Equal((false, 0), (view.Watched, view.PositionS));
+        Assert.Empty(_library.ContinueWatching(10));
+    }
+
+    [Fact]
+    public async Task ResetProgress_ForgetsTheWatchedFlagAndThePosition()
+    {
+        var show = ShowTitle("Lost", 4607, 2);
+        var e1 = await Linked(@"Lost\Lost.S01E01.mkv", show, (1, 1));
+        var e2 = await Linked(@"Lost\Lost.S01E02.mkv", show, (1, 2));
+        Played(e1, 900, 2700, true, 10);
+        Played(e2, 600, 2700, false, 11);
+        var changedBefore = _changed;
+
+        _library.ResetProgress(e1);
+        _library.ResetProgress(e2);
+
+        var episodes = _library.Title(show)!.Seasons[0].Episodes;
+        Assert.Equal([(false, 0.0), (false, 0.0)], episodes.Select(e => (e.Watched, e.PositionS)));
+        Assert.Empty(_library.ContinueWatching(10));
+        Assert.Equal(changedBefore + 2, _changed);
+        Assert.Throws<ArgumentException>(() => _library.ResetProgress(99999));
+    }
+
+    [Fact]
+    public async Task SetShowWatched_CountsTheShowAsWatched_AndItsPageKeepsEachEpisodesOwnState()
+    {
+        var show = ShowTitle("Severance", 123, 3);
+        var first = await Linked("Severance.S01E01.mkv", show, (1, 1));
+        var second = await Linked("Severance.S01E02.mkv", show, (1, 2));
+        await Linked("Severance.S01E03.mkv", show, (1, 3));
+        Played(first, 2400, 2700, true, 10);
+        Played(second, 600, 2700, false, 11);
+        var changedBefore = _changed;
+
+        _library.SetShowWatched(show, true);
+
+        var card = Assert.Single(_library.Titles(TitleKind.Show, TitleSort.Name, false));
+        Assert.True(card.Watched);
+        Assert.Equal((true, true, false), (card.State!.ShowMarkedWatched, card.State.AnyWatched, card.State.AllWatched));
+        Assert.True(Assert.Single(_library.SearchLocal("severance", 5)).Watched);
+        var page = _library.Title(show)!;
+        Assert.True(page.ShowMarkedWatched);
+        Assert.Equal(
+            [(true, 2400.0), (false, 600.0), (false, 0.0)], page.Seasons[0].Episodes.Select(e => (e.Watched, e.PositionS)));
+        Assert.Equal(second, _library.NextEpisodeFileId(show)); // Play still goes to where the episodes say
+        Assert.Equal(changedBefore + 1, _changed);
+
+        _library.SetShowWatched(show, true); // already marked
+        Assert.Equal(changedBefore + 1, _changed);
+    }
+
+    [Fact]
+    public async Task SetShowWatched_LeavesContinueWatching_UntilSomethingIsPlayedAfterTheMark()
+    {
+        var show = ShowTitle("Severance", 123, 3);
+        var first = await Linked("Severance.S01E01.mkv", show, (1, 1));
+        var second = await Linked("Severance.S01E02.mkv", show, (1, 2));
+        Played(first, 2400, 2700, true, 10);
+        Played(second, 600, 2700, false, 11);
+        Assert.Equal(second, Assert.Single(_library.ContinueWatching(10)).FileId);
+
+        _library.SetShowWatched(show, true);
+
+        Assert.Empty(_library.ContinueWatching(10));
+
+        // Played an hour after the mark was set.
+        _clock.Advance(TimeSpan.FromHours(1));
+        new ProgressStore(_db, _clock).Save(LibraryDatabase.OwnerId, second, 900, 2700);
+
+        var resume = Assert.Single(_library.ContinueWatching(10));
+        Assert.Equal((second, 900.0), (resume.FileId, resume.PositionS));
+        Assert.True(resume.State!.ShowMarkedWatched);
+        Assert.True(Assert.Single(_library.Titles(TitleKind.Show, TitleSort.Name, false)).Watched); // the mark itself stays
+    }
+
+    [Fact]
+    public async Task SetShowWatched_IsForShowsTheLibraryHolds()
+    {
+        var movie = MovieTitle("Heat", 949);
+        await Linked("Heat.mkv", movie);
+        var changedBefore = _changed;
+
+        Assert.Throws<ArgumentException>(() => _library.SetShowWatched(movie, true));
+        Assert.Throws<ArgumentException>(() => _library.SetShowWatched(99999, true));
+        Assert.Throws<ArgumentException>(() => _library.SetShowEpisodesWatched(movie, true));
+
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM show_watched"));
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM progress"));
+        Assert.Equal(changedBefore, _changed);
+    }
+
+    [Fact]
+    public async Task SetShowEpisodesWatched_MarksEveryFile_AndLeavesTheShowsOwnMarkAlone()
+    {
+        var show = ShowTitle("Severance", 123, 3);
+        var first = await Linked("Severance.S01E01.mkv", show, (1, 1));
+        var second = await Linked("Severance.S01E02.mkv", show, (1, 2));
+        await Linked("Severance.S01E03.mkv", show, (1, 3));
+        Played(first, 2600, 2700, true, 10);
+        Played(second, 600, 2700, false, 11);
+        var changedBefore = _changed;
+
+        _library.SetShowEpisodesWatched(show, true);
+
+        var page = _library.Title(show)!;
+        Assert.All(page.Seasons[0].Episodes, e => Assert.True(e.Watched));
+        Assert.False(page.ShowMarkedWatched);
+        Assert.Equal(changedBefore + 1, _changed);
+
+        _library.SetShowEpisodesWatched(show, true); // nothing left to mark
+        Assert.Equal(changedBefore + 1, _changed);
+
+        _library.SetShowWatched(show, true);
+        _library.SetShowEpisodesWatched(show, false);
+
+        // The finished file starts over; the one left half-way keeps its place.
+        page = _library.Title(show)!;
+        Assert.Equal(
+            [(false, 0.0), (false, 600.0), (false, 0.0)], page.Seasons[0].Episodes.Select(e => (e.Watched, e.PositionS)));
+        Assert.True(page.ShowMarkedWatched);
     }
 
     [Fact]

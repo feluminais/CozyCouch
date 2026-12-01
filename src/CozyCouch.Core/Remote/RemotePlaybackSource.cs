@@ -98,6 +98,8 @@ public sealed class RemotePlaybackSource : IPlaybackSource
 
     public bool PlayerCanLoseItsStream => true;
 
+    public string MissingFileHint => "Ask the library's owner to reconnect the drive or rescan the folder";
+
     public PlayTarget? FindByLocator(string locator) =>
         _urls.FileOf(locator) is { } fileId ? _targets.GetValueOrDefault(fileId) : null;
 

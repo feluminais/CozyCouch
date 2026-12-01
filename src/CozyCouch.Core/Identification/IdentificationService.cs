@@ -11,15 +11,30 @@ namespace CozyCouch.Core.Identification;
 /// <summary>
 /// Identifies scanned files that are still pending or were left offline and stores the result: title,
 /// episodes and status. A file nobody could place yet gets a provisional title named after the file, so it
-/// stays playable and listed. A run stops asking TMDB at the first sign that it cannot answer (offline, no
-/// key, key rejected) and picks up again when the connection returns or the key changes.
+/// stays playable and listed. A run stops asking at the first sign that the service cannot answer anyone (offline,
+/// no key, key rejected, the request allowance used up) or after <see cref="MaxFailuresInARow"/> requests in a row
+/// came back as errors. What stopped it, and when the next run starts, is published as
+/// <see cref="StatusSnapshot.IdentificationPause"/>. It picks up again when the connection returns, the key changes or
+/// works again, the allowance frees up, or the wait after the errors is over. An error for a single file sends that
+/// file to review and the run goes on.
 /// </summary>
 public sealed class IdentificationService : IDisposable
 {
     private static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(5);
 
-    /// <summary>How long a run waits, after the request limit stopped it, before it tries again.</summary>
+    /// <summary>
+    /// How long a run waits before it tries again, when nothing says when the service will answer: after the request
+    /// limit stopped it without a time, and after errors in a row did.
+    /// </summary>
     public static readonly TimeSpan ResumeAfterLimit = TimeSpan.FromMinutes(10);
+
+    /// <summary>How many requests in a row may come back as server errors before a run stops asking.</summary>
+    public const int MaxFailuresInARow = 3;
+
+    // Past the time the allowance frees up, so the request that left the window is no longer counted.
+    private static readonly TimeSpan ResumeMargin = TimeSpan.FromSeconds(1);
+
+    private const string PauseKey = "identification-paused";
 
     private readonly LibraryDatabase _db;
     private readonly IMetadataProvider _provider;
@@ -37,10 +52,9 @@ public sealed class IdentificationService : IDisposable
     private bool _again;
     private bool _started;
     private bool _disposed;
-    private bool _keyBlocked;
+    private MetadataProblem? _keyBlock;
     private string? _blockedKey;
     private readonly TimeProvider _time;
-    private bool _resumePending;
     private ITimer? _resumeTimer;
 
     public IdentificationService(
@@ -76,6 +90,22 @@ public sealed class IdentificationService : IDisposable
 
         _connectivity.Changed += OnConnectivityChanged;
         _settings.Changed += OnSettingsChanged;
+        _hub.StatusChanged += OnStatusChanged;
+        _ = RunPendingAsync(_lifetime.Token);
+    }
+
+    /// <summary>
+    /// Tries the key again after it was rejected or found missing, and runs. For a key saved again as it was and for a
+    /// rescan the person asked for: a key can start working without changing (OMDb activates one by e-mail).
+    /// </summary>
+    public void LiftKeyBlock()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _keyBlock = null;
+        }
+
         _ = RunPendingAsync(_lifetime.Token);
     }
 
@@ -117,6 +147,7 @@ public sealed class IdentificationService : IDisposable
 
         _connectivity.Changed -= OnConnectivityChanged;
         _settings.Changed -= OnSettingsChanged;
+        _hub.StatusChanged -= OnStatusChanged;
         _lifetime.Cancel();
         _resumeTimer?.Dispose();
         running?.Wait(DisposeWait);
@@ -132,7 +163,21 @@ public sealed class IdentificationService : IDisposable
     {
         lock (_gate)
         {
-            if (!_keyBlocked || NormalizeKey(settings.TitleKey) == _blockedKey) return;
+            if (_keyBlock is null || NormalizeKey(settings.TitleKey) == _blockedKey) return;
+        }
+
+        _ = RunPendingAsync(_lifetime.Token);
+    }
+
+    // A request made outside the run got an answer with the key that was rejected: the client marks it as working.
+    private void OnStatusChanged(StatusSnapshot status)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _keyBlock is not { Reason: UnavailableReason.KeyRejected } block) return;
+            if ((block.Service == ApiService.Omdb ? status.RatingsKeyState : status.KeyState) != KeyState.Ok) return;
+
+            _keyBlock = null;
         }
 
         _ = RunPendingAsync(_lifetime.Token);
@@ -189,8 +234,6 @@ public sealed class IdentificationService : IDisposable
 
     // ---- One run ----
 
-    private enum Stop { None, Offline, NoKey, KeyRejected, Limited }
-
     private sealed class Run
     {
         public Run(IMetadataProvider provider)
@@ -208,6 +251,15 @@ public sealed class IdentificationService : IDisposable
         public HashSet<(int TitleId, int Season)> StoredSeasons { get; } = [];
 
         public int Waiting { get; set; }
+
+        /// <summary>How many missing files the run's matches replaced with a new copy.</summary>
+        public int Replaced { get; set; }
+
+        /// <summary>The files sent to review for a server error since the provider last answered a request.</summary>
+        public List<MediaFileRow> Unanswered { get; } = [];
+
+        /// <summary><see cref="CachingProvider.Answered"/> when the last of <see cref="Unanswered"/> was added.</summary>
+        public int AnsweredAtFailure { get; set; }
     }
 
     private readonly record struct ProvisionalKey(string Title, TitleKind Kind, int FolderId, string ShowFolder);
@@ -217,7 +269,7 @@ public sealed class IdentificationService : IDisposable
         // Parses stored by an older parser are redone first, and the files they may have misled are queued again.
         ParseUpgrade.Run(_db);
 
-        var renamed = RenamedPlaceholders();
+        var edited = EditedPlaceholders();
         // Disabled folders wait until they are switched on again; removed ones have no files left.
         var work = _files.ByStatusInEnabledFolders("pending").Concat(_files.ByStatusInEnabledFolders("offline"))
             .Where(f => !f.Missing)
@@ -225,15 +277,20 @@ public sealed class IdentificationService : IDisposable
             .ThenBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        Run? run = null;
         try
         {
             _hub.SetPendingIdentification(work.Count);
-            if (work.Count == 0) return;
+            if (work.Count == 0)
+            {
+                ShowPause(null, 0);
+                return;
+            }
 
-            var key = NormalizeKey(_settings.Load().TitleKey);
-            var run = NewRun();
-            var stop = StopBeforeStart(key);
+            run = NewRun();
+            var stop = StopBeforeStart(_settings.Load());
             run.Waiting = work.Count;
+            if (stop is null) _hub.SetIdentificationPause(null); // the run is working on them
 
             foreach (var file in work)
             {
@@ -250,7 +307,7 @@ public sealed class IdentificationService : IDisposable
 
                     if (RestoreUserMatch(file, run)) continue;
 
-                    if (stop != Stop.None) MarkUnreachable(file, run);
+                    if (stop is not null) MarkUnreachable(file, run);
                     else stop = await IdentifyAsync(file, run, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
@@ -270,42 +327,56 @@ public sealed class IdentificationService : IDisposable
             }
 
             _hub.SetPendingIdentification(run.Waiting);
+            ShowPause(stop, run.Waiting);
         }
         finally
         {
-            CarryPlaceholderNames(renamed);
+            CarryPlaceholderEdits(edited);
             _titles.DeleteOrphanProvisional();
+            if (run is { Replaced: > 0 }) LogReplaced(run.Replaced);
         }
     }
 
-    private sealed record RenamedPlaceholder(int TitleId, ProvisionalKey Key, string Name);
+    // One line for the run, however many files it was.
+    private void LogReplaced(int count) => _hub.Log(
+        ActivityLevel.Info,
+        count == 1
+            ? "1 new copy took the place of a missing file"
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{count} new copies took the place of missing files"),
+        count == 1 ? "It kept the watch progress and match of the file it replaced." : "They kept the watch progress and matches of the files they replaced.");
 
-    /// <summary>Placeholder titles the user renamed, with the key that says which files are theirs.</summary>
-    private List<RenamedPlaceholder> RenamedPlaceholders()
+    private sealed record EditedPlaceholder(int TitleId, ProvisionalKey Key);
+
+    /// <summary>Placeholder titles the user renamed or chose a poster for, with the key that says which files are theirs.</summary>
+    private List<EditedPlaceholder> EditedPlaceholders()
     {
-        var names = _overrides.All()
-            .Where(o => o is { Kind: TargetKind.Title, DisplayName: not null })
-            .ToDictionary(o => o.TargetId, o => o.DisplayName!);
-        if (names.Count == 0) return [];
+        var edited = _overrides.All()
+            .Where(o => o.Kind == TargetKind.Title && (o.DisplayName is not null || o.PosterPath is not null))
+            .Select(o => o.TargetId)
+            .ToHashSet();
+        if (edited.Count == 0) return [];
 
         return _titles.ProvisionalLinks()
-            .Where(l => names.ContainsKey(l.TitleId))
+            .Where(l => edited.Contains(l.TitleId))
             .DistinctBy(l => l.TitleId)
-            .Select(l => new RenamedPlaceholder(l.TitleId, KeyOf(l.Parsed.Title, l.Kind, l.FolderId, l.Parsed.ShowFolder), names[l.TitleId]))
+            .Select(l => new EditedPlaceholder(l.TitleId, KeyOf(l.Parsed.Title, l.Kind, l.FolderId, l.Parsed.ShowFolder)))
             .ToList();
     }
 
-    /// <summary>A renamed placeholder whose files all went to one title hands that title its name (when it has none).</summary>
-    private void CarryPlaceholderNames(List<RenamedPlaceholder> renamed)
+    /// <summary>
+    /// An edited placeholder whose files all went to one title hands that title its name and its poster (each when
+    /// the title has none).
+    /// </summary>
+    private void CarryPlaceholderEdits(List<EditedPlaceholder> edited)
     {
-        foreach (var placeholder in renamed)
+        foreach (var placeholder in edited)
         {
             var files = _files.ByFolder(placeholder.Key.FolderId)
                 .Where(f => KeyOf(f.Parsed.Title, f.Parsed.Kind == MediaKind.Episode ? TitleKind.Show : TitleKind.Movie,
                     f.FolderId, f.Parsed.ShowFolder) == placeholder.Key)
                 .Select(f => f.Id)
                 .ToList();
-            _matches.CarryPlaceholderName(placeholder.TitleId, files, placeholder.Name);
+            _matches.CarryPlaceholderEdits(placeholder.TitleId, files);
         }
     }
 
@@ -321,18 +392,49 @@ public sealed class IdentificationService : IDisposable
     }
 
     /// <summary>
-    /// Nothing is asked of TMDB when we already know it cannot answer: offline, or the key that failed
+    /// Nothing is asked of the service when we already know it cannot answer: offline, or the key that failed
     /// is still the saved one. A key that changed since the failure lifts the pause.
     /// </summary>
-    private Stop StopBeforeStart(string? key)
+    private MetadataProblem? StopBeforeStart(AppSettings settings)
     {
+        var key = NormalizeKey(settings.TitleKey);
         lock (_gate)
         {
-            if (_keyBlocked && key != _blockedKey) _keyBlocked = false;
-            if (_keyBlocked) return key is null ? Stop.NoKey : Stop.KeyRejected;
+            if (_keyBlock is not null && key != _blockedKey) _keyBlock = null;
+            if (_keyBlock is { } block) return block;
         }
 
-        return _connectivity.IsOnline ? Stop.None : Stop.Offline;
+        return _connectivity.IsOnline ? null : new MetadataProblem(UnavailableReason.Offline, ServiceInUse(settings));
+    }
+
+    // The service titles are found with, as MetadataSources picks it; null when neither has a key.
+    private static ApiService? ServiceInUse(AppSettings settings) =>
+        settings.HasTmdbKey ? ApiService.Tmdb : settings.HasOmdbKey ? ApiService.Omdb : null;
+
+    /// <summary>
+    /// Publishes why the files left over wait, as the status bar's state and as one log entry that follows it, or
+    /// takes both away when the run asked about every file.
+    /// </summary>
+    private void ShowPause(MetadataProblem? stop, int waiting)
+    {
+        if (stop is null || waiting == 0)
+        {
+            _hub.SetIdentificationPause(null);
+            _hub.Resolve(PauseKey);
+            return;
+        }
+
+        _hub.SetIdentificationPause(stop);
+        var left = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{waiting} left to identify.");
+        var (message, hint) = stop switch
+        {
+            { Reason: UnavailableReason.Offline } => ("Identification paused.", "Offline. It resumes when the connection is back."),
+            { Reason: UnavailableReason.NoKey } => ("Identification paused.", ProblemText.Line(stop, _time) + "."),
+            { Reason: UnavailableReason.KeyRejected } => ("Identification paused.", ProblemText.Line(stop, _time)),
+            { RetryAt: { } at } => ($"Identification paused until {ProblemText.Clock(at, _time)}.", $"{ProblemText.Title(stop)}. {left}"),
+            _ => ("Identification paused.", $"{ProblemText.Title(stop)}. {left}"),
+        };
+        _hub.Log(ActivityLevel.Warning, message, hint, PauseKey);
     }
 
     /// <summary>
@@ -349,15 +451,15 @@ public sealed class IdentificationService : IDisposable
         return true;
     }
 
-    /// <summary>Identifies one file. Returns why the run must stop, or None.</summary>
-    private async Task<Stop> IdentifyAsync(MediaFileRow file, Run run, CancellationToken ct)
+    /// <summary>Identifies one file. Returns why the run must stop, or null.</summary>
+    private async Task<MetadataProblem?> IdentifyAsync(MediaFileRow file, Run run, CancellationToken ct)
     {
         if (_files.TryFullPath(file) is not { } fullPath)
         {
             // Its folder was just removed: the file is done with, so it stops counting as waiting.
             run.Waiting--;
             _hub.SetPendingIdentification(run.Waiting);
-            return Stop.None;
+            return null;
         }
 
         var duration = file.DurationS;
@@ -380,65 +482,99 @@ public sealed class IdentificationService : IDisposable
             case IdentificationStatus.NeedsReview:
                 _matches.SetReview(file.Id, result.Candidates, ProvisionalFor(file, run));
                 break;
+            case IdentificationStatus.Failed:
+                if (ServiceStoppedAnswering(file, run)) return StopNotAnswering(run, result.Problem);
+
+                _matches.SetReview(file.Id, [], ProvisionalFor(file, run));
+                break;
+            case IdentificationStatus.NoKey when IsAboutFile(result.Problem):
+                _matches.SetReview(file.Id, [], ProvisionalFor(file, run));
+                break;
             default:
                 _matches.SetProvisional(file.Id, ProvisionalFor(file, run));
-                return StopFor(result.Status);
+                return StopFor(result);
         }
 
         run.Waiting--;
         _hub.SetPendingIdentification(run.Waiting);
-        return Stop.None;
+        return null;
     }
 
-    private Stop StopFor(IdentificationStatus status)
+    // A key is missing for the service this one title belongs to (a TMDB title in a library found with OMDb's key, or
+    // the other way round) while the key titles are found with is set: the other files can still be asked about.
+    private bool IsAboutFile(MetadataProblem? problem) =>
+        problem is { Service: not null } && _settings.Load().TitleKey is not null;
+
+    /// <summary>
+    /// Counts a server error for a file. True once <see cref="MaxFailuresInARow"/> requests failed with no answer in
+    /// between: the errors are then the service's, whatever was asked.
+    /// </summary>
+    private static bool ServiceStoppedAnswering(MediaFileRow file, Run run)
     {
-        switch (status)
+        if (run.Provider.Answered != run.AnsweredAtFailure) run.Unanswered.Clear();
+        run.AnsweredAtFailure = run.Provider.Answered;
+        run.Unanswered.Add(file);
+        return run.Provider.FailedInARow >= MaxFailuresInARow;
+    }
+
+    // The files the errors sent to review since the service last answered go back to waiting, with the file that hit
+    // the limit: the next run asks about them again.
+    private MetadataProblem StopNotAnswering(Run run, MetadataProblem? problem)
+    {
+        foreach (var file in run.Unanswered) _matches.SetProvisional(file.Id, ProvisionalFor(file, run));
+        run.Waiting += run.Unanswered.Count - 1;
+        run.Unanswered.Clear();
+
+        ScheduleResume(ResumeAfterLimit);
+        return new MetadataProblem(
+            UnavailableReason.ServerError, problem?.Service ?? ServiceInUse(_settings.Load()), _time.GetUtcNow() + ResumeAfterLimit);
+    }
+
+    private MetadataProblem StopFor(IdentificationResult result)
+    {
+        var problem = result.Problem ?? new MetadataProblem(UnavailableReason.Offline);
+        var service = problem.Service ?? ServiceInUse(_settings.Load());
+        switch (result.Status)
         {
             case IdentificationStatus.NoKey:
             case IdentificationStatus.KeyRejected:
-                BlockKey();
-                _hub.Log(
-                    ActivityLevel.Warning,
-                    status == IdentificationStatus.NoKey ? "Identification paused: no TMDB or OMDb key." : "Identification paused: the key was rejected.",
-                    "It resumes when you save a different key in Settings.");
-                return status == IdentificationStatus.NoKey ? Stop.NoKey : Stop.KeyRejected;
+                var block = new MetadataProblem(
+                    result.Status == IdentificationStatus.NoKey ? UnavailableReason.NoKey : UnavailableReason.KeyRejected,
+                    result.Status == IdentificationStatus.NoKey ? problem.Service : service);
+                BlockKey(block);
+                return block;
             case IdentificationStatus.Limited:
                 // The connection is fine; the app has used up the requests it allows itself for now.
-                _hub.Log(
-                    ActivityLevel.Warning,
-                    "Identification paused: the request limit is reached.",
-                    "It continues by itself in a few minutes.");
-                ScheduleResume();
-                return Stop.Limited;
+                var now = _time.GetUtcNow();
+                var wait = problem.RetryAt is { } at ? at + ResumeMargin - now : ResumeAfterLimit;
+                if (wait < ResumeMargin) wait = ResumeMargin;
+                ScheduleResume(wait);
+                return new MetadataProblem(UnavailableReason.RateLimited, service, now + wait);
             default:
                 _connectivity.ReportOffline();
-                _hub.Log(ActivityLevel.Warning, "Identification paused: offline.", "It resumes when the connection is back.");
-                return Stop.Offline;
+                return new MetadataProblem(UnavailableReason.Offline, service);
         }
     }
 
-    // The files left over wait with the status they have when TMDB is out of reach, and one timer starts the next run.
-    private void ScheduleResume()
+    // The files left over wait with the status they have when the service is out of reach, and one timer starts the
+    // next run. A later stop moves the timer to its own time.
+    private void ScheduleResume(TimeSpan wait)
     {
         lock (_gate)
         {
-            if (_disposed || _resumePending) return;
+            if (_disposed) return;
 
-            _resumePending = true;
-            _resumeTimer = _time.CreateTimer(_ =>
-            {
-                lock (_gate) _resumePending = false;
-                _ = RunPendingAsync(_lifetime.Token);
-            }, null, ResumeAfterLimit, Timeout.InfiniteTimeSpan);
+            _resumeTimer?.Dispose();
+            _resumeTimer = _time.CreateTimer(_ => _ = RunPendingAsync(_lifetime.Token), null, wait, Timeout.InfiniteTimeSpan);
         }
     }
 
-    private void BlockKey()
+    private void BlockKey(MetadataProblem block)
     {
         var key = NormalizeKey(_settings.Load().TitleKey);
         lock (_gate)
         {
-            _keyBlocked = true;
+            _keyBlock = block;
             _blockedKey = key;
         }
     }
@@ -497,14 +633,7 @@ public sealed class IdentificationService : IDisposable
         }
         catch (MetadataUnavailableException e)
         {
-            var status = e.Reason switch
-            {
-                UnavailableReason.NoKey => IdentificationStatus.NoKey,
-                UnavailableReason.KeyRejected => IdentificationStatus.KeyRejected,
-                UnavailableReason.RateLimited => IdentificationStatus.Limited,
-                _ => IdentificationStatus.Offline,
-            };
-            return new Outcome(new IdentificationResult(status, null, [], 0, [], "none"));
+            return new Outcome(Identifier.Unavailable(e));
         }
     }
 
@@ -581,7 +710,8 @@ public sealed class IdentificationService : IDisposable
             episodeIds.AddRange(_titles.EpisodeIds(titleId, result.Episodes.Select(e => (e.Season, e.Number))));
         }
 
-        _matches.SetMatch(file.Id, titleId, episodeIds, result.Confidence, result.Source);
+        _matches.SetMatch(file.Id, titleId, episodeIds, result.Confidence, result.Source, out var replaced);
+        run.Replaced += replaced;
     }
 
     private int ProvisionalFor(MediaFileRow file, Run run)
@@ -608,10 +738,17 @@ public sealed class IdentificationService : IDisposable
     /// Answers repeated questions from memory for the length of one run, so a show's details and each of
     /// its seasons are fetched once however many episodes are identified. A run is sequential, so there is
     /// no locking. A failure is kept only when TMDB answered with an error for that id; being offline or
-    /// having a bad key is not remembered.
+    /// having a bad key is not remembered. It also counts what the source said to the requests it sent on: a kept
+    /// answer or failure handed out again is no new request and counts for nothing.
     /// </summary>
     private sealed class CachingProvider(IMetadataProvider inner) : IMetadataProvider
     {
+        /// <summary>How many requests failed with a server error since the last one that was answered.</summary>
+        public int FailedInARow { get; private set; }
+
+        /// <summary>How many requests were answered.</summary>
+        public int Answered { get; private set; }
+
         private readonly Dictionary<(int, TitleKind), Task<TitleDetails>> _titles = [];
         private readonly Dictionary<(int, int), Task<SeasonDetails>> _seasons = [];
         private readonly Dictionary<(string, int?, TitleKind), Task<IReadOnlyList<SearchCandidate>>> _searches = [];
@@ -620,10 +757,10 @@ public sealed class IdentificationService : IDisposable
             Cached(_searches, (title.ToUpperInvariant(), year, kind), () => inner.SearchAsync(title, year, kind, ct));
 
         public Task<IReadOnlyList<SearchCandidate>> SearchAnyAsync(string query, CancellationToken ct) =>
-            inner.SearchAnyAsync(query, ct);
+            Counted(() => inner.SearchAnyAsync(query, ct));
 
         public Task<(int TmdbId, TitleKind Kind)?> FindByImdbIdAsync(string imdbId, CancellationToken ct) =>
-            inner.FindByImdbIdAsync(imdbId, ct);
+            Counted(() => inner.FindByImdbIdAsync(imdbId, ct));
 
         public Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) =>
             Cached(_titles, (tmdbId, kind), () => inner.GetTitleAsync(tmdbId, kind, ct));
@@ -631,12 +768,28 @@ public sealed class IdentificationService : IDisposable
         public Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct) =>
             Cached(_seasons, (showTmdbId, season), () => inner.GetSeasonAsync(showTmdbId, season, ct));
 
-        private static async Task<T> Cached<TKey, T>(Dictionary<TKey, Task<T>> cache, TKey key, Func<Task<T>> fetch)
+        private async Task<T> Counted<T>(Func<Task<T>> ask)
+        {
+            try
+            {
+                var answer = await ask().ConfigureAwait(false);
+                FailedInARow = 0;
+                Answered++;
+                return answer;
+            }
+            catch (MetadataUnavailableException e) when (e.Reason == UnavailableReason.ServerError)
+            {
+                FailedInARow++;
+                throw;
+            }
+        }
+
+        private async Task<T> Cached<TKey, T>(Dictionary<TKey, Task<T>> cache, TKey key, Func<Task<T>> fetch)
             where TKey : notnull
         {
             if (!cache.TryGetValue(key, out var task))
             {
-                task = fetch();
+                task = Counted(fetch);
                 cache[key] = task;
             }
 

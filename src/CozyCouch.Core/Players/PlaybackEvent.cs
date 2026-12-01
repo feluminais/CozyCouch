@@ -22,6 +22,12 @@ public abstract record PlaybackEvent
     /// </summary>
     public sealed record FileChanged(string? Path) : PlaybackEvent;
 
+    /// <summary>
+    /// The session lost the player while it may still be playing, so no more positions come. A session that follows a
+    /// process still raises <see cref="Closed"/> or <see cref="Failed"/> when the player exits.
+    /// </summary>
+    public sealed record ReportingStopped : PlaybackEvent;
+
     /// <summary>The player closed. Nothing follows.</summary>
     public sealed record Closed : PlaybackEvent;
 

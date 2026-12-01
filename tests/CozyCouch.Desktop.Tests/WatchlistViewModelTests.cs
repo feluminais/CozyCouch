@@ -125,6 +125,22 @@ public class WatchlistViewModelTests
         Assert.False(page.ShowEmpty);
     }
 
+    [AvaloniaTheory]
+    [InlineData(UnavailableReason.RateLimited, "TMDB request limit reached. Try again later.")]
+    [InlineData(UnavailableReason.KeyRejected, "TMDB rejected the key. Check it in Settings.")]
+    [InlineData(UnavailableReason.NoKey, "Add a TMDB key in Settings")]
+    [InlineData(UnavailableReason.ServerError, "TMDB isn't answering. Try again later.")]
+    public async Task Browse_SaysWhyTmdbGaveNoCredits(UnavailableReason reason, string note)
+    {
+        _search.Problem = new MetadataProblem(reason, ApiService.Tmdb);
+        var page = Browse(BrowseTarget.Of(new PersonCandidate(5, "Ann", "Acting")));
+
+        await page.RefreshAsync();
+        await page.CreditsTask;
+
+        Assert.Equal(note, page.Note);
+    }
+
     private static SearchCandidate Candidate(int id, string name) =>
         new(id, TitleKind.Movie, name, null, 2000, 1, null, null, null);
 }

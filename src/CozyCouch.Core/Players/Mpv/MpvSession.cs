@@ -245,6 +245,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession
         catch (Exception e)
         {
             Trace.TraceError($"mpv session: reading from mpv failed: {e}");
+            _pump.Raise(new PlaybackEvent.ReportingStopped()); // mpv's exit still ends the session
         }
     }
 
@@ -277,6 +278,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession
         catch (Exception e)
         {
             Trace.TraceError($"mpv session: reading from mpv failed: {e}");
+            _pump.Raise(new PlaybackEvent.ReportingStopped());
         }
 
         if (!stop.IsCancellationRequested) _pump.Raise(new PlaybackEvent.Closed());

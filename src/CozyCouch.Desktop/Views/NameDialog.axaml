@@ -6,7 +6,7 @@
         Width="420" SizeToContent="Height" CanResize="False"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
     <StackPanel Margin="24,4,24,24" Spacing="8">
-        <TextBox x:Name="Input" Text="{Binding Text}" MaxLength="{Binding MaxLength}" PlaceholderText="Name" />
+        <TextBox x:Name="Input" Text="{Binding Text}" MaxLength="{Binding MaxLength}" PlaceholderText="{Binding Placeholder}" />
         <TextBlock Classes="muted" Text="{Binding Hint}" IsVisible="{Binding HasHint}" TextWrapping="Wrap" />
         <TextBlock x:Name="ErrorText" Foreground="{DynamicResource ErrorTextBrush}" Text="{Binding Error}"
                    IsVisible="{Binding HasError}" TextWrapping="Wrap" />

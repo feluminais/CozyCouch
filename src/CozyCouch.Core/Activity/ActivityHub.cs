@@ -1,3 +1,6 @@
+using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
+
 namespace CozyCouch.Core.Activity;
 
 /// <summary>
@@ -10,7 +13,8 @@ public sealed class ActivityHub
 
     private readonly TimeProvider _time;
     private readonly object _gate = new();
-    private readonly Queue<ActivityEntry> _recent = new();
+    private readonly LinkedList<ActivityEntry> _recent = new();
+    private readonly Dictionary<string, LinkedListNode<ActivityEntry>> _keyed = [];
     private readonly Dictionary<int, ScanTrack> _scans = [];
     private StatusSnapshot _current = new();
     private long _scanOrder;
@@ -21,6 +25,15 @@ public sealed class ActivityHub
 
     /// <summary>Raised on the logging thread, outside the lock, after the entry was added to <see cref="Recent"/>.</summary>
     public event Action<ActivityEntry>? EntryLogged;
+
+    /// <summary>
+    /// Raised like <see cref="EntryLogged"/> when a keyed entry took the place of the one logged before it under the
+    /// same key: the entry that left, then the one now in <see cref="Recent"/>.
+    /// </summary>
+    public event Action<ActivityEntry, ActivityEntry>? EntryReplaced;
+
+    /// <summary>Raised like <see cref="EntryLogged"/> when <see cref="Resolve"/> took a keyed entry out of <see cref="Recent"/>.</summary>
+    public event Action<ActivityEntry>? EntryResolved;
 
     public StatusSnapshot Current
     {
@@ -76,6 +89,9 @@ public sealed class ActivityHub
     public void SetPendingIdentification(int count) =>
         Update(s => s.PendingIdentification == count ? s : s with { PendingIdentification = count });
 
+    public void SetIdentificationPause(MetadataProblem? pause) =>
+        Update(s => s.IdentificationPause == pause ? s : s with { IdentificationPause = pause });
+
     public void SetOnline(bool online) =>
         Update(s => s.Online == online ? s : s with { Online = online });
 
@@ -114,16 +130,62 @@ public sealed class ActivityHub
             : s with { FailedScans = copy, FailedScanIds = ids });
     }
 
-    public void Log(ActivityLevel level, string message, string? hint = null)
+    /// <summary>
+    /// Adds an entry. One logged with a <paramref name="key"/> stands for a condition that can change or end: while an
+    /// entry with that key is listed, logging the key again puts the new text in its place, at its time, and raises
+    /// <see cref="EntryReplaced"/> (nothing at all when the text is the same); <see cref="Resolve"/> takes it out.
+    /// </summary>
+    public void Log(ActivityLevel level, string message, string? hint = null, string? key = null, IReadOnlyList<ActivityLink>? links = null)
     {
-        var entry = new ActivityEntry(_time.GetLocalNow().DateTime, level, message, hint);
+        var entry = new ActivityEntry(_time.GetLocalNow().DateTime, level, message, hint, key, links is { Count: > 0 } ? links.ToArray() : null);
+        ActivityEntry? replaced = null;
         lock (_gate)
         {
-            _recent.Enqueue(entry);
-            while (_recent.Count > MaxEntries) _recent.Dequeue();
+            if (key is not null && _keyed.TryGetValue(key, out var node))
+            {
+                replaced = node.Value;
+                if (replaced.Level == level && replaced.Message == message && replaced.Hint == hint
+                    && (replaced.Links ?? []).SequenceEqual(entry.Links ?? []))
+                    return;
+
+                node.Value = entry = entry with { At = replaced.At };
+            }
+            else
+            {
+                var added = _recent.AddLast(entry);
+                if (key is not null) _keyed[key] = added;
+                if (_recent.Count > MaxEntries)
+                {
+                    if (_recent.First!.Value.Key is { } oldest) _keyed.Remove(oldest);
+                    _recent.RemoveFirst();
+                }
+            }
         }
 
-        EntryLogged?.Invoke(entry);
+        if (replaced is null) EntryLogged?.Invoke(entry);
+        else EntryReplaced?.Invoke(replaced, entry);
+    }
+
+    /// <summary>The condition a keyed entry reported is over: the entry leaves the log. False when none is listed.</summary>
+    public bool Resolve(string key)
+    {
+        ActivityEntry resolved;
+        lock (_gate)
+        {
+            if (!_keyed.Remove(key, out var node)) return false;
+
+            resolved = node.Value;
+            _recent.Remove(node);
+        }
+
+        EntryResolved?.Invoke(resolved);
+        return true;
+    }
+
+    /// <summary>The entry listed under the key now; null when there is none.</summary>
+    public ActivityEntry? Find(string key)
+    {
+        lock (_gate) return _keyed.TryGetValue(key, out var node) ? node.Value : null;
     }
 
     private void Update(Func<StatusSnapshot, StatusSnapshot> change)

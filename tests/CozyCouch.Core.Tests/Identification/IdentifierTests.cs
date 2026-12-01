@@ -750,7 +750,8 @@ public class IdentifierTests : IDisposable
 
     [Theory]
     [InlineData(UnavailableReason.Offline, IdentificationStatus.Offline, null)]
-    [InlineData(UnavailableReason.ServerError, IdentificationStatus.Offline, null)]
+    [InlineData(UnavailableReason.ServerError, IdentificationStatus.Failed, null)]
+    [InlineData(UnavailableReason.RateLimited, IdentificationStatus.Limited, null)]
     [InlineData(UnavailableReason.NoKey, IdentificationStatus.NoKey, null)]
     [InlineData(UnavailableReason.NoKey, IdentificationStatus.NoKey, 949)] // with a TMDB id tag in the name
     [InlineData(UnavailableReason.KeyRejected, IdentificationStatus.KeyRejected, null)]
@@ -763,6 +764,32 @@ public class IdentifierTests : IDisposable
         Assert.Equal(expected, result.Status);
         Assert.Null(result.Title);
         Assert.Empty(result.Candidates);
+        Assert.Equal(reason, result.Problem?.Reason);
+    }
+
+    [Fact]
+    public async Task TheRetryTimeAndTheService_ComeWithALimitedResult()
+    {
+        var free = new DateTimeOffset(2026, 10, 28, 14, 32, 0, TimeSpan.Zero);
+        (_tmdb.Unavailable, _tmdb.Service, _tmdb.RetryAt) = (UnavailableReason.RateLimited, ApiService.Omdb, free);
+
+        var result = await Identify(Movie("Heat", 1995));
+
+        Assert.Equal(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Omdb, free), result.Problem);
+    }
+
+    [Fact]
+    public async Task ATmdbIdTag_WithNoTmdbKey_IsSkipped_AndTheSearchDecides()
+    {
+        // An OMDb-only setup: the tagged id belongs to TMDB, which has no key, while the search runs on OMDb's.
+        _tmdb.FailingTitles[949] = new MetadataUnavailableException(UnavailableReason.NoKey, service: ApiService.Tmdb);
+        _tmdb.OnSearch("Heat", 1995, TitleKind.Movie, new SearchCandidate(-113277, TitleKind.Movie, "Heat", null, 1995, 50, 8.3, null, null))
+            .OnTitle(new TitleDetails(-113277, TitleKind.Movie, "Heat", 1995, null, null, 8.3, null, 170, []));
+
+        var result = await Identify(Movie("Heat", 1995) with { TmdbId = 949 });
+
+        Assert.Equal(IdentificationStatus.Matched, result.Status);
+        Assert.Equal(-113277, result.Title!.TmdbId);
     }
 
     [Fact]

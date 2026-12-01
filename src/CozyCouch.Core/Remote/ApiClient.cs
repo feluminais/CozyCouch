@@ -5,12 +5,16 @@ using System.Net.Security;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using CozyCouch.Core.Metadata;
 
 namespace CozyCouch.Core.Remote;
 
-public sealed class ApiException(ApiErrorCode code) : Exception(PlainWords(code))
+public sealed class ApiException(ApiErrorCode code, MetadataProblem? problem = null) : Exception(PlainWords(code))
 {
     public ApiErrorCode Code { get; } = code;
+
+    /// <summary>Why the server's metadata source gave no answer, when that is what the refusal is about.</summary>
+    public MetadataProblem? Problem { get; } = problem;
 
     // The activity list shows a message as it stands, so it has to read as words to a viewer.
     private static string PlainWords(ApiErrorCode code) => code switch
@@ -276,11 +280,11 @@ public sealed class ApiClient(
         return false;
     }
 
-    private static ApiErrorCode? CodeIn(HttpResponseMessage response)
+    private static ApiErrorBody? ErrorIn(HttpResponseMessage response)
     {
         try
         {
-            return JsonSerializer.Deserialize<ApiErrorBody>(response.Content.ReadAsStream(), ApiJson.Options)?.Meaning;
+            return JsonSerializer.Deserialize<ApiErrorBody>(response.Content.ReadAsStream(), ApiJson.Options);
         }
         catch (JsonException)
         {
@@ -424,15 +428,15 @@ public sealed class ApiClient(
     /// <summary>What a buffered error answer means.</summary>
     private Exception Refusal(HttpResponseMessage response)
     {
-        var code = CodeIn(response);
+        var error = ErrorIn(response);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
             report(ConnectionEvent.SignedOut);
-            return new ApiException(code ?? ApiErrorCode.Unauthorized);
+            return new ApiException(error?.Meaning ?? ApiErrorCode.Unauthorized);
         }
 
         // With no code this didn't come from the API, and a person can do nothing with it but try again later.
-        return code is { } known ? new ApiException(known) : new ServerUnreachableException();
+        return error is not null ? new ApiException(error.Meaning, error.Problem) : new ServerUnreachableException();
     }
 
     private T Read<T>(HttpResponseMessage response)

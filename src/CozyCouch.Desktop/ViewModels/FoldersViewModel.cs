@@ -10,6 +10,9 @@ namespace CozyCouch.Desktop.ViewModels;
 /// <summary>A top-level folder a scan skipped because no video is below it.</summary>
 public sealed record IgnoredFolder(string Name, string Label);
 
+/// <summary>A file marked "not a movie or show", which Restore sends back to identification.</summary>
+public sealed record NotMediaItem(int FileId, string RelPath, string Label);
+
 /// <summary>
 /// One library folder as the Folders page shows it. The row comes from the library; the scan state comes from the hub
 /// and changes in place while a scan runs (<see cref="SetScan"/>), so the row's progress bar is not rebuilt.
@@ -17,6 +20,7 @@ public sealed record IgnoredFolder(string Name, string Label);
 public sealed partial class FolderItem : ObservableObject
 {
     public const string IgnoredLabel = "Ignored: no video";
+    public const string NotMediaLabel = "Not a movie or show";
 
     private string _idleSummary = "";
 
@@ -28,6 +32,7 @@ public sealed partial class FolderItem : ObservableObject
         Path = "";
         Name = "";
         Ignored = [];
+        NotMedia = [];
         Fill(row, scanFailed);
         SetScan(scan);
     }
@@ -45,8 +50,8 @@ public sealed partial class FolderItem : ObservableObject
 
     private static readonly string[] Changeable =
     [
-        nameof(Path), nameof(Name), nameof(IsEnabled), nameof(IsUnavailable), nameof(ShowRepoint), nameof(ToggleLabel),
-        nameof(Ignored), nameof(HasIgnored),
+        nameof(Path), nameof(Name), nameof(IsEnabled), nameof(IsUnavailable), nameof(ToggleLabel),
+        nameof(Ignored), nameof(HasIgnored), nameof(NotMedia), nameof(HasNotMedia),
     ];
 
     private void Fill(FolderRow row, bool scanFailed)
@@ -56,9 +61,11 @@ public sealed partial class FolderItem : ObservableObject
         IsUnavailable = row.Unavailable;
         Name = NameOf(row.Path);
         Ignored = row.IgnoredFolders.Select(name => new IgnoredFolder(name, IgnoredLabel)).ToList();
+        var notMedia = (row.NotMedia ?? []).Select(f => new NotMediaItem(f.FileId, f.RelPath, NotMediaLabel)).ToList();
+        if (!NotMedia.SequenceEqual(notMedia)) NotMedia = notMedia;
         _idleSummary = row.Unavailable
             ? "Unavailable. Reconnect the drive, or locate the folder."
-            : scanFailed ? "Scan failed"
+            : scanFailed ? "Scan failed. Press Rescan library to try again."
             : !row.Enabled ? "Disabled"
             : row.FileCount == 0 ? "No videos found"
             : CountTitles(row) ?? (row.FileCount == 1 ? "1 file" : $"{row.FileCount} files");
@@ -83,9 +90,6 @@ public sealed partial class FolderItem : ObservableObject
     public bool IsEnabled { get; private set; }
 
     public bool IsUnavailable { get; private set; }
-
-    /// <summary>A folder that can't be read offers to be pointed at its new location.</summary>
-    public bool ShowRepoint => IsUnavailable;
 
     public string ToggleLabel => IsEnabled ? "Disable" : "Enable";
 
@@ -119,6 +123,11 @@ public sealed partial class FolderItem : ObservableObject
 
     public bool HasIgnored => Ignored.Count > 0;
 
+    /// <summary>The folder's files marked "not a movie or show", each with a Restore button.</summary>
+    public IReadOnlyList<NotMediaItem> NotMedia { get; private set; }
+
+    public bool HasNotMedia => NotMedia.Count > 0;
+
     /// <summary>Shows a scan that runs or waits, or (null) the folder's counts again.</summary>
     public void SetScan(FolderScan? scan)
     {
@@ -146,9 +155,11 @@ public sealed partial class FolderItem : ObservableObject
 }
 
 /// <summary>
-/// Folders: the library folders with their state, and add, disable, remove and re-point. The folder picker and the
-/// remove question are passed in so tests (and the real dialogs) can stand in for them. Commands never throw: a
-/// refusal or a failure shows as <see cref="Message"/>.
+/// Folders: the library folders with their state, and add, disable, remove and re-point. Locate… is always offered:
+/// a library copied to a new drive is pointed there, which keeps what Remove and Add would lose. Each folder also
+/// lists its files marked "not a movie or show", with a Restore that sends one back to identification. The folder
+/// picker and the remove question are passed in so tests (and the real dialogs) can stand in for them. Commands
+/// never throw: a refusal or a failure shows as <see cref="Message"/>.
 /// </summary>
 public sealed partial class FoldersViewModel : PageViewModel
 {
@@ -156,7 +167,7 @@ public sealed partial class FoldersViewModel : PageViewModel
     private readonly IFolderActions _actions;
     private readonly ActivityHub _hub;
     private readonly Func<Task<string?>> _pickFolder;
-    private readonly Func<string, Task<bool>> _confirm;
+    private readonly Func<ConfirmPrompt, Task<bool>> _confirm;
     private readonly BackgroundQuery _query;
 
     public FoldersViewModel(
@@ -164,7 +175,7 @@ public sealed partial class FoldersViewModel : PageViewModel
         IFolderActions actions,
         ActivityHub hub,
         Func<Task<string?>> pickFolder,
-        Func<string, Task<bool>> confirm)
+        Func<ConfirmPrompt, Task<bool>> confirm)
         : base("Folders")
     {
         _library = library;
@@ -248,10 +259,7 @@ public sealed partial class FoldersViewModel : PageViewModel
     [RelayCommand]
     private Task RemoveAsync(FolderItem? item) => item is null ? Task.CompletedTask : ActAsync(async () =>
     {
-        // Removing forgets the folder's rows, and with them its watch progress and overrides (FolderStore.Remove cascades).
-        var question = $"Remove \"{item.Name}\"? Watch progress, renames and hidden items are deleted. Files stay on disk. " +
-                       "To keep progress and edits, use Disable, or Locate… if the folder moved.";
-        if (!await _confirm(question)) return FolderOutcome.Done;
+        if (!await _confirm(RemovePrompt(item.Name))) return FolderOutcome.Done;
 
         item.IsRemoving = true;
         ToggleEnabledCommand.NotifyCanExecuteChanged();
@@ -265,6 +273,22 @@ public sealed partial class FoldersViewModel : PageViewModel
             ToggleEnabledCommand.NotifyCanExecuteChanged();
         }
     });
+
+    /// <summary>
+    /// What goes with the folder's rows (FolderStore.Remove cascades): progress, matches and their rules, "not a movie
+    /// or show" marks, what was set on single files, and the viewers' grants. A title's own name, hide, poster and
+    /// collection are kept with the title and come back when the folder is added again.
+    /// </summary>
+    internal static ConfirmPrompt RemovePrompt(string name) => new(
+        $"Remove \"{name}\" from the library?",
+        "This deletes the folder's watch progress, fixed matches and remembered picks, \"not a movie or show\" marks, " +
+        "and names or hides set on single files. Viewers lose access to it. Files stay on disk. " +
+        "If the folder moved, use Locate… to keep all of it.",
+        "Remove");
+
+    [RelayCommand]
+    private Task RestoreAsync(NotMediaItem? file) =>
+        file is null ? Task.CompletedTask : ActAsync(() => _actions.RestoreFileAsync(file.FileId));
 
     [RelayCommand(CanExecute = nameof(CanToggleEnabled))]
     private Task ToggleEnabledAsync(FolderItem? item) =>

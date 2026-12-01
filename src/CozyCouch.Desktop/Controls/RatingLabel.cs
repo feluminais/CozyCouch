@@ -23,17 +23,28 @@ public sealed class RatingLabel : StackPanel
     /// <summary>Off where the star would repeat, as in the second rating of a pair.</summary>
     public static readonly StyledProperty<bool> ShowStarProperty = AvaloniaProperty.Register<RatingLabel, bool>(nameof(ShowStar), true);
 
+    public static readonly StyledProperty<bool> IsEditedProperty = AvaloniaProperty.Register<RatingLabel, bool>(nameof(IsEdited));
+
+    public static readonly StyledProperty<bool> AlignInRowsProperty = AvaloniaProperty.Register<RatingLabel, bool>(nameof(AlignInRows));
+
+    public static Geometry Pencil { get; } = Geometry.Parse("M1.3,8.7 L2.0,5.9 7.3,0.7 9.3,2.7 4.1,8.0 Z M6.1,1.9 L8.1,3.9");
+    private const double EditMarkSize = 12;
+    private static readonly FontFeatureCollection TabularDigits = FontFeatureCollection.Parse("tnum");
+
     // An outlined five-pointed star in a 24 by 24 box.
     private static readonly Geometry Star = Geometry.Parse(
         "M12,2.5 L14.9,8.4 L21.4,9.3 L16.7,13.9 L17.8,20.4 L12,17.3 L6.2,20.4 L7.3,13.9 L2.6,9.3 L9.1,8.4 Z");
 
     private Avalonia.Controls.Shapes.Path? _star;
+    private TextBlock? _valueText;
 
     static RatingLabel()
     {
         ValueProperty.Changed.AddClassHandler<RatingLabel>((label, _) => label.Rebuild());
         SourceProperty.Changed.AddClassHandler<RatingLabel>((label, _) => label.Rebuild());
         ShowStarProperty.Changed.AddClassHandler<RatingLabel>((label, _) => label.Rebuild());
+        IsEditedProperty.Changed.AddClassHandler<RatingLabel>((label, _) => label.Rebuild());
+        AlignInRowsProperty.Changed.AddClassHandler<RatingLabel>((label, _) => label.Rebuild());
     }
 
     public RatingLabel()
@@ -62,6 +73,19 @@ public sealed class RatingLabel : StackPanel
         set => SetValue(ShowStarProperty, value);
     }
 
+    public bool IsEdited
+    {
+        get => GetValue(IsEditedProperty);
+        set => SetValue(IsEditedProperty, value);
+    }
+
+    /// <summary>Reserve room for a two-digit score and an edit mark in lists sharing a rating column.</summary>
+    public bool AlignInRows
+    {
+        get => GetValue(AlignInRowsProperty);
+        set => SetValue(AlignInRowsProperty, value);
+    }
+
     /// <summary>"8.4", the way the label shows a value.</summary>
     public static string Format(double value) => value.ToString("0.0", CultureInfo.InvariantCulture);
 
@@ -69,6 +93,7 @@ public sealed class RatingLabel : StackPanel
     {
         Children.Clear();
         _star = null;
+        _valueText = null;
         IsVisible = Value is not null;
         if (Value is not { } value) return;
 
@@ -86,14 +111,55 @@ public sealed class RatingLabel : StackPanel
             Children.Add(_star);
         }
 
-        Children.Add(new TextBlock { Text = Format(value), VerticalAlignment = VerticalAlignment.Center });
+        _valueText = new TextBlock { Text = Format(value), VerticalAlignment = VerticalAlignment.Center };
+        if (AlignInRows)
+        {
+            _valueText.FontFeatures = TabularDigits;
+            _valueText.TextAlignment = TextAlignment.Right;
+            FitValue();
+        }
+
+        Children.Add(_valueText);
         if (Source is { } source) Children.Add(SourcePill.For(source));
+        if (IsEdited)
+        {
+            var pencil = new Avalonia.Controls.Shapes.Path
+            {
+                Data = Pencil,
+                Width = EditMarkSize,
+                Height = EditMarkSize,
+                Stretch = Stretch.Uniform,
+                StrokeThickness = 1,
+                StrokeJoin = PenLineJoin.Round,
+                VerticalAlignment = VerticalAlignment.Center,
+                [!Avalonia.Controls.Shapes.Path.StrokeProperty] = new DynamicResourceExtension("MutedTextBrush"),
+            };
+            ToolTip.SetTip(pencil, "Edited rating");
+            Children.Add(pencil);
+        }
+        else if (AlignInRows)
+            Children.Add(new Border { Width = EditMarkSize, IsHitTestVisible = false });
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property == TextElement.ForegroundProperty || change.Property == TextElement.FontSizeProperty) FitStar();
+        if (change.Property == TextElement.FontSizeProperty || change.Property == TextElement.FontFamilyProperty
+            || change.Property == TextElement.FontWeightProperty || change.Property == TextElement.FontStyleProperty
+            || change.Property == TextElement.FontStretchProperty) FitValue();
+    }
+
+    private void FitValue()
+    {
+        if (!AlignInRows || _valueText is not { } text) return;
+
+        var typeface = new Typeface(GetValue(TextElement.FontFamilyProperty), GetValue(TextElement.FontStyleProperty),
+            GetValue(TextElement.FontWeightProperty), GetValue(TextElement.FontStretchProperty));
+        var widest = new FormattedText("10.0", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface,
+            GetValue(TextElement.FontSizeProperty), Brushes.Transparent);
+        widest.SetFontFeatures(TabularDigits);
+        text.MinWidth = Math.Ceiling(widest.Width);
     }
 
     // The star is drawn in the text colour, a little smaller than the text.
@@ -131,7 +197,8 @@ public sealed class RatingLine : WrapPanel
     private void Rebuild()
     {
         Children.Clear();
-        foreach (var rating in Ratings ?? []) Children.Add(new RatingLabel { Value = rating.Value, Source = rating.Icon });
+        foreach (var rating in Ratings ?? [])
+            Children.Add(new RatingLabel { Value = rating.Value, Source = rating.Icon, IsEdited = rating.IsEdited });
     }
 }
 

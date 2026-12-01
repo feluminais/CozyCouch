@@ -99,7 +99,16 @@ public sealed record SearchEverything(IReadOnlyList<SearchCandidate> Titles, IRe
 /// <summary>A person's movies and shows, most voted first.</summary>
 public sealed record PersonCredits(IReadOnlyList<SearchCandidate> Acting, IReadOnlyList<SearchCandidate> Directing);
 
-public sealed record SeasonDetails(int Season, IReadOnlyList<EpisodeDetails> Episodes);
+public enum SeasonRatingsIssue { RefreshFailed, ImdbUnavailable }
+
+public sealed record SeasonDetails(int Season, IReadOnlyList<EpisodeDetails> Episodes)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ShowImdbId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SeasonRatingsIssue? RatingsIssue { get; init; }
+}
 
 /// <param name="Rating">
 /// Straight from a source, TMDB viewers' average (null while nobody voted, and from OMDb). Handed out by the cache,

@@ -123,13 +123,19 @@ internal sealed class FakeSearch : ISearchService
         var online = State == OnlineState.Ok
             ? Candidates.Select(c => new OnlineResult(c, LibraryIds.TryGetValue(c.TmdbId, out var id) ? id : null)).ToList()
             : [];
-        return Task.FromResult(new SearchResults([], online, State));
+        return Task.FromResult(new SearchResults([], online, State, Problem: State == OnlineState.Ok ? null : Problem));
     }
 
     /// <summary>What GetPersonCreditsAsync answers.</summary>
     public PersonCredits? Credits { get; set; }
 
-    public Task<PersonCredits?> GetPersonCreditsAsync(int personId, CancellationToken ct) => Task.FromResult(Credits);
+    /// <summary>Why an online question gets no answer, when the fake has none to give; null says nothing.</summary>
+    public MetadataProblem? Problem { get; set; }
+
+    private OnlineAnswer<T> Answer<T>(T? value)
+        where T : class => new(value, value is null ? Problem : null);
+
+    public Task<OnlineAnswer<PersonCredits>> GetPersonCreditsAsync(int personId, CancellationToken ct) => Task.FromResult(Answer(Credits));
 
     /// <summary>Every GetOnlineDetailsAsync call, in order.</summary>
     public List<(int TmdbId, TitleKind Kind)> DetailRequests { get; } = [];
@@ -137,12 +143,12 @@ internal sealed class FakeSearch : ISearchService
     /// <summary>Answers GetOnlineDetailsAsync (on the calling thread) instead of <see cref="Details"/>; a test can block or flip the hub offline.</summary>
     public Func<int, TitleKind, TitleDetails?>? OnDetails { get; set; }
 
-    public Task<TitleDetails?> GetOnlineDetailsAsync(int tmdbId, TitleKind kind, CancellationToken ct)
+    public Task<OnlineAnswer<TitleDetails>> GetOnlineDetailsAsync(int tmdbId, TitleKind kind, CancellationToken ct)
     {
         lock (DetailRequests) DetailRequests.Add((tmdbId, kind));
         var answer = OnDetails is null ? Details : OnDetails(tmdbId, kind);
         ct.ThrowIfCancellationRequested(); // like the real client, a request cancelled while it waits ends with the cancellation
-        return Task.FromResult(answer);
+        return Task.FromResult(Answer(answer));
     }
 
     /// <summary>The online seasons this fake knows, by (TMDB id, season); GetOnlineSeasonAsync answers null for the rest.</summary>
@@ -154,13 +160,13 @@ internal sealed class FakeSearch : ISearchService
     /// <summary>Answers GetOnlineSeasonAsync instead of <see cref="Seasons"/>; a test can hold a season open.</summary>
     public Func<int, int, CancellationToken, Task<SeasonDetails?>>? OnSeason { get; set; }
 
-    public Task<SeasonDetails?> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct)
+    public async Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct)
     {
         lock (SeasonRequests) SeasonRequests.Add((tmdbId, season));
-        if (OnSeason is not null) return OnSeason(tmdbId, season, ct);
+        if (OnSeason is not null) return Answer(await OnSeason(tmdbId, season, ct));
 
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult(Seasons.TryGetValue((tmdbId, season), out var hit) ? hit : null);
+        return Answer(Seasons.TryGetValue((tmdbId, season), out var hit) ? hit : null);
     }
 
     public bool CanRefresh { get; set; } = true;
@@ -234,6 +240,11 @@ internal sealed class Titles
 
     public bool ConfirmNotMedia { get; set; } = true;
 
+    /// <summary>Every question asked before a change that can't be taken back, and what each is answered.</summary>
+    public List<ConfirmPrompt> Confirmations { get; } = [];
+
+    public bool ConfirmAnswer { get; set; } = true;
+
     public Func<string, Task<bool?>> AskFinished { get; set; } = _ => Task.FromResult<bool?>(null);
 
     public int Identified { get; private set; }
@@ -260,6 +271,7 @@ internal sealed class Titles
         () => { Identified++; return OnIdentify?.Invoke() ?? Task.CompletedTask; })
     {
         Time = Clock,
+        Confirm = prompt => { Confirmations.Add(prompt); return Task.FromResult(ConfirmAnswer); },
     };
 
     public TitleNavigation Navigation() => new(() => WentBack++, () => SettingsOpened++, Replaced.Add);
