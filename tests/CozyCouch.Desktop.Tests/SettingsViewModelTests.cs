@@ -157,6 +157,56 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
+    public void TheIconSwitches_LoadAndSaveTheirOwnChoice()
+    {
+        var store = Store;
+        store.Save(new AppSettings { Ratings = new RatingVisibility { TmdbIcon = false } });
+        var vm = Create(store);
+        Assert.Equal((false, true), (vm.TmdbIconOn, vm.ImdbIconOn));
+
+        vm.TmdbIconOn = true;
+        vm.ImdbIconOn = false;
+
+        Assert.Equal(new RatingVisibility { ImdbIcon = false }, store.Load().Ratings);
+    }
+
+    [Theory]
+    [InlineData("t", null, true, false)]
+    [InlineData(null, "o", false, true)]
+    [InlineData("t", "o", true, true)]
+    [InlineData(null, null, true, true)]
+    public void AnIconSwitch_ShowsForEachSourceTheKeysBring(string? tmdb, string? omdb, bool tmdbSwitch, bool imdbSwitch)
+    {
+        var store = Store;
+        store.Save(new AppSettings { TmdbKey = tmdb, OmdbKey = omdb });
+
+        var vm = Create(store);
+
+        Assert.Equal((tmdbSwitch, imdbSwitch), (vm.ShowTmdbIconSwitch, vm.ShowImdbIconSwitch));
+    }
+
+    [Fact]
+    public void AnIconSwitch_GoesWithItsSourcesRatings()
+    {
+        var store = Store;
+        store.Save(new AppSettings { TmdbKey = "tmdb", OmdbKey = "omdb" });
+        var vm = Create(store);
+        var told = new List<string?>();
+        vm.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+
+        vm.TmdbRatingsOn = false;
+        Assert.Equal((false, true), (vm.ShowTmdbIconSwitch, vm.ShowImdbIconSwitch));
+        vm.ImdbRatingsOn = false;
+        Assert.Equal((false, false), (vm.ShowTmdbIconSwitch, vm.ShowImdbIconSwitch));
+        Assert.Contains(nameof(vm.ShowTmdbIconSwitch), told);
+        Assert.Contains(nameof(vm.ShowImdbIconSwitch), told);
+
+        vm.OmdbKey = "";
+        vm.SaveOmdbKeyCommand.Execute(null);
+        Assert.Equal((true, false), (vm.ShowTmdbIconSwitch, vm.ShowImdbIconSwitch));
+    }
+
+    [Fact]
     public void TheRatingOrder_IsAChoiceOnlyWhileBothSourcesAreOn()
     {
         var store = Store;

@@ -74,6 +74,8 @@ public sealed partial class SettingsViewModel : PageViewModel
             RecentlyAddedRatings = saved.Ratings.RecentlyAdded;
             MovieRatings = saved.Ratings.Movies;
             ShowsRatings = saved.Ratings.Shows;
+            TmdbIconOn = saved.Ratings.TmdbIcon;
+            ImdbIconOn = saved.Ratings.ImdbIcon;
             FollowOtherPlayers = saved.FollowOtherPlayers;
             MpcPort = saved.MpcWebPort.ToString(CultureInfo.InvariantCulture);
             VlcPort = saved.VlcWebPort.ToString(CultureInfo.InvariantCulture);
@@ -207,14 +209,19 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public string RatingPlacesTitle => "Show ratings in";
 
+    /// <summary>An icon is a choice while its source's ratings can show: with one key, that key's source.</summary>
+    public bool ShowTmdbIconSwitch => !ShowsOwnerParts || (_savedKeys is (true, true) ? TmdbRatingsOn : _savedKeys is not (false, true));
+
+    public bool ShowImdbIconSwitch => !ShowsOwnerParts || (_savedKeys is (true, true) ? ImdbRatingsOn : _savedKeys is not (true, false));
+
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowRatingOrder))]
+    [NotifyPropertyChangedFor(nameof(ShowRatingOrder), nameof(ShowTmdbIconSwitch))]
     public partial bool TmdbRatingsOn { get; set; }
 
     partial void OnTmdbRatingsOnChanged(bool value) => SaveRatings(r => r with { Tmdb = value });
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowRatingOrder))]
+    [NotifyPropertyChangedFor(nameof(ShowRatingOrder), nameof(ShowImdbIconSwitch))]
     public partial bool ImdbRatingsOn { get; set; }
 
     partial void OnImdbRatingsOnChanged(bool value) => SaveRatings(r => r with { Imdb = value });
@@ -238,6 +245,16 @@ public sealed partial class SettingsViewModel : PageViewModel
     public partial bool ShowsRatings { get; set; }
 
     partial void OnShowsRatingsChanged(bool value) => SaveRatings(r => r with { Shows = value });
+
+    [ObservableProperty]
+    public partial bool TmdbIconOn { get; set; }
+
+    partial void OnTmdbIconOnChanged(bool value) => SaveRatings(r => r with { TmdbIcon = value });
+
+    [ObservableProperty]
+    public partial bool ImdbIconOn { get; set; }
+
+    partial void OnImdbIconOnChanged(bool value) => SaveRatings(r => r with { ImdbIcon = value });
 
     private void SaveRatings(Func<RatingVisibility, RatingVisibility> change)
     {
@@ -285,6 +302,8 @@ public sealed partial class SettingsViewModel : PageViewModel
 
         OnPropertyChanged(nameof(ShowRatingSource));
         OnPropertyChanged(nameof(ShowRatingOrder));
+        OnPropertyChanged(nameof(ShowTmdbIconSwitch));
+        OnPropertyChanged(nameof(ShowImdbIconSwitch));
         OnPropertyChanged(nameof(ShowImdbCredit));
         OnPropertyChanged(nameof(KeyGuideCloseText));
     }

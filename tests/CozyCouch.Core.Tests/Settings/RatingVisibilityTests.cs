@@ -68,6 +68,42 @@ public sealed class RatingVisibilityTests
     }
 
     [Fact]
+    public void AnIconSwitchedOff_LeavesTheRatingWithoutItsSource()
+    {
+        var visible = new RatingVisibility { ImdbIcon = false };
+
+        Assert.Null(visible.Icon(RatingSource.Imdb));
+        Assert.Equal(RatingSource.Tmdb, visible.Icon(RatingSource.Tmdb));
+        Assert.Null(visible.Icon(null));
+        Assert.True(visible.Allows(RatingSource.Imdb));
+    }
+
+    [Theory]
+    [InlineData("t", null, false, true)]
+    [InlineData(null, "o", true, false)]
+    [InlineData("t", "o", false, false)]
+    [InlineData(null, null, false, false)]
+    public void WithOneKey_OnlyThatSourcesIconCanBeOff(string? tmdb, string? omdb, bool tmdbIcon, bool imdbIcon)
+    {
+        var settings = new AppSettings
+        {
+            TmdbKey = tmdb,
+            OmdbKey = omdb,
+            Ratings = new RatingVisibility { TmdbIcon = false, ImdbIcon = false },
+        };
+
+        Assert.Equal((tmdbIcon, imdbIcon), (settings.VisibleRatings.TmdbIcon, settings.VisibleRatings.ImdbIcon));
+    }
+
+    [Fact]
+    public void OnAViewersPc_BothIconSwitchesApply()
+    {
+        var settings = new AppSettings { Mode = AppMode.Server, TmdbKey = "t", Ratings = new RatingVisibility { ImdbIcon = false } };
+
+        Assert.False(settings.VisibleRatings.ImdbIcon);
+    }
+
+    [Fact]
     public void OnAViewersPc_TheSourceSwitchesSavedEarlierDoNotApply()
     {
         var settings = BothKeys(new RatingVisibility { Tmdb = false, Shows = false }) with { Mode = AppMode.Server };

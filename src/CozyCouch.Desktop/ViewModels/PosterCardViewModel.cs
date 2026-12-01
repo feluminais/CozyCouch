@@ -140,14 +140,14 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
             State = item.State ?? new CardState(!item.Missing, !item.IsNext, false, false, !item.Missing, false, null),
         };
 
-    /// <summary>Takes the rating off a card whose source or place is switched off. For the card's making, before it is shown.</summary>
+    /// <summary>
+    /// Takes the rating off a card whose source or place is switched off, and the source's icon off one whose icon is.
+    /// For the card's making, before it is shown.
+    /// </summary>
     internal PosterCardViewModel Limit(RatingVisibility visible, RatingPlace place = RatingPlace.Elsewhere)
     {
-        if (!visible.Allows(RatingFrom, place))
-        {
-            Rating = null;
-            RatingFrom = null;
-        }
+        if (!visible.Allows(RatingFrom, place)) Rating = null;
+        RatingFrom = Rating is null ? null : visible.Icon(RatingFrom);
 
         return this;
     }

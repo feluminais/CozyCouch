@@ -3,7 +3,12 @@ using CozyCouch.Core.Settings;
 namespace CozyCouch.Core.Metadata;
 
 /// <summary>A rating and whose it is.</summary>
-public readonly record struct RatingPick(double Value, RatingSource Source);
+/// <param name="HideIcon">The source's icon is switched off.</param>
+public readonly record struct RatingPick(double Value, RatingSource Source, bool HideIcon = false)
+{
+    /// <summary>The source to label the rating with; null for no icon.</summary>
+    public RatingSource? Icon => HideIcon ? null : Source;
+}
 
 /// <summary>
 /// Chooses which rating a model shows first. The cache keeps both the TMDB and the IMDb value; this picks one when a

@@ -100,6 +100,12 @@
                                       OffContent="Show IMDb ratings first" AutomationProperties.Name="Show IMDb ratings first"
                                       IsVisible="{Binding ShowRatingOrder}" />
                     </StackPanel>
+                    <ToggleSwitch x:Name="TmdbIconSwitch" IsChecked="{Binding TmdbIconOn}" OnContent="TMDB icon"
+                                  OffContent="TMDB icon" AutomationProperties.Name="TMDB icon"
+                                  IsVisible="{Binding ShowTmdbIconSwitch}" />
+                    <ToggleSwitch x:Name="ImdbIconSwitch" IsChecked="{Binding ImdbIconOn}" OnContent="IMDb icon"
+                                  OffContent="IMDb icon" AutomationProperties.Name="IMDb icon"
+                                  IsVisible="{Binding ShowImdbIconSwitch}" />
                     <TextBlock Classes="muted" Text="{Binding RatingPlacesTitle}" />
                     <ToggleSwitch x:Name="ContinueWatchingRatingsSwitch" IsChecked="{Binding ContinueWatchingRatings}" OnContent="Continue watching"
                                   OffContent="Continue watching" AutomationProperties.Name="Continue watching" />
