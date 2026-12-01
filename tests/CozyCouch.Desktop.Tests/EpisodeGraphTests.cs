@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -214,8 +215,9 @@ public class EpisodeGraphTests
 
     private static readonly RatingVisibility ImdbOnly = RatingVisibility.All with { Tmdb = false };
 
-    private EpisodeGraphViewModel Graph(int tmdbId, int[] seasons, RatingVisibility? ratings = null, string? name = null) =>
-        new(tmdbId, seasons, _t.Search, (_, _) => Task.FromResult<string?>(null), ratings: ratings, hub: _hub, showName: name);
+    // A library show's graph by default: only those report missing ratings to Activity.
+    private EpisodeGraphViewModel Graph(int tmdbId, int[] seasons, RatingVisibility? ratings = null, string? name = null, bool library = true) =>
+        new(tmdbId, seasons, _t.Search, (_, _) => Task.FromResult<string?>(null), library, ratings, _hub, name);
 
     [AvaloniaFact]
     public async Task ImdbOnly_ExplainsAndLogsAnEpisodeWithOnlyATmdbScore()
@@ -263,7 +265,8 @@ public class EpisodeGraphTests
         _t.Search.Seasons[(60059, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Uno", 46, nextYear)]);
         var online = Graph(60059, [1]);
         await online.LoadAsync();
-        Assert.Equal("Not aired yet", online.Seasons[0].Episodes[0].RatingNote);
+        Assert.Equal($"Airs {nextYear.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}", online.Seasons[0].Episodes[0].RatingNote);
+        Assert.Equal("TBR", online.Seasons[0].Episodes[0].RatingText);
         Assert.Empty(online.MissingRatings);
 
         var library = new EpisodeGraphViewModel(60059, [2], _t.Search, (_, _) => Task.FromResult<string?>(null), library: true, hub: _hub);
@@ -331,6 +334,37 @@ public class EpisodeGraphTests
         Assert.Equal(["after", "before"], activity.Entries.Select(e => e.Message));
         Assert.Null(status.Problem);
         Assert.Empty(graph.MissingRatings);
+    }
+
+    [AvaloniaFact]
+    public async Task AnEpisodeStillToAir_IsNotMissing_EvenWithEarlyVotesFromTheOtherSource()
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        _t.Search.Seasons[(1413, 13)] = new SeasonDetails(13,
+        [
+            new EpisodeDetails(13, 1, "Aired", 45, today.AddDays(-30), Rating: 7.4),
+            new EpisodeDetails(13, 2, "Ahead", 45, today.AddDays(30), Rating: 9.0),
+            new EpisodeDetails(13, 3, "Undated", 45, null),
+        ]);
+        var graph = Graph(1413, [13], ImdbOnly, "American Horror Story");
+
+        await graph.LoadAsync();
+
+        Assert.Equal("S13E01", Assert.Single(graph.MissingRatings).EpisodeCode);
+        Assert.Equal(["?", "TBR", "?"], graph.Seasons[0].Episodes.Select(e => e.RatingText));
+        Assert.Equal("American Horror Story is missing the IMDb rating of S13E01.", Assert.Single(_hub.Recent).Message);
+    }
+
+    [AvaloniaFact]
+    public async Task AShowOnlyLookedAtOnline_ListsItsMissingRatingsOnThePage_AndLeavesNothingInActivity()
+    {
+        _t.Search.Seasons[(1413, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Pilot", 45, new DateOnly(2011, 10, 5), Rating: 8.0)]);
+        var graph = Graph(1413, [1], ImdbOnly, "American Horror Story", library: false);
+
+        await graph.LoadAsync();
+
+        Assert.Equal("1 IMDb rating unavailable", graph.MissingRatingsSummary);
+        Assert.Empty(_hub.Recent);
     }
 
     private static SeasonDetails WithImdb(SeasonDetails season) =>

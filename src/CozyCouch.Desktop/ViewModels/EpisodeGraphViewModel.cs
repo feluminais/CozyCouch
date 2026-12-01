@@ -34,10 +34,18 @@ public sealed record GraphEpisode(
     string? AirDate = null,
     string? StatusText = null,
     IReadOnlyList<RatingPick>? Ratings = null,
-    string? RatingNote = null)
+    string? RatingNote = null,
+    DateOnly? Airs = null)
 {
-    /// <summary>The rating as drawn on the cell and used for its colour: one decimal, "?" while unrated.</summary>
-    public string RatingText => Rating is { } r ? Rounded(r).ToString("0.0", CultureInfo.InvariantCulture) : "?";
+    /// <summary>What stands in the cell of an episode that has not aired and has no rating: to be released.</summary>
+    public const string ToBeReleased = "TBR";
+
+    /// <summary>
+    /// The rating as drawn on the cell and used for its colour: one decimal. Without one, "TBR" for an episode with
+    /// an air date still ahead (<see cref="Airs"/>) and "?" for any other.
+    /// </summary>
+    public string RatingText => Rating is { } r ? Rounded(r).ToString("0.0", CultureInfo.InvariantCulture)
+        : Airs is not null ? ToBeReleased : "?";
 
     public double? RoundedRating => Rating is { } r ? Rounded(r) : null;
 
@@ -365,13 +373,25 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
             return episode with { Rating = first.Value, VoteCount = votes, Ratings = ratings };
         }
 
-        return episode with { Ratings = ratings, RatingNote = BlankNote(episode.Season, details) };
+        var airs = AirsLater(episode, details);
+        return episode with { Ratings = ratings, RatingNote = BlankNote(episode.Season, details, airs), Airs = airs };
+    }
+
+    // The air date when it is still ahead: the source's, else the one the library row carries.
+    private static DateOnly? AirsLater(GraphEpisode episode, EpisodeDetails? details)
+    {
+        var date = details?.AirDate
+            ?? (DateOnly.TryParseExact(episode.AirDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var listed)
+                ? listed
+                : (DateOnly?)null);
+        return date > DateOnly.FromDateTime(DateTime.UtcNow) ? date : null;
     }
 
     // Why the cell has no rating, for the hover card.
-    private string BlankNote(int season, EpisodeDetails? details)
+    private string BlankNote(int season, EpisodeDetails? details, DateOnly? airs)
     {
         if (!_visible.ShowsAnySource) return "Ratings are turned off";
+        if (airs is { } date) return $"Airs {date.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}";
         if (_tmdbId == 0) return "Match this show to load ratings";
         if (_failed.Contains(season)) return "This season's ratings didn't load";
 
@@ -394,7 +414,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         var none = $"No {string.Join(" or ", shown.Select(ProviderLinks.Name))} rating";
         if (hidden is not null) return $"{none}. {hidden} ratings are turned off.";
 
-        return details.AirDate > DateOnly.FromDateTime(DateTime.UtcNow) ? "Not aired yet" : none;
+        return none;
     }
 
     private List<GraphSeason> FromOnline() =>
