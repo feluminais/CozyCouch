@@ -472,8 +472,9 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         var parts = new List<string>(3);
         if (year is { } y) parts.Add(y.ToString(CultureInfo.InvariantCulture));
         parts.Add(kind == TitleKind.Movie ? "Movie" : "Show");
-        if (rating is { } r && (_ratings?.Current ?? RatingVisibility.All).Allows(from))
-            parts.Add("★ " + r.ToString("0.0", CultureInfo.InvariantCulture) + (from is { } source ? " " + SourcePill.Name(source) : ""));
+        var visible = _ratings?.Current ?? RatingVisibility.All;
+        if (rating is { } r && visible.Allows(from))
+            parts.Add("★ " + r.ToString("0.0", CultureInfo.InvariantCulture) + (visible.Icon(from) is { } source ? " " + SourcePill.Name(source) : ""));
         return string.Join(" · ", parts);
     }
 

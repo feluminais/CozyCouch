@@ -111,7 +111,7 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="metadata:RatingPick">
-                                                <controls:RatingLabel Value="{Binding Value}" Source="{Binding Source}" />
+                                                <controls:RatingLabel Value="{Binding Value}" Source="{Binding Icon}" />
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>

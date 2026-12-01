@@ -233,9 +233,8 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
 
     private int VotesOf(EpisodeDetails e) => _visible.Allows(e.RatingFrom) ? e.VoteCount : 0;
 
-    private List<RatingPick> RatingsOf(EpisodeDetails e) =>
-        RatingProjection.Both(e.TmdbValue, e.ImdbRating, e.RatingFrom ?? RatingSource.Tmdb)
-            .Where(r => _visible.Allows(r.Source)).ToList();
+    private IReadOnlyList<RatingPick> RatingsOf(EpisodeDetails e) =>
+        _visible.Shown(RatingProjection.Both(e.TmdbValue, e.ImdbRating, e.RatingFrom ?? RatingSource.Tmdb));
 
     private List<GraphSeason> FromOnline() =>
         _numbers.Where(_loaded.ContainsKey)

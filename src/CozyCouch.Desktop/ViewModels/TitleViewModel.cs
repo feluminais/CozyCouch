@@ -623,8 +623,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     private void ShowRatings(double? shown, RatingSource? from, double? tmdb, double? imdb)
     {
-        var visible = _s.VisibleRatings;
-        Ratings = RatingsOf(shown, from, tmdb, imdb).Where(r => visible.Allows(r.Source)).ToList();
+        Ratings = _s.VisibleRatings.Shown(RatingsOf(shown, from, tmdb, imdb));
         RatingText = RatingOf(Ratings.Count > 0 ? Ratings[0].Value : null);
     }
 

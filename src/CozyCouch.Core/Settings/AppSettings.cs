@@ -31,12 +31,22 @@ public sealed record AppSettings
 
     /// <summary>
     /// The switches that apply: a source can be switched off only with both keys, where there is another to show, and
-    /// not on a viewer's PC, which shows what the owner's keys bring.
+    /// not on a viewer's PC, which shows what the owner's keys bring. With one key, only that source's icon can be off.
     /// </summary>
     [JsonIgnore]
-    public RatingVisibility VisibleRatings => HasTmdbKey && HasOmdbKey && Mode != AppMode.Server
-        ? Ratings
-        : Ratings with { Tmdb = true, Imdb = true };
+    public RatingVisibility VisibleRatings
+    {
+        get
+        {
+            var viewer = Mode == AppMode.Server;
+            if (!viewer && HasTmdbKey && HasOmdbKey) return Ratings;
+
+            var sourcesOn = Ratings with { Tmdb = true, Imdb = true };
+            if (viewer || HasTmdbKey == HasOmdbKey) return sourcesOn;
+
+            return HasTmdbKey ? sourcesOn with { ImdbIcon = true } : sourcesOn with { TmdbIcon = true };
+        }
+    }
 
     /// <summary>
     /// The rating shown first: with both keys the only source switched on, else the chosen one; IMDb's with only an OMDb

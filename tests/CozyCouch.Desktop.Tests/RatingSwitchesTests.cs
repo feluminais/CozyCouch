@@ -165,6 +165,72 @@ public sealed class RatingSwitchesTests : IDisposable
         Assert.Empty(cell.Ratings!);
     }
 
+    [AvaloniaFact]
+    public async Task ACard_KeepsItsRating_WithoutTheIconThatIsOff()
+    {
+        var home = Home();
+        await home.RefreshAsync();
+
+        Switch(r => r with { ImdbIcon = false });
+        await home.RefreshAsync();
+
+        var imdb = Assert.Single(home.ContinueWatching);
+        Assert.Equal((9.0, null), (imdb.Rating, imdb.RatingFrom));
+        Assert.Equal(RatingSource.Tmdb, Assert.Single(home.RecentlyAdded).RatingFrom);
+
+        Switch(r => r with { ImdbIcon = true });
+        await home.RefreshAsync();
+        Assert.Equal(RatingSource.Imdb, Assert.Single(home.ContinueWatching).RatingFrom);
+    }
+
+    [AvaloniaFact]
+    public async Task ATitlePage_KeepsBothRatings_WithoutTheIconThatIsOff()
+    {
+        var titles = new Titles(_library, _hub);
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus") with { TmdbRating = 7.4, ImdbRating = 8.2, RatingFrom = RatingSource.Tmdb };
+        Switch(r => r with { TmdbIcon = false });
+        var page = new TitleViewModel(1, titles.Services() with { Ratings = _switches }, titles.Navigation());
+
+        await page.RefreshAsync();
+
+        Assert.Equal([(7.4, null), (8.2, RatingSource.Imdb)], page.Ratings.Select(r => (r.Value, r.Icon)));
+    }
+
+    [AvaloniaFact]
+    public async Task TheEpisodeGraph_KeepsTheRating_WithoutTheIconThatIsOff()
+    {
+        var search = new FakeSearch();
+        search.Seasons[(1, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Pilot", 45, null, null, 7.5, 100, null)]);
+        var graph = new EpisodeGraphViewModel(
+            1, [1], search, (_, _) => Task.FromResult<string?>(null), ratings: RatingVisibility.All with { TmdbIcon = false });
+
+        await graph.LoadAsync();
+
+        var cell = graph.Seasons[0].Episodes[0];
+        Assert.Equal(7.5, cell.Rating);
+        Assert.Null(Assert.Single(cell.Ratings!).Icon);
+    }
+
+    [Fact]
+    public void AMatchChoice_KeepsTheRating_WithoutTheIconThatIsOff() =>
+        Assert.Equal("1999 \u00B7 Movie \u00B7 8.2", MatchChoice.DetailOf(
+            1999, TitleKind.Movie, 8.2, RatingSource.Tmdb, RatingVisibility.All with { TmdbIcon = false }));
+
+    [AvaloniaFact]
+    public async Task SearchRows_KeepTheRating_WithoutTheIconThatIsOff()
+    {
+        _library.LocalSearch = _ => [Rated(2, "Heat")];
+        var palette = new SearchPaletteViewModel(
+            new FakeSearch(), _library, new PaletteActions(_ => { }, (_, _) => { }, () => { }, () => Task.CompletedTask, () => { }),
+            _hub, new ManualClock(), () => { }, ratings: _switches);
+        Switch(r => r with { TmdbIcon = false });
+
+        palette.Query = "Heat";
+        await Ui.WaitUntil(() => palette.LibraryTask.IsCompleted);
+
+        Assert.Equal("2000 \u00B7 Movie \u00B7 \u2605 8.0", palette.Rows.Single(r => r.Text == "Heat").Detail);
+    }
+
     [Fact]
     public void AMatchChoice_LeavesOutARatingOfASourceThatIsOff() =>
         Assert.Equal("1999 \u00B7 Movie", MatchChoice.DetailOf(

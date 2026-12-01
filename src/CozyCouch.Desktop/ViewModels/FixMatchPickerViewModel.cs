@@ -29,7 +29,10 @@ public sealed class MatchChoice(SearchCandidate candidate, RatingVisibility? rat
     {
         year?.ToString(CultureInfo.InvariantCulture),
         kind == TitleKind.Movie ? "Movie" : "Show",
-        rating is { } stars && (ratings ?? RatingVisibility.All).Allows(from) ? stars.ToString("0.0", CultureInfo.InvariantCulture) + (from is { } source ? " " + SourcePill.Name(source) : "") : null,
+        rating is { } stars && (ratings ?? RatingVisibility.All).Allows(from)
+            ? stars.ToString("0.0", CultureInfo.InvariantCulture)
+                + ((ratings ?? RatingVisibility.All).Icon(from) is { } source ? " " + SourcePill.Name(source) : "")
+            : null,
     }.Where(part => part is not null));
 }
 

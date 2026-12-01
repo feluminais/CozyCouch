@@ -160,8 +160,9 @@ Search results show an IMDb rating only for titles CozyCouch already has stored.
 
 **Hiding ratings.** **Settings > Ratings** has a switch for the cards of **Continue watching**, **Recently added**,
 **Movies** and **Shows**. With both keys it also has **TMDB ratings** and **IMDb ratings**, which cover every place a
-rating appears: turn one off to see only the other, or both to see none. The rating filter and the watchlist's rating
-sort keep working while ratings are hidden.
+rating appears: turn one off to see only the other, or both to see none. **TMDB icon** and **IMDb icon** take the
+label off that source's ratings and leave the number. The rating filter and the watchlist's rating sort keep working
+while ratings are hidden.
 
 **Adding an OMDb key to a TMDB library.** Titles stored before the OMDb key have no IMDb rating yet. Saving the key asks
 whether to fetch them, with the number of requests and how long that takes: one request per title and one per stored
