@@ -403,8 +403,8 @@ public static class Composition
                 () => detector.Resolve(settings.Load())?.Name,
                 dialogs.ConfirmDeleteAsync,
                 name => dialogs.ConfirmAsync(
-                    $"Mark \"{name}\" as not a movie or show? It leaves the library. Files stay on disk.", "Mark",
-                    detail: "To bring it back, use Restore on the Folders page."),
+                    $"Mark \"{name}\" as not a movie or show?", "Mark",
+                    detail: "It leaves the library until you restore it on the Folders page."),
                 sp.GetRequiredService<ShellParts>().IdentifyPending)
             {
                 Capabilities = sp.GetRequiredService<AppCapabilities>(),

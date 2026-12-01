@@ -19,7 +19,7 @@
         <StackPanel Spacing="6">
             <TextBlock Classes="emptyTitle" Text="Add your API keys" />
             <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="CozyCouch gets titles, posters and ratings from two free services, TMDB and OMDb. Each needs your own key. One is enough to start, and adding both gets you more." />
+                       Text="TMDB and OMDb supply titles, posters and ratings. Both are free. One key is enough to start." />
         </StackPanel>
 
         <StackPanel Spacing="10">
@@ -126,12 +126,12 @@
                 <TextBlock Grid.Row="4" Grid.Column="3" Text="TMDB and IMDb" />
             </Grid>
             <TextBlock TextWrapping="Wrap">
-                <Run Text="Why add both:" FontWeight="SemiBold" />
-                <Run Text="TMDB gives the fullest title and episode details, and OMDb adds IMDb's ratings. A title's page then shows both ratings, and you choose in Settings which one the cards show." />
+                <Run Text="With both keys:" FontWeight="SemiBold" />
+                <Run Text="a title's page shows both ratings. Settings picks the one on cards." />
             </TextBlock>
         </StackPanel>
 
-        <TextBlock Classes="muted" Text="Keys are stored on this PC. You can change them in Settings." TextWrapping="Wrap"
+        <TextBlock Classes="muted" Text="Keys are stored on this PC. Change them in Settings." TextWrapping="Wrap"
                    FontSize="{DynamicResource SmallFontSize}" />
     </StackPanel>
 </UserControl>
