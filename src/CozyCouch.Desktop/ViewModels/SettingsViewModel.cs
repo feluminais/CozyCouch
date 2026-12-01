@@ -84,6 +84,7 @@ public sealed partial class SettingsViewModel : PageViewModel
                 ?? UiSizeOptions.First(o => o.Percent == 100);
             SelectedPosterSize = PosterSizeOptions.First(o => o.Size == saved.PosterSize);
             GrowWithWindow = saved.GrowWithWindow;
+            ScrollLongText = saved.ScrollLongText;
             CheckForUpdates = saved.CheckForUpdates;
         }
         finally
@@ -531,6 +532,16 @@ public sealed partial class SettingsViewModel : PageViewModel
     partial void OnSelectedPosterSizeChanged(PosterSizeOption? value)
     {
         if (!_applying && value is not null) Update(s => s with { PosterSize = value.Size });
+    }
+
+    public string ScrollLabel => "Scroll long text";
+
+    [ObservableProperty]
+    public partial bool ScrollLongText { get; set; }
+
+    partial void OnScrollLongTextChanged(bool value)
+    {
+        if (!_applying) Update(s => s with { ScrollLongText = value });
     }
 
     partial void OnGrowWithWindowChanged(bool value)

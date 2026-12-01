@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:CozyCouch.Desktop.ViewModels"
              xmlns:views="using:CozyCouch.Desktop.Views"
+             xmlns:controls="using:CozyCouch.Desktop.Controls"
              x:Class="CozyCouch.Desktop.Views.GridView"
              x:DataType="vm:TitleGridViewModel"
              Classes.selecting="{Binding Selection.IsActive}">
@@ -31,8 +32,10 @@
                 </ComboBox>
                 <CheckBox Content="Show hidden" IsChecked="{Binding ShowHidden}" IsVisible="{Binding CanShowHidden}" />
             </WrapPanel>
-            <TextBlock x:Name="HeadingText" Classes="pageTitle" Text="{Binding Heading}" VerticalAlignment="Center" Margin="0,0,16,0"
-                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CollectionName}" />
+            <controls:Marquee IsScrolling="False" Tip="{Binding CollectionName}">
+                <TextBlock x:Name="HeadingText" Classes="pageTitle" Text="{Binding Heading}" VerticalAlignment="Center" Margin="0,0,16,0"
+                           TextTrimming="CharacterEllipsis" />
+            </controls:Marquee>
         </DockPanel>
 
         <!-- Inside a collection: the way back, and what can be done with the collection. -->

@@ -33,8 +33,9 @@
         </Button>
         <Button Classes="card cardText" HorizontalAlignment="Stretch" Command="{Binding OpenCommand}" IsTabStop="False">
             <StackPanel Spacing="6">
-                <TextBlock Classes="cardTitle" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                           ToolTip.Tip="{Binding Name}" />
+                <controls:Marquee Tip="{Binding Name}">
+                    <TextBlock Classes="cardTitle" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                </controls:Marquee>
                 <TextBlock Classes="muted" Text="{Binding CountText}" FontSize="{DynamicResource SmallFontSize}" />
             </StackPanel>
         </Button>

@@ -26,8 +26,7 @@ public sealed partial class PosterCardViewModel
         return new(entry, Invariant($"w{entry.Kind}{entry.TmdbId}"), entry.LibraryTitleId ?? 0, null, entry.Name,
             Join(mark, YearAndKind(entry.Year, entry.Kind)), null, entry.PosterPath, 0, false, loader, open, remove)
         {
-            Rating = entry.Rating,
-            RatingFrom = entry.RatingFrom,
+            Ratings = RatingProjection.Of(entry.Rating, entry.RatingFrom, entry.TmdbRating, entry.ImdbRating),
         };
     }
 
@@ -36,8 +35,7 @@ public sealed partial class PosterCardViewModel
         new(candidate, Invariant($"o{candidate.Kind}{candidate.TmdbId}"), 0, null, candidate.Name,
             Join("Online", YearAndKind(candidate.Year, candidate.Kind)), null, candidate.PosterPath, 0, false, loader, open)
         {
-            Rating = candidate.Rating,
-            RatingFrom = candidate.RatingFrom,
+            Ratings = RatingProjection.Of(candidate.Rating, candidate.RatingFrom, candidate.TmdbRating, candidate.ImdbRating),
         };
 
     private static string YearAndKind(int? year, TitleKind kind) =>

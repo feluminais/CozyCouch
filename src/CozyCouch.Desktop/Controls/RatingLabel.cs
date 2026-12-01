@@ -5,6 +5,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Desktop.Controls;
@@ -104,6 +105,33 @@ public sealed class RatingLabel : StackPanel
         _star.Width = size;
         _star.Height = size;
         _star.Stroke = GetValue(TextElement.ForegroundProperty);
+    }
+}
+
+/// <summary>The ratings of a card side by side, each as a <see cref="RatingLabel"/>; they wrap where there is no room.</summary>
+public sealed class RatingLine : WrapPanel
+{
+    public static readonly StyledProperty<IReadOnlyList<RatingPick>?> RatingsProperty =
+        AvaloniaProperty.Register<RatingLine, IReadOnlyList<RatingPick>?>(nameof(Ratings));
+
+    static RatingLine() => RatingsProperty.Changed.AddClassHandler<RatingLine>((line, _) => line.Rebuild());
+
+    public RatingLine()
+    {
+        ItemSpacing = 6; // two ratings with their icons fit a medium card
+        LineSpacing = 2;
+    }
+
+    public IReadOnlyList<RatingPick>? Ratings
+    {
+        get => GetValue(RatingsProperty);
+        set => SetValue(RatingsProperty, value);
+    }
+
+    private void Rebuild()
+    {
+        Children.Clear();
+        foreach (var rating in Ratings ?? []) Children.Add(new RatingLabel { Value = rating.Value, Source = rating.Icon });
     }
 }
 

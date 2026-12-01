@@ -9,7 +9,9 @@ namespace CozyCouch.Desktop.Sizing;
 /// written into the app's resources (<see cref="Apply"/>) under the keys the views read with DynamicResource. App.axaml
 /// holds the same keys at their default values, for the designer and the headless tests.
 /// </summary>
-public sealed record UiSizes(double TextScale, double PosterWidth, double PosterGap, double SidebarWidth, double PageGutter, double TitlePosterWidth)
+public sealed record UiSizes(
+    double TextScale, double PosterWidth, double PosterGap, double SidebarWidth, double PageGutter, double TitlePosterWidth,
+    bool ScrollText = true)
 {
     /// <summary>Window widths, in device-independent pixels, at which the layout steps up once more.</summary>
     public static readonly IReadOnlyList<double> StepWidths = [1600, 2200, 3000];
@@ -21,6 +23,9 @@ public sealed record UiSizes(double TextScale, double PosterWidth, double Poster
     // from further away.
     private const double TextPerStep = 0.12;
     private const double PosterPerStep = 0.15;
+
+    // Two ratings side by side, with their icons, at 100%.
+    private const double RatingPairWidth = 158;
 
     // Font sizes at 100%, by resource key.
     private static readonly (string Key, double Size)[] Fonts =
@@ -40,11 +45,19 @@ public sealed record UiSizes(double TextScale, double PosterWidth, double Poster
 
     public double TitlePosterHeight => TitlePosterWidth * 1.5;
 
+    /// <summary>
+    /// The poster, then the name, subtitle and rating lines under it and the 12 px under the card. Ratings that don't
+    /// scroll take a second line on a card too narrow for both.
+    /// </summary>
+    public double PosterCellHeight =>
+        Math.Ceiling(PosterHeight + (!ScrollText && RatingPairWidth * TextScale > PosterWidth ? 106 : 86) * TextScale);
+
     /// <summary>How many steps a window of <paramref name="width"/> takes; 0 when growing is off.</summary>
     public static int StepFor(double width, bool growWithWindow) =>
         growWithWindow ? StepWidths.Count(w => width >= w) : 0;
 
-    public static UiSizes For(AppSettings settings, double windowWidth)
+    /// <param name="animations">Windows' animation effects are on; without them nothing scrolls.</param>
+    public static UiSizes For(AppSettings settings, double windowWidth, bool animations = true)
     {
         var step = StepFor(windowWidth, settings.GrowWithWindow);
         var text = Math.Clamp(settings.UiSizePercent, 50, 300) / 100.0 * (1 + TextPerStep * step);
@@ -61,7 +74,8 @@ public sealed record UiSizes(double TextScale, double PosterWidth, double Poster
             PosterGap: Math.Round(16 * (1 + PosterPerStep * step)),
             SidebarWidth: Math.Round(220 * text),
             PageGutter: 32 + 8 * step,
-            TitlePosterWidth: Even(220 * (1 + PosterPerStep * step)));
+            TitlePosterWidth: Even(220 * (1 + PosterPerStep * step)),
+            ScrollText: settings.ScrollLongText && animations);
     }
 
     /// <summary>
@@ -78,8 +92,8 @@ public sealed record UiSizes(double TextScale, double PosterWidth, double Poster
         resources["PosterGap"] = PosterGap;
         resources["PosterCardMargin"] = new Thickness(0, 0, PosterGap, 12);
         resources["PosterCellWidth"] = PosterWidth + PosterGap;
-        // The poster, then the title and subtitle lines under it and the 12 px under the card.
-        resources["PosterCellHeight"] = Math.Ceiling(PosterHeight + 64 * TextScale);
+        resources["PosterCellHeight"] = PosterCellHeight;
+        resources["ScrollLongText"] = ScrollText;
         resources["TitlePosterWidth"] = TitlePosterWidth;
         resources["TitlePosterHeight"] = TitlePosterHeight;
         resources["TitlePosterDecodeWidth"] = DecodeWidth(TitlePosterWidth, renderScaling);

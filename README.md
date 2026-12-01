@@ -123,6 +123,9 @@ rules are in [docs/identification.md](docs/identification.md).
   poster, fix a wrong match, hide or delete a title without opening its page.
 - A new poster can be another one from TMDB or a picture from your PC. The app keeps its own copy of the picture, and
   people watching your shared library see it too.
+- A name, episode or rating line too long for its card scrolls, resting at each end, at the pace the EU sets for
+  scrolling rail displays. **Settings > Display > Scroll long text** turns that off, as does switching off Windows'
+  animation effects; then the line is cut short and pointing at a name shows all of it.
 - To act on several titles at once, `Ctrl+click` one or hold the mouse button on it. Further clicks add and remove
   titles, `Shift+click` takes a range, `Ctrl+A` takes everything shown and `Escape` ends the selection.
 
@@ -153,10 +156,10 @@ don't see collections.
 ## Ratings and fresh data
 
 **IMDb and TMDB ratings.** Every rating carries a small TMDB or IMDb label, and cards show it under the title. A
-**Continue watching** card shows the rating of the film or show, whichever episode it is on. With both keys, a title's
-page and the episode hover card show both ratings, and **Show IMDb ratings first** decides which one cards, search and
-the episode graph's colours use. A title only one source rated shows that rating. Switching needs no new requests.
-Search results show an IMDb rating only for titles CozyCouch already has stored.
+**Continue watching** card shows the rating of the film or show, whichever episode it is on. With both keys, cards,
+full lists, title pages and the episode hover card show both ratings, and **Show IMDb ratings first** decides which one
+leads and which one search and the episode graph's colours use. A title only one source rated shows that rating.
+Switching needs no new requests. Search results show an IMDb rating only for titles CozyCouch already has stored.
 
 **Hiding ratings.** **Settings > Ratings** has a switch for the cards of **Continue watching**, **Recently added**,
 **Movies** and **Shows**. With both keys it also has **TMDB ratings** and **IMDb ratings**, which cover every place a
