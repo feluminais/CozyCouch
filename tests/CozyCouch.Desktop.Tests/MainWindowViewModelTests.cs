@@ -156,6 +156,50 @@ public partial class MainWindowViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task RescanButton_SitsBeforeTheStatusStrip_AndRescansTheLibrary()
+    {
+        var rescans = 0;
+        var vm = Create(rescan: () =>
+        {
+            Interlocked.Increment(ref rescans);
+            return Task.CompletedTask;
+        });
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        Flush();
+        var button = window.FindControl<Button>("RescanButton")!;
+        var separator = window.FindControl<Border>("RescanSeparator")!;
+        var strip = window.FindControl<Button>("StatusStrip")!;
+        double LeftOf(Control control) => Avalonia.VisualExtensions.TranslatePoint(control, default, window)!.Value.X;
+
+        Assert.True(button.IsEffectivelyVisible);
+        Assert.True(separator.IsEffectivelyVisible);
+        Assert.True(LeftOf(button) < LeftOf(separator));
+        Assert.True(LeftOf(button) + button.Bounds.Width <= LeftOf(separator));
+        Assert.True(LeftOf(separator) + separator.Bounds.Width <= LeftOf(strip));
+
+        button.Focus();
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+
+        await WaitUntil(() => Volatile.Read(ref rescans) == 1);
+        Assert.False(vm.IsActivityOpen); // the button is not part of the strip that opens the panel
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void RescanButton_IsHidden_WhereThereIsNothingToScan()
+    {
+        var window = new MainWindow { DataContext = Create() };
+
+        window.Show();
+        Flush();
+
+        Assert.False(window.FindControl<Button>("RescanButton")!.IsVisible);
+        Assert.False(window.FindControl<Border>("RescanSeparator")!.IsVisible);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task OpeningNeedsReview_LoadsThePage_AndAChangeReloadsIt()
     {
         _library.Review.Add(FakeLibrary.ReviewFile(1, "a.mkv"));

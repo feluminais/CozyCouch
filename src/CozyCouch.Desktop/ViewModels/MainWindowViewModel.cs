@@ -303,7 +303,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (!ReferenceEquals(grid, CurrentPage)) Navigate(MoviesPage);
     }
 
-    // The palette's "Rescan library": one call on the thread pool; the scans report through the status bar.
+    /// <summary>This PC has library folders to scan; the status bar offers it then.</summary>
+    public bool CanRescan => _rescanAll is not null;
+
+    // The status bar's button and the palette's "Rescan library": one call on the thread pool; the scans report
+    // through the status bar.
+    [RelayCommand]
     private async Task RescanAsync()
     {
         if (_rescanAll is not { } rescan) return;
