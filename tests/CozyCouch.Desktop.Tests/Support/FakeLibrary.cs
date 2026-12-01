@@ -1,6 +1,7 @@
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Parsing;
+using CozyCouch.Core.Playback;
 
 namespace CozyCouch.Desktop.Tests.Support;
 
@@ -93,7 +94,10 @@ internal sealed class FakeLibrary : ILibrary
     /// <summary>What <see cref="NextEpisodeFileId"/> answers, by title id.</summary>
     public Dictionary<int, int?> Next { get; } = [];
 
-    /// <summary>Every edit the page made, as "rename:Episode:7:Pilot", "hidden:Title:1:True", "watched:12:True", "fix:12:603:Movie", "delete".</summary>
+    /// <summary>
+    /// Every edit the page made, as "rename:Episode:7:Pilot", "hidden:Title:1:True", "watched:12:True", "reset:12",
+    /// "showwatched:2:True", "episodeswatched:2:True", "fix:12:603:Movie", "delete".
+    /// </summary>
     public List<string> Edits { get; } = [];
 
     public DeletePreview? Preview { get; set; }
@@ -196,14 +200,42 @@ internal sealed class FakeLibrary : ILibrary
         }
     }
 
-    public void SetWatched(int fileId, bool watched) => Edit($"watched:{fileId}:{watched}", d => d with
+    public void SetWatched(int fileId, bool watched) =>
+        Edit($"watched:{fileId}:{watched}", d => WithFiles(d, id => id == fileId, watched, reset: false));
+
+    public void ResetProgress(int fileId) => Edit($"reset:{fileId}", d => WithFiles(d, id => id == fileId, false, reset: true));
+
+    /// <summary>Sets the show's own mark on its page and its card. The episodes are not touched, as in the real library.</summary>
+    public void SetShowWatched(int titleId, bool watched)
     {
-        Seasons = d.Seasons.Select(s => s with
+        Edit($"showwatched:{titleId}:{watched}", d => d.TitleId == titleId ? d with { ShowMarkedWatched = watched } : d);
+        var at = TitleCards.FindIndex(c => c.TitleId == titleId);
+        if (at >= 0 && TitleCards[at].State is { } state)
+            TitleCards[at] = TitleCards[at] with { Watched = watched || state.AllWatched, State = state with { ShowMarkedWatched = watched } };
+    }
+
+    public void SetShowEpisodesWatched(int titleId, bool watched) =>
+        Edit($"episodeswatched:{titleId}:{watched}", d => d.TitleId == titleId ? WithFiles(d, _ => true, watched, reset: false) : d);
+
+    // The real library's rule: unwatched keeps the position unless it counts as finished, and a reset forgets it.
+    private static TitleDetailsView WithFiles(TitleDetailsView details, Func<int, bool> which, bool watched, bool reset)
+    {
+        double Position(double positionS, double durationS) =>
+            reset || (!watched && WatchRules.IsWatched(positionS, durationS)) ? 0 : positionS;
+
+        return details with
         {
-            Episodes = s.Episodes.Select(e => e.FileId == fileId ? e with { Watched = watched, PositionS = watched ? e.PositionS : 0 } : e).ToList(),
-        }).ToList(),
-        Files = d.Files.Select(f => f.FileId == fileId ? f with { Watched = watched, PositionS = watched ? f.PositionS : 0 } : f).ToList(),
-    });
+            Seasons = details.Seasons.Select(s => s with
+            {
+                Episodes = s.Episodes
+                    .Select(e => e.FileId is { } id && which(id) ? e with { Watched = watched, PositionS = Position(e.PositionS, e.DurationS) } : e)
+                    .ToList(),
+            }).ToList(),
+            Files = details.Files
+                .Select(f => which(f.FileId) ? f with { Watched = watched, PositionS = Position(f.PositionS, f.DurationS) } : f)
+                .ToList(),
+        };
+    }
 
     public void SetTitleWatched(int titleId, IReadOnlyCollection<int> fileIds, bool watched)
     {

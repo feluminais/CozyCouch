@@ -91,6 +91,28 @@ public sealed class SearchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlineSeason_RetriesAnImdbFailureThroughTheMetadataCache()
+    {
+        const string imdbId = "tt0944947";
+        var imdb = new FakeRatingLookup { Unavailable = UnavailableReason.RateLimited };
+        var cache = new MetadataCache(_tmdb, new MetadataCacheStore(_db, _clock), (_, _) => false,
+            () => RatingSource.Imdb, imdb, _clock);
+        var service = new SearchService(_library, cache, _connectivity, _titles);
+        _tmdb.OnTitle(Show(1399, ongoing: false, 1) with { ImdbId = imdbId })
+            .OnSeason(1399, new SeasonDetails(1, [new EpisodeDetails(1, 1, "Pilot", 50, null, Rating: 8.1)]));
+        await cache.GetTitleAsync(1399, TitleKind.Show, Ct);
+
+        var first = await service.GetOnlineSeasonAsync(1399, 1, Ct);
+        imdb.Unavailable = null;
+        imdb.OnSeason(imdbId, 1, (1, 9.2));
+        var second = await service.GetOnlineSeasonAsync(1399, 1, Ct);
+
+        Assert.Equal(8.1, first!.Episodes[0].Rating);
+        Assert.Equal(9.2, second!.Episodes[0].Rating);
+        Assert.Single(_tmdb.SeasonFetches);
+    }
+
+    [Fact]
     public async Task AConfirmThatUpdated_ClearsTheKeptSeasonsOfThatShow()
     {
         var wired = WireWithRefresher();
@@ -415,6 +437,9 @@ public sealed class SearchServiceTests : IDisposable
         public void Rename(TargetKind kind, int id, string? displayName) => throw new NotSupportedException();
         public void SetHidden(TargetKind kind, int id, bool hidden) => throw new NotSupportedException();
         public void SetWatched(int fileId, bool watched) => throw new NotSupportedException();
+        public void ResetProgress(int fileId) => throw new NotSupportedException();
+        public void SetShowWatched(int titleId, bool watched) => throw new NotSupportedException();
+        public void SetShowEpisodesWatched(int titleId, bool watched) => throw new NotSupportedException();
         public void SetTitleWatched(int titleId, IReadOnlyCollection<int> fileIds, bool watched) => throw new NotSupportedException();
         public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => throw new NotSupportedException();
 

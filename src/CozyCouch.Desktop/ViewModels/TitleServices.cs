@@ -2,6 +2,7 @@ using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Settings;
+using CozyCouch.Core.Storage;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -32,18 +33,31 @@ public sealed record TitleServices(
 
     public RatingVisibility VisibleRatings => Ratings?.Current ?? RatingVisibility.All;
 
+    public EpisodeRatingStore? EpisodeRatings { get; init; }
+
+    public Func<RatingSource> LeadRating { get; init; } = () => RatingSource.Tmdb;
+
     /// <summary>The page's clock, for the "Updated 5 min ago" text.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <summary>The dialogs a card's menu opens.</summary>
     public CardDialogs Dialogs { get; init; } = CardDialogs.None;
 
+    /// <summary>Asks before a change that can't be taken back; true when the viewer confirmed. With no window to ask in, nothing is confirmed.</summary>
+    public Func<ConfirmPrompt, Task<bool>> Confirm { get; init; } = _ => Task.FromResult(false);
+
     /// <summary>Where "Change poster" finds other posters; null where the owner's PC isn't this one.</summary>
     public IPosterSource? PosterSource { get; init; }
 }
+
+/// <summary>A question asked before a change that can't be taken back.</summary>
+/// <param name="Question">What is about to happen, as a question.</param>
+/// <param name="Detail">One sentence under it that says what the change does.</param>
+/// <param name="Yes">The button that goes ahead.</param>
+public sealed record ConfirmPrompt(string Question, string Detail, string Yes);
 
 /// <summary>What a title page can ask the shell to do. All run on the UI thread.</summary>
 /// <param name="Back">Returns to the page that opened this one.</param>
 /// <param name="OpenSettings">Opens Settings (the Play button does when there is no player).</param>
 /// <param name="Replace">Shows another library title in place of this page (a fixed match moved the file to it).</param>
-public sealed record TitleNavigation(Action Back, Action OpenSettings, Action<int> Replace);
+public sealed record TitleNavigation(Action Back, Action OpenSettings, Action<int> Replace, Action? OpenRatingGuide = null);

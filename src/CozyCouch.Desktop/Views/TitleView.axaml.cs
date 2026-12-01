@@ -1,4 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using CozyCouch.Desktop.ViewModels;
 
 namespace CozyCouch.Desktop.Views;
@@ -10,9 +13,25 @@ public partial class TitleView : UserControl
     public TitleView()
     {
         InitializeComponent();
+        List.AddHandler(ContextRequestedEvent, OnEpisodeContextRequested, RoutingStrategies.Tunnel);
         DataContextChanged += (_, _) => Listen(DataContext as TitleViewModel);
         DetachedFromVisualTree += (_, _) => Listen(null);
         AttachedToVisualTree += (_, _) => Listen(DataContext as TitleViewModel);
+    }
+
+    // Fills the menu of the episode row under the pointer. A row with nothing to offer opens none; a text box in the
+    // row keeps its own menu.
+    private void OnEpisodeContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (e.Source is not Control source || source.FindAncestorOfType<TextBox>(includeSelf: true) is not null
+            || source.GetSelfAndVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("episodeRow")) is not { } row
+            || row.ContextMenu is not { } menu) return;
+
+        var entries = row.DataContext is EpisodeItem { HasLabel: true, IsEditing: false } episode
+            ? _page?.Graph?.RatingMenu(episode.SeasonNumber, episode.Number) ?? []
+            : [];
+        if (entries.Count == 0) e.Handled = true;
+        else menu.ItemsSource = MenuViews.Items(entries);
     }
 
     private void Listen(TitleViewModel? page)

@@ -38,6 +38,8 @@ public sealed partial class LocalLibrary
             if (ResumePoint(title, snapshot.FilesByTitle[titleId]) is not { } point) continue;
             // Removed by the user; it returns when the title is played again.
             if (snapshot.ContinueDismissed.TryGetValue(titleId, out var dismissedAt) && point.LastPlayed <= dismissedAt) continue;
+            // A show marked watched is done with until something of it is played after the mark.
+            if (snapshot.MarkedShows.TryGetValue(titleId, out var markedAt) && point.LastPlayed <= markedAt) continue;
             items.Add(ContinueItemOf(snapshot, title, point));
         }
 
@@ -160,7 +162,7 @@ public sealed partial class LocalLibrary
             title.Id, title.Kind, snapshot.TitleName(title), title.TmdbId, title.Year, title.EndYear, title.Overview,
             title.Rating, snapshot.PosterPath(title), title.TmdbId is null, snapshot.IsTitleHidden(titleId), files.All(f => f.Missing),
             seasons, loose, UpdatedOf(title), title.TmdbRating, title.ImdbRating, title.RatingFrom,
-            files.Any(f => f.PickedByHand));
+            files.Any(f => f.PickedByHand), snapshot.MarkedShows.ContainsKey(titleId));
     }
 
     // When the title's data last came from the source: the cache's time, else when the library row itself was written.
@@ -278,7 +280,7 @@ public sealed partial class LocalLibrary
         var files = snapshot.FilesByTitle[title.Id];
         return new CardState(
             next is not null, resumes, files.Any(f => f.Watched), files.All(f => f.Watched), files.Any(f => !f.Missing),
-            snapshot.IsHidden(TargetKind.Title, title.Id), snapshot.CollectionOf(title.Id));
+            snapshot.IsHidden(TargetKind.Title, title.Id), snapshot.CollectionOf(title.Id), snapshot.MarkedShows.ContainsKey(title.Id));
     }
 
     private readonly record struct Resume(FileEntry File, bool IsNext, DateTime LastPlayed);
@@ -379,7 +381,8 @@ public sealed partial class LocalLibrary
             yield return new TitleCard(
                 titleId, title.Kind, snapshot.TitleName(title), title.Year, title.EndYear, snapshot.PosterPath(title), title.Rating,
                 title.TmdbId is null, hidden, files.All(f => f.Missing), files.Max(f => f.FirstSeen), title.Facts,
-                IsTitleWatched(title.Kind, files), title.TmdbId, StateOf(snapshot, title, next, next is { InProgress: true }),
+                snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(title.Kind, files),
+                title.TmdbId, StateOf(snapshot, title, next, next is { InProgress: true }),
                 title.RatingFrom, title.TmdbRating, title.ImdbRating);
         }
     }

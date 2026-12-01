@@ -120,6 +120,25 @@ public sealed class ViewerScopeTests : IDisposable
         Assert.True(WatchedOf(As(_samEverywhere), show, e1));
     }
 
+    [Fact]
+    public async Task AShowMark_BelongsToTheViewerWhoSetIt_AndNeedsAShowTheyCanReach()
+    {
+        var show = Show("Skippy", 2);
+        await FileIn(_folderA, _rootA, "Skippy.S01E01.mkv", show, (1, 1));
+        var elsewhere = Show("Elsewhere", 1);
+        var hiddenFromSam = await FileIn(_folderB, _rootB, "Elsewhere.S01E01.mkv", elsewhere, (1, 1));
+
+        As(_sam).SetShowWatched(show, true);
+
+        Assert.True(As(_sam).Title(show)!.ShowMarkedWatched);
+        Assert.True(As(_sam).Titles(TitleKind.Show, TitleSort.Name, false).Single(c => c.TitleId == show).Watched);
+        Assert.False(_owner.Title(show)!.ShowMarkedWatched);
+        Assert.False(_owner.Titles(TitleKind.Show, TitleSort.Name, false).Single(c => c.TitleId == show).Watched);
+        Assert.Throws<ArgumentException>(() => As(_sam).SetShowWatched(elsewhere, true));
+        Assert.Throws<ArgumentException>(() => As(_sam).SetShowEpisodesWatched(elsewhere, true));
+        Assert.Null(_progress.Get(_sam.UserId, hiddenFromSam));
+    }
+
     private static bool WatchedOf(LocalLibrary library, int titleId, int fileId) =>
         library.Title(titleId)!.Seasons.Single().Episodes.Single(e => e.FileId == fileId).Watched;
 

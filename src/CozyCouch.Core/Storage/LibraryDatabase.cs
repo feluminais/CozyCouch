@@ -10,7 +10,7 @@ namespace CozyCouch.Core.Storage;
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 8;
+    private const int CurrentVersion = 10;
     private const string SchemaResource = "Schema.sql";
 
     /// <summary>The person at this PC. The migration creates the row, and it is never removed.</summary>
@@ -109,6 +109,8 @@ public sealed class LibraryDatabase
             if (version < 6) MigrateToV6(connection);
             if (version < 7) MigrateToV7(connection);
             if (version < 8) MigrateToV8(connection);
+            if (version < 9) MigrateToV9(connection);
+            if (version < 10) MigrateToV10(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -317,6 +319,31 @@ public sealed class LibraryDatabase
             WHEN rating IS NULL THEN NULL
             WHEN imdb_rating IS NOT NULL AND rating = imdb_rating AND (tmdb_rating IS NULL OR rating <> tmdb_rating) THEN 'imdb'
             ELSE 'tmdb' END;
+        """);
+
+    // To v9: the episode ratings typed by the user. Same text as Schema.sql.
+    private static void MigrateToV9(SqliteConnection connection) => Execute(connection,
+        """
+        CREATE TABLE episode_ratings (
+            show_id INTEGER NOT NULL,
+            season  INTEGER NOT NULL,
+            episode INTEGER NOT NULL,
+            source  INTEGER NOT NULL,
+            rating  REAL    NOT NULL CHECK (rating BETWEEN 0 AND 10),
+            PRIMARY KEY (show_id, season, episode, source)
+        );
+        """);
+
+    // To v10: the watched mark of a whole show. Same text as Schema.sql.
+    private static void MigrateToV10(SqliteConnection connection) => Execute(connection,
+        """
+        CREATE TABLE show_watched (
+            user_id   INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+            title_id  INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+            marked_at TEXT    NOT NULL,
+            PRIMARY KEY (user_id, title_id)
+        );
+        CREATE INDEX ix_show_watched_title ON show_watched(title_id);
         """);
 
     private static long ReadVersion(SqliteConnection connection)

@@ -13,8 +13,7 @@ namespace CozyCouch.Desktop.ViewModels;
 /// </summary>
 public sealed partial class StatusBarViewModel : ObservableObject
 {
-    private int _unseenProblems;
-    private string? _latestProblem;
+    private readonly List<ActivityEntry> _unseenProblems = [];
     private string? _connectionLine;
     private string? _updateUrl;
     private readonly ActivityHub _hub;
@@ -29,6 +28,8 @@ public sealed partial class StatusBarViewModel : ObservableObject
         Apply(hub.Current);
         _ = new StatusFeed(hub, Apply);
         hub.EntryLogged += OnEntryLogged;
+        hub.EntryReplaced += (_, entry) => OnKeyChanged(entry);
+        hub.EntryResolved += OnKeyChanged;
     }
 
     /// <summary>Raised when the user clicks the TMDB key segment.</summary>
@@ -135,9 +136,8 @@ public sealed partial class StatusBarViewModel : ObservableObject
     partial void OnIsActivityOpenChanged(bool value)
     {
         if (!value) return;
-        _unseenProblems = 0;
-        _latestProblem = null;
-        Problem = null;
+        _unseenProblems.Clear();
+        ShowProblems();
     }
 
     // Raised on the logging thread; counted on the UI thread, where IsActivityOpen lives.
@@ -148,13 +148,53 @@ public sealed partial class StatusBarViewModel : ObservableObject
         Dispatcher.UIThread.Post(() =>
         {
             if (IsActivityOpen) return;
-            _unseenProblems++;
-            _latestProblem = entry.Message;
-            Problem = _unseenProblems == 1
-                ? _latestProblem
-                : string.Create(CultureInfo.InvariantCulture, $"{_unseenProblems} problems");
+
+            if (entry.Key is { } key)
+            {
+                SyncUnseen(key, isNew: true);
+                return;
+            }
+
+            _unseenProblems.Add(entry);
+            if (_unseenProblems.Count > ActivityHub.MaxEntries) _unseenProblems.RemoveAt(0);
+            ShowProblems();
         });
     }
+
+    // New text for a problem already seen is no new problem; one still unseen shows the new text.
+    private void OnKeyChanged(ActivityEntry entry) => Dispatcher.UIThread.Post(() =>
+    {
+        if (entry.Key is { } key) SyncUnseen(key, isNew: false);
+    });
+
+    // Counts a keyed problem as the hub has it now: its events can arrive in either order (see ActivityPanelViewModel).
+    private void SyncUnseen(string key, bool isNew)
+    {
+        var current = _hub.Find(key) is { Level: not ActivityLevel.Info } problem ? problem : null;
+        var at = _unseenProblems.FindIndex(e => e.Key == key);
+        if (current is null)
+        {
+            if (at >= 0) _unseenProblems.RemoveAt(at);
+        }
+        else if (at >= 0)
+        {
+            _unseenProblems[at] = current;
+        }
+        else if (isNew)
+        {
+            _unseenProblems.Add(current);
+            if (_unseenProblems.Count > ActivityHub.MaxEntries) _unseenProblems.RemoveAt(0);
+        }
+
+        ShowProblems();
+    }
+
+    private void ShowProblems() => Problem = _unseenProblems.Count switch
+    {
+        0 => null,
+        1 => _unseenProblems[0].Message,
+        _ => string.Create(CultureInfo.InvariantCulture, $"{_unseenProblems.Count} problems"),
+    };
 
     private void Apply(StatusSnapshot s)
     {

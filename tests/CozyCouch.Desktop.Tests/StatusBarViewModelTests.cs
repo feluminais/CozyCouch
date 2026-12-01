@@ -107,6 +107,46 @@ public class StatusBarViewModelTests
     }
 
     [AvaloniaFact]
+    public void Problem_CountsAKeyedProblemOnce_FollowsItsText_AndDropsItWhenResolved()
+    {
+        var hub = new ActivityHub();
+        var vm = new StatusBarViewModel(hub);
+
+        hub.Log(ActivityLevel.Warning, "60 ratings missing", key: "missing:1");
+        hub.Log(ActivityLevel.Warning, "59 ratings missing", key: "missing:1");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("59 ratings missing", vm.Problem);
+
+        hub.Log(ActivityLevel.Error, "Couldn't save progress");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("2 problems", vm.Problem);
+
+        hub.Resolve("missing:1");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Couldn't save progress", vm.Problem);
+    }
+
+    [AvaloniaFact]
+    public void Problem_NewTextForAProblemAlreadySeen_IsNoNewProblem()
+    {
+        var hub = new ActivityHub();
+        var vm = new StatusBarViewModel(hub);
+        hub.Log(ActivityLevel.Warning, "60 ratings missing", key: "missing:1");
+        Dispatcher.UIThread.RunJobs();
+
+        vm.IsActivityOpen = true;
+        vm.IsActivityOpen = false;
+        hub.Log(ActivityLevel.Warning, "59 ratings missing", key: "missing:1");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(vm.Problem);
+
+        hub.Resolve("missing:1");
+        hub.Log(ActivityLevel.Warning, "3 ratings missing", key: "missing:1"); // it came back: a problem again
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("3 ratings missing", vm.Problem);
+    }
+
+    [AvaloniaFact]
     public void Problem_IgnoresInfo()
     {
         var vm = Create();

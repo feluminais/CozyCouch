@@ -20,6 +20,9 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
 {
     public const string BaseUrl = "https://www.omdbapi.com/";
 
+    // Every request refused while the allowance is used up reports under this key, so the log holds one line for it.
+    private const string LimitKey = "omdb-limit";
+
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     private static readonly char[] YearDashes = ['–', '-', '—'];
     private static readonly Lazy<FrozenDictionary<string, string>> LanguageCodes = new(BuildLanguageCodes);
@@ -139,7 +142,7 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
         if (_budget is not null && !_budget.TryTake(ApiService.Omdb))
         {
             var retryAt = _budget.NextAvailable(ApiService.Omdb);
-            _hub.Log(ActivityLevel.Warning, "OMDb request limit reached. Requests continue as it frees up.");
+            _hub.Log(ActivityLevel.Warning, "OMDb request limit reached. Requests continue as it frees up.", key: LimitKey);
             throw new MetadataUnavailableException(UnavailableReason.RateLimited, "OMDb request limit reached.", retryAt);
         }
 

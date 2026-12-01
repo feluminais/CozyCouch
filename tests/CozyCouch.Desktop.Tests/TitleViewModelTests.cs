@@ -849,22 +849,136 @@ public class TitleViewModelTests
         Assert.False(page.Seasons[0].Episodes[1].IsWatched);
     }
 
+    private static List<(int? FileId, bool Watched, double PositionS)> EpisodeStates(TitleViewModel page) =>
+        page.Seasons.SelectMany(s => s.Episodes).Select(e => (e.FileId, e.IsWatched, e.PositionS)).ToList();
+
     [AvaloniaFact]
-    public async Task MarkWatched_WholeTitle_MarksEveryFile_ThenUnmarksThem()
+    public async Task MarkWatched_OnAShow_SetsTheShowsOwnMark_AndUnmarkingGivesEveryEpisodeBack()
     {
         AddShow();
         var page = await Loaded(2);
+        var before = EpisodeStates(page);
         Assert.Equal("Mark watched", page.WatchedText);
 
         await page.ToggleWatchedCommand.ExecuteAsync(null);
 
-        Assert.Equal(["watched:24:True", "watched:25:True"], _library.Edits); // 26 already was
+        Assert.Equal(["showwatched:2:True"], _library.Edits);
         Assert.Equal("Mark unwatched", page.WatchedText);
+        Assert.Equal(before, EpisodeStates(page)); // the page keeps showing what each episode is
 
-        _library.Edits.Clear();
         await page.ToggleWatchedCommand.ExecuteAsync(null);
 
-        Assert.Equal(["watched:24:False", "watched:25:False", "watched:26:False"], _library.Edits);
+        Assert.Equal(["showwatched:2:True", "showwatched:2:False"], _library.Edits);
+        Assert.Equal("Mark watched", page.WatchedText);
+        Assert.Equal(before, EpisodeStates(page));
+        Assert.Empty(_t.Confirmations); // nothing is lost, so nothing is asked
+    }
+
+    [AvaloniaFact]
+    public async Task MarkWatched_OnAMovie_UnmarkingKeepsAMidwayPlace()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", position: 1500, watched: true, fileId: 10);
+        _library.Next[1] = 10;
+        var page = await Loaded(1);
+        Assert.Equal("Mark unwatched", page.WatchedText);
+
+        await page.ToggleWatchedCommand.ExecuteAsync(null);
+
+        Assert.Equal(["watched:10:False"], _library.Edits);
+        var file = Assert.Single(_library.Details[1].Files);
+        Assert.Equal((false, 1500.0), (file.Watched, file.PositionS));
+        Assert.Equal("Resume in MPC-HC, 25:00", page.PlayText);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MarkEveryEpisode_AsksFirst_ThenReplacesWhatEveryEpisodeSays(bool watched)
+    {
+        AddShow();
+        var page = await Loaded(2);
+
+        await (watched ? page.MarkEpisodesWatchedCommand : page.MarkEpisodesUnwatchedCommand).ExecuteAsync(null);
+
+        var asked = Assert.Single(_t.Confirmations);
+        Assert.Equal(
+            new ConfirmPrompt(
+                watched ? "Mark every episode watched?" : "Mark every episode unwatched?",
+                "This replaces their current watched state and can't be undone.",
+                watched ? "Mark watched" : "Mark unwatched"),
+            asked);
+        Assert.Equal([$"episodeswatched:2:{watched}"], _library.Edits);
+        Assert.All(EpisodeStates(page).Where(e => e.FileId is not null), e => Assert.Equal(watched, e.Watched));
+        Assert.Equal(1390, page.Seasons[0].Episodes[0].PositionS); // E04 keeps the place it was left at
+        Assert.Equal("Mark watched", page.WatchedText); // the show's own mark is another thing, and stays as it was
+        Assert.Equal((!watched, watched), (page.CanMarkEpisodesWatched, page.CanMarkEpisodesUnwatched));
+    }
+
+    [AvaloniaFact]
+    public async Task MarkEveryEpisode_Cancelled_ChangesNothing()
+    {
+        AddShow();
+        var page = await Loaded(2);
+        var before = EpisodeStates(page);
+        _t.ConfirmAnswer = false;
+
+        await page.MarkEpisodesWatchedCommand.ExecuteAsync(null);
+        await page.MarkEpisodesUnwatchedCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, _t.Confirmations.Count);
+        Assert.Empty(_library.Edits);
+        Assert.Equal(before, EpisodeStates(page));
+        Assert.Equal("Mark watched", page.WatchedText);
+    }
+
+    [AvaloniaFact]
+    public async Task MarkEveryEpisode_IsForShows_AndOnlyWhereItWouldChangeSomething()
+    {
+        AddShow();
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", fileId: 10);
+        _library.Details[3] = FakeLibrary.Show(3, "New", FakeLibrary.Season(3, 1, FakeLibrary.Episode(301, 1, 1, "Pilot", 31)));
+
+        var started = await Loaded(2);
+        var untouched = await Loaded(3);
+        var movie = await Loaded(1);
+
+        Assert.Equal((true, true), (started.CanMarkEpisodesWatched, started.CanMarkEpisodesUnwatched));
+        Assert.Equal((true, false), (untouched.CanMarkEpisodesWatched, untouched.CanMarkEpisodesUnwatched));
+        Assert.Equal((false, false), (movie.CanMarkEpisodesWatched, movie.CanMarkEpisodesUnwatched));
+    }
+
+    [AvaloniaFact]
+    public async Task Episode_MarkedUnwatched_KeepsItsPlace_AndResetProgressForgetsIt()
+    {
+        AddShow();
+        var page = await Loaded(2);
+        var episode = page.Seasons[0].Episodes[0]; // E04, left at 23:10
+
+        await episode.ToggleWatchedCommand.ExecuteAsync(null);
+        await episode.ToggleWatchedCommand.ExecuteAsync(null);
+
+        Assert.Equal((false, 1390.0), (episode.IsWatched, episode.PositionS));
+        Assert.Equal(["Play", "Mark watched", "Reset progress"], episode.PlaybackMenu().Headers());
+
+        await episode.PlaybackMenu().Choose("Reset progress");
+
+        Assert.Equal("reset:24", _library.Edits[^1]);
+        Assert.Equal((false, 0.0), (episode.IsWatched, episode.PositionS));
+        Assert.Equal(["Play", "Mark watched"], episode.PlaybackMenu().Headers());
+    }
+
+    [AvaloniaFact]
+    public async Task Episode_ResetProgress_UnwatchesAWatchedEpisode()
+    {
+        AddShow();
+        var page = await Loaded(2);
+        var episode = page.Seasons[0].Episodes[2]; // E06, watched
+        Assert.Equal(["Play", "Reset progress"], episode.PlaybackMenu().Headers());
+
+        await episode.PlaybackMenu().Choose("Reset progress");
+
+        Assert.Equal(["reset:26"], _library.Edits);
+        Assert.False(episode.IsWatched);
     }
 
     [AvaloniaFact]
@@ -1233,7 +1347,8 @@ public class TitleViewModelTests
         Assert.Contains("Mark watched", buttons);
         Assert.DoesNotContain("Not in library", texts);
         var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
-        Assert.Equal(["Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
+        Assert.Equal(
+            ["Mark every episode watched", "Mark every episode unwatched", "Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
             MoreMenu.Open(more).Select(i => i.Header as string));
         window.Close();
     }

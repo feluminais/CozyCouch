@@ -234,6 +234,11 @@ internal sealed class Titles
 
     public bool ConfirmNotMedia { get; set; } = true;
 
+    /// <summary>Every question asked before a change that can't be taken back, and what each is answered.</summary>
+    public List<ConfirmPrompt> Confirmations { get; } = [];
+
+    public bool ConfirmAnswer { get; set; } = true;
+
     public Func<string, Task<bool?>> AskFinished { get; set; } = _ => Task.FromResult<bool?>(null);
 
     public int Identified { get; private set; }
@@ -260,6 +265,7 @@ internal sealed class Titles
         () => { Identified++; return OnIdentify?.Invoke() ?? Task.CompletedTask; })
     {
         Time = Clock,
+        Confirm = prompt => { Confirmations.Add(prompt); return Task.FromResult(ConfirmAnswer); },
     };
 
     public TitleNavigation Navigation() => new(() => WentBack++, () => SettingsOpened++, Replaced.Add);

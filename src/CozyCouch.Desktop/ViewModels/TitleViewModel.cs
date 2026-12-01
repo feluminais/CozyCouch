@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -36,8 +37,9 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private int? _playFileId;
     private TitleKind _kind;
     private IReadOnlyList<(int FileId, bool Watched)> _files = [];
+    private bool _showMarked; // the show's own watched mark; its episodes say what each of them is
     private string? _posterPath;
-    private bool _onlineLoaded;
+    private (RatingVisibility Visibility, RatingSource Lead)? _onlineRatings;
     private bool _headerLoaded;
     private Dictionary<(TargetKind, int), EditableItem> _items = [];
     private int? _chosenSeason; // the season number the viewer picked; null until they pick one
@@ -158,15 +160,16 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
             if (IsOnline)
             {
-                _onlineLoaded = false; // the page asks the source for the title again
+                _onlineRatings = null; // the page asks the source for the title again
                 Graph?.Stop();
             }
 
-            await RefreshAsync();
+            await RefreshAfterMetadataChangeAsync();
         }
         catch (Exception e)
         {
-            _s.Hub.Log(ActivityLevel.Warning, $"Couldn't refresh the title: {e.Message}");
+            RefreshNote = "Refresh failed";
+            _s.Hub.Log(ActivityLevel.Warning, $"Couldn't refresh {Header.Name}.", e.Message);
         }
         finally
         {
@@ -198,12 +201,20 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             var outcome = ConfirmOnOpen
                 ? await _s.Search.ConfirmTitleAsync(tmdbId, kind, CancellationToken.None)
                 : await _s.Search.RefreshIfDueAsync(tmdbId, kind, CancellationToken.None);
-            if (outcome.State == RefreshState.Updated) await RefreshAsync();
+            if (outcome.State == RefreshState.Updated) await RefreshAfterMetadataChangeAsync();
         }
         catch (Exception e)
         {
             _s.Hub.Log(ActivityLevel.Warning, $"Couldn't check the title for changes: {e.Message}");
         }
+    }
+
+    private async Task RefreshAfterMetadataChangeAsync()
+    {
+        var previous = Graph;
+        await RefreshAsync();
+        if (!_closed && _graphCanLoad && Graph is { } graph && ReferenceEquals(previous, graph))
+            await graph.ReloadAsync();
     }
 
     // The page now knows which TMDB title it shows and when its data came from the source.
@@ -329,9 +340,23 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     public string HideText => Header.HideText;
 
-    public string WatchedText => _files.Count > 0 && _files.All(f => f.Watched) ? "Mark unwatched" : "Mark watched";
+    /// <summary>A show's button sets or clears the show's own mark; a movie's marks its files.</summary>
+    public string WatchedText => IsWatched ? "Mark unwatched" : "Mark watched";
+
+    private bool IsWatched => _kind == TitleKind.Show ? _showMarked : _files.Count > 0 && _files.All(f => f.Watched);
 
     public bool CanMarkWatched => _files.Count > 0;
+
+    /// <summary>The show has an episode that isn't watched, so "Mark every episode watched" would change something.</summary>
+    public bool CanMarkEpisodesWatched => _kind == TitleKind.Show && _files.Any(f => !f.Watched);
+
+    public bool CanMarkEpisodesUnwatched => _kind == TitleKind.Show && _files.Any(f => f.Watched);
+
+    /// <summary>The "⋯" menu has something in it: the owner's edits, or the two entries a viewer may use too.</summary>
+    public bool ShowMore => CanEdit || CanMarkEpisodesWatched || CanMarkEpisodesUnwatched;
+
+    /// <summary>The line between the episode entries and the edits, when the menu holds both.</summary>
+    public bool ShowEpisodeMarksSeparator => CanEdit && (CanMarkEpisodesWatched || CanMarkEpisodesUnwatched);
 
     /// <summary>A short message under the buttons ("Connect to the internet to fix this match").</summary>
     [ObservableProperty]
@@ -370,7 +395,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private Task RefreshOnlineAsync()
     {
         // The library changing says nothing new about a TMDB title; whether it is on the watchlist may have.
-        if (_onlineLoaded) return SyncWatchlistAsync();
+        if (_onlineRatings == (_s.VisibleRatings, _s.LeadRating())) return SyncWatchlistAsync();
 
         return _query.RunAsync(
             () => _s.Search.GetOnlineDetailsAsync(_tmdbId, _onlineKind, CancellationToken.None).GetAwaiter().GetResult(),
@@ -401,13 +426,14 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             ListHeight = 0;
             CanPlay = false;
             PlayReason = null;
-            OnPropertyChanged(nameof(WatchedText));
-            OnPropertyChanged(nameof(CanMarkWatched));
+            _showMarked = false;
+            RaiseWatchedChanged();
             return;
         }
 
         NotFound = false;
         _kind = d.Kind;
+        _showMarked = d.ShowMarkedWatched;
         _pickedByHand = d.PickedByHand;
 
         Tag = d.Offline ? "Not identified (offline)" : null;
@@ -456,13 +482,22 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         var rows = seasons.SelectMany(s => s.Episodes).Concat(files).Where(i => i.FileId is not null).ToList();
         _files = rows.GroupBy(i => i.FileId!.Value).Select(g => (g.Key, g.Any(i => i.IsWatched))).ToList();
         OnPropertyChanged(nameof(HideText));
-        OnPropertyChanged(nameof(WatchedText));
-        OnPropertyChanged(nameof(CanMarkWatched));
+        RaiseWatchedChanged();
 
         ApplyPlay(d, data.NextFileId, rows);
         Select(seasons, data.NextFileId);
         UpdateGraph(d);
         SyncRows(files);
+    }
+
+    private void RaiseWatchedChanged()
+    {
+        OnPropertyChanged(nameof(WatchedText));
+        OnPropertyChanged(nameof(CanMarkWatched));
+        OnPropertyChanged(nameof(CanMarkEpisodesWatched));
+        OnPropertyChanged(nameof(CanMarkEpisodesUnwatched));
+        OnPropertyChanged(nameof(ShowMore));
+        OnPropertyChanged(nameof(ShowEpisodeMarksSeparator));
     }
 
     // The season the page lists: the one the viewer picked, else the one holding the episode Play starts, else the first
@@ -485,18 +520,33 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             return;
         }
 
-        if (Graph is null)
+        var identity = d.Offline ? 0 : d.TmdbId ?? 0;
+        var numbers = d.Seasons.Select(s => s.Number);
+        var ratings = _s.VisibleRatings;
+        var lead = _s.LeadRating();
+        var graph = Graph;
+        var replaced = graph is null || !graph.Matches(identity, numbers, ratings, lead);
+        if (replaced)
         {
-            Graph = new EpisodeGraphViewModel(
-                d.TmdbId ?? 0, d.Seasons.Select(s => s.Number), _s.Search, _s.Posters.LoadStillAsync, library: true,
-                ratings: _s.VisibleRatings);
-            Graph.Chosen += OnGraphChosen;
-            _graphCanLoad = d.TmdbId is not null && !d.Offline;
-            if (_graphCanLoad) _ = Graph.LoadAsync();
+            graph = new EpisodeGraphViewModel(
+                identity, numbers, _s.Search, _s.Posters.LoadStillAsync, library: true,
+                ratings: ratings, hub: _s.Hub, showName: d.Name)
+            {
+                Mode = identity != 0 && ratings.ShowsAnySource ? graph?.Mode ?? GraphMode.Progress : GraphMode.Progress,
+                EpisodeMenu = EpisodeMenu,
+                LibraryTitleId = _titleId,
+                RatingEdits = _s.EpisodeRatings,
+                AskRating = _s.Dialogs.AskName,
+                LeadRating = lead,
+                OpenRatingGuide = _nav.OpenRatingGuide,
+            };
+            Graph = graph;
         }
 
-        Graph.SetLibrary(d.Seasons.Select(s => new LibrarySeason(s.Number, s.Episodes.Select(LibraryEpisodeOf).ToList())).ToList());
-        Graph.SelectedSeason = _selected?.Number;
+        _graphCanLoad = identity != 0;
+        graph!.SetLibrary(d.Seasons.Select(s => new LibrarySeason(s.Number, s.Episodes.Select(LibraryEpisodeOf).ToList())).ToList());
+        graph.SelectedSeason = _selected?.Number;
+        if (replaced && _graphCanLoad && !_closed) _ = graph.LoadAsync();
     }
 
     private static LibraryEpisode LibraryEpisodeOf(EpisodeRow e)
@@ -518,8 +568,15 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (Seasons.FirstOrDefault(s => s.Number == season) is not { } target) return;
 
         Choose(target);
-        if (episode is { } number && target.Episodes.FirstOrDefault(e => e.Label == $"E{number:00}") is { } item) ScrollRequested?.Invoke(item);
+        if (episode is { } number && target.Episodes.FirstOrDefault(e => e.Number == number) is { } item) ScrollRequested?.Invoke(item);
     }
+
+    private IReadOnlyList<MenuEntry> EpisodeMenu(int season, int episode) =>
+        Seasons.FirstOrDefault(s => s.Number == season)?.Episodes.FirstOrDefault(e => e.Number == episode)?.PlaybackMenu() ?? [];
+
+    internal bool ShowsLibraryTitle(int titleId) => !IsOnline && _titleId == titleId;
+
+    internal bool ShowsOnlineTitle(int tmdbId, TitleKind kind) => IsOnline && _tmdbId == tmdbId && _onlineKind == kind;
 
     /// <summary>The season before (-1) or after (1) the listed one.</summary>
     internal void StepSeason(int step)
@@ -565,7 +622,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             return;
         }
 
-        _onlineLoaded = true;
+        _onlineRatings = (_s.VisibleRatings, _s.LeadRating());
         _kind = details.Kind;
         OfflineMessage = null;
         Header = new EditableItem(null, TargetKind.Title, 0, details.Name, false);
@@ -580,17 +637,59 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     // A show not in the library gets the episode graph under its header; the seasons load in the background.
     private void ShowGraph(TitleDetails details)
     {
+        Graph = null;
         if (details.Kind != TitleKind.Show || details.SeasonNumbers.All(n => n <= 0)) return;
         if (!_s.VisibleRatings.ShowsAnySource) return; // this graph holds nothing but ratings
 
         Graph = new EpisodeGraphViewModel(
-            _tmdbId, details.SeasonNumbers, _s.Search, _s.Posters.LoadStillAsync, ratings: _s.VisibleRatings);
-        _ = Graph.LoadAsync();
+            _tmdbId, details.SeasonNumbers, _s.Search, _s.Posters.LoadStillAsync, ratings: _s.VisibleRatings, hub: _s.Hub, showName: details.Name)
+        {
+            RatingEdits = _s.EpisodeRatings,
+            AskRating = _s.Dialogs.AskName,
+            LeadRating = _s.LeadRating(),
+            OpenRatingGuide = _nav.OpenRatingGuide,
+            ShowImdbId = details.ImdbId,
+        };
+        if (!_closed) _ = Graph.LoadAsync();
     }
 
     /// <summary>The episode graph of a show: ratings for one that is not in the library, progress for one that is; null for a movie.</summary>
     [ObservableProperty]
     public partial EpisodeGraphViewModel? Graph { get; private set; }
+
+    partial void OnGraphChanged(EpisodeGraphViewModel? oldValue, EpisodeGraphViewModel? newValue)
+    {
+        if (oldValue is not null)
+        {
+            oldValue.Stop();
+            oldValue.Chosen -= OnGraphChosen;
+            oldValue.PropertyChanged -= OnGraphPropertyChanged;
+        }
+
+        if (newValue is { IsLibrary: true })
+        {
+            newValue.Chosen += OnGraphChosen;
+            newValue.PropertyChanged += OnGraphPropertyChanged;
+        }
+    }
+
+    private void OnGraphPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(EpisodeGraphViewModel.Seasons) && _selected is { } season) SetRowRatings(season);
+    }
+
+    // The season's rows get their ratings from the graph, which has them with the edits applied.
+    private void SetRowRatings(SeasonItem season)
+    {
+        var ratings = Graph?.RatingsForSeason(season.Number);
+        var columns = ratings is null ? [] : RatingColumns(season.Episodes.Select(e => ratings.GetValueOrDefault(e.Number) ?? []));
+        foreach (var item in season.Episodes)
+            item.SetRatings(ratings?.GetValueOrDefault(item.Number) ?? [], columns);
+    }
+
+    // Every source any of the rows shows, in the order the fullest row shows them.
+    private static List<RatingPick> RatingColumns(IEnumerable<IReadOnlyList<RatingPick>> rows) =>
+        rows.OrderByDescending(r => r.Count).SelectMany(r => r).DistinctBy(r => r.Source).ToList();
 
     public override void Closed()
     {
@@ -603,7 +702,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     public override void Opened()
     {
         _closed = false;
-        if (Graph is { IsComplete: false } graph && (IsOnline || _graphCanLoad)) _ = graph.LoadAsync();
+        if (Graph is { } graph && (IsOnline || _graphCanLoad)) _ = graph.LoadAsync(); // the rest, and edits made meanwhile
 
         // Coming back to a page it left: "Updated 5 min ago" has to catch up and start counting again.
         if (ShowUpdated)
@@ -673,6 +772,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         {
             var at = Seasons.ToList().IndexOf(season);
             season.SetNeighbours(at > 0, at >= 0 && at < Seasons.Count - 1);
+            SetRowRatings(season);
             rows.AddRange(season.Episodes);
         }
 
@@ -697,6 +797,8 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     internal Task SetWatchedAsync(int fileId, bool watched) =>
         EditAsync("change the watched state", () => _s.Library.SetWatched(fileId, watched));
 
+    internal Task ResetProgressAsync(int fileId) => EditAsync("reset the progress", () => _s.Library.ResetProgress(fileId));
+
     // The library raises Changed after an edit and the shell refreshes the page; refreshing here as well keeps the page
     // right without the shell, at the price of one more read.
     private async Task EditAsync(string what, Action edit)
@@ -717,14 +819,36 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     [RelayCommand(CanExecute = nameof(CanEdit))]
     private Task ToggleHiddenAsync() => SetHiddenAsync(TargetKind.Title, _titleId, !Header.IsHidden);
 
-    /// <summary>Marks every file of the title watched, or unwatched when they all are.</summary>
+    /// <summary>
+    /// A show: sets or clears the show's own mark, which leaves every episode as it is. A movie: marks its files watched,
+    /// or unwatched when they all are.
+    /// </summary>
     [RelayCommand]
     private Task ToggleWatchedAsync()
     {
-        var files = _files;
-        var target = !(files.Count > 0 && files.All(f => f.Watched));
-        var changing = files.Where(f => f.Watched != target).Select(f => f.FileId).ToList();
+        var target = !IsWatched;
+        if (_kind == TitleKind.Show) return EditAsync("change the watched state", () => _s.Library.SetShowWatched(_titleId, target));
+
+        var changing = _files.Where(f => f.Watched != target).Select(f => f.FileId).ToList();
         return EditAsync("change the watched state", () => _s.Library.SetTitleWatched(_titleId, changing, target));
+    }
+
+    [RelayCommand]
+    private Task MarkEpisodesWatchedAsync() => MarkEveryEpisodeAsync(true);
+
+    [RelayCommand]
+    private Task MarkEpisodesUnwatchedAsync() => MarkEveryEpisodeAsync(false);
+
+    // Replaces what every episode says, which the show's own mark never does, so it asks first.
+    private async Task MarkEveryEpisodeAsync(bool watched)
+    {
+        var prompt = new ConfirmPrompt(
+            watched ? "Mark every episode watched?" : "Mark every episode unwatched?",
+            "This replaces their current watched state and can't be undone.",
+            watched ? "Mark watched" : "Mark unwatched");
+        if (!await _s.Confirm(prompt)) return;
+
+        await EditAsync("change the watched state", () => _s.Library.SetShowEpisodesWatched(_titleId, watched));
     }
 
     // ---- Playing ----
@@ -815,7 +939,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (stays)
         {
             Notice = ConnectionProblem(); // the connection can drop mid-search: the files then wait where they are
-            await RefreshAsync();
+            await RefreshAfterMetadataChangeAsync();
         }
         else if (_closed) return;
         else if (target is { } id) _nav.Replace(id);
@@ -843,7 +967,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         await _relocateQuery.RunAsync(Find, found => (stays, target) = found);
 
-        if (stays) await RefreshAsync();
+        if (stays) await RefreshAfterMetadataChangeAsync();
         else if (target is { } id) _nav.Replace(id);
         else _nav.Back();
     }

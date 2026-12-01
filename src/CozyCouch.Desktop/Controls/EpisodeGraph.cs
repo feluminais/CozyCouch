@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CozyCouch.Desktop.ViewModels;
 
 namespace CozyCouch.Desktop.Controls;
@@ -55,6 +56,9 @@ public sealed class EpisodeGraph : Control
     private static readonly Typeface CellFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
     private static readonly Typeface LabelFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.Normal);
     private static readonly Cursor Hand = new(StandardCursorType.Hand);
+    private const double PencilScale = 0.7;
+    private static readonly IPen DarkPencil = new ImmutablePen(Brushes.Black, 1 / PencilScale);
+    private static readonly IPen LightPencil = new ImmutablePen(Brushes.White, 1 / PencilScale);
 
     private readonly Dictionary<(string Text, Ink Ink), FormattedText> _cellText = [];
     private readonly Dictionary<(string Text, bool Selected), FormattedText> _labels = [];
@@ -133,6 +137,25 @@ public sealed class EpisodeGraph : Control
     public GraphEpisode? Hovered => _hover is { } h ? Seasons?[h.Season].Episodes[h.Episode] : null;
 
     public GraphLayout Layout => _layout;
+
+    internal GraphEpisode? EpisodeAt(Point point) => _layout.HitTest(point) is { } cell && Seasons is { } seasons
+        ? seasons[cell.Season].Episodes[cell.Episode]
+        : null;
+
+    internal Rect? CellFor(int season, int episode)
+    {
+        if (Seasons is not { } seasons) return null;
+
+        foreach (var column in _layout.Columns)
+        {
+            var series = seasons[column.Season];
+            if (series.Number != season) continue;
+            for (var row = 0; row < column.Count; row++)
+                if (series.Episodes[column.Start + row].Number == episode) return _layout.CellRect(column, row);
+        }
+
+        return null;
+    }
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -235,7 +258,15 @@ public sealed class EpisodeGraph : Control
     {
         var band = RatingBands.Of(episode.RoundedRating);
         context.DrawRectangle(RatingBands.Fill(band), null, rect, 5, 5);
-        DrawText(context, CellText(episode.RatingText, RatingBands.DarkText(band) ? Ink.Black : Ink.White), rect.X, rect.Y, rect.Width, rect.Height);
+        var dark = RatingBands.DarkText(band);
+        DrawText(context, CellText(episode.RatingText, dark ? Ink.Black : Ink.White), rect.X, rect.Y, rect.Width, rect.Height);
+        if (episode.Ratings is { Count: > 0 } ratings && ratings[0].IsEdited)
+        {
+            // In the corner, small enough to clear the digits of "10.0".
+            using var corner = context.PushTransform(
+                Matrix.CreateScale(PencilScale, PencilScale) * Matrix.CreateTranslation(rect.Right - 8, rect.Y + 1));
+            context.DrawGeometry(null, dark ? DarkPencil : LightPencil, RatingLabel.Pencil);
+        }
     }
 
     // Watched is the accent; started is part accent, in proportion; not watched is a plain tile; no file is a dashed outline.

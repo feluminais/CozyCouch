@@ -36,7 +36,7 @@ public interface ISearchService
 
     /// <summary>
     /// One season of an online show with each episode's rating and description, or null when TMDB cannot answer.
-    /// A season that was answered is kept for the run, so reopening a show asks TMDB nothing.
+    /// Reopening a show asks TMDB nothing while the season last answered is still good.
     /// </summary>
     Task<SeasonDetails?> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct);
 

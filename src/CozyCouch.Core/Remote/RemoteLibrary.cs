@@ -107,6 +107,14 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
     public void SetTitleWatched(int titleId, IReadOnlyCollection<int> fileIds, bool watched) =>
         _client.Send(HttpMethod.Put, Route("titles/{0}/watched", titleId), new TitleWatchedRequest(watched, [.. fileIds]));
 
+    public void ResetProgress(int fileId) => _client.Send(HttpMethod.Delete, Route("files/{0}/progress", fileId));
+
+    public void SetShowWatched(int titleId, bool watched) =>
+        _client.Send(HttpMethod.Put, Route("titles/{0}/show-watched", titleId), new WatchedRequest(watched));
+
+    public void SetShowEpisodesWatched(int titleId, bool watched) =>
+        _client.Send(HttpMethod.Put, Route("titles/{0}/episodes-watched", titleId), new WatchedRequest(watched));
+
     public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => throw new NotSupportedException();
 
     public IReadOnlyList<int> ForgetMatch(int titleId) => throw new NotSupportedException();
@@ -115,17 +123,20 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
 
     public void MarkNotMedia(int fileId) => throw new NotSupportedException();
 
-    /// <summary>The server marks one title at a time, with the files its title page lists.</summary>
+    /// <summary>The server marks one title at a time: a show's own mark, or a movie with the files its title page lists.</summary>
     public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched)
     {
         foreach (var titleId in titleIds)
         {
             if (Title(titleId) is not { } title) continue;
 
-            var changing = title.Seasons.SelectMany(s => s.Episodes)
-                .Where(e => e.FileId is not null && e.Watched != watched).Select(e => e.FileId!.Value)
-                .Concat(title.Files.Where(f => f.Watched != watched).Select(f => f.FileId))
-                .Distinct().ToList();
+            if (title.Kind == TitleKind.Show)
+            {
+                if (title.ShowMarkedWatched != watched) SetShowWatched(titleId, watched);
+                continue;
+            }
+
+            var changing = title.Files.Where(f => f.Watched != watched).Select(f => f.FileId).ToList();
             if (changing.Count > 0) SetTitleWatched(titleId, changing, watched);
         }
 

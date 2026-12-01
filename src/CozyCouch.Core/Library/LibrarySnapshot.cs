@@ -81,11 +81,13 @@ internal sealed class LibrarySnapshot
         Dictionary<int, TitleRow> titles,
         Dictionary<(TargetKind, int), OverrideRow> overrides,
         Dictionary<int, DateTime> continueDismissed,
+        Dictionary<int, DateTime> markedShows,
         bool seesHidden)
     {
         Library = library;
         SeesHidden = seesHidden;
         ContinueDismissed = continueDismissed;
+        MarkedShows = markedShows;
         Folders = folders;
         Files = files;
         FileCountByFolder = fileCountByFolder;
@@ -135,6 +137,9 @@ internal sealed class LibrarySnapshot
 
     /// <summary>Titles removed from Continue watching, with the last_played they showed then.</summary>
     public Dictionary<int, DateTime> ContinueDismissed { get; }
+
+    /// <summary>Shows marked watched as a whole, with when each was marked. Their episodes keep their own progress.</summary>
+    public Dictionary<int, DateTime> MarkedShows { get; }
 
     public string? NameOverride(TargetKind kind, int id) =>
         _overrides.TryGetValue((kind, id), out var row) ? row.DisplayName : null;
@@ -199,7 +204,12 @@ internal sealed class LibrarySnapshot
                                                          "FROM continue_dismissed WHERE user_id = @UserId", new { viewer.UserId })
             .ToDictionary(r => (int)r.TitleId, r => ParseTime(r.PlayedAt));
 
-        return new LibrarySnapshot(library, folders, files, fileCountByFolder, titleCountByFolder, titles, overrides, dismissed, viewer.SeesHidden);
+        var markedShows = connection.Query<MarkedDto>("SELECT title_id AS TitleId, marked_at AS MarkedAt " +
+                                                      "FROM show_watched WHERE user_id = @UserId", new { viewer.UserId })
+            .ToDictionary(r => (int)r.TitleId, r => ParseTime(r.MarkedAt));
+
+        return new LibrarySnapshot(library, folders, files, fileCountByFolder, titleCountByFolder, titles, overrides,
+            dismissed, markedShows, viewer.SeesHidden);
     }
 
     private static bool IsHiddenByTitleSeasonOrEpisode(FileEntry file, Dictionary<(TargetKind, int), OverrideRow> overrides)
@@ -248,4 +258,9 @@ internal sealed class LibrarySnapshot
         public string PlayedAt { get; set; } = "";
     }
 
+    private sealed class MarkedDto
+    {
+        public long TitleId { get; set; }
+        public string MarkedAt { get; set; } = "";
+    }
 }

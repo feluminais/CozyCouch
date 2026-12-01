@@ -56,7 +56,8 @@ public sealed class RemoteSearchService(ApiClient client) : ISearchService
         }
 
         var details = await TryAsync(() => client.GetAsync<SeasonDetails>(string.Create(CultureInfo.InvariantCulture, $"online/tv/{tmdbId}/seasons/{season}"), ct));
-        if (details is null) return null;
+        // One that came without some of its ratings is asked for again: the server may have them by then.
+        if (details is null || details.RatingsIssue is not null) return details;
 
         lock (_seasons)
         {

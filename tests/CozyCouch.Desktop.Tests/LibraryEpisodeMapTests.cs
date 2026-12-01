@@ -1,14 +1,22 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Settings;
+using CozyCouch.Core.Storage;
 using CozyCouch.Desktop.Controls;
+using CozyCouch.Desktop.Sizing;
 using CozyCouch.Desktop.Tests.Support;
 using CozyCouch.Desktop.ViewModels;
 using CozyCouch.Desktop.Views;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CozyCouch.Desktop.Tests;
 
@@ -24,6 +32,7 @@ public class LibraryEpisodeMapTests
         _hub.SetOnline(true);
         _hub.SetKeyState(KeyState.Ok);
         _t = new Titles(_library, _hub);
+        _t.Search.Outcome = new(RefreshState.NotDue);
     }
 
     // Season 1: watched, half way, no file, missing file. Season 2: three episodes, one hidden. Season 3: one.
@@ -197,16 +206,484 @@ public class LibraryEpisodeMapTests
     }
 
     [AvaloniaFact]
-    public async Task WithoutRatings_ThereIsNoModeSwitch_AndNoFailureShown()
+    public async Task Refresh_ReplacesRatingsAlreadyLoadedByTheLibraryPage()
+    {
+        AddShow();
+        _t.Search.Outcome = new(RefreshState.NotDue);
+        _t.Search.Seasons[(102, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Secrets", 50, null, Rating: 8.1)]);
+        var page = await Loaded();
+        var graph = page.Graph!;
+        await Ui.WaitUntil(() => !graph.IsLoading);
+        Assert.Equal(8.1, graph.Seasons[0].Episodes[0].Rating);
+
+        _t.Search.Seasons[(102, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Secrets", 50, null, Rating: 9.1)]);
+        _t.Search.Outcome = new(RefreshState.Updated);
+        await page.RefreshNowCommand.ExecuteAsync(null);
+        await Ui.WaitUntil(() => !page.Graph!.IsLoading);
+
+        Assert.Equal(9.1, page.Graph!.Seasons[0].Episodes[0].Rating);
+        page.Graph.Choose(1, null);
+        Assert.Equal(9.1, Assert.Single(page.ListedSeason!.Episodes[0].Ratings).Value);
+    }
+
+    [AvaloniaFact]
+    public async Task AChangedMatch_LoadsRatingsForTheNewShow()
+    {
+        AddShow();
+        _t.Search.Seasons[(102, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Secrets", 50, null, Rating: 8.1)]);
+        _t.Search.Seasons[(456, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 1, "Secrets", 50, null, Rating: 9.2)]);
+        var page = await Loaded();
+        var oldGraph = page.Graph!;
+        await Ui.WaitUntil(() => oldGraph.HasRatings);
+
+        _library.Details[2] = _library.Details[2] with { TmdbId = 456 };
+        await page.RefreshAsync();
+        await Ui.WaitUntil(() => page.Graph!.HasRatings);
+
+        Assert.NotSame(oldGraph, page.Graph);
+        Assert.Equal(9.2, page.Graph!.Seasons[0].Episodes[0].Rating);
+        Assert.Contains((456, 1), _t.Search.SeasonRequests);
+    }
+
+    [AvaloniaFact]
+    public async Task Graph_UsesTheVisibleRatingWhenThePreferredSourceIsHidden()
+    {
+        _t.Search.Seasons[(102, 1)] = new SeasonDetails(1,
+            [new EpisodeDetails(1, 1, "Secrets", 50, null, Rating: 9.1, ImdbRating: 9.1, TmdbRating: 8.2, RatingFrom: RatingSource.Imdb)]);
+        var graph = new EpisodeGraphViewModel(102, [1], _t.Search, (_, _) => Task.FromResult<string?>(null),
+            ratings: new RatingVisibility { Imdb = false });
+
+        await graph.LoadAsync();
+
+        Assert.Equal(8.2, graph.Seasons[0].Episodes[0].Rating);
+    }
+
+    [AvaloniaFact]
+    public async Task FailedSeasons_KeepTheRatingsViewAvailable_AndExplainTheFailure()
     {
         AddShow(); // TMDB knows none of the seasons
         var page = await Loaded();
         var graph = page.Graph!;
         await Ui.WaitUntil(() => !graph.IsLoading);
 
-        Assert.False(graph.ShowModes);
-        Assert.False(graph.ShowStatus); // "3 seasons didn't load" would be noise on a page about progress
+        Assert.True(graph.ShowModes);
+        Assert.True(graph.ShowStatus);
+        Assert.True(graph.ShowRetry);
         Assert.Equal(GraphMode.Progress, graph.Mode);
+        Assert.Equal("This season's ratings didn't load", graph.Seasons[0].Episodes[0].RatingNote);
+        var entry = Assert.Single(_hub.Recent);
+        Assert.Equal("Couldn't load every episode rating for Dark.", entry.Message);
+        Assert.Equal("Seasons 1, 2 and 3 didn't load.", entry.Hint);
+        Assert.Equal(new ActivityTarget.LibraryTitle(2).Text, Assert.Single(entry.Links!).Target);
+    }
+
+    // The library show on a page whose ratings can be edited: IMDb only, the store of a real shell.
+    private TitleViewModel EditablePage(ShellStack stack, TitleNavigation? navigation = null, Func<NamePrompt, Task<string?>>? ask = null)
+    {
+        stack.Settings.Update(s => s with { TmdbKey = "tmdb", OmdbKey = "omdb", Ratings = RatingVisibility.All with { Tmdb = false } });
+        var services = _t.Services() with
+        {
+            Ratings = new RatingSwitches(stack.Settings),
+            EpisodeRatings = stack.Services.GetRequiredService<EpisodeRatingStore>(),
+            LeadRating = () => RatingSource.Imdb,
+            Dialogs = CardDialogs.None with { AskName = ask ?? (_ => Task.FromResult<string?>("8.4")) },
+        };
+        return new TitleViewModel(2, services, navigation ?? _t.Navigation());
+    }
+
+    [AvaloniaFact]
+    public async Task MissingRating_CanBeLocatedEditedReopenedAndRestored()
+    {
+        AddShow();
+        using var stack = new ShellStack();
+        var store = stack.Services.GetRequiredService<EpisodeRatingStore>();
+        _t.Search.Seasons[(102, 1)] = new SeasonDetails(1,
+            [new EpisodeDetails(1, 2, "Lies", 45, null, Rating: 7.4)]) { ShowImdbId = "tt3032476" };
+        _t.Search.Seasons[(102, 2)] = new SeasonDetails(2, [new EpisodeDetails(2, 1, "Beginnings", 45, null, ImdbRating: 8.0)]);
+        _t.Search.Seasons[(102, 3)] = new SeasonDetails(3, [new EpisodeDetails(3, 1, "Last", 45, null, ImdbRating: 8.0)]);
+        var guideOpened = 0;
+        var nav = _t.Navigation() with { OpenRatingGuide = () => guideOpened++ };
+        var page = EditablePage(stack, nav, prompt =>
+        {
+            Assert.Equal("Edit IMDb rating", prompt.Heading);
+            Assert.Equal("S01E02 · Lies", prompt.Hint);
+            Assert.NotNull(prompt.Check("10.1"));
+            Assert.NotNull(prompt.Check("0"));
+            Assert.Null(prompt.Check("8.4"));
+            return Task.FromResult<string?>("8.4");
+        });
+        var opened = new List<string>();
+        var targets = new List<ActivityTarget>();
+        var activity = new ActivityPanelViewModel(_hub, opened.Add);
+        activity.ConnectNavigation(targets.Add);
+        var status = new StatusBarViewModel(_hub);
+
+        await page.RefreshAsync();
+        var graph = page.Graph!;
+        await Ui.WaitUntil(() => !graph.IsLoading && activity.Entries.Count > 0);
+
+        // The page lists the episode, and Activity holds one entry for the show with its three links.
+        Assert.Equal("S01E02", Assert.Single(graph.MissingRatings).EpisodeCode);
+        graph.ManualFixCommand.Execute(null);
+        Assert.Equal(1, guideOpened);
+        var warning = Assert.Single(activity.Entries);
+        Assert.Equal("Dark is missing the IMDb rating of S01E02.", warning.Message);
+        Assert.Equal(warning.Message, status.Problem);
+        Assert.Equal(["Go to show", "IMDb episode list", "Manual fix"], warning.Links.Select(l => l.Label));
+        foreach (var link in warning.Links) link.Command.Execute(null);
+        Assert.Equal([new ActivityTarget.LibraryTitle(2), new ActivityTarget.Guide(GuidePage.EpisodeRatings)], targets);
+        Assert.Equal(["https://www.imdb.com/title/tt3032476/episodes?season=1"], opened);
+
+        // On the page: the link goes to the episode, and its row's menu edits the rating.
+        EpisodeItem? found = null;
+        page.ScrollRequested += item => found = item;
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1000, Height = 1000, Content = view };
+        window.Show();
+        Ui.Flush();
+        var graphView = Assert.Single(view.GetVisualDescendants().OfType<EpisodeGraphView>());
+        Assert.Equal("1 IMDb rating unavailable", graphView.FindControl<TextBlock>("MissingSummary")!.Text);
+        Assert.False(graphView.FindControl<ToggleButton>("MissingToggle")!.IsVisible);
+        var missingLink = Assert.Single(graphView.FindControl<ScrollViewer>("MissingList")!.GetVisualDescendants().OfType<Button>(),
+            b => b.Classes.Contains("textLink"));
+        Assert.Equal("S01E02", missingLink.Content);
+        Assert.True(missingLink.IsEffectivelyVisible);
+        missingLink.Command!.Execute(missingLink.CommandParameter);
+        Assert.Equal("Lies", found?.Name);
+        Assert.Equal(1, page.ListedSeason!.Number);
+        Ui.Flush();
+        var row = Assert.Single(view.GetVisualDescendants().OfType<Border>(),
+            b => b.Classes.Contains("episodeRow") && ReferenceEquals(b.DataContext, found));
+        row.RaiseEvent(new ContextRequestedEventArgs());
+        Ui.Flush();
+        Assert.True(row.ContextMenu!.IsOpen);
+        var edit = Assert.Single(row.ContextMenu.Items.OfType<MenuItem>());
+        Assert.Equal("Edit rating", edit.Header);
+        await ((IAsyncRelayCommand)edit.Command!).ExecuteAsync(null);
+        row.ContextMenu.Close();
+        Ui.Flush();
+
+        // The edit shows with its pencil in the row, the cell and the card, and the warning is gone from both places.
+        Assert.Empty(graph.MissingRatings);
+        Assert.False(graphView.FindControl<StackPanel>("MissingPanel")!.IsVisible);
+        Assert.Empty(activity.Entries);
+        Assert.Null(status.Problem);
+        Assert.Equal(new RatingPick(8.4, RatingSource.Imdb, IsEdited: true), Assert.Single(page.ListedSeason.Episodes[1].Ratings));
+        Assert.Contains(row.GetVisualDescendants().OfType<RatingLabel>(), label => label.IsEdited && label.Value == 8.4);
+        var cell = graph.Seasons[0].Episodes[1];
+        Assert.True(Assert.Single(cell.Ratings!).IsEdited);
+        graph.Card.Show(cell);
+        Assert.True(graph.Card.IsRatingEdited);
+        window.Close();
+
+        // Another visit: the edit is still there, and restoring shows what the provider says by then.
+        _t.Search.Seasons[(102, 1)] = new SeasonDetails(1,
+            [new EpisodeDetails(1, 2, "Lies", 45, null, Rating: 7.4, ImdbRating: 8.6)]);
+        var reopened = EditablePage(stack, nav);
+        await reopened.RefreshAsync();
+        var reopenedGraph = reopened.Graph!;
+        await Ui.WaitUntil(() => !reopenedGraph.IsLoading);
+        Assert.True(Assert.Single(reopenedGraph.Seasons[0].Episodes[1].Ratings!).IsEdited);
+        Assert.Equal(["Edit rating", "Restore provider rating"], reopenedGraph.RatingMenu(1, 2).Select(e => e.Header));
+
+        var restore = reopenedGraph.RatingMenu(1, 2)[1];
+        await restore.Run!();
+        Assert.Equal(new RatingPick(8.6, RatingSource.Imdb), Assert.Single(reopenedGraph.Seasons[0].Episodes[1].Ratings!));
+        Assert.Equal(["Edit rating"], reopenedGraph.RatingMenu(1, 2).Select(e => e.Header));
+        Assert.Empty(store.ForShow(102));
+    }
+
+    [AvaloniaFact]
+    public async Task ManyMissingRatings_StartAsACount_ThatOpensAListOfBoundedHeight()
+    {
+        _library.Details[2] = FakeLibrary.Show(2, "Dark", FakeLibrary.Season(2, 1,
+            Enumerable.Range(1, 80).Select(n => FakeLibrary.Episode(1000 + n, 1, n, $"Episode {n}", 1000 + n)).ToArray()));
+        using var stack = new ShellStack();
+        _t.Search.Seasons[(102, 1)] = new SeasonDetails(1,
+            Enumerable.Range(1, 80).Select(n => new EpisodeDetails(1, n, $"Episode {n}", 45, null, Rating: 7.4)).ToList());
+        var page = EditablePage(stack, _t.Navigation() with { OpenRatingGuide = () => { } });
+        await page.RefreshAsync();
+        await Ui.WaitUntil(() => page.Graph!.MissingRatings.Count == 80);
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 700, Height = 900, Content = view };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var graphView = Assert.Single(view.GetVisualDescendants().OfType<EpisodeGraphView>());
+            var toggle = graphView.FindControl<ToggleButton>("MissingToggle")!;
+            var list = graphView.FindControl<ScrollViewer>("MissingList")!;
+            var plots = graphView.FindControl<Grid>("Plots")!;
+            Assert.True(toggle.IsEffectivelyVisible);
+            Assert.Equal("80 IMDb ratings unavailable", toggle.Content);
+            Assert.False(list.IsVisible);
+            var collapsed = plots.TranslatePoint(default, graphView)!.Value.Y;
+
+            // The toggle's label and the link beside it read as one line.
+            var link = graphView.FindControl<Button>("ManualFixLink")!;
+            var label = toggle.GetVisualDescendants().OfType<TextBlock>().First();
+            var linkText = link.GetVisualDescendants().OfType<TextBlock>().First();
+            var labelMiddle = label.TranslatePoint(new Point(0, label.Bounds.Height / 2), graphView)!.Value.Y;
+            var linkMiddle = linkText.TranslatePoint(new Point(0, linkText.Bounds.Height / 2), graphView)!.Value.Y;
+            Assert.InRange(Math.Abs(labelMiddle - linkMiddle), 0, 1.5);
+
+            toggle.IsChecked = true;
+            Ui.Flush();
+            window.UpdateLayout();
+            Assert.True(list.IsEffectivelyVisible);
+            Assert.Equal(80, list.GetVisualDescendants().OfType<Button>().Count(b => b.Classes.Contains("textLink")));
+            Assert.InRange(list.Bounds.Height, 1, 96);
+            Assert.InRange(plots.TranslatePoint(default, graphView)!.Value.Y - collapsed, 1, 96 + 6);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AnEditSavedWhileSeasonsLoad_IsKept_AndShowsOnceItsSeasonArrives()
+    {
+        AddShow();
+        using var stack = new ShellStack();
+        var held = new TaskCompletionSource<SeasonDetails?>();
+        _t.Search.OnSeason = (_, season, ct) => season == 1 ? held.Task : Task.FromResult<SeasonDetails?>(null);
+        var page = EditablePage(stack);
+        await page.RefreshAsync();
+        var graph = page.Graph!;
+        await Ui.WaitUntil(() => _t.Search.SeasonRequests.Count > 0);
+        Assert.True(graph.IsLoading);
+
+        var edit = Assert.Single(graph.RatingMenu(1, 2));
+        await edit.Run!();
+        Assert.True(graph.IsLoading);
+        Assert.Equal(new RatingPick(8.4, RatingSource.Imdb, IsEdited: true), Assert.Single(graph.Seasons[0].Episodes[1].Ratings!));
+
+        held.SetResult(new SeasonDetails(1, [new EpisodeDetails(1, 2, "Lies", 45, null, ImdbRating: 6.1)]));
+        await Ui.WaitUntil(() => !graph.IsLoading);
+
+        Assert.Equal(new RatingPick(8.4, RatingSource.Imdb, IsEdited: true), Assert.Single(graph.Seasons[0].Episodes[1].Ratings!));
+        Assert.Equal(8.4, stack.Services.GetRequiredService<EpisodeRatingStore>().ForShow(102).Values.Single());
+        Assert.True(graph.CanRetry); // seasons 2 and 3 did not load
+    }
+
+    [AvaloniaFact]
+    public async Task ALoadStoppedWhileItsEditsAreRead_AsksForNoSeason_AndComingBackLoadsThem()
+    {
+        AddShow();
+        using var stack = new ShellStack();
+        for (var season = 1; season <= 3; season++)
+            _t.Search.Seasons[(102, season)] = new SeasonDetails(season, [new EpisodeDetails(season, 2, "Lies", 45, null, ImdbRating: 6.1)]);
+        var page = EditablePage(stack);
+        await page.RefreshAsync();
+        var graph = page.Graph!;
+        await Ui.WaitUntil(() => graph.IsComplete && !graph.IsLoading);
+        _t.Search.SeasonRequests.Clear();
+
+        var reload = graph.ReloadAsync(); // reads the edits on another thread first
+        Assert.True(graph.IsLoading);
+        page.Closed();
+        Assert.False(graph.IsLoading);
+        await reload;
+
+        Assert.Empty(_t.Search.SeasonRequests);
+        Assert.Null(graph.Status);
+        Assert.False(graph.IsLoading);
+        Assert.False(graph.ShowRetry);
+
+        page.Opened();
+        await Ui.WaitUntil(() => graph.IsComplete && !graph.IsLoading);
+        Assert.Equal(3, _t.Search.SeasonRequests.Count);
+        Assert.Null(graph.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task AnEditDroppedElsewhere_ShowsTheProvidersScoreWhenThePageComesBack()
+    {
+        AddShow();
+        using var stack = new ShellStack();
+        var store = stack.Services.GetRequiredService<EpisodeRatingStore>();
+        store.Set(102, new EpisodeRatingKey(1, 2, RatingSource.Imdb), 8.4);
+        for (var season = 1; season <= 3; season++)
+            _t.Search.Seasons[(102, season)] = new SeasonDetails(season, [new EpisodeDetails(season, 2, "Lies", 45, null, ImdbRating: 6.1)]);
+        var page = EditablePage(stack);
+        await page.RefreshAsync();
+        var graph = page.Graph!;
+        await Ui.WaitUntil(() => graph.IsComplete && !graph.IsLoading);
+        Assert.Equal(8.4, graph.Seasons[0].Episodes[1].Rating);
+
+        page.Closed();
+        store.Set(102, new EpisodeRatingKey(1, 2, RatingSource.Imdb), null); // Settings › Edited ratings, after a check
+        _t.Search.Seasons[(102, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 2, "Lies", 45, null, ImdbRating: 6.6)]);
+        _t.Search.SeasonRequests.Clear();
+        page.Opened();
+        await Ui.WaitUntil(() => graph.Seasons[0].Episodes[1].Rating == 6.6);
+        await Ui.WaitUntil(() => !graph.IsLoading);
+
+        Assert.Equal([(102, 1)], _t.Search.SeasonRequests);
+        Assert.Equal(new RatingPick(6.6, RatingSource.Imdb), Assert.Single(graph.Seasons[0].Episodes[1].Ratings!));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(100)]
+    [InlineData(125)]
+    [InlineData(150)]
+    [InlineData(175)]
+    public async Task EpisodeRows_AlignProviderBadges_WithAndWithoutAnEdit(int scale)
+    {
+        AddShow(nextFile: 21);
+        using var stack = new ShellStack();
+        stack.Settings.Update(s => s with { OmdbKey = "omdb", Ratings = RatingVisibility.All with { Tmdb = false } });
+        var store = stack.Services.GetRequiredService<EpisodeRatingStore>();
+        store.Set(102, new EpisodeRatingKey(1, 1, RatingSource.Imdb), 8.8);
+        _t.Search.Seasons[(102, 1)] = new(1,
+        [
+            new EpisodeDetails(1, 1, "Secrets", 45, null, ImdbRating: 8.5),
+            new EpisodeDetails(1, 2, "Lies", 45, null, ImdbRating: 10.0),
+        ]);
+        var page = new TitleViewModel(2, _t.Services() with
+        {
+            Ratings = new RatingSwitches(stack.Settings),
+            EpisodeRatings = store,
+            LeadRating = () => RatingSource.Imdb,
+        }, _t.Navigation());
+        await page.RefreshAsync();
+        await Ui.WaitUntil(() => page.ListedSeason?.Episodes.Take(2).All(e => e.Ratings.Count > 0) == true);
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1200, Height = 1100, Content = view };
+        UiSizes.For(new AppSettings { UiSizePercent = scale, GrowWithWindow = false }, 1200).Apply(window.Resources, 1);
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var list = view.FindControl<ItemsControl>("List")!;
+            var labels = list.GetVisualDescendants().OfType<RatingLabel>().Where(l => l.Value is not null).ToList();
+            var edited = Assert.Single(labels, l => l.IsEdited);
+            var provider = Assert.Single(labels, l => l.Value == 10);
+            var editedBadge = Assert.Single(edited.Children.OfType<Border>(), b => b.Child is not null);
+            var providerBadge = Assert.Single(provider.Children.OfType<Border>(), b => b.Child is not null);
+            Assert.InRange(Math.Abs(editedBadge.TranslatePoint(default, list)!.Value.X - providerBadge.TranslatePoint(default, list)!.Value.X), 0, 1);
+            Assert.InRange(Math.Abs(edited.TranslatePoint(default, list)!.Value.X - provider.TranslatePoint(default, list)!.Value.X), 0, 1);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1200, true)]
+    [InlineData(560, false)]
+    public async Task EpisodeRows_KeepEachSourceInItsColumn_AndShowNoRatingsWhereTheyDoNotFit(int width, bool fits)
+    {
+        AddShow(nextFile: 21);
+        _t.Search.Seasons[(102, 1)] = new(1,
+        [
+            new EpisodeDetails(1, 1, "Secrets", 45, null, Rating: 8.5, ImdbRating: 8.5, TmdbRating: 7.1, RatingFrom: RatingSource.Imdb),
+            new EpisodeDetails(1, 2, "Lies", 45, null, Rating: 7.2, TmdbRating: 7.2, RatingFrom: RatingSource.Tmdb),
+            new EpisodeDetails(1, 3, "Nobody has this", 45, null, Rating: 9.9, ImdbRating: 9.9, RatingFrom: RatingSource.Imdb),
+        ]);
+        var page = await Loaded();
+        await Ui.WaitUntil(() => page.ListedSeason?.Episodes.Take(3).All(e => e.Ratings.Count > 0) == true);
+        var episodes = page.ListedSeason!.Episodes;
+        Assert.Equal([2, 1, 1, 0], episodes.Select(e => e.Ratings.Count));
+        Assert.All(episodes, e => Assert.Equal([RatingSource.Imdb, RatingSource.Tmdb], e.RatingSlots.Select(s => s.Pick.Source)));
+        Assert.Equal([false, false, true, false, false, true, true, true], episodes.SelectMany(e => e.RatingSlots.Select(s => s.IsBlank)));
+
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = width, Height = 1100, Content = view };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var list = view.FindControl<ItemsControl>("List")!;
+            var hosts = list.GetVisualDescendants().OfType<WholeOrNothing>().ToList();
+            Assert.Equal(4, hosts.Count);
+            if (!fits)
+            {
+                Assert.All(hosts, host => Assert.Equal(0, host.Bounds.Width));
+                return;
+            }
+
+            double Left(RatingLabel label) => label.TranslatePoint(default, list)!.Value.X;
+            var labels = hosts.Select(h => h.GetVisualDescendants().OfType<RatingLabel>().ToList()).ToList();
+            Assert.All(labels, row => Assert.Equal(2, row.Count));
+            Assert.All(labels, row => Assert.InRange(Math.Abs(Left(row[0]) - Left(labels[0][0])), 0, 1));
+            Assert.All(labels, row => Assert.InRange(Math.Abs(Left(row[1]) - Left(labels[0][1])), 0, 1));
+            Assert.Equal([1, 1, 0, 1, 1, 0, 0, 0], labels.SelectMany(row => row.Select(l => l.Opacity)));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task EpisodePlots_UseOneRowWhenTheyFit_AndOpenTheSamePlaybackMenu()
+    {
+        AddShow();
+        _t.Search.Seasons[(102, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 2, "Lies", 50, null, Rating: 9.1)]);
+        var page = await Loaded();
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1000, Height = 800, Content = view };
+        window.Show();
+        Ui.Flush();
+
+        var graphView = view.GetVisualDescendants().OfType<EpisodeGraphView>().Single();
+        var progress = graphView.FindControl<EpisodeGraph>("ProgressPlot")!;
+        var ratings = graphView.FindControl<EpisodeGraph>("Graph")!;
+        var ratingsButton = graphView.FindControl<Button>("RatingsButton")!;
+        Assert.True(progress.IsVisible);
+        Assert.Equal(GraphMode.Ratings, ratings.Mode);
+        var progressOrigin = progress.TranslatePoint(default, window)!.Value;
+        var ratingsOrigin = ratings.TranslatePoint(default, window)!.Value;
+        Assert.True(progressOrigin.X < ratingsOrigin.X);
+        Assert.Equal(progressOrigin.Y, ratingsOrigin.Y);
+        Assert.False(ratingsButton.IsEffectivelyVisible);
+
+        ContextMenu OpenMenu(EpisodeGraph graph)
+        {
+            var cell = graph.Layout.CellRect(graph.Layout.Columns[0], 1);
+            var at = graph.TranslatePoint(cell.Center, window)!.Value;
+            window.MouseDown(at, MouseButton.Right);
+            window.MouseUp(at, MouseButton.Right);
+            Ui.Flush();
+            Assert.True(graph.ContextMenu!.IsOpen);
+            return graph.ContextMenu;
+        }
+
+        var progressMenu = OpenMenu(progress);
+        Assert.Equal(["Play", "Mark watched", "Reset progress"], progressMenu.Items.OfType<MenuItem>().Select(i => i.Header));
+        Assert.Equal(2, page.ListedSeason!.Number);
+        progressMenu.Close();
+
+        var ratingsMenu = OpenMenu(ratings);
+        var reset = ratingsMenu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "Reset progress"));
+        await ((IAsyncRelayCommand)reset.Command!).ExecuteAsync(null);
+        ratingsMenu.Close();
+        Assert.Equal(EpisodeState.Unwatched, page.Graph!.Seasons[0].Episodes[1].State);
+
+        window.Width = 450;
+        Ui.Flush();
+        Assert.False(progress.IsVisible);
+        Assert.True(ratingsButton.IsEffectivelyVisible);
+        Assert.Equal(GraphMode.Progress, ratings.Mode);
+        // The switch is two boxed buttons, the one in use filled.
+        var progressButton = graphView.FindControl<Button>("ProgressButton")!;
+        Assert.All(new[] { progressButton, ratingsButton }, b =>
+        {
+            Assert.Contains("modeTab", b.Classes);
+            Assert.Equal(new Thickness(1), b.BorderThickness);
+            Assert.NotNull(b.Background);
+            Assert.True(b.Bounds.Height >= 32);
+        });
+        Assert.Contains("active", progressButton.Classes);
+        Assert.DoesNotContain("active", ratingsButton.Classes);
+        ratingsButton.Command!.Execute(null);
+        Assert.Equal(GraphMode.Ratings, ratings.Mode);
+        Assert.Contains("active", ratingsButton.Classes);
+        Assert.DoesNotContain("active", progressButton.Classes);
+        window.Close();
     }
 
     [AvaloniaFact]

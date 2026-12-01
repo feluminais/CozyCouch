@@ -155,11 +155,19 @@ public sealed class CardMenu
         // listed because it isn't watched yet.
         var episodes = cards.All(c => c.FileId is not null) && cards.Any(c => c.Kind == TitleKind.Show);
         var noun = !episodes ? "" : one ? "episode " : "episodes ";
-        if (cards.Any(c => c.FileId is not null || !c.State.AllWatched))
+        if (cards.Any(c => c.FileId is not null || !IsWatched(c)))
             yield return new MenuEntry($"Mark {noun}watched", () => MarkAsync(cards, true, page));
-        if (cards.Any(c => c.FileId is null && c.State.AnyWatched))
+        if (cards.Any(c => c.FileId is null && CanUnmark(c)))
             yield return new MenuEntry("Mark unwatched", () => MarkAsync(cards.Where(c => c.FileId is null).ToList(), false, page));
     }
+
+    // A show's card sets or clears the show's own mark and leaves its episodes alone, so only that mark can be taken
+    // back from here. A show with every episode watched has nothing to mark.
+    private static bool IsWatched(PosterCardViewModel card) =>
+        card.State.AllWatched || (card.Kind == TitleKind.Show && card.State.ShowMarkedWatched);
+
+    private static bool CanUnmark(PosterCardViewModel card) =>
+        card.Kind == TitleKind.Show ? card.State.ShowMarkedWatched : card.State.AnyWatched;
 
     private Task MarkAsync(IReadOnlyList<PosterCardViewModel> cards, bool watched, ICardPage page)
     {

@@ -1,4 +1,5 @@
 using CozyCouch.Core.Activity;
+using CozyCouch.Core.Tests.Support;
 
 namespace CozyCouch.Core.Tests.Activity;
 
@@ -167,6 +168,86 @@ public class ActivityHubTests
         Assert.Equal(200, recent.Count);
         Assert.Equal("msg 50", recent[0].Message);
         Assert.Equal("msg 249", recent[^1].Message);
+    }
+
+    [Fact]
+    public void Log_WithAKeyAlreadyListed_ReplacesThatEntryWhereItStands()
+    {
+        var clock = new FakeClock();
+        var hub = new ActivityHub(clock);
+        var logged = new List<ActivityEntry>();
+        var replaced = new List<(ActivityEntry Old, ActivityEntry New)>();
+        hub.EntryLogged += logged.Add;
+        hub.EntryReplaced += (old, entry) => replaced.Add((old, entry));
+        ActivityLink[] links = [new("Go to show", "title:7")];
+
+        hub.Log(ActivityLevel.Warning, "60 ratings missing", "hint", "missing:7", links);
+        var first = hub.Recent[0];
+        hub.Log(ActivityLevel.Info, "between");
+        clock.Advance(TimeSpan.FromHours(1));
+        hub.Log(ActivityLevel.Warning, "59 ratings missing", "hint", "missing:7", links);
+
+        Assert.Equal(["59 ratings missing", "between"], hub.Recent.Select(e => e.Message));
+        Assert.Equal(first.At, hub.Recent[0].At);
+        Assert.Equal(links, hub.Recent[0].Links);
+        Assert.Same(hub.Recent[0], hub.Find("missing:7"));
+        Assert.Equal(2, logged.Count);
+        var change = Assert.Single(replaced);
+        Assert.Same(first, change.Old);
+        Assert.Same(hub.Recent[0], change.New);
+    }
+
+    [Fact]
+    public void Log_WithTheSameKeyAndText_ChangesNothing_HoweverManyThreadsSayIt()
+    {
+        var hub = new ActivityHub();
+        var events = 0;
+        hub.EntryLogged += _ => Interlocked.Increment(ref events);
+        hub.EntryReplaced += (_, _) => Interlocked.Increment(ref events);
+        ActivityLink[] links = [new("Go to show", "title:7")];
+
+        Parallel.For(0, 20, _ => hub.Log(ActivityLevel.Warning, "60 ratings missing", "hint", "missing:7", [.. links]));
+        hub.Log(ActivityLevel.Warning, "60 ratings missing", "hint", "missing:8");
+
+        Assert.Equal(2, events);
+        Assert.Equal(2, hub.Recent.Count);
+    }
+
+    [Fact]
+    public void Resolve_TakesTheKeyedEntryOut_AndTheKeyCanBeLoggedAgain()
+    {
+        var hub = new ActivityHub();
+        var resolved = new List<ActivityEntry>();
+        hub.EntryResolved += resolved.Add;
+        hub.Log(ActivityLevel.Warning, "plain");
+        hub.Log(ActivityLevel.Warning, "keyed", key: "k");
+        var keyed = hub.Recent[1];
+
+        Assert.True(hub.Resolve("k"));
+        Assert.False(hub.Resolve("k"));
+        Assert.False(hub.Resolve("never logged"));
+
+        Assert.Same(keyed, Assert.Single(resolved));
+        Assert.Equal(["plain"], hub.Recent.Select(e => e.Message));
+        Assert.Null(hub.Find("k"));
+
+        hub.Log(ActivityLevel.Warning, "keyed again", key: "k");
+        Assert.Equal(["plain", "keyed again"], hub.Recent.Select(e => e.Message));
+    }
+
+    [Fact]
+    public void AKeyedEntryPushedOutByNewerOnes_FreesItsKey()
+    {
+        var hub = new ActivityHub();
+        hub.Log(ActivityLevel.Warning, "old", key: "k");
+        for (var i = 0; i < ActivityHub.MaxEntries; i++) hub.Log(ActivityLevel.Info, $"msg {i}");
+
+        Assert.Null(hub.Find("k"));
+        Assert.False(hub.Resolve("k"));
+
+        hub.Log(ActivityLevel.Warning, "new", key: "k");
+        Assert.Equal("new", hub.Recent[^1].Message);
+        Assert.Equal(ActivityHub.MaxEntries, hub.Recent.Count);
     }
 
     [Fact]

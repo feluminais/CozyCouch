@@ -144,6 +144,27 @@ public sealed class RatingSwitchesTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task AnOpenShow_UpdatesItsGraphAndEpisodeListWhenAProviderIsHidden()
+    {
+        _library.Details[3] = FakeLibrary.Show(3, "Arcane",
+            FakeLibrary.Season(3, 1, FakeLibrary.Episode(301, 1, 1, "Pilot", 31)));
+        var titles = new Titles(_library, _hub);
+        titles.Search.Outcome = new(RefreshState.NotDue);
+        titles.Search.Seasons[(103, 1)] = new SeasonDetails(1,
+            [new EpisodeDetails(1, 1, "Pilot", 40, null, Rating: 9.2, ImdbRating: 9.2, TmdbRating: 8.3, RatingFrom: RatingSource.Imdb)]);
+        var page = new TitleViewModel(3, titles.Services() with { Ratings = _switches }, titles.Navigation());
+
+        await page.RefreshAsync();
+        Assert.Equal(9.2, page.Graph!.Seasons[0].Episodes[0].Rating);
+
+        Switch(r => r with { Imdb = false });
+        await page.RefreshAsync();
+
+        Assert.Equal(8.3, page.Graph!.Seasons[0].Episodes[0].Rating);
+        Assert.Equal(8.3, Assert.Single(page.ListedSeason!.Episodes[0].Ratings).Value);
+    }
+
+    [AvaloniaFact]
     public async Task TheEpisodeGraph_LeavesOutRatingsOfASourceThatIsOff()
     {
         var search = new FakeSearch();

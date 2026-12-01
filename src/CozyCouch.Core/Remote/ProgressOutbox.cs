@@ -83,9 +83,11 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
             ReadFile();
             _waiting.TryGetValue(fileId, out var earlier);
 
-            // Unwatched forgets the position, as it does locally, and only the watched route does that on the server. With
-            // no row there yet, a beat would be stored after all, so the position goes from here too.
-            _waiting[fileId] = new PendingProgress(fileId, watched ? earlier?.PositionS : null, earlier?.DurationS ?? 0, watched, time.GetUtcNow());
+            // Unwatched keeps the place, as it does locally, unless that place is the end: then the next play starts over.
+            // With no position waiting, the watched route applies the same rule to the one the server has.
+            var position = earlier?.PositionS;
+            if (!watched && position is { } at && WatchRules.IsWatched(at, earlier!.DurationS)) position = 0;
+            _waiting[fileId] = new PendingProgress(fileId, position, earlier?.DurationS ?? 0, watched, time.GetUtcNow());
             if (!watched && _last?.FileId == fileId) _last = null;
             Write();
         }

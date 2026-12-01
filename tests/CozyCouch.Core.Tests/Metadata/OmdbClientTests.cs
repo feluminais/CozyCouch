@@ -251,4 +251,17 @@ public sealed class OmdbClientTests : IDisposable
         Assert.Equal(clock.GetUtcNow() + TimeSpan.FromHours(1), ex.RetryAt);
         Assert.Equal(0, handler.Calls);
     }
+
+    [Fact]
+    public async Task EveryRequestRefusedByTheBudget_SharesOneActivityLine()
+    {
+        Directory.CreateDirectory(_dir);
+        var budget = new ApiBudget(new LibraryDatabase(Path.Combine(_dir, "library.db")), new FakeClock());
+        for (var i = 0; i < ApiBudget.OmdbPerHour; i++) Assert.True(budget.TryTake(ApiService.Omdb));
+        var rig = Build(Answer("{}"), budget: budget);
+
+        for (var season = 1; season <= 26; season++) await Unavailable(() => rig.Client.GetSeasonAsync("tt1", season, Ct));
+
+        Assert.Equal("OMDb request limit reached. Requests continue as it frees up.", Assert.Single(rig.Hub.Recent).Message);
+    }
 }

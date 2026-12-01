@@ -52,7 +52,8 @@ public sealed class MetadataRefresher(
 
     /// <summary>Fetches the title and every season of it the cache holds, whatever the cache says. Subject to the cooldown.</summary>
     public Task<RefreshOutcome> RefreshAsync(int tmdbId, TitleKind kind, CancellationToken ct = default) =>
-        RunAsync(tmdbId, kind, useCooldown: true, async (cache, ct2) => await cache.RefreshAsync(tmdbId, kind, full: true, ct2).ConfigureAwait(false), ct);
+        RunAsync(tmdbId, kind, useCooldown: true, async (cache, ct2) => await cache.RefreshAsync(tmdbId, kind, full: true, ct2).ConfigureAwait(false), ct,
+            asked: true);
 
     /// <summary>
     /// The refetch made when a library title is opened from search: the title and its newest cached season, so a show that
@@ -74,13 +75,18 @@ public sealed class MetadataRefresher(
     public void SyncRatings(RatingSource source) => titles.SetRatings(cache.StoredRatings(), source);
 
     private async Task<RefreshOutcome> RunAsync(int tmdbId, TitleKind kind, bool useCooldown,
-        Func<MetadataCache, CancellationToken, Task<CacheRefresh?>> fetch, CancellationToken ct)
+        Func<MetadataCache, CancellationToken, Task<CacheRefresh?>> fetch, CancellationToken ct, bool asked = false)
     {
         var now = time.GetUtcNow();
         if (useCooldown && CooldownEnds(tmdbId, kind, now) is { } ends)
             return new RefreshOutcome(RefreshState.Cooldown, ends);
 
-        if (!connectivity.IsOnline) return new RefreshOutcome(RefreshState.Offline);
+        if (!connectivity.IsOnline)
+        {
+            // Only for the Refresh button: a title that is merely opened while offline has nothing to report.
+            if (asked) LogFailure(tmdbId, kind, "The app is offline.");
+            return new RefreshOutcome(RefreshState.Offline);
+        }
 
         try
         {
@@ -88,13 +94,21 @@ public sealed class MetadataRefresher(
 
             StoreInLibrary(tmdbId, kind, result);
             lock (_gate) _lastUpdated[(tmdbId, kind)] = now;
+            hub.Resolve(FailureKey(tmdbId, kind));
             return new RefreshOutcome(RefreshState.Updated, null, result.Details);
         }
         catch (MetadataUnavailableException e)
         {
+            LogFailure(tmdbId, kind, e.Message);
             return OutcomeOf(e);
         }
     }
+
+    private static string FailureKey(int tmdbId, TitleKind kind) => $"refresh:{kind}:{tmdbId}";
+
+    // One line per title, replaced by the next failure and gone after a refresh that worked.
+    private void LogFailure(int tmdbId, TitleKind kind, string reason) =>
+        hub.Log(ActivityLevel.Warning, $"Couldn't refresh {titles.ByTmdb(tmdbId, kind)?.Name ?? cache.Stored(tmdbId, kind)?.Name ?? "a title"}.", reason, FailureKey(tmdbId, kind));
 
     private DateTimeOffset? CooldownEnds(int tmdbId, TitleKind kind, DateTimeOffset now)
     {
@@ -129,7 +143,6 @@ public sealed class MetadataRefresher(
             case UnavailableReason.RateLimited:
                 return new RefreshOutcome(RefreshState.Limited, e.RetryAt);
             default:
-                hub.Log(ActivityLevel.Warning, "A title could not be refreshed.", e.Message);
                 return new RefreshOutcome(RefreshState.Failed);
         }
     }

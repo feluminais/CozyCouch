@@ -22,6 +22,7 @@ public sealed class SearchService(
     public const int MinOnlineQueryLength = 2;
     private const int MaxKeptSeasons = 300;
 
+    // Seasons answered this run, for a provider that stores none itself.
     private readonly Dictionary<(int TmdbId, int Season), SeasonDetails> _seasons = [];
 
     private static readonly IReadOnlyList<PaletteCommand> AllCommands =
@@ -135,16 +136,20 @@ public sealed class SearchService(
         lock (_seasons)
         {
             // Kept with both ratings, so a season kept before the shown rating changed shows the new one.
-            if (_seasons.TryGetValue(key, out var kept)) return lead is null ? kept : RatingProjection.Apply(kept, lead());
+            if (!provider.KeepsSeasons && _seasons.TryGetValue(key, out var kept))
+                return lead is null ? kept : RatingProjection.Apply(kept, lead());
         }
 
         // Not kept for the run: the next ask, online again, may have a newer one.
         if (!connectivity.IsOnline)
-            return watchlist?.SavedSeason(tmdbId, season) ?? (provider as MetadataCache)?.StoredSeason(tmdbId, season);
+            return watchlist?.SavedSeason(tmdbId, season) ?? provider.StoredSeason(tmdbId, season);
 
         try
         {
             var details = await provider.GetSeasonWithOverviewsAsync(tmdbId, season, ct).ConfigureAwait(false);
+            // A copy kept here would outlive the provider's own, which it refreshes and completes when it is asked.
+            if (provider.KeepsSeasons) return details;
+
             lock (_seasons)
             {
                 if (_seasons.Count >= MaxKeptSeasons) _seasons.Clear(); // a few hundred seasons is a long session

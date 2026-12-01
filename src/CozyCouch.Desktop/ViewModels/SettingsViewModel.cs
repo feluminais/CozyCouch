@@ -46,7 +46,8 @@ public sealed partial class SettingsViewModel : PageViewModel
         AccountViewModel? account = null,
         Func<Task<string?>>? connectToServer = null,
         ImdbOffer? imdbOffer = null,
-        Action? openKeyGuide = null)
+        Action? openKeyGuide = null,
+        EditedRatingsViewModel? editedRatings = null)
         : base("Settings")
     {
         _imdbOffer = imdbOffer;
@@ -59,6 +60,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         _connectToServer = connectToServer;
         ShowsOwnerParts = (capabilities ?? AppCapabilities.Local).Connection is null;
         Account = account;
+        EditedRatings = editedRatings;
         _query = new BackgroundQuery(hub, "the players");
         var saved = settings.Load();
         TmdbKey = saved.TmdbKey ?? "";
@@ -94,6 +96,25 @@ public sealed partial class SettingsViewModel : PageViewModel
     }
 
     private bool ShowsOwnerParts { get; }
+
+    public EditedRatingsViewModel? EditedRatings { get; }
+
+    public bool HasEditedRatings => EditedRatings is not null;
+
+    /// <summary>The page shows the list of edited ratings in place of the settings.</summary>
+    [ObservableProperty]
+    public partial bool ShowsEditedRatings { get; set; }
+
+    [RelayCommand]
+    private void ShowGeneral() => ShowsEditedRatings = false;
+
+    [RelayCommand]
+    private void ShowEditedRatings() => ShowsEditedRatings = HasEditedRatings;
+
+    partial void OnShowsEditedRatingsChanged(bool value)
+    {
+        if (value && EditedRatings is { } ratings) _ = ratings.LoadAsync();
+    }
 
     // ---- Account and server ----
 
@@ -413,7 +434,13 @@ public sealed partial class SettingsViewModel : PageViewModel
         }
     });
 
-    public override void Opened() => _ = LoadPlayersAsync(); // a player may have been installed since
+    public override void Opened()
+    {
+        _ = LoadPlayersAsync(); // a player may have been installed since
+        if (ShowsEditedRatings && EditedRatings is { } ratings) _ = ratings.LoadAsync();
+    }
+
+    public override void Closed() => EditedRatings?.Stop();
 
     // Thread pool: detection reads the registry and probes install folders, which can be slow.
     private PlayersData ReadPlayers() => new(_detector.Detect(), _detector.Resolve(_settings.Load()));

@@ -86,6 +86,7 @@ public static class Composition
             sp.GetRequiredService<ActivityHub>()));
 
         services.AddSingleton(sp => new MetadataCacheStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<EpisodeRatingStore>();
         services.AddSingleton(sp => new ApiBudget(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
 
         // One TmdbClient: its request pacing is per instance.
@@ -128,7 +129,8 @@ public static class Composition
                 () => settings.Load().LeadRating,
                 sp.GetRequiredService<OmdbClient>(),
                 sp.GetRequiredService<TimeProvider>(),
-                () => settings.Load().HasOmdbKey);
+                () => settings.Load().HasOmdbKey,
+                sp.GetRequiredService<ActivityHub>());
         });
         services.AddSingleton<IMetadataProvider>(sp => sp.GetRequiredService<MetadataCache>());
         // The other posters of a title are looked at once, while choosing one, so they are not cached.
@@ -364,6 +366,9 @@ public static class Composition
                 // Asked for at the press: the guide is built on this page's view model.
                 capabilities.Connection is null
                     ? () => sp.GetRequiredService<GuideViewModel>().OpenAt(GuidePage.Keys)
+                    : null,
+                sp.GetService<EpisodeRatingStore>() is { } edits && sp.GetService<MetadataCache>() is { } metadata
+                    ? new EditedRatingsViewModel(edits, metadata, sp.GetRequiredService<ActivityHub>())
                     : null);
         });
         services.AddSingleton<GuideViewModel>();
@@ -393,8 +398,11 @@ public static class Composition
             {
                 Capabilities = sp.GetRequiredService<AppCapabilities>(),
                 Ratings = ratings,
+                EpisodeRatings = sp.GetService<EpisodeRatingStore>(),
+                LeadRating = () => ratings.Lead,
                 Watchlist = sp.GetService<IWatchlist>(), // only this PC's own library has one
                 PosterSource = sp.GetService<IPosterSource>(),
+                Confirm = prompt => dialogs.ConfirmAsync(prompt.Question, prompt.Yes, danger: true, detail: prompt.Detail),
                 Dialogs = new CardDialogs(
                     dialogs.AskNameAsync,
                     (question, yes) => dialogs.ConfirmAsync(question, yes, danger: true),
@@ -423,7 +431,8 @@ public static class Composition
         });
 
         services.AddSingleton(sp => new StatusBarViewModel(sp.GetRequiredService<ActivityHub>(), sp.GetRequiredService<Dialogs>().OpenUrl));
-        services.AddSingleton<ActivityPanelViewModel>();
+        services.AddSingleton(sp => new ActivityPanelViewModel(
+            sp.GetRequiredService<ActivityHub>(), sp.GetRequiredService<Dialogs>().OpenUrl));
         services.AddSingleton(sp =>
         {
             var parts = sp.GetRequiredService<ShellParts>();

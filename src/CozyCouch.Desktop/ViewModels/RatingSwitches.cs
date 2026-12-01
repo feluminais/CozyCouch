@@ -8,22 +8,22 @@ namespace CozyCouch.Desktop.ViewModels;
 /// </summary>
 public sealed class RatingSwitches
 {
-    private volatile RatingVisibility _current;
+    private volatile AppSettings _current;
 
     public RatingSwitches(SettingsStore settings)
     {
-        _current = settings.Load().VisibleRatings;
+        _current = settings.Load();
         settings.Changed += saved =>
         {
-            var next = saved.VisibleRatings;
-            if (next == _current) return;
-
-            _current = next;
-            Changed?.Invoke();
+            var previous = _current;
+            _current = saved;
+            if (saved.VisibleRatings != previous.VisibleRatings || saved.LeadRating != previous.LeadRating) Changed?.Invoke();
         };
     }
 
-    public RatingVisibility Current => _current;
+    public RatingVisibility Current => _current.VisibleRatings;
+
+    public RatingSource Lead => _current.LeadRating;
 
     /// <summary>Other ratings are to be shown now. Raised on the thread that saved the settings.</summary>
     public event Action? Changed;

@@ -442,7 +442,7 @@ public sealed class ProgressOutboxTests
     }
 
     [Fact]
-    public async Task Beat_AfterTheViewerUnwatches_RestoresNothing_AndLogsNoSecondFinish()
+    public async Task Beat_AfterTheViewerResetsProgress_RestoresNothing_AndLogsNoSecondFinish()
     {
         await using var world = await RealWorld.StartAsync(DateTimeOffset.UtcNow);
         world.Outbox.SetWatched(world.File, true);
@@ -451,7 +451,7 @@ public sealed class ProgressOutboxTests
         await WaitUntilAsync(() => world.Stored is { PositionS: 500, Watched: true });
         Assert.Equal(1, world.Finishes);
 
-        await world.Client.SendAsync(HttpMethod.Put, $"files/{world.File}/watched", new WatchedRequest(false), Ct);
+        await world.Client.SendAsync(HttpMethod.Delete, $"files/{world.File}/progress", null, Ct);
 
         await world.BeatTwiceAsync();
 
@@ -461,21 +461,34 @@ public sealed class ProgressOutboxTests
     }
 
     [Fact]
-    public async Task Beat_AfterAnUnwatchBeforeTheFirstSend_WritesNothing()
+    public async Task Unwatch_BeforeTheFirstSend_KeepsTheMidwayPlace_AndNoBeatFollows()
     {
         await using var world = await RealWorld.StartAsync(DateTimeOffset.UtcNow);
 
-        // No row on the server yet, so a beat dated 1970 would be stored as the first one.
         world.Outbox.Save(world.File, 500, 6000);
         world.Outbox.SetWatched(world.File, false);
         world.Outbox.Paused(world.File);
         await WaitUntilAsync(() => world.Outbox.Waiting(world.File) is null);
+        var stored = world.Stored;
 
         world.Clock.Advance(Every);
         world.Clock.Advance(Every);
         await World.SettleAsync();
 
-        Assert.Null(world.Stored);
+        Assert.Equal((500.0, false), (stored!.PositionS, stored.Watched));
+        Assert.Equal(stored, world.Stored); // a beat dated 1970 would have lost, and none was sent
+    }
+
+    [Fact]
+    public async Task Unwatch_BeforeTheFirstSend_StartsAFinishedFileOver()
+    {
+        await using var world = await RealWorld.StartAsync(DateTimeOffset.UtcNow);
+
+        world.Outbox.Save(world.File, 5800, 6000);
+        world.Outbox.SetWatched(world.File, false);
+        await world.Outbox.FlushAsync(Ct);
+
+        Assert.Equal((0.0, false), (world.Stored!.PositionS, world.Stored.Watched));
     }
 
     [Fact]

@@ -103,6 +103,70 @@ internal static class Playback
                 return ApiResults.Error(ApiErrorCode.NotFound);
             }
         });
+
+        // Forgets the watched flag and the position together. Unwatched alone keeps a position that isn't the end.
+        api.MapDelete("files/{id:int}/progress", (HttpContext context, int id) =>
+        {
+            var viewer = DeviceAuth.Viewer(context).Viewer;
+            if (shared.Access.File(viewer, id) is null) return ApiResults.Error(ApiErrorCode.NotFound);
+
+            try
+            {
+                shared.Owner.ForViewer(viewer).ResetProgress(id);
+                return Results.NoContent();
+            }
+            catch (ArgumentException)
+            {
+                return ApiResults.Error(ApiErrorCode.NotFound);
+            }
+        });
+
+        // The show's own mark. No episode changes, so taking the mark back loses nothing.
+        api.MapPut("titles/{id:int}/show-watched", async (HttpContext context, int id) =>
+        {
+            var who = DeviceAuth.Viewer(context);
+            if (!shared.Access.CanReachTitle(who.Viewer, id)) return ApiResults.Error(ApiErrorCode.NotFound);
+
+            var body = await ApiResults.ReadJson<WatchedRequest>(context);
+            if (body is not { Watched: { } watched }) return ApiResults.Error(ApiErrorCode.BadRequest);
+
+            try
+            {
+                var library = shared.Owner.ForViewer(who.Viewer);
+                var changed = library.MarkShow(id, watched);
+                if (watched && changed && library.Title(id) is { } title) LogFinished(log, who.Account.Id, title.Name);
+
+                return Results.NoContent();
+            }
+            catch (Exception e) when (e is ArgumentException || ProgressStore.IsUnknownFile(e))
+            {
+                // A movie has no such mark, and a title can go at the moment the request gets here.
+                return ApiResults.Error(ApiErrorCode.NotFound);
+            }
+        });
+
+        // Every file of the show the viewer can reach, in one step. The show's own mark stays as it is.
+        api.MapPut("titles/{id:int}/episodes-watched", async (HttpContext context, int id) =>
+        {
+            var who = DeviceAuth.Viewer(context);
+            if (!shared.Access.CanReachTitle(who.Viewer, id)) return ApiResults.Error(ApiErrorCode.NotFound);
+
+            var body = await ApiResults.ReadJson<WatchedRequest>(context);
+            if (body is not { Watched: { } watched }) return ApiResults.Error(ApiErrorCode.BadRequest);
+
+            try
+            {
+                var library = shared.Owner.ForViewer(who.Viewer);
+                var changed = library.MarkShowEpisodes(id, watched);
+                if (watched && changed > 0 && library.Title(id) is { } title) LogFinished(log, who.Account.Id, title.Name);
+
+                return Results.NoContent();
+            }
+            catch (Exception e) when (e is ArgumentException || ProgressStore.IsUnknownFile(e))
+            {
+                return ApiResults.Error(ApiErrorCode.NotFound);
+            }
+        });
     }
 
     // The viewer's change is already saved, so a log that can't be written must not answer as if it failed.

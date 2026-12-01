@@ -64,6 +64,49 @@ public class CardMenuTests
         Assert.Equal(["Open", "Mark unwatched", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide"], headers);
     }
 
+    private async Task<PosterCardViewModel> OneShow(CardState state)
+    {
+        _world.Library.TitleCards.Add(Card(1, "Dark", state, TitleKind.Show));
+        var grid = await _world.Grid(TitleKind.Show);
+        return grid.Card("Dark");
+    }
+
+    private static string[] WatchedEntries(PosterCardViewModel card) =>
+        card.MenuEntries().Headers().Where(h => h.StartsWith("Mark ", StringComparison.Ordinal)).ToArray();
+
+    [AvaloniaFact]
+    public async Task AShowCard_MarksTheShowItself_SoItOffersUnwatchedOnlyOnceTheShowIsMarked()
+    {
+        var started = await OneShow(State(any: true)); // some episodes watched, the show itself not marked
+
+        Assert.Equal(["Mark watched"], WatchedEntries(started));
+
+        await started.MenuEntries().Choose("Mark watched");
+
+        Assert.Contains("markwatched:1::True", _world.Library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task AMarkedShowCard_OffersMarkUnwatched_WhateverItsEpisodesSay()
+    {
+        var marked = await OneShow(State(any: true) with { ShowMarkedWatched = true });
+
+        Assert.Equal(["Mark unwatched"], WatchedEntries(marked));
+
+        await marked.MenuEntries().Choose("Mark unwatched");
+
+        Assert.Contains("markwatched:1::False", _world.Library.Edits);
+        Assert.Empty(_world.Confirmations); // the episodes are not touched, so there is nothing to confirm
+    }
+
+    [AvaloniaFact]
+    public async Task AShowCardWithEveryEpisodeWatched_HasNothingToMark()
+    {
+        var finished = await OneShow(State(any: true, all: true));
+
+        Assert.Empty(WatchedEntries(finished));
+    }
+
     [AvaloniaTheory]
     [InlineData(true, "Show")] // the title was hidden: showing it brings it back
     [InlineData(false, null)] // only its folder is hidden: neither would change anything
