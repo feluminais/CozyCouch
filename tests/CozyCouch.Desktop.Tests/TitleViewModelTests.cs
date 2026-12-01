@@ -977,7 +977,7 @@ public class TitleViewModelTests
         Assert.Equal(
             new ConfirmPrompt(
                 watched ? "Mark every episode watched?" : "Mark every episode unwatched?",
-                "This replaces their current watched state and can't be undone.",
+                "This can't be undone.",
                 watched ? "Mark watched" : "Mark unwatched"),
             asked);
         Assert.Equal([$"episodeswatched:2:{watched}"], _library.Edits);

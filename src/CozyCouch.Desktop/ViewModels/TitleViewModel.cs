@@ -868,7 +868,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     {
         var prompt = new ConfirmPrompt(
             watched ? "Mark every episode watched?" : "Mark every episode unwatched?",
-            "This replaces their current watched state and can't be undone.",
+            "This can't be undone.",
             watched ? "Mark watched" : "Mark unwatched");
         if (!await _s.Confirm(prompt)) return;
 

@@ -303,7 +303,7 @@ public sealed class SharingViewModelTests
         await Ui.WaitUntil(() => page.StatusLine.StartsWith("Sharing on", StringComparison.Ordinal));
 
         Assert.Equal(SharingStatus.On, world.Sharing.Status);
-        Assert.Contains("watching", owner.Asked[0]);
+        Assert.Contains("stop 1 stream", owner.Asked[0]);
     }
 
     // ---- Watching now ----

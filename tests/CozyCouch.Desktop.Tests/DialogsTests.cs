@@ -91,8 +91,8 @@ public class DialogsTests
 
         var dialog = Assert.Single(owner.OwnedWindows);
         var texts = dialog.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-        Assert.Contains("MPC-HC is still playing. Close it too?", texts);
-        Assert.Contains("If you leave it playing, CozyCouch won't save how far you get.", texts);
+        Assert.Contains("Close MPC-HC too?", texts);
+        Assert.Contains("If it keeps playing, its position isn't saved.", texts);
         var buttons = dialog.GetVisualDescendants().OfType<Button>().ToList();
         var leave = buttons.Single(b => (string?)b.Content == "Leave it playing");
         Assert.True(leave.IsDefault);

@@ -281,9 +281,9 @@ public sealed partial class FoldersViewModel : PageViewModel
     /// </summary>
     internal static ConfirmPrompt RemovePrompt(string name) => new(
         $"Remove \"{name}\" from the library?",
-        "This deletes the folder's watch progress, fixed matches and remembered picks, \"not a movie or show\" marks, " +
-        "and names or hides set on single files. Viewers lose access to it. Files stay on disk. " +
-        "If the folder moved, use Locate… to keep all of it.",
+        "Deleted with it: watch progress, fixed matches, remembered picks, \"not a movie or show\" marks, " +
+        "names and hides set on single files. Viewers lose access. " +
+        "If the folder moved, use Locate… instead.",
         "Remove");
 
     [RelayCommand]
