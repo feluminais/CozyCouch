@@ -1129,6 +1129,62 @@ public sealed class IdentificationServiceTests : IDisposable
             o => o.Kind == TargetKind.Title && o.TargetId == heat && o.DisplayName == "Heat (director's cut)");
     }
 
+    [Fact]
+    public async Task PlaceholderPoster_MovesToTheTitle_WhenAllItsFilesGoThere()
+    {
+        _lib.File("Heat (1995).mkv");
+        var placeholder = await OfflineFirst();
+        new OverrideStore(_db).SetPoster(placeholder, "/custom-1.png");
+
+        await OnlineAgain(KnowHeat);
+
+        var heat = _titles.ByTmdb(949, TitleKind.Movie)!;
+        var carried = Assert.Single(new OverrideStore(_db).All(), o => o.Kind == TargetKind.Title && o.TargetId == heat.Id);
+        Assert.Equal("/custom-1.png", carried.PosterPath);
+        Assert.Null(carried.DisplayName);
+    }
+
+    [Fact]
+    public async Task PlaceholderPoster_DoesNotReplaceTheTitlesOwnPoster()
+    {
+        _lib.File("Heat (1995).mkv");
+        var placeholder = await OfflineFirst();
+        new OverrideStore(_db).SetPoster(placeholder, "/custom-1.png");
+        var heat = _titles.Upsert(FilmTitle(949, "Heat", 1995));
+        new OverrideStore(_db).SetPoster(heat, "/mine.jpg");
+
+        await OnlineAgain(KnowHeat);
+
+        Assert.Contains(new OverrideStore(_db).All(),
+            o => o.Kind == TargetKind.Title && o.TargetId == heat && o.PosterPath == "/mine.jpg");
+    }
+
+    [Fact]
+    public async Task NewCopiesOfMissingFiles_KeepTheirProgress_AndAreLoggedOncePerRun()
+    {
+        KnowLost();
+        _lib.File(@"Lost\Season 1\Lost.S01E01.720p.mkv");
+        _lib.File(@"Lost\Season 1\Lost.S01E02.720p.mkv");
+        await Scan();
+        await Run();
+        var first = Row(@"Lost\Season 1\Lost.S01E01.720p.mkv").Id;
+        using (var conn = _db.Open())
+            conn.Execute("INSERT INTO progress(user_id, file_id, position_s, duration_s, watched) VALUES (1, @first, 0, 2400, 1)", new { first });
+
+        _lib.Delete(@"Lost\Season 1\Lost.S01E01.720p.mkv");
+        _lib.Delete(@"Lost\Season 1\Lost.S01E02.720p.mkv");
+        _lib.File(@"Lost\Season 1\Lost.S01E01.1080p.mkv", TempLibrary.DefaultSize + 1);
+        _lib.File(@"Lost\Season 1\Lost.S01E02.1080p.mkv", TempLibrary.DefaultSize + 2);
+        await Scan();
+        await Run();
+
+        Assert.Equal(2, _files.ByFolder(_folder.Id).Count);
+        var copy = Row(@"Lost\Season 1\Lost.S01E01.1080p.mkv").Id;
+        Assert.Equal(1, Scalar<int>("SELECT watched FROM progress WHERE file_id = @copy", new { copy }));
+        var entry = Assert.Single(_hub.Recent, e => e.Message.Contains("took the place"));
+        Assert.Equal("2 new copies took the place of missing files", entry.Message);
+    }
+
     /// <summary>Scans and runs offline, so every file lands on one placeholder title; returns its id.</summary>
     private async Task<int> OfflineFirst()
     {

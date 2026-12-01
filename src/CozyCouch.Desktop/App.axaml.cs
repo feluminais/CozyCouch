@@ -24,6 +24,9 @@ public partial class App : Application
     private TrayController? _tray;
     private FirstRunWindow? _startWindow;
 
+    // Where a corrupt settings file was moved to at this start, until the activity log of the shell has said so.
+    private string? _settingsKept;
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -64,6 +67,10 @@ public partial class App : Application
             case StartupChoice.ShowSettingsError:
                 ShowStartWindow(desktop, paths, settings, StartStep.SettingsProblem, null);
                 break;
+            case StartupChoice.ShowSettingsReset:
+                _settingsKept = ((SettingsReadResult.Corrupt)read).KeptAs;
+                ShowStartWindow(desktop, paths, settings, StartStep.SettingsReset, null);
+                break;
             default:
                 ShowStartWindow(desktop, paths, settings, StartStep.Choice, null);
                 break;
@@ -99,6 +106,12 @@ public partial class App : Application
     {
         _services = services;
         services.GetRequiredService<ErrorReporter>().Install();
+        if (_settingsKept is { } kept)
+        {
+            SettingsNotice.LogReset(services.GetRequiredService<Core.Activity.ActivityHub>(), kept);
+            _settingsKept = null;
+        }
+
         var window = new MainWindow { DataContext = services.GetRequiredService<MainWindowViewModel>() };
         // Kept alive by the window and settings events it listens to.
         _ = new UiSizeController(window, services.GetRequiredService<SettingsStore>(), Resources);
@@ -131,7 +144,7 @@ public partial class App : Application
             () => Start(desktop),
             () => desktop.Shutdown());
         var previous = _startWindow;
-        _startWindow = new FirstRunWindow { DataContext = new FirstRunViewModel(settings, connect, step, paths.Settings, actions) };
+        _startWindow = new FirstRunWindow { DataContext = new FirstRunViewModel(settings, connect, step, paths.Settings, actions, _settingsKept) };
         desktop.MainWindow = _startWindow;
         if (previous is null) return;
 

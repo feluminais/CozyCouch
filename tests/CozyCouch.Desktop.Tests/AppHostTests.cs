@@ -467,4 +467,112 @@ public sealed class AppHostTests : IDisposable
             return Task.CompletedTask;
         });
     }
+    // ---- A library that won't open ----
+
+    [AvaloniaFact]
+    public async Task ADamagedDatabase_GetsAdviceThatFitsIt_AndNamesTheBackup()
+    {
+        var database = Path.Combine(_dir, "library.db");
+        await File.WriteAllTextAsync(database, new string('x', 4096));
+        await File.WriteAllTextAsync(Path.Combine(_dir, "library.v9.bak"), "");
+
+        await RunAsync(Build(database), vm =>
+        {
+            var hint = Assert.IsType<HomeViewModel>(vm.CurrentPage).LibraryError;
+            Assert.Equal(
+                $"The library file is damaged. To go back to the copy from before an update, close CozyCouch and move library.db, library.db-wal and library.db-shm out of {_dir}, then copy library.v9.bak there as library.db. Changes made after that copy are lost.",
+                hint);
+            Assert.Contains(vm.Activity.Entries, e => e.IsError && e.Message.StartsWith("Can't open the library", StringComparison.Ordinal));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public void OpenHint_SaysWhatEachFailureNeeds()
+    {
+        var database = Path.Combine(_dir, "library.db");
+        var backup = Path.Combine(_dir, "library.v9.bak");
+        var moveOut = $"close CozyCouch and move library.db, library.db-wal and library.db-shm out of {_dir}";
+
+        Assert.Equal(
+            $"Make sure no other program is using {database} and that you can write to it, then restart CozyCouch.",
+            AppHost.OpenHint(new LibraryProblem(LibraryProblemKind.Busy, null), database));
+        Assert.Equal(
+            $"The library file is damaged. To start a new library, {moveOut}. Folders and watched marks have to be set again.",
+            AppHost.OpenHint(new LibraryProblem(LibraryProblemKind.Damaged, null), database));
+        Assert.Equal(
+            $"CozyCouch copies the library before it updates it, and the copy failed. Free some space on the disk with {_dir}, check that you can write there, then restart CozyCouch.",
+            AppHost.OpenHint(new LibraryProblem(LibraryProblemKind.BackupFailed, null), database));
+        Assert.Equal(
+            $"This version couldn't update the library, and the file is unchanged. Restart CozyCouch to try again. If it fails again, install the version you had before. A copy from before the update is library.v9.bak in {_dir}.",
+            AppHost.OpenHint(new LibraryProblem(LibraryProblemKind.UpgradeFailed, backup), database));
+        Assert.Equal(
+            "A newer CozyCouch saved this library. Install the newest version to open it.",
+            AppHost.OpenHint(new LibraryProblem(LibraryProblemKind.NewerThanApp, null), database));
+        Assert.Equal(
+            $"A newer CozyCouch saved this library. Install the newest version to open it. To stay on this version, {moveOut}, then copy library.v9.bak there as library.db. Changes the newer version made are lost.",
+            AppHost.OpenHint(new LibraryProblem(LibraryProblemKind.NewerThanApp, backup), database));
+    }
+
+    // The check runs again by itself, so its failure is one entry that says so and leaves when a check works.
+    [AvaloniaFact]
+    public async Task ARecheckThatFails_IsOneEntry_ThatPointsAtRescan_AndLeavesWhenACheckWorks()
+    {
+        var clock = new ManualClock();
+        var database = Path.Combine(_dir, "library.db");
+        var services = Build(database, clock);
+
+        await RunAsync(services, async _ =>
+        {
+            var hub = services.GetRequiredService<ActivityHub>();
+            await Ui.WaitUntil(() => clock.PendingTimers == 1);
+            Rename("folders", "folders_gone");
+
+            clock.Advance(FolderRecheck.DefaultInterval);
+            await Ui.WaitUntil(() => Failures().Count == 1 && clock.PendingTimers == 1);
+            clock.Advance(FolderRecheck.DefaultInterval);
+            await Ui.WaitUntil(() => clock.PendingTimers == 1);
+
+            var entry = Assert.Single(Failures());
+            Assert.Equal("CozyCouch checks again by itself. To scan now, press Rescan library in the status bar.", entry.Hint);
+
+            Rename("folders_gone", "folders");
+            clock.Advance(FolderRecheck.DefaultInterval);
+            await Ui.WaitUntil(() => Failures().Count == 0);
+
+            List<ActivityEntry> Failures() =>
+                hub.Recent.Where(e => e.Message.StartsWith("Couldn't check the folders", StringComparison.Ordinal)).ToList();
+        });
+
+        void Rename(string from, string to)
+        {
+            using var connection = new SqliteConnection($"Data Source={database};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"ALTER TABLE {from} RENAME TO {to}";
+            command.ExecuteNonQuery();
+        }
+    }
+
+    // Saving an OMDb key is the moment the library's titles can get their IMDb ratings, so nothing else has to ask.
+    [AvaloniaFact]
+    public async Task AKeySavedInSettings_StartsFetchingTheImdbRatingsTheLibraryLacks()
+    {
+        var services = Build(Path.Combine(_dir, "library.db"));
+
+        await RunAsync(services, async _ =>
+        {
+            var hub = services.GetRequiredService<ActivityHub>();
+            services.GetRequiredService<MetadataCacheStore>().PutTitle(
+                CacheScope.Library,
+                new TitleDetails(949, TitleKind.Movie, "Heat", 1995, null, null, 7.9, null, 170, [], ImdbId: "tt0113277"),
+                DateTimeOffset.UtcNow,
+                imdbFetchedAt: null);
+            services.GetRequiredService<SettingsStore>().Update(s => s with { TmdbKey = "tmdb", OmdbKey = "omdb" });
+
+            services.GetRequiredService<AppHost>().RetryKeys();
+
+            await Ui.WaitUntil(() => hub.Recent.Any(e => e.Message == "Fetching IMDb ratings." && e.Hint == "1 left to fetch."));
+        });
+    }
 }

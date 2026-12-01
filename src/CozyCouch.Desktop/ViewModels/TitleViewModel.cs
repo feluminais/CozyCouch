@@ -355,6 +355,10 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     public bool CanMarkWatched => _files.Count > 0;
 
+    /// <summary>"Remove from library" shows: every file is missing from a folder that could be read, and this PC may edit.</summary>
+    [ObservableProperty]
+    public partial bool ShowRemoveMissing { get; private set; }
+
     /// <summary>The show has an episode that isn't watched, so "Mark every episode watched" would change something.</summary>
     public bool CanMarkEpisodesWatched => _kind == TitleKind.Show && _files.Any(f => !f.Watched);
 
@@ -438,6 +442,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             ListHeight = 0;
             CanPlay = false;
             PlayReason = null;
+            ShowRemoveMissing = false;
             _showMarked = false;
             RaiseWatchedChanged();
             return;
@@ -447,6 +452,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         _kind = d.Kind;
         _showMarked = d.ShowMarkedWatched;
         _pickedByHand = d.PickedByHand;
+        ShowRemoveMissing = CanEdit && d.CanRemoveMissing;
 
         Tag = d.Offline ? NotIdentified.Label(_s.Hub.Current.IdentificationPause) : null;
         YearText = YearOf(d.Year, d.EndYear);
@@ -922,7 +928,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private async Task PickMatchAsync(SearchCandidate choice)
     {
         Picker = null;
-        var fileIds = _files.Select(f => f.FileId).ToList();
+        var fileIds = await AllFilesAsync();
         if (fileIds.Count == 0) return;
 
         var (moved, problem) = await MatchMover.MoveAsync(_s.Library, _s.Hub, fileIds, choice);
@@ -991,16 +997,35 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         else _nav.Back();
     }
 
+    // The page lists one file for an episode. A change to the whole title takes every file of it: the other versions
+    // and the missing files too, which would otherwise stay behind on the old title.
+    private async Task<IReadOnlyList<int>> AllFilesAsync()
+    {
+        try
+        {
+            return await Task.Run(() => _s.Library.FileIdsOf(_titleId));
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Error, $"Couldn't load the title's files: {e.Message}");
+            return [];
+        }
+    }
+
     // ---- Not a movie or show ----
 
-    /// <summary>Takes the title out of the library for good: every file is marked "not media" and is not identified again.</summary>
+    /// <summary>
+    /// Takes the title out of the library: every file is marked "not media" and is not identified again. The Folders
+    /// page lists such files and can restore them.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanEdit))]
     private async Task NotMediaAsync()
     {
-        var fileIds = _files.Select(f => f.FileId).ToList();
-        if (fileIds.Count == 0) return;
-
+        if (_files.Count == 0) return;
         if (!await _s.ConfirmNotMedia(Header.Name)) return;
+
+        var fileIds = await AllFilesAsync();
+        if (fileIds.Count == 0) return;
 
         try
         {
@@ -1017,6 +1042,33 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         }
 
         _nav.Back(); // the title has no files left
+    }
+
+    // ---- Remove from library ----
+
+    /// <summary>Forgets the title once its files are gone from disk, with their watch progress.</summary>
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private Task RemoveMissingAsync() => RemoveMissingAsync(TargetKind.Title, _titleId, Header.Name);
+
+    /// <summary>The same for one episode or file of the title, from its row's menu.</summary>
+    internal async Task RemoveMissingAsync(TargetKind kind, int id, string name)
+    {
+        if (!CanEdit || !await _s.Confirm(MissingFiles.Prompt(name))) return;
+
+        Notice = null;
+        var removed = 0;
+        try
+        {
+            removed = await Task.Run(() => _s.Library.RemoveMissing(kind, id));
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Error, $"Couldn't remove from the library: {e.Message}");
+        }
+
+        await RefreshAsync();
+        if (NotFound) _nav.Back(); // the title has no files left
+        else if (removed == 0) Notice = MissingFiles.NothingRemoved;
     }
 
     // ---- Delete from disk ----

@@ -38,22 +38,6 @@ public sealed class ImdbBackfill(
     /// <summary>Raised on a background thread when ratings were copied into the library rows.</summary>
     public event Action? RatingsChanged;
 
-    /// <summary>How many requests the job would make now: library titles and seasons without an IMDb rating looked up.</summary>
-    public int Pending() => cache.MissingImdb().Count;
-
-    /// <summary>
-    /// A rough time for <paramref name="requests"/> requests, from the background share of OMDb's hourly limit and
-    /// of the daily one.
-    /// </summary>
-    public static TimeSpan Estimate(int requests)
-    {
-        var perHour = (int)(ApiBudget.OmdbPerHour * ApiBudget.BackgroundShare);
-        var perDay = (int)(ApiBudget.OmdbPerDay * ApiBudget.BackgroundShare);
-        if (requests <= perDay) return TimeSpan.FromHours(Math.Ceiling((double)requests / perHour));
-
-        return TimeSpan.FromDays(Math.Ceiling((double)requests / perDay));
-    }
-
     /// <summary>
     /// Starts the job unless it runs already. It does nothing without an OMDb key or with no rating missing, so it is
     /// called whenever either may have changed: after an identification run, and when a key is saved.

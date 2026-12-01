@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using CozyCouch.Core.Accounts;
+using CozyCouch.Core.Activity;
 using CozyCouch.Core.Remote;
 using CozyCouch.Core.Storage;
 using Microsoft.AspNetCore.Http;
@@ -53,9 +54,9 @@ public sealed class ProgressOutboxTests
             return world;
         }
 
-        public ProgressOutbox NewOutbox(Func<bool>? canSend = null)
+        public ProgressOutbox NewOutbox(Func<bool>? canSend = null, ActivityHub? hub = null)
         {
-            var outbox = new ProgressOutbox(Client, PathOnDisk, Clock, canSend);
+            var outbox = new ProgressOutbox(Client, PathOnDisk, Clock, canSend, hub);
             _outboxes.Add(outbox);
             return outbox;
         }
@@ -714,5 +715,67 @@ public sealed class ProgressOutboxTests
         await locked.DisposeAsync();
 
         Assert.Equal(20, afterRestart.Waiting(FileId)?.PositionS);
+    }
+    // What was in the file never reaches the server, and only the viewer can make up for it.
+    [Fact]
+    public async Task CorruptFile_TellsTheViewerOnce()
+    {
+        await using var world = await World.StartAsync();
+        Directory.CreateDirectory(Path.GetDirectoryName(world.PathOnDisk)!);
+        await File.WriteAllTextAsync(world.PathOnDisk, "{ this is not", Ct);
+        var hub = new ActivityHub();
+
+        var outbox = world.NewOutbox(hub: hub);
+        await outbox.FlushAsync(Ct);
+        outbox.Save(FileId, 10, 100);
+
+        var entry = Assert.Single(hub.Recent);
+        Assert.Equal((ActivityLevel.Warning, "Lost progress that was waiting to be sent"), (entry.Level, entry.Message));
+        Assert.Equal("What you watched while the server was out of reach may be missing there. Mark those files watched by hand.", entry.Hint);
+    }
+
+    // Progress that can't be written lives in memory only, so closing the app before it is sent loses it.
+    [Fact]
+    public async Task AFileThatCannotBeWritten_IsOneEntry_ThatLeavesWhenAWriteWorks()
+    {
+        await using var world = await World.StartAsync();
+        var folder = Path.GetDirectoryName(world.PathOnDisk)!;
+        await File.WriteAllTextAsync(folder, "a file where the folder should be", Ct);
+        var hub = new ActivityHub();
+        var outbox = world.NewOutbox(() => false, hub); // nothing gets sent, so the entry stays owed to the file
+
+        outbox.Save(FileId, 10, 100);
+        outbox.SetWatched(FileId, true);
+
+        var entry = Assert.Single(hub.Recent);
+        Assert.Equal((ActivityLevel.Warning, "Couldn't save progress on this PC"), (entry.Level, entry.Message));
+        Assert.Equal(
+            $"It still goes to the server while CozyCouch is open, so keep the app open until the server can be reached. Check that you can write to {folder}.",
+            entry.Hint);
+
+        File.Delete(folder);
+        await outbox.FlushAsync(Ct);
+
+        Assert.Empty(hub.Recent);
+        Assert.True(File.Exists(world.PathOnDisk));
+    }
+
+    [Fact]
+    public async Task ALockedFile_IsSaidToo_UntilItCanBeReadAndWritten()
+    {
+        await using var world = await World.StartAsync();
+        world.Outbox.Save(FileId, 10, 100);
+        var locked = new FileStream(world.PathOnDisk, FileMode.Open, FileAccess.Read, FileShare.None);
+        var hub = new ActivityHub();
+        var afterRestart = world.NewOutbox(() => false, hub);
+
+        afterRestart.Save(OtherFile, 5, 50);
+
+        Assert.Equal("Couldn't save progress on this PC", Assert.Single(hub.Recent).Message);
+
+        await locked.DisposeAsync();
+        await afterRestart.FlushAsync(Ct);
+
+        Assert.Empty(hub.Recent);
     }
 }

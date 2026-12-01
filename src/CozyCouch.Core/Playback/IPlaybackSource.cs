@@ -22,6 +22,9 @@ public interface IPlaybackSource
     /// </summary>
     bool PlayerCanLoseItsStream => false;
 
+    /// <summary>What whoever pressed Play can do about a file that is missing.</summary>
+    string MissingFileHint => "Reconnect the drive or rescan the folder";
+
     /// <summary>
     /// A locator from <see cref="ResolveAsync"/> is done with: its session ended, or it never got one. Any way of ending a
     /// session can race a stop, so a locator can arrive more than once, and a repeat must change nothing. Must not block. A

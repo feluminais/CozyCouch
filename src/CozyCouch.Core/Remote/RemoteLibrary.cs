@@ -121,7 +121,13 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
 
     public int? TitleOfFile(int fileId) => throw new NotSupportedException();
 
+    public IReadOnlyList<int> FileIdsOf(int titleId) => throw new NotSupportedException();
+
     public void MarkNotMedia(int fileId) => throw new NotSupportedException();
+
+    public void RestoreNotMedia(int fileId) => throw new NotSupportedException();
+
+    public int RemoveMissing(TargetKind kind, int id) => throw new NotSupportedException();
 
     /// <summary>The server marks one title at a time: a show's own mark, or a movie with the files its title page lists.</summary>
     public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched)

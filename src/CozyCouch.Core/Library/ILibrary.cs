@@ -97,8 +97,28 @@ public interface ILibrary
     /// <summary>The title a file is on now, or null.</summary>
     int? TitleOfFile(int fileId);
 
-    /// <summary>The file is not a movie or show: it leaves the lists and is not identified again.</summary>
+    /// <summary>
+    /// Every file of the title: each version of an episode or movie, missing files, and files in a folder that is
+    /// switched off. The title page lists one file for an episode; a change to the whole title needs them all.
+    /// </summary>
+    IReadOnlyList<int> FileIdsOf(int titleId);
+
+    /// <summary>
+    /// The file is not a movie or show: it leaves the lists and is not identified again, until
+    /// <see cref="RestoreNotMedia"/>. <see cref="Folders"/> lists the files marked so.
+    /// </summary>
     void MarkNotMedia(int fileId);
+
+    /// <summary>Takes back <see cref="MarkNotMedia"/>: the file waits for identification like a new one.</summary>
+    void RestoreNotMedia(int fileId);
+
+    /// <summary>
+    /// Forgets the missing files of a title, an episode or one file: their rows go, with the watch progress and the
+    /// names and hides set on them. Only a file that is gone from a library folder that can be read is removed; one
+    /// whose folder is unavailable stays, since its drive may only be unplugged. Nothing on disk is touched.
+    /// </summary>
+    /// <returns>How many files were removed.</returns>
+    int RemoveMissing(TargetKind kind, int id);
 
     // ---- Several titles at once: each call is one change, and all of it or none of it lands in the database. ----
 

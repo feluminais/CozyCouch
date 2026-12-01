@@ -1,5 +1,19 @@
 namespace CozyCouch.Core.Players;
 
+/// <summary>What one request to a player's web interface found.</summary>
+public enum WebProbe
+{
+    Answered,
+
+    /// <summary>The player is there and refused the password.</summary>
+    WrongPassword,
+
+    NoAnswer,
+
+    /// <summary>Something answered, and it is not the player's web interface.</summary>
+    OtherProgram,
+}
+
 /// <summary>
 /// A session that can follow a player the viewer started without CozyCouch, because the player was set up to listen
 /// at a fixed address (mpv's pipe, VLC's web interface). It reports through <see cref="IPlayerSession.Event"/> like a

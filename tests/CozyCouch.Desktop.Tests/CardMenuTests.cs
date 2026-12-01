@@ -18,7 +18,8 @@ public class CardMenuTests
 
     private static CardState State(
         bool canPlay = true, bool resumes = false, bool any = false, bool all = false, bool onDisk = true, bool hidden = false,
-        int? collection = null) => new(canPlay, resumes, any, all, onDisk, hidden, collection);
+        int? collection = null, bool hiddenFiles = false, bool removable = false) =>
+        new(canPlay, resumes, any, all, onDisk, hidden, collection, HiddenFiles: hiddenFiles, CanRemoveMissing: removable);
 
     private async Task<(TitleGridViewModel Grid, PosterCardViewModel Card)> One(CardState state, bool hidden = false)
     {
@@ -620,5 +621,102 @@ public class CardMenuTests
         title.Text = " ";
         Assert.True(title.CanConfirm);
         Assert.Equal("", title.Answer);
+    }
+
+    // ---- A hide that came with the files ----
+
+    [AvaloniaFact]
+    public async Task ACardHiddenThroughItsFiles_OffersShow_WhichShowsTheTitle()
+    {
+        var (_, card) = await One(State(hiddenFiles: true), hidden: true);
+
+        var headers = card.MenuEntries().Headers();
+        Assert.Contains("Show", headers);
+        Assert.DoesNotContain("Hide", headers);
+
+        await card.MenuEntries().Choose("Show");
+
+        Assert.Contains("titleshidden:1:False", _world.Library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task AVisibleCardWithOneHiddenFile_StillOffersHide_AndNoShow()
+    {
+        var (_, card) = await One(State(hiddenFiles: true));
+
+        var headers = card.MenuEntries().Headers();
+
+        Assert.Contains("Hide", headers);
+        Assert.DoesNotContain("Show", headers);
+    }
+
+    // ---- Fix match takes every file ----
+
+    [AvaloniaFact]
+    public async Task FixMatch_MovesTheFilesTheTitlePageDoesNotList_Too()
+    {
+        _world.Library.Details[1] = FakeLibrary.Movie(1, "Heat");
+        _world.Library.UnlistedFiles[1] = [11, 12]; // a second version, and a missing duplicate
+        var (_, card) = await One(State());
+        _world.MatchAnswer = new MatchAnswer(new SearchCandidate(603, TitleKind.Movie, "The Matrix", null, 1999, 1, null, null, null));
+
+        await card.MenuEntries().Choose("Fix match");
+
+        Assert.Equal(["fix:10:603:Movie", "fix:11:603:Movie", "fix:12:603:Movie"], _world.Library.Edits);
+    }
+
+    // ---- Remove from library ----
+
+    [AvaloniaFact]
+    public async Task ACardWhoseFilesAreGone_OffersRemoveFromLibrary_BehindAQuestion()
+    {
+        var (_, card) = await One(State(canPlay: false, onDisk: false, removable: true));
+        Assert.Equal("Remove from library", card.MenuEntries().Headers()[^1]);
+        Assert.True(card.MenuEntries().Entry("Remove from library").IsDanger);
+
+        _world.Titles.ConfirmAnswer = false;
+        await card.MenuEntries().Choose("Remove from library");
+        Assert.Empty(_world.Library.Edits);
+
+        _world.Titles.ConfirmAnswer = true;
+        await card.MenuEntries().Choose("Remove from library");
+
+        Assert.Equal(["removemissing:Title:1"], _world.Library.Edits);
+        var asked = _world.Titles.Confirmations[^1];
+        Assert.Equal("Remove \"Heat\" from the library?", asked.Question);
+        Assert.Equal("Its files are missing. Their watch progress is deleted too.", asked.Detail);
+        Assert.Empty(_world.Messages);
+    }
+
+    [AvaloniaFact]
+    public async Task RemoveFromLibrary_IsNotOffered_WhileTheFolderIsUnavailableOrAFileIsOnDisk()
+    {
+        var (_, card) = await One(State(canPlay: false, onDisk: false)); // missing, on a drive that is not connected
+
+        Assert.DoesNotContain("Remove from library", card.MenuEntries().Headers());
+    }
+
+    [AvaloniaFact]
+    public async Task RemoveFromLibrary_ThatRemovedNothing_SaysSo()
+    {
+        var (_, card) = await One(State(canPlay: false, onDisk: false, removable: true));
+        _world.Library.RemoveMissingResult = 0;
+
+        await card.MenuEntries().Choose("Remove from library");
+
+        Assert.Equal(["Nothing was removed. The files are back on disk, or their folder can't be read right now."], _world.Messages);
+    }
+
+    [AvaloniaFact]
+    public async Task AViewer_IsNotOfferedRemoveFromLibraryOrShow()
+    {
+        _world.Capabilities = AppCapabilities.Local with { CanEditLibrary = false };
+        var (grid, card) = await One(State(canPlay: false, onDisk: false, hiddenFiles: true, removable: true), hidden: true);
+
+        var headers = card.MenuEntries().Headers();
+
+        Assert.DoesNotContain("Remove from library", headers);
+        Assert.DoesNotContain("Show", headers);
+        Assert.Empty(_world.Menu.ForSelection([card], grid));
     }
 }

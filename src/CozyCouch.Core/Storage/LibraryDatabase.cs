@@ -4,6 +4,42 @@ using Microsoft.Data.Sqlite;
 
 namespace CozyCouch.Core.Storage;
 
+/// <summary>Why the library database did not open, as far as the error and the step it came from tell.</summary>
+public enum LibraryProblemKind
+{
+    /// <summary>Another program holds the file, or it can't be written.</summary>
+    Busy,
+
+    /// <summary>The file is damaged, or is not a database.</summary>
+    Damaged,
+
+    /// <summary>The copy made before an upgrade failed, so the upgrade did not start.</summary>
+    BackupFailed,
+
+    /// <summary>An upgrade step failed. The upgrade is one transaction, so the file is as it was.</summary>
+    UpgradeFailed,
+
+    /// <summary>A newer version of the app saved the file.</summary>
+    NewerThanApp,
+
+    Other,
+}
+
+/// <param name="Backup">The full path of the backup that fits this problem, or null when there is none.</param>
+public sealed record LibraryProblem(LibraryProblemKind Kind, string? Backup);
+
+/// <summary>
+/// The file's schema is newer than this version reads. A <see cref="SqliteException"/>, so whoever handles a database
+/// that won't open handles this too.
+/// </summary>
+public sealed class LibraryNewerException(long found, int supported)
+    : SqliteException("The file is from a newer version of CozyCouch.", 1)
+{
+    public long Found { get; } = found;
+
+    public int Supported { get; } = supported;
+}
+
 /// <summary>
 /// Opens connections to the library database and brings its schema up to date.
 /// Every store takes one of these and calls <see cref="Open"/> per operation.
@@ -13,12 +49,27 @@ public sealed class LibraryDatabase
     private const int CurrentVersion = 10;
     private const string SchemaResource = "Schema.sql";
 
+    // SQLite's primary result codes that say whose problem a failed open is.
+    private const int SqlitePermission = 3;
+    private const int SqliteBusy = 5;
+    private const int SqliteLocked = 6;
+    private const int SqliteReadOnly = 8;
+    private const int SqliteCorrupt = 11;
+    private const int SqliteCantOpen = 14;
+    private const int SqliteNotADatabase = 26;
+
+    private enum Step { Opening, BackingUp, Upgrading }
+
     /// <summary>The person at this PC. The migration creates the row, and it is never removed.</summary>
     public const int OwnerId = 1;
 
     private readonly string _connectionString;
     private readonly object _initLock = new();
     private bool _initialized;
+
+    // Where ApplySchema is, for Describe. Written under _initLock.
+    private volatile Step _step;
+    private long _upgradingFrom;
 
     public LibraryDatabase(string path)
     {
@@ -38,6 +89,36 @@ public sealed class LibraryDatabase
     {
         EnsureInitialized();
         return OpenConnection();
+    }
+
+    /// <summary>
+    /// Sorts an exception from <see cref="Open"/> by what the person at this PC can do about it, and names the backup
+    /// to go back to: the newest one for a damaged file, the one made before the upgrade for an upgrade that failed,
+    /// and the one this version's format was saved under for a file from a newer version.
+    /// </summary>
+    public LibraryProblem Describe(Exception e)
+    {
+        var step = _step;
+        var kind = e switch
+        {
+            LibraryNewerException => LibraryProblemKind.NewerThanApp,
+            SqliteException { SqliteErrorCode: SqliteCorrupt or SqliteNotADatabase } => LibraryProblemKind.Damaged,
+            SqliteException { SqliteErrorCode: SqliteBusy or SqliteLocked } => LibraryProblemKind.Busy,
+            _ when step == Step.BackingUp => LibraryProblemKind.BackupFailed,
+            _ when step == Step.Upgrading => LibraryProblemKind.UpgradeFailed,
+            SqliteException { SqliteErrorCode: SqliteReadOnly or SqliteCantOpen or SqlitePermission } => LibraryProblemKind.Busy,
+            IOException or UnauthorizedAccessException => LibraryProblemKind.Busy,
+            _ => LibraryProblemKind.Other,
+        };
+
+        var backup = kind switch
+        {
+            LibraryProblemKind.Damaged => NewestBackup(),
+            LibraryProblemKind.UpgradeFailed => ExistingBackup(Interlocked.Read(ref _upgradingFrom)),
+            LibraryProblemKind.NewerThanApp => ExistingBackup(CurrentVersion),
+            _ => null,
+        };
+        return new LibraryProblem(kind, backup);
     }
 
     private void EnsureInitialized()
@@ -73,13 +154,19 @@ public sealed class LibraryDatabase
         var directory = Path.GetDirectoryName(Path.GetFullPath(FilePath));
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
+        _step = Step.Opening;
         using var connection = OpenConnection();
+        _step = Step.BackingUp;
         BackUpBeforeUpgrade(connection);
+        _step = Step.Opening;
         // Not deferred: BEGIN IMMEDIATE takes the write lock up front, so two instances
         // opening a new file cannot both apply the schema.
         using var transaction = connection.BeginTransaction(deferred: false);
         var version = ReadVersion(connection);
-        if (version >= CurrentVersion) return;
+
+        // A newer version may have changed what the tables mean, so this one does not read or write it.
+        if (version > CurrentVersion) throw new LibraryNewerException(version, CurrentVersion);
+        if (version == CurrentVersion) return;
 
         if (version == 0)
         {
@@ -90,6 +177,8 @@ public sealed class LibraryDatabase
         }
         else
         {
+            Interlocked.Exchange(ref _upgradingFrom, version);
+            _step = Step.Upgrading;
             if (version < 2)
             {
                 // v1 to v2: the meta table. No parser version is recorded, so the stored parses are redone once.
@@ -115,6 +204,7 @@ public sealed class LibraryDatabase
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
         transaction.Commit();
+        _step = Step.Opening;
     }
 
     /// <summary>
@@ -129,9 +219,7 @@ public sealed class LibraryDatabase
         var version = ReadVersion(connection);
         if (version is < 1 or >= CurrentVersion) return;
 
-        var name = string.Create(CultureInfo.InvariantCulture, $"library.v{Math.Max(version, 3)}.bak");
-
-        var backup = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(FilePath))!, name);
+        var backup = BackupPath(version);
         if (File.Exists(backup)) return;
 
         var temp = backup + ".tmp";
@@ -144,6 +232,32 @@ public sealed class LibraryDatabase
         }
 
         File.Move(temp, backup);
+    }
+
+    private string BackupFolder => Path.GetDirectoryName(Path.GetFullPath(FilePath))!;
+
+    private string BackupPath(long version) =>
+        Path.Combine(BackupFolder, string.Create(CultureInfo.InvariantCulture, $"library.v{Math.Max(version, 3)}.bak"));
+
+    private string? ExistingBackup(long version) => version >= 1 && File.Exists(BackupPath(version)) ? BackupPath(version) : null;
+
+    // The backup of the highest version: the one closest to what the library held last.
+    private string? NewestBackup()
+    {
+        try
+        {
+            return Directory.EnumerateFiles(BackupFolder, "library.v*.bak")
+                .Select(path => (Path: path, Name: Path.GetFileName(path)))
+                .Select(file => (file.Path, Version: int.TryParse(file.Name.AsSpan("library.v".Length, file.Name.Length - "library.v.bak".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var version) ? version : -1))
+                .Where(file => file.Version > 0)
+                .OrderByDescending(file => file.Version)
+                .Select(file => file.Path)
+                .FirstOrDefault();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private static void MigrateToV4(SqliteConnection connection)

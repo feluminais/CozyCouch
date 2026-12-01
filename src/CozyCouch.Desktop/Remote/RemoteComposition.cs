@@ -48,7 +48,8 @@ public static class RemoteComposition
         services.AddSingleton(sp => new RemoteLibrary(sp.GetRequiredService<ApiClient>(), sp.GetRequiredService<ConnectionMonitor>()));
         services.AddSingleton<ILibrary>(sp => sp.GetRequiredService<RemoteLibrary>());
         services.AddSingleton<ISearchService>(sp => new RemoteSearchService(sp.GetRequiredService<ApiClient>()));
-        services.AddSingleton(sp => new RemoteImages(sp.GetRequiredService<ApiClient>(), paths.Images, sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new RemoteImages(
+            sp.GetRequiredService<ApiClient>(), paths.Images, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ActivityHub>()));
         services.AddSingleton(sp => new PosterLoader(sp.GetRequiredService<RemoteImages>().GetAsync));
 
         services.AddSingleton(sp => new StreamProxy(sp.GetRequiredService<ApiClient>()));
@@ -56,7 +57,8 @@ public static class RemoteComposition
             sp.GetRequiredService<ApiClient>(),
             paths.Outbox(connection.Endpoint.Fingerprint, connection.AccountName),
             sp.GetRequiredService<TimeProvider>(),
-            () => !ConnectionMonitor.IsFinal(sp.GetRequiredService<ConnectionMonitor>().State)));
+            () => !ConnectionMonitor.IsFinal(sp.GetRequiredService<ConnectionMonitor>().State),
+            sp.GetRequiredService<ActivityHub>()));
         services.AddSingleton(sp => new RemotePlaybackSource(
             sp.GetRequiredService<ApiClient>(), sp.GetRequiredService<StreamProxy>(), sp.GetRequiredService<ProgressOutbox>()));
         services.AddSingleton(sp => new PlaybackService(

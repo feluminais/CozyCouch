@@ -170,6 +170,8 @@
                                                     <Separator IsVisible="{Binding CanEdit}" />
                                                     <MenuItem Classes="danger" Header="Delete from disk" Command="{Binding DeleteCommand}"
                                                               IsVisible="{Binding CanEdit}" />
+                                                    <MenuItem Classes="danger" Header="Remove from library" Command="{Binding RemoveMissingCommand}"
+                                                              IsVisible="{Binding ShowRemoveMissing}" />
                                                 </MenuFlyout>
                                             </Button.Flyout>
                                         </Button>

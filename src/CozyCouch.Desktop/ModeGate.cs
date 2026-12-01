@@ -11,6 +11,9 @@ public enum StartupChoice
     AskFirstRun,
     ShowSettingsError,
 
+    /// <summary>The settings file was corrupt and is moved aside. The app says so first, then starts as with no settings.</summary>
+    ShowSettingsReset,
+
     /// <summary>This PC is a viewer but has nothing to connect with: it was signed out, or its saved server can't be used.</summary>
     ShowConnect,
 }
@@ -22,6 +25,7 @@ public static class ModeGate
     public static StartupChoice Decide(SettingsReadResult read, bool databaseExists) => read switch
     {
         SettingsReadResult.Unreadable => StartupChoice.ShowSettingsError,
+        SettingsReadResult.Corrupt => StartupChoice.ShowSettingsReset,
         SettingsReadResult.Ok { Settings: { Mode: AppMode.Server, Connection: { } connection } } => CanConnect(connection) ? StartupChoice.RunRemote : StartupChoice.ShowConnect,
         SettingsReadResult.Ok { Settings.Mode: AppMode.Server } => StartupChoice.AskFirstRun,
         SettingsReadResult.Ok { Settings.Mode: AppMode.ThisPc } => StartupChoice.RunLocal,

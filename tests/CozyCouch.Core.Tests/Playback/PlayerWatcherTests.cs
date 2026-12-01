@@ -1,3 +1,4 @@
+using CozyCouch.Core.Activity;
 using CozyCouch.Core.Playback;
 using CozyCouch.Core.Players;
 using CozyCouch.Core.Settings;
@@ -158,5 +159,37 @@ public sealed class PlayerWatcherTests : IDisposable
         await Task.Delay(100, Ct);
 
         Assert.Equal(seen, _offered.Count);
+    }
+    // One look that fails must not end the looking for the rest of the run, and must not pass unseen.
+    [Fact]
+    public async Task ALookThatFails_IsOneEntry_AndTheLookingGoesOn_UntilOneWorks()
+    {
+        var hub = new ActivityHub();
+        var broken = true;
+        var looks = 0;
+        var watcher = new PlayerWatcher(
+            _settings,
+            (_, _) => Task.FromResult(false),
+            () => null,
+            [_ =>
+            {
+                Interlocked.Increment(ref looks);
+                return Volatile.Read(ref broken) ? throw new InvalidOperationException("boom") : null;
+            }],
+            TimeSpan.FromMilliseconds(20),
+            hub);
+
+        watcher.Start();
+        await Waiting.Until(() => Volatile.Read(ref looks) >= 3);
+
+        var entry = Assert.Single(hub.Recent);
+        Assert.Equal((ActivityLevel.Warning, "Couldn't look for players you opened: boom"), (entry.Level, entry.Message));
+        Assert.Equal(
+            "Progress in a player you open yourself isn't saved until this works. CozyCouch tries again every few seconds.",
+            entry.Hint);
+
+        Volatile.Write(ref broken, false);
+        await Waiting.Until(() => hub.Recent.Count == 0);
+        await watcher.DisposeAsync();
     }
 }

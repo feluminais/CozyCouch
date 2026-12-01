@@ -129,16 +129,52 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.IsType<SettingsReadResult.Unreadable>(store.TryLoad());
     }
 
-    // Load and Update already treat a corrupt file as defaults, and a person can do nothing else with one.
     [Fact]
-    public void TryLoad_CorruptFile_CountsAsDefaults()
+    public void TryLoad_CorruptFile_IsCorrupt_AndKeepsTheFileAside()
     {
         Directory.CreateDirectory(_dir);
-        File.WriteAllText(SettingsPath, "{ not json");
+        File.WriteAllText(SettingsPath, "{ \"tmdbKey\": \"k-123\", not json");
+        var store = new SettingsStore(SettingsPath);
+        var told = new List<string>();
+        store.CorruptKept += told.Add;
 
-        var read = Assert.IsType<SettingsReadResult.Ok>(new SettingsStore(SettingsPath).TryLoad());
+        var read = Assert.IsType<SettingsReadResult.Corrupt>(store.TryLoad());
 
-        Assert.Equal(new AppSettings(), read.Settings);
+        Assert.Equal(SettingsPath + ".bad", read.KeptAs);
+        Assert.Equal([read.KeptAs], told);
+        Assert.False(File.Exists(SettingsPath));
+        Assert.Contains("k-123", File.ReadAllText(read.KeptAs));
+        Assert.IsType<SettingsReadResult.Missing>(store.TryLoad()); // said once: the next read finds no file
+    }
+
+    // The next save writes defaults, so the file must be out of the way before it.
+    [Fact]
+    public void Update_OverACorruptFile_SavesTheChange_AndKeepsTheFileAside()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(SettingsPath, "{ \"tmdbKey\": \"k-123\", not json");
+        var store = new SettingsStore(SettingsPath);
+        var told = new List<string>();
+        store.CorruptKept += told.Add;
+
+        store.Update(s => s with { ScrollLongText = false });
+
+        Assert.Equal([SettingsPath + ".bad"], told);
+        Assert.Contains("k-123", File.ReadAllText(SettingsPath + ".bad"));
+        Assert.False(store.Load().ScrollLongText);
+    }
+
+    [Fact]
+    public void ASecondCorruptFile_LeavesTheFirstOneKept()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(SettingsPath + ".bad", "first");
+        File.WriteAllText(SettingsPath, "second {");
+
+        new SettingsStore(SettingsPath).Load();
+
+        Assert.Equal("first", File.ReadAllText(SettingsPath + ".bad"));
+        Assert.Equal("second {", File.ReadAllText(SettingsPath + ".2.bad"));
     }
 
     [Fact]

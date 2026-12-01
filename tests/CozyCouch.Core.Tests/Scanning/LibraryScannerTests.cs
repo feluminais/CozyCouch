@@ -200,10 +200,10 @@ public sealed class LibraryScannerTests : IDisposable
         Assert.False(row.Missing);
         Assert.Single(_files.ByFolder(_folder.Id));
         Assert.Equal(120d, ProgressPosition(id));
-        var entry = Assert.Single(_hub.Recent, e => e.Message.Contains("Relinked"));
+        var entry = Assert.Single(_hub.Recent, e => e.Message == "1 file moved or renamed");
         Assert.Equal(ActivityLevel.Info, entry.Level);
-        Assert.Contains(@"Inbox\Heat.1995.mkv", entry.Message);
-        Assert.Contains(@"Movies\Heat.1995.mkv", entry.Message);
+        Assert.Contains(@"Inbox\Heat.1995.mkv", entry.Hint);
+        Assert.Contains(@"Movies\Heat.1995.mkv", entry.Hint);
     }
 
     [Fact]

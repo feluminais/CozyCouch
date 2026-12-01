@@ -9,6 +9,7 @@ public sealed class ModeGateTests
     {
         NoFile,
         HeldByAnotherProgram,
+        Corrupt,
         Unset,
         ThisPc,
         ServerNoConnection,
@@ -26,6 +27,7 @@ public sealed class ModeGateTests
         {
             Stored.NoFile => new SettingsReadResult.Missing(),
             Stored.HeldByAnotherProgram => new SettingsReadResult.Unreadable(),
+            Stored.Corrupt => new SettingsReadResult.Corrupt(@"C:\Data\settings.json.bad"),
             Stored.Unset => Ok(new AppSettings()),
             Stored.ThisPc => Ok(new AppSettings { Mode = AppMode.ThisPc }),
             Stored.ServerNoConnection => Ok(new AppSettings { Mode = AppMode.Server }),
@@ -56,6 +58,10 @@ public sealed class ModeGateTests
     [InlineData(Stored.ServerNoConnection, true, StartupChoice.AskFirstRun)]
     [InlineData(Stored.HeldByAnotherProgram, false, StartupChoice.ShowSettingsError)]
     [InlineData(Stored.HeldByAnotherProgram, true, StartupChoice.ShowSettingsError)]
+
+    // Defaults would pass for "nobody was here before": the reset is said first, whatever comes after.
+    [InlineData(Stored.Corrupt, false, StartupChoice.ShowSettingsReset)]
+    [InlineData(Stored.Corrupt, true, StartupChoice.ShowSettingsReset)]
 
     // The extra case: the server is known, but this device has nothing to connect with.
     [InlineData(Stored.ServerSignedOut, false, StartupChoice.ShowConnect)]

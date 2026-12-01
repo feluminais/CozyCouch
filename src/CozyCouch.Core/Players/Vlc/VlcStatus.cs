@@ -70,6 +70,23 @@ public readonly record struct VlcStatus(VlcState State, TimeSpan Time, TimeSpan 
         }
     }
 
+    /// <summary>Whether this is a status answer at all, in any state, the ones <see cref="TryParse"/> leaves out included.</summary>
+    public static bool IsStatus(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return false;
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static bool TryReadSeconds(JsonElement root, string name, out TimeSpan seconds)
     {
         seconds = TimeSpan.Zero;

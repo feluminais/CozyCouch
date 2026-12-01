@@ -211,7 +211,9 @@ public sealed class RemotePlaybackTests
         await world.PlayAsync();
 
         Assert.Empty(world.Players);
-        Assert.Contains(world.Hub.Recent, entry => entry.Message == "File missing: Heat (1995).mkv");
+        var entry = Assert.Single(world.Hub.Recent, entry => entry.Message == "File missing: Heat (1995).mkv");
+        // The drive and the rescan are the owner's to do.
+        Assert.Equal("Ask the library's owner to reconnect the drive or rescan the folder", entry.Hint);
     }
 
     [Fact]

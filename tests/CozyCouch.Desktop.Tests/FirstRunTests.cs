@@ -31,7 +31,7 @@ public sealed class FirstRunTests : IDisposable
         Directory.Delete(_dir, recursive: true);
     }
 
-    private FirstRunViewModel Model(StartStep step = StartStep.Choice, StoredConnection? saved = null)
+    private FirstRunViewModel Model(StartStep step = StartStep.Choice, StoredConnection? saved = null, string? keptSettings = null)
     {
         var settings = new SettingsStore(SettingsPath);
         return new FirstRunViewModel(
@@ -39,7 +39,8 @@ public sealed class FirstRunTests : IDisposable
             new ConnectViewModel(settings, "Laptop", () => true, saved),
             step,
             SettingsPath,
-            new StartActions(() => _carriedOn++, () => _triedAgain++, () => _quit++));
+            new StartActions(() => _carriedOn++, () => _triedAgain++, () => _quit++),
+            keptSettings);
     }
 
     private FirstRunWindow Show(FirstRunViewModel model)
@@ -328,5 +329,23 @@ public sealed class FirstRunTests : IDisposable
         _windows.Clear();
 
         Assert.Equal("", model.Connect.Password);
+    }
+    // The keys, the player and a viewer's connection went with the file, so the app says so before it starts on defaults.
+    [AvaloniaFact]
+    public void SettingsReset_SaysSo_NamesTheKeptFile_AndCarriesOnFromAFreshRead()
+    {
+        var kept = SettingsPath + ".bad";
+        var model = Model(StartStep.SettingsReset, keptSettings: kept);
+        var window = Show(model);
+
+        Assert.True(model.IsSettingsReset);
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Settings were reset");
+        Assert.Equal(kept, window.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.IsEffectivelyVisible).Text);
+        Assert.Equal(["Continue"], ShownButtons(window).Where(b => b is "Continue" or "Quit" or "Try again"));
+        Assert.Equal("Continue", (Focused(window) as Button)?.Content);
+
+        model.ContinueCommand.Execute(null);
+
+        Assert.Equal(1, _triedAgain);
     }
 }

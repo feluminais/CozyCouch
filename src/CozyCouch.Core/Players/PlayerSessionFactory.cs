@@ -8,8 +8,9 @@ namespace CozyCouch.Core.Players;
 public static class PlayerSessionFactory
 {
     /// <summary>
-    /// A new, unstarted session for <paramref name="player"/>: MPC-HC and MPC-BE (the same slave protocol; the session
-    /// fails plainly if the player never connects), mpv, VLC, or launch-only for a custom program.
+    /// A new, unstarted session for <paramref name="player"/>: MPC-HC and MPC-BE (the same slave protocol), mpv, VLC,
+    /// or launch-only for a custom program. An MPC or a VLC that opens the file and never connects raises nothing
+    /// until it closes; <c>PlaybackService</c> then says it reported no progress.
     /// </summary>
     /// <exception cref="ArgumentException">The player id is not one of mpc-hc, mpc-be, mpv, vlc, custom.</exception>
     public static IPlayerSession Create(PlayerInfo player) => player.Id switch

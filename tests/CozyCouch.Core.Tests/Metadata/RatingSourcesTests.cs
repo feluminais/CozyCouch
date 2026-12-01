@@ -168,26 +168,16 @@ public sealed class LibraryRatingsTests : IDisposable
             _settings, hub, _clock);
         var changed = 0;
         backfill.RatingsChanged += () => changed++;
-        Assert.Equal(1, backfill.Pending());
+        Assert.Single(_cache.MissingImdb());
 
         backfill.FillMissing();
         await backfill.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
-        Assert.Equal(0, backfill.Pending());
+        Assert.Empty(_cache.MissingImdb());
         Assert.True(changed > 0);
         var row = _titles.ByTmdb(949, TitleKind.Movie)!;
         Assert.Equal((8.3, RatingSource.Imdb, 7.9), (row.Rating, row.RatingFrom, row.TmdbRating));
     }
-
-    [Theory]
-    [InlineData(100, 1)]
-    [InlineData(300, 3)]
-    [InlineData(720, 6)]
-    public void TheEstimate_FollowsTheBackgroundShareOfTheHourlyLimit(int requests, int hours) =>
-        Assert.Equal(TimeSpan.FromHours(hours), ImdbBackfill.Estimate(requests));
-
-    [Fact]
-    public void TheEstimate_PastADay_CountsDays() => Assert.Equal(TimeSpan.FromDays(3), ImdbBackfill.Estimate(2000));
 
     [Fact]
     public async Task TheBackfill_OverOmdbsLimit_SaysWhenItGoesOn_WaitsUntilThen_AndFinishes()
@@ -225,7 +215,7 @@ public sealed class LibraryRatingsTests : IDisposable
         var entry = await paused.Task;
         Assert.Equal(("IMDb ratings paused until 13:00.", "OMDb request limit reached. 1 left to fetch."), (entry.Message, entry.Hint));
         Assert.Contains(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1), _clock.Delays);
-        Assert.Equal(0, backfill.Pending());
+        Assert.Empty(_cache.MissingImdb());
         Assert.Equal("IMDb ratings are up to date.", Assert.Single(hub.Recent).Message);
     }
 

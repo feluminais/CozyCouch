@@ -146,7 +146,7 @@ public sealed class RemoteUiTests : IDisposable
         // A viewer's own progress is theirs to change, so the menu is there for that and holds no edit.
         Assert.True(menuShown);
         Assert.Equal(["Mark every episode watched"], menu);
-        foreach (var edit in new[] { "Rename", "Hide", "Show", "Fix match", "Not a movie or show", "Delete from disk" }) Assert.DoesNotContain(edit, buttons);
+        foreach (var edit in new[] { "Rename", "Hide", "Show", "Fix match", "Not a movie or show", "Delete from disk", "Remove from library" }) Assert.DoesNotContain(edit, buttons);
         Assert.Contains(page.PlayText, buttons);
         Assert.Contains("Play", buttons);
         Assert.Contains("Mark watched", buttons);
@@ -171,11 +171,17 @@ public sealed class RemoteUiTests : IDisposable
     public async Task Title_Remote_NoRefusedEditCanRun()
     {
         var capabilities = AppCapabilities.Remote(Monitor());
-        _library.Details[1] = FakeLibrary.Show(1, "Slow Horses", FakeLibrary.Season(1, 1, FakeLibrary.Episode(10, 1, 1, "Failure's Contagious", fileId: 7)));
+        // The server's answer says the files are gone and could be removed; that is the owner's to do.
+        _library.Details[1] = FakeLibrary.Show(1, "Slow Horses", FakeLibrary.Season(1, 1,
+            FakeLibrary.Episode(10, 1, 1, "Failure's Contagious", fileId: 7, missing: true) with { CanRemove = true })) with { CanRemoveMissing = true };
         var page = new TitleViewModel(1, _titles.Services() with { Capabilities = capabilities }, _titles.Navigation());
         await page.RefreshAsync();
         var season = page.ListedSeason!;
         var episode = season.Episodes[0];
+
+        Assert.False(page.ShowRemoveMissing);
+        Assert.False(page.RemoveMissingCommand.CanExecute(null));
+        Assert.Empty(episode.RowMenu());
 
         Assert.False(page.CanEdit);
         Assert.False(page.ToggleHiddenCommand.CanExecute(null));

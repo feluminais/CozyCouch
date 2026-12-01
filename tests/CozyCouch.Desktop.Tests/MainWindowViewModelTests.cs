@@ -41,6 +41,8 @@ public partial class MainWindowViewModelTests
 
         public Task<FolderOutcome> RepointAsync(int folderId, string newPath) => Task.FromResult(FolderOutcome.Done);
 
+        public Task<FolderOutcome> RestoreFileAsync(int fileId) => Task.FromResult(FolderOutcome.Done);
+
         public Task WhenIdleAsync() => Task.CompletedTask;
     }
 

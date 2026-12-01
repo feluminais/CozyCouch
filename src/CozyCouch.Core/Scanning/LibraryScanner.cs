@@ -1,5 +1,7 @@
+using System.Globalization;
 using Dapper;
 using CozyCouch.Core.Activity;
+using CozyCouch.Core.Identification;
 using CozyCouch.Core.Parsing;
 using CozyCouch.Core.Storage;
 using Microsoft.Data.Sqlite;
@@ -10,22 +12,26 @@ namespace CozyCouch.Core.Scanning;
 /// Walks a library folder and brings the files table in line with it: adds new videos, re-parses changed
 /// ones, marks vanished ones missing, restores returned ones and relinks moved ones. It only reads the
 /// library folder; every write goes to the database.
+/// <para>
+/// A moved file keeps its row, and with it the progress, the match and the hides. Two passes find it: the same
+/// name and size somewhere else in this folder, then the same size and modified time under another name or in
+/// another library folder. Either pass relinks only a pair that is the one candidate on both sides.
+/// </para>
+/// <para>
+/// A subfolder that can't be read is left out of the scan: its rows stay as they are, and one warning names it.
+/// </para>
 /// </summary>
 public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProvider? timeProvider = null)
 {
     private const int ProgressStep = 25;
 
-    private static readonly EnumerationOptions Recursive = new()
-    {
-        RecurseSubdirectories = true,
-        IgnoreInaccessible = true,
-        AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
-    };
+    private const int UnreadableNamed = 5;
 
-    private static readonly EnumerationOptions TopLevel = new()
+    // One directory at a time, so a subfolder that can't be read is known by name.
+    private static readonly EnumerationOptions OneLevel = new()
     {
         RecurseSubdirectories = false,
-        IgnoreInaccessible = true,
+        IgnoreInaccessible = false,
         AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
     };
 
@@ -51,6 +57,7 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
         bool changed;
         lock (_unavailableGate) changed = _unavailable.Remove(folderId);
         if (changed) PublishUnavailable();
+        hub.Resolve(UnreadableKey(folderId));
     }
 
     private ScanResult Scan(LibraryFolder folder, CancellationToken ct)
@@ -64,7 +71,9 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
             if (listing is null) return MarkUnavailable(folder, name);
 
             SetAvailable(folder.Id);
-            return Reconcile(folder, listing, ct);
+            var result = Reconcile(folder, listing, ct);
+            ReportUnreadable(folder, name, listing.Unreadable);
+            return result;
         }
         finally
         {
@@ -78,34 +87,69 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
 
         try
         {
-            var directory = new DirectoryInfo(root);
             var videos = new List<DiskFile>();
+            var unreadable = new List<string>();
             var foldersWithVideo = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var file in directory.EnumerateFiles("*", Recursive))
+            var topLevel = new List<string>();
+            var top = new DirectoryInfo(root);
+            var waiting = new Stack<DirectoryInfo>();
+            waiting.Push(top);
+            while (waiting.TryPop(out var directory))
             {
                 ct.ThrowIfCancellationRequested();
-                if (!MediaFileRules.IsVideo(file.Name)) continue;
+                // The library folder itself failing is the folder being unavailable, which the outer catch reports.
+                var isRoot = ReferenceEquals(directory, top);
+                FileInfo[] files;
+                DirectoryInfo[] below;
+                try
+                {
+                    files = directory.GetFiles("*", OneLevel);
+                    below = directory.GetDirectories("*", OneLevel);
+                }
+                catch (Exception e) when (!isRoot && (e is IOException or UnauthorizedAccessException))
+                {
+                    unreadable.Add(Path.GetRelativePath(root, directory.FullName));
+                    continue;
+                }
 
-                var relPath = Path.GetRelativePath(root, file.FullName);
-                var separator = relPath.IndexOf(Path.DirectorySeparatorChar);
-                if (separator > 0) foldersWithVideo.Add(relPath[..separator]);
+                if (isRoot) topLevel.AddRange(below.Select(d => d.Name));
+                foreach (var sub in below) waiting.Push(sub);
+                foreach (var file in files)
+                {
+                    if (!MediaFileRules.IsVideo(file.Name)) continue;
 
-                if (MediaFileRules.IsIgnored(relPath, file.Length)) continue;
-                var mtime = new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero).ToUnixTimeMilliseconds();
-                videos.Add(new DiskFile(relPath, file.Name, file.FullName, file.Length, mtime));
+                    var relPath = Path.GetRelativePath(root, file.FullName);
+                    var separator = relPath.IndexOf(Path.DirectorySeparatorChar);
+                    if (separator > 0) foldersWithVideo.Add(relPath[..separator]);
+
+                    if (MediaFileRules.IsIgnored(relPath, file.Length)) continue;
+                    var mtime = new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero).ToUnixTimeMilliseconds();
+                    videos.Add(new DiskFile(relPath, file.Name, file.FullName, file.Length, mtime));
+                }
             }
 
-            var ignored = directory.EnumerateDirectories("*", TopLevel)
-                .Select(d => d.Name)
-                .Where(n => !n.StartsWith('.') && !foldersWithVideo.Contains(n))
+            // A drive pulled out half-way fails one directory after the other; that is the whole folder gone.
+            if (unreadable.Count > 0 && !Directory.Exists(root)) return null;
+
+            // A top-level folder with something unread below it may well hold video.
+            var unread = unreadable.Select(TopLevelOf).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var ignored = topLevel
+                .Where(n => !n.StartsWith('.') && !foldersWithVideo.Contains(n) && !unread.Contains(n))
                 .Order(StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            return new Listing(videos, ignored);
+            unreadable.Sort(StringComparer.OrdinalIgnoreCase);
+            return new Listing(videos, ignored, unreadable);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return null;
         }
+    }
+
+    private static string TopLevelOf(string relPath)
+    {
+        var separator = relPath.IndexOf(Path.DirectorySeparatorChar);
+        return separator > 0 ? relPath[..separator] : relPath;
     }
 
     private ScanResult Reconcile(LibraryFolder folder, Listing listing, CancellationToken ct)
@@ -174,29 +218,60 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
             if (done % ProgressStep == 0 || done == videos.Count) hub.ReportScan(folder.Id, done, videos.Count);
         }
 
-        // Rows the walk did not reach: a moved file shows up as one of these plus one new file.
-        var gone = rows.Where(r => !seen.Contains(r.Id)).ToList();
+        // Rows the walk did not reach: a moved file shows up as one of these plus one new file. A row below a
+        // folder that could not be read is neither: nothing is known about it this time.
+        var gone = rows.Where(r => !seen.Contains(r.Id) && !listing.IsUnreadable(r.RelPath)).ToList();
+        var relinkedIds = new HashSet<long>();
+        var ruleMoves = new HashSet<RuleMove>();
+        string? firstMove = null;
+
+        bool Relink(Vanished old, DiskFile file)
+        {
+            var parsed = Parse(file);
+            var json = ParsedJson.Serialize(parsed);
+            if (!MoveFile(connection, transaction, old, folder.Id, file, json, json != old.ParsedJson)) return false;
+
+            relinkedIds.Add(old.Id);
+            relinked++;
+            firstMove ??= $"{old.RelPath} is now {file.RelPath}.";
+            if (RuleMove.Of(old, folder.Id, parsed) is { } move) ruleMoves.Add(move);
+            return true;
+        }
+
+        // First the same name and size elsewhere in this folder.
         var goneByKey = gone.GroupBy(r => RelinkKey(Path.GetFileName(r.RelPath), r.Size))
             .ToDictionary(g => g.Key, g => g.ToList());
         var addedByKey = added.GroupBy(a => RelinkKey(a.Name, a.Size))
             .ToDictionary(g => g.Key, g => g.ToList());
-        var relinkedIds = new HashSet<long>();
-        var inserts = new List<DiskFile>();
+        var unplaced = new List<DiskFile>();
         foreach (var file in added)
         {
             var key = RelinkKey(file.Name, file.Size);
-            if (goneByKey.TryGetValue(key, out var oldRows) && oldRows.Count == 1 && addedByKey[key].Count == 1)
+            if (!(goneByKey.TryGetValue(key, out var oldRows) && oldRows.Count == 1 && addedByKey[key].Count == 1
+                  && Relink(Vanished.Of(oldRows[0], folder.Id), file)))
             {
-                var old = oldRows[0];
-                var json = ParsedJson.Serialize(Parse(file));
-                UpdateFile(connection, transaction, old.Id, file.RelPath, file, json, json != old.ParsedJson);
-                relinkedIds.Add(old.Id);
-                relinked++;
-                hub.Log(ActivityLevel.Info, $"Relinked: {old.RelPath} → {file.RelPath}");
+                unplaced.Add(file);
             }
-            else
+        }
+
+        // Then the same size and modified time: a renamed file, or one moved in from another library folder.
+        var inserts = unplaced;
+        if (unplaced.Count > 0)
+        {
+            var newByStamp = unplaced.GroupBy(a => (a.Size, a.Mtime)).ToDictionary(g => g.Key, g => g.ToList());
+            var vanished = gone.Where(r => !relinkedIds.Contains(r.Id)).Select(r => Vanished.Of(r, folder.Id))
+                .Concat(VanishedElsewhere(folder.Id, newByStamp.Keys.ToHashSet()))
+                .GroupBy(v => (v.Size, v.Mtime))
+                .ToDictionary(g => g.Key, g => g.ToList());
+            inserts = [];
+            foreach (var file in unplaced)
             {
-                inserts.Add(file);
+                var stamp = (file.Size, file.Mtime);
+                if (!(vanished.TryGetValue(stamp, out var oldRows) && oldRows.Count == 1 && newByStamp[stamp].Count == 1
+                      && Relink(oldRows[0], file)))
+                {
+                    inserts.Add(file);
+                }
             }
         }
 
@@ -215,15 +290,77 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
 
         foreach (var row in gone.Where(r => r.Missing == 0 && !relinkedIds.Contains(r.Id)))
         {
-            Execute(connection, transaction, "UPDATE files SET missing = 1 WHERE id = @id", new { id = row.Id });
-            markedMissing++;
+            // The folder is named too: a scan of another folder may have relinked the row since it was read here.
+            markedMissing += connection.Execute(
+                "UPDATE files SET missing = 1 WHERE id = @id AND folder_id = @folderId", new { id = row.Id, folderId = folder.Id }, transaction);
         }
 
         changed += ReparseChangedDirectories(connection, transaction, videos, rows, byPath, lockedNew, fresh, Parse);
 
+        // Last, when every file has its new place: a rule leaves its old show folder only once no file is left there.
+        foreach (var move in ruleMoves)
+            MatchStore.MoveRule(connection, transaction, move.FromFolderId, move.FromShowFolder, move.ToFolderId, move.ToShowFolder, move.ParsedTitle);
+
         transaction.Commit();
-        return new ScanResult(inserts.Count, changed, markedMissing, restored, relinked, listing.IgnoredFolders, locked, false);
+        if (relinked > 0)
+        {
+            hub.Log(ActivityLevel.Info,
+                relinked == 1 ? "1 file moved or renamed" : string.Create(CultureInfo.InvariantCulture, $"{relinked} files moved or renamed"),
+                relinked == 1 ? $"{firstMove} Its watch progress and match were kept." : "Their watch progress and matches were kept.");
+        }
+
+        return new ScanResult(inserts.Count, changed, markedMissing, restored, relinked, listing.IgnoredFolders, locked, false, listing.Unreadable);
     }
+
+    /// <summary>
+    /// Rows of the other library folders whose file is no longer where the row says, among those with one of these
+    /// sizes and modified times. A folder that can't be reached gives none: its files may only be unplugged.
+    /// Read on a connection of its own, so the scan's transaction stays a writer from its first statement.
+    /// </summary>
+    private List<Vanished> VanishedElsewhere(int folderId, HashSet<(long Size, long Mtime)> stamps)
+    {
+        List<ElsewhereRow> rows;
+        using (var connection = db.Open())
+        {
+            rows = connection.Query<ElsewhereRow>(
+                """
+                SELECT f.id, f.folder_id AS FolderId, f.rel_path AS RelPath, f.size, f.mtime, f.parsed_json AS ParsedJson, d.path AS FolderPath
+                FROM files f JOIN folders d ON d.id = f.folder_id
+                WHERE f.folder_id <> @folderId
+                """,
+                new { folderId }).Where(r => stamps.Contains((r.Size, r.Mtime))).ToList();
+        }
+
+        return rows.Where(r => FilePresence.IsGone(r.FolderPath, r.RelPath))
+            .Select(r => new Vanished(r.Id, (int)r.FolderId, r.RelPath, r.Size, r.Mtime, r.ParsedJson))
+            .ToList();
+    }
+
+    /// <summary>
+    /// One warning for the subfolders the scan could not read, replaced when the list changes and taken away by a
+    /// scan that reads them all.
+    /// </summary>
+    private void ReportUnreadable(LibraryFolder folder, string name, IReadOnlyList<string> unreadable)
+    {
+        if (unreadable.Count == 0)
+        {
+            hub.Resolve(UnreadableKey(folder.Id));
+            return;
+        }
+
+        var named = string.Join(", ", unreadable.Take(UnreadableNamed));
+        if (unreadable.Count > UnreadableNamed)
+            named += string.Create(CultureInfo.InvariantCulture, $" and {unreadable.Count - UnreadableNamed} more");
+        hub.Log(ActivityLevel.Warning,
+            unreadable.Count == 1
+                ? $"Couldn't read 1 folder in {name}"
+                : string.Create(CultureInfo.InvariantCulture, $"Couldn't read {unreadable.Count} folders in {name}"),
+            $"Check the permissions of {named}, then rescan. The files in there are left as they are until then.",
+            UnreadableKey(folder.Id));
+    }
+
+    private static string UnreadableKey(int folderId) =>
+        string.Create(CultureInfo.InvariantCulture, $"scan-unreadable-{folderId}");
 
     /// <summary>
     /// A file's parse depends on its siblings (a bare "Show_01" is an episode only when other numbered files sit
@@ -324,6 +461,25 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
             """,
             new { id, relPath, size = file.Size, mtime = file.Mtime, json, reset = parseChanged ? 1 : 0 });
 
+    /// <summary>
+    /// Points a vanished row at the file found for it, in this folder or moved in from another one. The row is named
+    /// by where it was, so one that another folder's scan relinked in the meantime is left alone (false).
+    /// </summary>
+    private static bool MoveFile(
+        SqliteConnection connection, SqliteTransaction transaction, Vanished old, int folderId, DiskFile file, string json, bool parseChanged) =>
+        connection.Execute(
+            """
+            UPDATE files SET folder_id = @folderId, rel_path = @relPath, size = @size, mtime = @mtime, missing = 0, parsed_json = @json,
+                             status = CASE WHEN @reset = 1 AND status <> 'not_media' THEN 'pending' ELSE status END
+            WHERE id = @id AND folder_id = @fromFolderId AND rel_path = @fromRelPath
+            """,
+            new
+            {
+                id = old.Id, folderId, relPath = file.RelPath, size = file.Size, mtime = file.Mtime, json, reset = parseChanged ? 1 : 0,
+                fromFolderId = old.FolderId, fromRelPath = old.RelPath,
+            },
+            transaction) == 1;
+
     private static void Execute(SqliteConnection connection, SqliteTransaction transaction, string sql, object args) =>
         connection.Execute(sql, args, transaction);
 
@@ -352,7 +508,60 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
 
     private sealed record DiskFile(string RelPath, string Name, string FullPath, long Size, long Mtime);
 
-    private sealed record Listing(List<DiskFile> Videos, List<string> IgnoredFolders);
+    /// <param name="Unreadable">Subfolders that could not be listed, as relative paths. Nothing below them was read.</param>
+    private sealed record Listing(List<DiskFile> Videos, List<string> IgnoredFolders, List<string> Unreadable)
+    {
+        public bool IsUnreadable(string relPath) =>
+            Unreadable.Any(d => relPath.StartsWith(d + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>A row whose file is gone from where the row says, in this folder or another.</summary>
+    private sealed record Vanished(long Id, int FolderId, string RelPath, long Size, long Mtime, string ParsedJson)
+    {
+        public static Vanished Of(ExistingRow row, int folderId) => new(row.Id, folderId, row.RelPath, row.Size, row.Mtime, row.ParsedJson);
+    }
+
+    /// <summary>A show folder's rule for one parsed title, and the show folder its files are in now.</summary>
+    private sealed record RuleMove(int FromFolderId, string FromShowFolder, int ToFolderId, string ToShowFolder, string ParsedTitle)
+    {
+        /// <summary>
+        /// The move a relinked file asks for: an episode that reads as the same show as before, from another show
+        /// folder. A file whose title reads differently now says nothing about the old rule.
+        /// </summary>
+        public static RuleMove? Of(Vanished old, int folderId, ParsedMedia parsed)
+        {
+            ParsedMedia before;
+            try
+            {
+                before = ParsedJson.Deserialize(old.ParsedJson);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+
+            if (before.Kind != MediaKind.Episode || parsed.Kind != MediaKind.Episode
+                || string.IsNullOrEmpty(before.ShowFolder) || string.IsNullOrEmpty(parsed.ShowFolder)
+                || string.IsNullOrWhiteSpace(parsed.Title)) return null;
+            if (old.FolderId == folderId && string.Equals(before.ShowFolder, parsed.ShowFolder, StringComparison.Ordinal)) return null;
+
+            var title = TitleNormalizer.Normalize(parsed.Title);
+            return title == TitleNormalizer.Normalize(before.Title)
+                ? new RuleMove(old.FolderId, before.ShowFolder, folderId, parsed.ShowFolder, title)
+                : null;
+        }
+    }
+
+    private sealed class ElsewhereRow
+    {
+        public long Id { get; set; }
+        public long FolderId { get; set; }
+        public string RelPath { get; set; } = "";
+        public long Size { get; set; }
+        public long Mtime { get; set; }
+        public string ParsedJson { get; set; } = "";
+        public string FolderPath { get; set; } = "";
+    }
 
     private sealed class ExistingRow
     {

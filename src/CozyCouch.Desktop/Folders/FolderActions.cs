@@ -29,6 +29,9 @@ public interface IFolderActions
 
     Task<FolderOutcome> RepointAsync(int folderId, string newPath);
 
+    /// <summary>Takes back "not a movie or show" for one file and starts identification, which places it like a new file.</summary>
+    Task<FolderOutcome> RestoreFileAsync(int fileId);
+
     /// <summary>Completes when the scans and identification runs these calls started have finished.</summary>
     Task WhenIdleAsync();
 }
@@ -120,6 +123,13 @@ public sealed class FolderActions(
         else watcher.Refresh();
         library.NotifyChanged();
         return FolderOutcome.Done;
+    });
+
+    public Task<FolderOutcome> RestoreFileAsync(int fileId) => RunAsync("restore the file", () =>
+    {
+        library.RestoreNotMedia(fileId);
+        Track(host.IdentifyPendingAsync());
+        return Task.FromResult(FolderOutcome.Done);
     });
 
     /// <summary>

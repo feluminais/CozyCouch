@@ -16,6 +16,7 @@ public class MpcHcWebSessionTests
     private readonly List<int> _requests = [];
     private string _page = Page("", 0, 0, 0);
     private bool _down;
+    private volatile Exception? _fetchFailure;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -50,6 +51,8 @@ public class MpcHcWebSessionTests
         (p, _) =>
         {
             lock (_requests) _requests.Add(p);
+            if (_fetchFailure is { } failure) return Task.FromException<string>(failure);
+
             return _down
                 ? Task.FromException<string>(new HttpRequestException("connection refused"))
                 : Task.FromResult(_page);
@@ -380,5 +383,32 @@ public class MpcHcWebSessionTests
         await session.AttachAsync(Ct);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.AttachAsync(Ct));
+    }
+    [Fact]
+    public async Task PollingFails_SaysReportingStopped_ThenCloses_SoThePlayerCanBeFollowedAgain()
+    {
+        _page = Page(File, 2, 5_000, 600_000);
+        await using var session = Create();
+        await session.AttachAsync(Ct);
+        await _events.WaitFor<PlaybackEvent.Position>();
+
+        _fetchFailure = new InvalidOperationException("boom");
+
+        await _events.WaitFor<PlaybackEvent.Closed>();
+        Assert.IsType<PlaybackEvent.ReportingStopped>(_events.All[^2]);
+    }
+
+    [Fact]
+    public async Task Probe_TellsAnAnswerFromNoAnswerAndFromAnotherProgram()
+    {
+        Assert.Equal(WebProbe.Answered, await MpcHcWebSession.ProbeAsync((_, _) => Task.FromResult(Page("", 0, 0, 0)), 13579, Ct));
+        Assert.Equal(WebProbe.OtherProgram, await MpcHcWebSession.ProbeAsync((_, _) => Task.FromResult("<html>router</html>"), 13579, Ct));
+        Assert.Equal(
+            WebProbe.OtherProgram,
+            await MpcHcWebSession.ProbeAsync(
+                (_, _) => Task.FromException<string>(new HttpRequestException("not found", null, HttpStatusCode.NotFound)), 13579, Ct));
+        Assert.Equal(
+            WebProbe.NoAnswer,
+            await MpcHcWebSession.ProbeAsync((_, _) => Task.FromException<string>(new HttpRequestException("connection refused")), 13579, Ct));
     }
 }

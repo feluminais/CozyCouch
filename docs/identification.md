@@ -15,3 +15,41 @@ One file can hold several episodes, and a movie inside a show folder is identifi
 downloads and sample files are ignored, and the Folders view says why.
 
 New files get a title from their name while offline and are identified when the connection returns.
+
+## When files move or change
+
+Watch progress, a fixed match, hides and the "not a movie or show" mark belong to a file's row in the library, so they
+stay as long as the scanner can tell that a file on disk is the one it already knows.
+
+- A file moved inside its library folder is found again by its name and size.
+- A renamed file, or one moved to another library folder, is found by its size and modified time. Whole files are
+  never hashed.
+- Either way the file is relinked only when it is the single candidate on both sides. Two lookalikes, or a file that is
+  still in its old place (a copy), get a row of their own.
+- A file that is gone is marked missing and its row is kept, so a drive that is unplugged loses nothing. Files of a
+  folder that can't be reached are never matched to files elsewhere.
+- When a new file is identified as the same movie, or the same episodes of the same show, as a missing one, and the
+  missing one's folder can be read, the new file takes over its progress, fixed match and file-level edits, and the old
+  row is deleted. Two versions that are both on disk stay two files.
+- The pick remembered for a show folder is stored under that folder's name: the first folder below the library folder.
+  When the folder is renamed, or its files move to another show folder, the pick moves with them once no file of the
+  show is left in the old place.
+- A subfolder that can't be read (access denied) is skipped and named in one Activity warning. Its files keep the state
+  they had.
+
+Activity gets one line per scan with the number of files found again, and one per identification run with the number
+of new copies that replaced missing files.
+
+## Fixing things by hand
+
+- **Fix match** and **Not a movie or show** on a title apply to every file of it, including second versions and
+  missing files.
+- **Not a movie or show** is listed per folder on the Folders page, where **Restore** sends the file back to
+  identification.
+- **Remove from library**, on a card or a title page, forgets files that are missing, with their watch progress. It is
+  offered only while the folder itself can be read; for an unplugged or moved folder use **Locate…** on the Folders
+  page, which is always available and keeps everything.
+- **Show** on a title, season or episode also shows the files below it that were hidden one by one, such as files
+  that carried a hide over from an unidentified title.
+- A name or poster given to an unidentified title moves to the real title once all its files are identified or fixed,
+  unless that title already has its own.

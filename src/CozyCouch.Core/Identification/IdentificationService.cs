@@ -252,6 +252,9 @@ public sealed class IdentificationService : IDisposable
 
         public int Waiting { get; set; }
 
+        /// <summary>How many missing files the run's matches replaced with a new copy.</summary>
+        public int Replaced { get; set; }
+
         /// <summary>The files sent to review for a server error since the provider last answered a request.</summary>
         public List<MediaFileRow> Unanswered { get; } = [];
 
@@ -266,7 +269,7 @@ public sealed class IdentificationService : IDisposable
         // Parses stored by an older parser are redone first, and the files they may have misled are queued again.
         ParseUpgrade.Run(_db);
 
-        var renamed = RenamedPlaceholders();
+        var edited = EditedPlaceholders();
         // Disabled folders wait until they are switched on again; removed ones have no files left.
         var work = _files.ByStatusInEnabledFolders("pending").Concat(_files.ByStatusInEnabledFolders("offline"))
             .Where(f => !f.Missing)
@@ -274,6 +277,7 @@ public sealed class IdentificationService : IDisposable
             .ThenBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        Run? run = null;
         try
         {
             _hub.SetPendingIdentification(work.Count);
@@ -283,7 +287,7 @@ public sealed class IdentificationService : IDisposable
                 return;
             }
 
-            var run = NewRun();
+            run = NewRun();
             var stop = StopBeforeStart(_settings.Load());
             run.Waiting = work.Count;
             if (stop is null) _hub.SetIdentificationPause(null); // the run is working on them
@@ -327,39 +331,52 @@ public sealed class IdentificationService : IDisposable
         }
         finally
         {
-            CarryPlaceholderNames(renamed);
+            CarryPlaceholderEdits(edited);
             _titles.DeleteOrphanProvisional();
+            if (run is { Replaced: > 0 }) LogReplaced(run.Replaced);
         }
     }
 
-    private sealed record RenamedPlaceholder(int TitleId, ProvisionalKey Key, string Name);
+    // One line for the run, however many files it was.
+    private void LogReplaced(int count) => _hub.Log(
+        ActivityLevel.Info,
+        count == 1
+            ? "1 new copy took the place of a missing file"
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{count} new copies took the place of missing files"),
+        count == 1 ? "It kept the watch progress and match of the file it replaced." : "They kept the watch progress and matches of the files they replaced.");
 
-    /// <summary>Placeholder titles the user renamed, with the key that says which files are theirs.</summary>
-    private List<RenamedPlaceholder> RenamedPlaceholders()
+    private sealed record EditedPlaceholder(int TitleId, ProvisionalKey Key);
+
+    /// <summary>Placeholder titles the user renamed or chose a poster for, with the key that says which files are theirs.</summary>
+    private List<EditedPlaceholder> EditedPlaceholders()
     {
-        var names = _overrides.All()
-            .Where(o => o is { Kind: TargetKind.Title, DisplayName: not null })
-            .ToDictionary(o => o.TargetId, o => o.DisplayName!);
-        if (names.Count == 0) return [];
+        var edited = _overrides.All()
+            .Where(o => o.Kind == TargetKind.Title && (o.DisplayName is not null || o.PosterPath is not null))
+            .Select(o => o.TargetId)
+            .ToHashSet();
+        if (edited.Count == 0) return [];
 
         return _titles.ProvisionalLinks()
-            .Where(l => names.ContainsKey(l.TitleId))
+            .Where(l => edited.Contains(l.TitleId))
             .DistinctBy(l => l.TitleId)
-            .Select(l => new RenamedPlaceholder(l.TitleId, KeyOf(l.Parsed.Title, l.Kind, l.FolderId, l.Parsed.ShowFolder), names[l.TitleId]))
+            .Select(l => new EditedPlaceholder(l.TitleId, KeyOf(l.Parsed.Title, l.Kind, l.FolderId, l.Parsed.ShowFolder)))
             .ToList();
     }
 
-    /// <summary>A renamed placeholder whose files all went to one title hands that title its name (when it has none).</summary>
-    private void CarryPlaceholderNames(List<RenamedPlaceholder> renamed)
+    /// <summary>
+    /// An edited placeholder whose files all went to one title hands that title its name and its poster (each when
+    /// the title has none).
+    /// </summary>
+    private void CarryPlaceholderEdits(List<EditedPlaceholder> edited)
     {
-        foreach (var placeholder in renamed)
+        foreach (var placeholder in edited)
         {
             var files = _files.ByFolder(placeholder.Key.FolderId)
                 .Where(f => KeyOf(f.Parsed.Title, f.Parsed.Kind == MediaKind.Episode ? TitleKind.Show : TitleKind.Movie,
                     f.FolderId, f.Parsed.ShowFolder) == placeholder.Key)
                 .Select(f => f.Id)
                 .ToList();
-            _matches.CarryPlaceholderName(placeholder.TitleId, files, placeholder.Name);
+            _matches.CarryPlaceholderEdits(placeholder.TitleId, files);
         }
     }
 
@@ -693,7 +710,8 @@ public sealed class IdentificationService : IDisposable
             episodeIds.AddRange(_titles.EpisodeIds(titleId, result.Episodes.Select(e => (e.Season, e.Number))));
         }
 
-        _matches.SetMatch(file.Id, titleId, episodeIds, result.Confidence, result.Source);
+        _matches.SetMatch(file.Id, titleId, episodeIds, result.Confidence, result.Source, out var replaced);
+        run.Replaced += replaced;
     }
 
     private int ProvisionalFor(MediaFileRow file, Run run)

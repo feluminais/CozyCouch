@@ -146,4 +146,89 @@ public sealed class LibraryDatabaseTests : IDisposable
             "INSERT INTO files(folder_id, rel_path, size, mtime, first_seen, missing, parsed_json, status) " +
             "VALUES (@folderId, 'a.mkv', 1, 1, '2026-01-01', 0, '{}', 'bogus')", new { folderId }));
     }
+    // ---- Why a database won't open ----
+
+    private LibraryProblem ProblemOpening(LibraryDatabase db)
+    {
+        var e = Assert.ThrowsAny<Exception>(() => db.Open().Dispose());
+        return db.Describe(e);
+    }
+
+    [Fact]
+    public void Describe_AFileThatIsNoDatabase_IsDamaged_AndNamesTheNewestBackup()
+    {
+        File.WriteAllText(DbPath, new string('x', 4096));
+        var db = new LibraryDatabase(DbPath);
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.Damaged, null), ProblemOpening(db));
+
+        File.WriteAllText(Path.Combine(_dir, "library.v3.bak"), "");
+        File.WriteAllText(Path.Combine(_dir, "library.v9.bak"), "");
+        File.WriteAllText(Path.Combine(_dir, "library.v10.bak.tmp"), "");
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.Damaged, Path.Combine(_dir, "library.v9.bak")), ProblemOpening(db));
+    }
+
+    [Fact]
+    public void Describe_APathThatCannotBeOpened_IsBusy()
+    {
+        Directory.CreateDirectory(DbPath);
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.Busy, null), ProblemOpening(new LibraryDatabase(DbPath)));
+    }
+
+    // A downgraded app must not read or write tables whose meaning it doesn't know.
+    [Fact]
+    public void Open_ADatabaseFromANewerVersion_IsRefused_AndNamesTheBackupOfThisVersion()
+    {
+        using (var connection = new LibraryDatabase(DbPath).Open())
+        {
+            connection.Execute("PRAGMA user_version = 11");
+        }
+
+        SqliteConnection.ClearAllPools();
+        var db = new LibraryDatabase(DbPath);
+
+        var e = Assert.Throws<LibraryNewerException>(() => db.Open().Dispose());
+
+        Assert.Equal((11, 10), (e.Found, e.Supported));
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.NewerThanApp, null), db.Describe(e));
+
+        File.WriteAllText(Path.Combine(_dir, "library.v10.bak"), "");
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.NewerThanApp, Path.Combine(_dir, "library.v10.bak")), db.Describe(e));
+    }
+
+    [Fact]
+    public void Describe_AnUpgradeStepThatFails_IsUpgradeFailed_NamesItsBackup_AndLeavesTheFileAsItWas()
+    {
+        using (var connection = new LibraryDatabase(DbPath).Open())
+        {
+            // Version 9 with version 10's table already there: the step that creates it fails.
+            connection.Execute("PRAGMA user_version = 9");
+        }
+
+        SqliteConnection.ClearAllPools();
+        var db = new LibraryDatabase(DbPath);
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.UpgradeFailed, Path.Combine(_dir, "library.v9.bak")), ProblemOpening(db));
+
+        SqliteConnection.ClearAllPools();
+        using var raw = new SqliteConnection($"Data Source={DbPath};Pooling=False");
+        raw.Open();
+        Assert.Equal(9, raw.ExecuteScalar<int>("PRAGMA user_version"));
+    }
+
+    [Fact]
+    public void Describe_ABackupThatCannotBeWritten_IsBackupFailed()
+    {
+        using (var connection = new LibraryDatabase(DbPath).Open())
+        {
+            SchemaV10Tests.DowngradeToV9(connection);
+        }
+
+        SqliteConnection.ClearAllPools();
+        Directory.CreateDirectory(Path.Combine(_dir, "library.v9.bak.tmp")); // where the copy is written first
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.BackupFailed, null), ProblemOpening(new LibraryDatabase(DbPath)));
+    }
 }

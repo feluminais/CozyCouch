@@ -18,8 +18,9 @@ public interface IPlaybackService
     Task PlayAsync(int fileId, bool fromStart, CancellationToken ct);
 
     /// <summary>
-    /// A launch-only player closed, so nobody knows whether the viewer finished the file: the arguments are the file
-    /// that was playing and its title. Raised on a background thread; answer with <see cref="AnswerFinished"/>.
+    /// A launch-only player closed, or a player that reports progress closed without having reported anything, so
+    /// nobody knows whether the viewer finished the file: the arguments are the file that was playing and its title.
+    /// Raised on a background thread; answer with <see cref="AnswerFinished"/>.
     /// </summary>
     event Action<int, string>? AskFinished;
 
@@ -55,6 +56,9 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
     // A position at or below this is the player still sitting at the start, not the viewer's progress.
     private const double RealPositionS = 1;
     private static readonly TimeSpan PositionTimeout = TimeSpan.FromSeconds(2);
+
+    // One entry while a player has stopped reporting; it leaves when a player is heard again.
+    private const string SilentKey = "player-silent";
 
     private readonly IPlaybackSource _source;
     private readonly IProgressSink _progress;
@@ -128,7 +132,7 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         {
             // Signed out and a new certificate each have their own panel. This is for whoever pressed Play.
             Trace.TraceWarning($"Asking for a file failed: {e.GetType().Name}");
-            _hub.Log(ActivityLevel.Warning, "Couldn't open this file");
+            _hub.Log(ActivityLevel.Warning, "Couldn't open this file", (e as ApiException)?.Message);
         }
         finally
         {
@@ -368,7 +372,7 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
             return;
         }
 
-        var playing = new Playing(fileId, target.Title, player.Name, session, target.Locator)
+        var playing = new Playing(fileId, target.Title, player.Name, session, target.Locator, player.Id)
         {
             Duration = target.DurationS ?? saved?.DurationS ?? 0,
             Marked = saved?.Watched ?? false,
@@ -404,6 +408,13 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
 
     private void OnEvent(Playing playing, PlaybackEvent e)
     {
+        if (e is PlaybackEvent.ReportingStopped)
+        {
+            LogReportingStopped(playing);
+            return;
+        }
+
+        NoteHeard(playing, e);
         if (e is PlaybackEvent.FileChanged changed)
         {
             OnFileChanged(playing, changed.Path);
@@ -417,10 +428,14 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
             _ => EndKind.None,
         };
         bool markedNow;
+        bool silent;
         lock (playing.Gate)
         {
             if (playing.Final) return;
             playing.Final = end != EndKind.None;
+
+            // A launched player that reports progress closed, and not one report came: what it played is unknown.
+            silent = end == EndKind.Closed && playing.Session.TracksProgress && playing.Locator is not null && !playing.Heard;
 
             var wasMarked = playing.Marked;
             try
@@ -431,11 +446,7 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
             {
                 // The player keeps playing; say so once instead of on every position.
                 Trace.TraceWarning($"Could not save progress: {ex}");
-                if (!playing.SaveFailureLogged)
-                {
-                    playing.SaveFailureLogged = true;
-                    _hub.Log(ActivityLevel.Warning, "Couldn't save progress", "Check that the library database is writable");
-                }
+                LogSaveFailureOnce(playing);
             }
 
             markedNow = playing.Marked && !wasMarked;
@@ -452,8 +463,14 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
             _hub.Log(ActivityLevel.Warning, failed.Message, "Try again or choose another player in Settings");
         }
 
+        if (silent)
+        {
+            _hub.Log(ActivityLevel.Warning, $"{playing.PlayerName} reported no progress", SilentHint(playing));
+        }
+
         var lingers = end == EndKind.Closed && !playing.Session.TracksProgress;
-        _endedWithNews = end == EndKind.Failed || (lingers && playing.FileId is not null);
+        var asks = (lingers || silent) && playing.FileId is not null;
+        _endedWithNews = end == EndKind.Failed || asks;
         ClearCurrent(playing);
         if (lingers) Linger(playing);
 
@@ -465,8 +482,45 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         });
 
         ProgressChanged?.Invoke();
-        if (end == EndKind.Closed && !playing.Session.TracksProgress && playing.FileId is { } fileId) AskFinished?.Invoke(fileId, playing.Title);
+        if (asks && playing.FileId is { } fileId) AskFinished?.Invoke(fileId, playing.Title);
     }
+
+    // The first report of a session. A final event is the player leaving, which says nothing about the file.
+    private void NoteHeard(Playing playing, PlaybackEvent e)
+    {
+        if (e is PlaybackEvent.Closed or PlaybackEvent.Failed) return;
+
+        lock (playing.Gate)
+        {
+            if (playing.Heard || playing.Final) return;
+            playing.Heard = true;
+        }
+
+        _hub.Resolve(SilentKey);
+    }
+
+    // The session lost the player while it may still be playing. What was saved stands; nothing more comes.
+    private void LogReportingStopped(Playing playing)
+    {
+        lock (playing.Gate)
+        {
+            if (playing.Final) return;
+        }
+
+        var hint = playing.Locator is null
+            ? $"Your position is saved up to this point. CozyCouch looks for {playing.PlayerName} again in a few seconds."
+            : $"Your position is saved up to this point. To save the rest, close {playing.PlayerName} and press Play again.";
+        _hub.Log(ActivityLevel.Warning, $"{playing.PlayerName} stopped reporting progress", hint, SilentKey);
+    }
+
+    private static string SilentHint(Playing playing) => playing.PlayerId switch
+    {
+        "mpc-hc" or "mpc-be" =>
+            $"Your position wasn't saved. Run {playing.PlayerName} and CozyCouch with the same rights (both as administrator, or both without), or choose another player in Settings.",
+        "vlc" =>
+            "Your position wasn't saved. Check that security software lets VLC's web interface listen on this PC, or choose another player in Settings.",
+        _ => "Your position wasn't saved. Choose another player in Settings.",
+    };
 
     /// <summary>
     /// The player moved to another file (or closed its file). The file it leaves keeps the position it had reached,
@@ -488,6 +542,7 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
             catch (Exception ex) when (IsSaveFailure(ex))
             {
                 Trace.TraceWarning($"Could not save progress: {ex}");
+                LogSaveFailureOnce(playing);
             }
 
             Finish(playing);
@@ -495,6 +550,15 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         }
 
         ProgressChanged?.Invoke();
+    }
+
+    // Called with playing.Gate held.
+    private void LogSaveFailureOnce(Playing playing)
+    {
+        if (playing.SaveFailureLogged) return;
+
+        playing.SaveFailureLogged = true;
+        _hub.Log(ActivityLevel.Warning, "Couldn't save progress", "Check that the library database is writable");
     }
 
     // Called with playing.Gate held.
@@ -730,18 +794,22 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
     }
 
     private void LogFileMissing(string? name) =>
-        _hub.Log(ActivityLevel.Warning, name is null ? "File missing" : $"File missing: {name}", "Reconnect the drive or rescan the folder");
+        _hub.Log(ActivityLevel.Warning, name is null ? "File missing" : $"File missing: {name}", _source.MissingFileHint);
 
     private void LogCouldNotStart(PlayerInfo player) =>
         _hub.Log(ActivityLevel.Warning, $"Couldn't start {player.Name}", "Choose another player in Settings");
 
     private enum EndKind { None, Closed, Failed }
 
-    private sealed class Playing(int? fileId, string title, string playerName, IPlayerSession session, string? locator = null)
+    private sealed class Playing(
+        int? fileId, string title, string playerName, IPlayerSession session, string? locator = null, string? playerId = null)
     {
         public readonly Lock Gate = new();
 
         public string PlayerName => playerName;
+
+        // Null for a player it attached to.
+        public string? PlayerId => playerId;
         public IPlayerSession Session => session;
 
         // What the session started on, and gives back at its end. Null for a player it attached to.
@@ -760,5 +828,8 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         public bool Marked;
         public bool Final;
         public bool SaveFailureLogged;
+
+        // The session reported something: the file loading, a position, a state.
+        public bool Heard;
     }
 }

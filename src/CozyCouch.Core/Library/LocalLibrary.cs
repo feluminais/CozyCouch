@@ -238,6 +238,44 @@ public sealed partial class LocalLibrary : ILibrary
         RaiseChanged();
     }
 
+    public void RestoreNotMedia(int fileId)
+    {
+        RequireFile(fileId);
+        if (_files.RestoreNotMedia(fileId)) RaiseChanged();
+    }
+
+    public IReadOnlyList<int> FileIdsOf(int titleId) =>
+        _files.OfTitle(titleId).Where(f => _viewer.CanReach(f.FolderId)).Select(f => f.Id).ToList();
+
+    /// <summary>
+    /// The disk is asked again for every file, whatever its row says: a file that is back, or whose folder can't be
+    /// read right now, keeps its row.
+    /// </summary>
+    public int RemoveMissing(TargetKind kind, int id)
+    {
+        var snapshot = Snapshot();
+        IEnumerable<FileEntry> files = kind switch
+        {
+            TargetKind.Title => snapshot.FilesByTitle.GetValueOrDefault(id) ?? [],
+            TargetKind.Episode => snapshot.Files.Where(f => f.Episodes.Any(e => e.EpisodeId == id)),
+            TargetKind.File => snapshot.FilesById.TryGetValue(id, out var file) ? [file] : [],
+            _ => throw new ArgumentException("Only a title, an episode or a file has missing files to remove.", nameof(kind)),
+        };
+
+        var folders = snapshot.Folders.ToDictionary(f => f.Id, f => f.Path);
+        var gone = files
+            .Where(f => f.Missing && folders.TryGetValue(f.FolderId, out var folder) && FilePresence.IsGone(folder, f.RelPath))
+            .Select(f => f.Id).ToList();
+        var removed = gone.Count == 0 ? 0 : _files.RemoveMissing(gone);
+        if (removed > 0)
+        {
+            _titles.DeleteOrphanProvisional();
+            RaiseChanged();
+        }
+
+        return removed;
+    }
+
     /// <summary>A title or file that is not in the library, or already that way, is left alone.</summary>
     public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched)
     {

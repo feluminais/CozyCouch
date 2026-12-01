@@ -56,6 +56,9 @@ public partial class FirstRunWindow : Window
             case StartStep.SettingsProblem:
                 TryAgainButton.Focus();
                 break;
+            case StartStep.SettingsReset:
+                ContinueButton.Focus();
+                break;
             default:
                 AddFolderChoice.Focus();
                 break;

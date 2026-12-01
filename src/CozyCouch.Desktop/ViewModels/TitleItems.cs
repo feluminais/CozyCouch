@@ -173,11 +173,11 @@ public sealed partial class EpisodeItem : EditableItem
 
     public static EpisodeItem Of(TitleViewModel page, EpisodeRow row) =>
         new(page, TargetKind.Episode, row.EpisodeId, row.Name, row.Hidden, $"E{row.Number:00}", $"S{row.Season:00}E{row.Number:00}", row.FileId, row.Watched,
-            row.PositionS, row.DurationS, row.Missing) { Number = row.Number, SeasonNumber = row.Season, Meta = MetaOf(row) };
+            row.PositionS, row.DurationS, row.Missing) { Number = row.Number, SeasonNumber = row.Season, Meta = MetaOf(row), CanRemove = row.CanRemove };
 
     public static EpisodeItem Of(TitleViewModel page, FileView file) =>
         new(page, TargetKind.File, file.FileId, file.Name, file.Hidden, null, null, file.FileId, file.Watched,
-            file.PositionS, file.DurationS, file.Missing) { Meta = file.RelPath };
+            file.PositionS, file.DurationS, file.Missing) { Meta = file.RelPath, CanRemove = file.CanRemove };
 
     // "12 Mar 2021, 24 min": what is known about the episode besides its name; empty when nothing is.
     private static string MetaOf(EpisodeRow row)
@@ -197,6 +197,7 @@ public sealed partial class EpisodeItem : EditableItem
         SeasonNumber = row.Season;
         Set($"E{row.Number:00}", $"S{row.Season:00}E{row.Number:00}", row.FileId, row.Watched, row.PositionS, row.DurationS, row.Missing);
         Meta = MetaOf(row);
+        CanRemove = row.CanRemove;
         RaiseAll();
     }
 
@@ -205,6 +206,7 @@ public sealed partial class EpisodeItem : EditableItem
         Update(file.Name, file.Hidden);
         Set(null, null, file.FileId, file.Watched, file.PositionS, file.DurationS, file.Missing);
         Meta = file.RelPath;
+        CanRemove = file.CanRemove;
         RaiseAll();
     }
 
@@ -315,6 +317,14 @@ public sealed partial class EpisodeItem : EditableItem
         if (IsWatched || PositionS > 0) entries.Add(new("Reset progress", ResetProgressAsync));
         return entries;
     }
+
+    /// <summary>The file is missing from a folder that could be read, so it can leave the library.</summary>
+    public bool CanRemove { get; private set; }
+
+    /// <summary>What the row's own right-click menu adds: "Remove from library" for a missing file, on a PC that may edit.</summary>
+    public IReadOnlyList<MenuEntry> RowMenu() => CanRemove && CanEdit
+        ? [new MenuEntry(MissingFiles.Remove, () => _page.RemoveMissingAsync(Kind, Id, Name)) { IsDanger = true }]
+        : [];
 
     private Task ResetProgressAsync() => FileId is { } file ? _page.ResetProgressAsync(file) : Task.CompletedTask;
 

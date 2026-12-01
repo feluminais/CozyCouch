@@ -299,6 +299,34 @@ internal sealed class FakeLibrary : ILibrary
         lock (Review) Review.RemoveAll(r => r.FileId == fileId);
     }
 
+    /// <summary>Files of a title that its page does not list: a second version of an episode, a missing duplicate.</summary>
+    public Dictionary<int, int[]> UnlistedFiles { get; } = [];
+
+    public IReadOnlyList<int> FileIdsOf(int titleId) =>
+        (Details.GetValueOrDefault(titleId) is { } title ? FilesOf(title) : []).Concat(UnlistedFiles.GetValueOrDefault(titleId) ?? []).ToList();
+
+    public void RestoreNotMedia(int fileId)
+    {
+        lock (Edits) Edits.Add($"restore:{fileId}");
+        for (var i = 0; i < FolderRows.Count; i++)
+            FolderRows[i] = FolderRows[i] with { NotMedia = FolderRows[i].NotMedia?.Where(f => f.FileId != fileId).ToList() };
+    }
+
+    /// <summary>How many files <see cref="RemoveMissing"/> says it removed; a title it removed from leaves the fake.</summary>
+    public int RemoveMissingResult { get; set; } = 1;
+
+    public int RemoveMissing(TargetKind kind, int id)
+    {
+        Log($"removemissing:{kind}:{id}");
+        if (RemoveMissingResult > 0 && kind == TargetKind.Title)
+        {
+            Details.Remove(id);
+            TitleCards.RemoveAll(c => c.TitleId == id);
+        }
+
+        return RemoveMissingResult;
+    }
+
     public DeletePreview PreviewDelete(int titleId) => Preview ?? new DeletePreview(titleId, "", []);
 
     public DeletePreview PreviewDelete(IReadOnlyCollection<int> titleIds)

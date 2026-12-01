@@ -41,7 +41,10 @@ public sealed class OverrideStore(LibraryDatabase db)
 
     public void SetHidden(TargetKind kind, int id, bool hidden) => SetHidden(kind, [id], hidden);
 
-    /// <summary>All of them or none.</summary>
+    /// <summary>
+    /// All of them or none. Showing a title, a season or an episode also shows the files below it that were hidden
+    /// one by one (a file that left a hidden placeholder title carries such a hide), so the item comes back in sight.
+    /// </summary>
     public void SetHidden(TargetKind kind, IReadOnlyCollection<int> ids, bool hidden)
     {
         using var connection = db.Open();
@@ -55,9 +58,32 @@ public sealed class OverrideStore(LibraryDatabase db)
                 """,
                 new { kind = KindText(kind), id, hidden = hidden ? 1 : 0 }, transaction);
             Prune(connection, transaction, kind, id);
+            if (!hidden) ShowFilesBelow(connection, transaction, kind, id);
         }
 
         transaction.Commit();
+    }
+
+    private static void ShowFilesBelow(SqliteConnection connection, SqliteTransaction transaction, TargetKind kind, int id)
+    {
+        var (titleId, season) = kind == TargetKind.Season ? LibraryIds.SplitSeason(id) : (0, 0);
+        var files = kind switch
+        {
+            TargetKind.Title => "SELECT file_id FROM file_titles WHERE title_id = @id",
+            TargetKind.Episode => "SELECT file_id FROM file_episodes WHERE episode_id = @id",
+            TargetKind.Season =>
+                "SELECT fe.file_id FROM file_episodes fe JOIN episodes e ON e.id = fe.episode_id WHERE e.title_id = @titleId AND e.season = @season",
+            _ => null,
+        };
+        if (files is null) return;
+
+        var args = new { id, titleId, season };
+        connection.Execute(
+            $"UPDATE overrides SET hidden = 0 WHERE target_kind = 'file' AND hidden = 1 AND target_id IN ({files})", args, transaction);
+        connection.Execute(
+            "DELETE FROM overrides WHERE target_kind = 'file' AND display_name IS NULL AND hidden = 0 AND poster_path IS NULL " +
+            $"AND target_id IN ({files})",
+            args, transaction);
     }
 
     /// <summary>Sets the poster of a title; null goes back to TMDB's.</summary>

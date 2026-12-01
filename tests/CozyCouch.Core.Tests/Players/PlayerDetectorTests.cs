@@ -159,4 +159,42 @@ public class PlayerDetectorTests
         Assert.Equal("No media player found", entry.Message);
         Assert.Equal("Install MPC-HC or choose a player in Settings", entry.Hint);
     }
+
+    // Every Play and every title page asks, so the warning must not pile up.
+    [Fact]
+    public void NoPlayers_AskedAgain_IsStillOneEntry_ThatLeavesWhenAPlayerIsFound()
+    {
+        var hub = new ActivityHub();
+        var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var detector = new PlayerDetector(installed.Contains, () => [], hub);
+
+        detector.Resolve(new AppSettings());
+        detector.Resolve(new AppSettings());
+
+        Assert.Equal("No media player found", Assert.Single(hub.Recent).Message);
+
+        installed.Add(MpcHc);
+        Assert.NotNull(detector.Resolve(new AppSettings()));
+
+        Assert.Empty(hub.Recent);
+    }
+
+    [Fact]
+    public void ChosenPlayerMissing_AskedAgain_IsStillOneEntry_ThatLeavesWhenItIsBack()
+    {
+        var hub = new ActivityHub();
+        var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { MpcHc };
+        var detector = new PlayerDetector(installed.Contains, () => [], hub);
+        var settings = new AppSettings { DefaultPlayerId = "vlc" };
+
+        detector.Resolve(settings);
+        detector.Resolve(settings);
+
+        Assert.Equal("Player not found: VLC", Assert.Single(hub.Recent).Message);
+
+        installed.Add(Vlc);
+        Assert.Equal("vlc", detector.Resolve(settings)?.Id);
+
+        Assert.Empty(hub.Recent);
+    }
 }

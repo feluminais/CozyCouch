@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using CozyCouch.Core.Activity;
 using CozyCouch.Core.Metadata;
 
 namespace CozyCouch.Core.Remote;
@@ -9,7 +10,9 @@ namespace CozyCouch.Core.Remote;
 /// </summary>
 /// <param name="client">The server to fetch from.</param>
 /// <param name="imagesDir">The images folder (<c>AppPaths.ImagesDir</c>); the cache lives in a folder below it.</param>
-public sealed class RemoteImages(ApiClient client, string imagesDir, TimeProvider? time = null)
+/// <param name="time">The clock, or null for the real one.</param>
+/// <param name="hub">Told while the folder can't be written to.</param>
+public sealed class RemoteImages(ApiClient client, string imagesDir, TimeProvider? time = null, ActivityHub? hub = null)
 {
     // The server answers 404 for "TMDB can't be reached right now" as well, so a miss is only remembered for a while.
     private static readonly TimeSpan MissMemory = TimeSpan.FromMinutes(5);
@@ -20,11 +23,13 @@ public sealed class RemoteImages(ApiClient client, string imagesDir, TimeProvide
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _downloads = new();
     private readonly ConcurrentDictionary<string, long> _failed = new();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly PosterWrites _writes = new(hub, Path.GetFullPath(Path.Combine(imagesDir, "remote")), time ?? TimeProvider.System);
 
     /// <summary>
     /// The local file for a TMDB poster path such as <c>/abc123.jpg</c>, fetching it when it is missing and the server can
     /// be reached. Returns null when the file is missing and can't be had now: the server is out of reach, it has no such
-    /// image (not asked again for five minutes), or the path is not a plain TMDB file name. Cancelling stops the wait, not a
+    /// image (not asked again for five minutes), the folder refused a write (nothing is fetched for a minute, and the
+    /// activity log says so), or the path is not a plain TMDB file name. Cancelling stops the wait, not a
     /// fetch other callers share.
     /// </summary>
     /// <param name="width">342 or 780 for a poster, 300 for an episode still.</param>
@@ -41,7 +46,7 @@ public sealed class RemoteImages(ApiClient client, string imagesDir, TimeProvide
         if (!path.StartsWith(_dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;
 
         if (File.Exists(path)) return path;
-        if (RecentlyMissed(name)) return null;
+        if (RecentlyMissed(name) || _writes.Paused) return null;
 
         // One fetch per file, shared by everyone who asks meanwhile, and not tied to the first caller's token.
         var created = new Lazy<Task<string?>>(() => FetchAsync(name, file, width, path), LazyThreadSafetyMode.ExecutionAndPublication);
@@ -65,12 +70,31 @@ public sealed class RemoteImages(ApiClient client, string imagesDir, TimeProvide
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            Directory.CreateDirectory(_dir);
-            var bytes = await client.GetBytesAsync($"images/{width}/{file}", MaxBytes, CancellationToken.None).ConfigureAwait(false);
-            await File.WriteAllBytesAsync(temp, bytes).ConfigureAwait(false);
+            try
+            {
+                Directory.CreateDirectory(_dir);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _writes.Failed(e);
+                return null;
+            }
 
-            // A crash before this line leaves only the temp file, never a half image under the final name.
-            File.Move(temp, path, overwrite: true);
+            var bytes = await client.GetBytesAsync($"images/{width}/{file}", MaxBytes, CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await File.WriteAllBytesAsync(temp, bytes).ConfigureAwait(false);
+
+                // A crash before this line leaves only the temp file, never a half image under the final name.
+                File.Move(temp, path, overwrite: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _writes.Failed(e);
+                return null;
+            }
+
+            _writes.Worked();
             return path;
         }
         catch (ApiException e) when (e.Code == ApiErrorCode.NotFound)

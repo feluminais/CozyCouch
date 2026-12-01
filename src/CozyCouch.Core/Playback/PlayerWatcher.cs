@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CozyCouch.Core.Activity;
 using CozyCouch.Core.Players;
 using CozyCouch.Core.Players.MpcHc;
 using CozyCouch.Core.Players.Mpv;
@@ -16,6 +17,9 @@ namespace CozyCouch.Core.Playback;
 /// </summary>
 public sealed class PlayerWatcher : IAsyncDisposable
 {
+    // One entry while looks fail; it leaves when a look works again.
+    private const string FailedKey = "player-watcher";
+
     /// <summary>The pipe name CozyCouch looks for; the viewer puts it in <c>mpv.conf</c>.</summary>
     public const string MpvPipeName = "cozycouch-mpv";
 
@@ -29,6 +33,7 @@ public sealed class PlayerWatcher : IAsyncDisposable
     private readonly Func<string?> _currentPlayer;
     private readonly IReadOnlyList<Probe> _probes;
     private readonly TimeSpan _interval;
+    private readonly ActivityHub? _hub;
     private readonly CancellationTokenSource _stop = new();
     private Task _loop = Task.CompletedTask;
     private int _disposed;
@@ -38,13 +43,16 @@ public sealed class PlayerWatcher : IAsyncDisposable
     /// <param name="currentPlayer">The name of the player the playback service follows now, or null when none.</param>
     /// <param name="probes">The players to look for, in order (default mpv, then VLC).</param>
     /// <param name="interval">How often to look (default 3 s).</param>
+    /// <param name="hub">Told when a look fails for a reason nobody planned for.</param>
     public PlayerWatcher(
         SettingsStore settings,
         Func<IAttachableSession, CancellationToken, Task<bool>> attach,
         Func<string?> currentPlayer,
         IReadOnlyList<Probe>? probes = null,
-        TimeSpan? interval = null)
+        TimeSpan? interval = null,
+        ActivityHub? hub = null)
     {
+        _hub = hub;
         _settings = settings;
         _attach = attach;
         _currentPlayer = currentPlayer;
@@ -64,6 +72,17 @@ public sealed class PlayerWatcher : IAsyncDisposable
             : null,
         s => RunningMpc() is { } name ? MpcHcWebSession.CreateAttached(name, s.MpcWebPort) : null,
     ];
+
+    /// <summary>
+    /// For the Settings page: what VLC's web interface says to this port and password right now. Null when VLC is not
+    /// running, so there is nothing to ask.
+    /// </summary>
+    public static async Task<FollowCheck?> CheckVlcAsync(int port, string password, CancellationToken ct) =>
+        IsRunning("vlc") ? new FollowCheck("VLC", await VlcSession.ProbeAsync(port, password, ct).ConfigureAwait(false)) : null;
+
+    /// <summary>Like <see cref="CheckVlcAsync"/>, for a running MPC-HC or MPC-BE.</summary>
+    public static async Task<FollowCheck?> CheckMpcAsync(int port, CancellationToken ct) =>
+        RunningMpc() is { } name ? new FollowCheck(name, await MpcHcWebSession.ProbeAsync(port, ct).ConfigureAwait(false)) : null;
 
     /// <summary>Starts looking. Call once.</summary>
     public void Start() => _loop = Task.Run(() => RunAsync(_stop.Token));
@@ -99,6 +118,25 @@ public sealed class PlayerWatcher : IAsyncDisposable
         }
     }
 
+    // A look that fails does not end the looking: the next one may work, and until then one entry says so.
+    private async Task CheckAndReportAsync(CancellationToken ct)
+    {
+        try
+        {
+            await CheckAsync(ct).ConfigureAwait(false);
+            _hub?.Resolve(FailedKey);
+        }
+        catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException)
+        {
+            Trace.TraceError($"Looking for players failed: {e}");
+            _hub?.Log(
+                ActivityLevel.Warning,
+                $"Couldn't look for players you opened: {e.Message}",
+                "Progress in a player you open yourself isn't saved until this works. CozyCouch tries again every few seconds.",
+                FailedKey);
+        }
+    }
+
     /// <summary>Stops looking. Safe to call twice: the app stops it, then the service container does.</summary>
     public async ValueTask DisposeAsync()
     {
@@ -116,7 +154,7 @@ public sealed class PlayerWatcher : IAsyncDisposable
             using var timer = new PeriodicTimer(_interval);
             do
             {
-                await CheckAsync(ct).ConfigureAwait(false);
+                await CheckAndReportAsync(ct).ConfigureAwait(false);
             }
             while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false));
         }
@@ -127,6 +165,11 @@ public sealed class PlayerWatcher : IAsyncDisposable
         catch (Exception e)
         {
             Trace.TraceError($"Looking for players stopped: {e}");
+            _hub?.Log(
+                ActivityLevel.Error,
+                $"Stopped looking for players you opened: {e.Message}",
+                "Restart CozyCouch to follow them again.",
+                FailedKey);
         }
     }
 
@@ -150,3 +193,7 @@ public sealed class PlayerWatcher : IAsyncDisposable
         }
     }
 }
+
+/// <summary>What a running player's web interface answered when the follow settings were tried on it.</summary>
+/// <param name="Player">The player's name, for the message.</param>
+public sealed record FollowCheck(string Player, WebProbe Result);

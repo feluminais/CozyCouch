@@ -115,6 +115,37 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
         new(new PlayerInfo("vlc", Name, "", TracksProgress: true), SharedClient.FetchAsync, PlayerProcess.Start,
             fetchPlaylist: SharedClient.FetchPlaylistAsync, attachTo: (port, password));
 
+    /// <summary>
+    /// One request to the web interface at <paramref name="port"/>, to tell a VLC that answers from a wrong password,
+    /// from another program on the port and from no answer. <see cref="AttachAsync"/> counts all but the first as no VLC.
+    /// </summary>
+    public static Task<WebProbe> ProbeAsync(int port, string password, CancellationToken ct) =>
+        ProbeAsync(SharedClient.FetchAsync, port, password, ct);
+
+    /// <param name="fetch">Asks VLC's HTTP interface for the status.</param>
+    public static async Task<WebProbe> ProbeAsync(VlcStatusFetcher fetch, int port, string password, CancellationToken ct)
+    {
+        try
+        {
+            var json = await fetch(port, password, ct).ConfigureAwait(false);
+            return VlcStatus.IsStatus(json) ? WebProbe.Answered : WebProbe.OtherProgram;
+        }
+        catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            // 403 is VLC with no password set, which no password typed here can match.
+            return WebProbe.WrongPassword;
+        }
+        catch (HttpRequestException e) when (e.StatusCode is not null)
+        {
+            return WebProbe.OtherProgram;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or TimeoutException
+                                      || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return WebProbe.NoAnswer;
+        }
+    }
+
     public string PlayerName => Name;
 
     public bool TracksProgress => true;
@@ -282,6 +313,10 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
         catch (Exception e)
         {
             Trace.TraceError($"{Name} session: polling failed: {e.GetType().Name}: {e.Message}");
+            _pump.Raise(new PlaybackEvent.ReportingStopped());
+
+            // A launched VLC still reports its exit. Nothing else would end a session that attached.
+            if (_attached) _pump.Raise(new PlaybackEvent.Closed());
         }
     }
 

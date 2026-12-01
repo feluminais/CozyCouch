@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CozyCouch.Core.Accounts;
+using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Remote;
@@ -25,6 +26,9 @@ public sealed class RemoteLibraryTests
         "ForgetMatch",
         "TitleOfFile",
         "MarkNotMedia",
+        "FileIdsOf",
+        "RestoreNotMedia",
+        "RemoveMissing",
         "PreviewDelete",
         "DeleteFromDisk",
         "SetTitlesHidden",
@@ -388,6 +392,9 @@ public sealed class RemoteLibraryTests
             "ForgetMatch" => () => library.ForgetMatch(1),
             "TitleOfFile" => () => library.TitleOfFile(1),
             "MarkNotMedia" => () => library.MarkNotMedia(1),
+            "FileIdsOf" => () => library.FileIdsOf(1),
+            "RestoreNotMedia" => () => library.RestoreNotMedia(1),
+            "RemoveMissing" => () => library.RemoveMissing(TargetKind.Title, 1),
             "PreviewDelete" => () => library.PreviewDelete(1),
             "DeleteFromDisk" => () => library.DeleteFromDiskAsync(new DeletePreview(1, "x", [])).GetAwaiter().GetResult(),
             "SetTitlesHidden" => () => library.SetTitlesHidden([1], hidden: true),
@@ -427,6 +434,43 @@ public sealed class RemoteLibraryTests
         var local = await images.GetAsync(poster, 342, Ct);
         Assert.Equal(picture, await File.ReadAllBytesAsync(local!, Ct));
         Assert.Equal(0, world.Fixture.ImageRequests); // the picture is the owner's own file: nothing went to TMDB
+    }
+
+    // A viewer's poster folder that refuses writes fails every card the same way: one entry, and no fetch that can't be kept.
+    [Fact]
+    public async Task Images_AFolderThatRefusesWrites_IsOneEntry_PausesTheFetching_AndLeavesWhenAWriteWorks()
+    {
+        await using var world = await World.StartAsync();
+        world.Fixture.Owner.SetPosterImage(world.Heat, [9, 8, 7, 6]);
+        var poster = world.Fixture.Owner.Poster(world.Heat)!.Path!;
+        var dir = Path.Combine(Path.GetTempPath(), "cozycouch-remote-images-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var folder = Path.Combine(dir, "remote");
+        await File.WriteAllTextAsync(folder, "a file where the folder should be", Ct);
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var hub = new ActivityHub();
+        var images = new RemoteImages(world.Client, dir, clock, hub);
+        try
+        {
+            Assert.Null(await images.GetAsync(poster, 342, Ct));
+            Assert.Null(await images.GetAsync(poster, 780, Ct));
+
+            var entry = Assert.Single(hub.Recent);
+            Assert.StartsWith("Couldn't save posters: ", entry.Message);
+            Assert.Equal($"Check that you can write to {folder} and that its disk has free space. CozyCouch tries again in a minute.", entry.Hint);
+
+            File.Delete(folder);
+            Assert.Null(await images.GetAsync(poster, 780, Ct)); // still inside the pause
+
+            clock.Advance(TimeSpan.FromMinutes(1));
+            Assert.NotNull(await images.GetAsync(poster, 780, Ct));
+
+            Assert.Empty(hub.Recent);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]

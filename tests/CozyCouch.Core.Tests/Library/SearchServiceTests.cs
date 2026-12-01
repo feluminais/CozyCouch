@@ -452,6 +452,9 @@ public sealed class SearchServiceTests : IDisposable
 
         public int? TitleOfFile(int fileId) => throw new NotSupportedException();
         public void MarkNotMedia(int fileId) => throw new NotSupportedException();
+        public IReadOnlyList<int> FileIdsOf(int titleId) => throw new NotSupportedException();
+        public void RestoreNotMedia(int fileId) => throw new NotSupportedException();
+        public int RemoveMissing(TargetKind kind, int id) => throw new NotSupportedException();
         public DeletePreview PreviewDelete(int titleId) => throw new NotSupportedException();
         public DeletePreview PreviewDelete(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
         public Task<DeleteResult> DeleteFromDiskAsync(DeletePreview preview) => throw new NotSupportedException();

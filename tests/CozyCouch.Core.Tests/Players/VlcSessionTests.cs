@@ -21,6 +21,7 @@ public class VlcSessionTests
     private readonly List<(int Port, string Password)> _requests = [];
     private string _status = Status("stopped", 0, 0);
     private bool _httpDown;
+    private volatile Exception? _fetchFailure;
     private ProcessStartInfo? _startInfo;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -53,6 +54,8 @@ public class VlcSessionTests
             (port, password, _) =>
             {
                 lock (_requests) _requests.Add((port, password));
+                if (_fetchFailure is { } failure) return Task.FromException<string>(failure);
+
                 return _httpDown
                     ? Task.FromException<string>(new HttpRequestException("connection refused"))
                     : Task.FromResult(_status);
@@ -619,5 +622,80 @@ public class VlcSessionTests
             Requests.Add((request.RequestUri!.ToString(), request.Headers.Authorization?.ToString()));
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
         }
+    }
+    // ---- Polling that ends on an error nobody planned for ----
+
+    [Fact]
+    public async Task Vlc_PollingFails_SaysReportingStopped_AndTheExitStillEndsTheSession()
+    {
+        _status = Status("playing", 10, 600);
+        await using var session = Create();
+        await session.StartAsync(File, null, Ct);
+        await _events.WaitFor<PlaybackEvent.Position>();
+
+        _fetchFailure = new InvalidOperationException("boom");
+        await _events.WaitFor<PlaybackEvent.ReportingStopped>();
+        Assert.Empty(_events.OfType<PlaybackEvent.Closed>());
+
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        _process.Exit(0);
+        await _events.WaitFor<PlaybackEvent.Closed>();
+    }
+
+    [Fact]
+    public async Task Attach_PollingFails_SaysReportingStopped_ThenCloses_SoThePlayerCanBeFollowedAgain()
+    {
+        _status = StatusOf("playing", 10, 600, plid: 4);
+        _playlist = Playlist;
+        await using var session = Create(withPlaylist: true, attachTo: (8080, "pw"));
+        await session.AttachAsync(Ct);
+        await _events.WaitFor<PlaybackEvent.Position>();
+
+        _fetchFailure = new InvalidOperationException("boom");
+
+        await _events.WaitFor<PlaybackEvent.Closed>();
+        Assert.IsType<PlaybackEvent.ReportingStopped>(_events.All[^2]);
+    }
+
+    // ---- One request to tell why a VLC is not followed ----
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, WebProbe.WrongPassword)]
+    [InlineData(HttpStatusCode.Forbidden, WebProbe.WrongPassword)]
+    [InlineData(HttpStatusCode.NotFound, WebProbe.OtherProgram)]
+    public async Task Probe_TellsARefusalFromAnotherProgram(HttpStatusCode status, WebProbe expected)
+    {
+        var probe = await VlcSession.ProbeAsync(
+            (_, _, _) => Task.FromException<string>(new HttpRequestException("refused", null, status)), 8080, "pw", Ct);
+
+        Assert.Equal(expected, probe);
+    }
+
+    [Fact]
+    public async Task Probe_TellsAnAnswerFromNoAnswerAndFromAnotherPage()
+    {
+        Assert.Equal(WebProbe.Answered, await VlcSession.ProbeAsync((_, _, _) => Task.FromResult(Status("stopped", 0, 0)), 8080, "pw", Ct));
+        // A state the session leaves out while VLC opens a file is still VLC answering.
+        Assert.Equal(WebProbe.Answered, await VlcSession.ProbeAsync((_, _, _) => Task.FromResult(Status("opening", 0, 0)), 8080, "pw", Ct));
+        Assert.Equal(WebProbe.OtherProgram, await VlcSession.ProbeAsync((_, _, _) => Task.FromResult("<html>router</html>"), 8080, "pw", Ct));
+        Assert.Equal(
+            WebProbe.NoAnswer,
+            await VlcSession.ProbeAsync((_, _, _) => Task.FromException<string>(new HttpRequestException("connection refused")), 8080, "pw", Ct));
+    }
+
+    [Fact]
+    public async Task Probe_SendsThePortAndPasswordGiven()
+    {
+        (int, string) seen = default;
+
+        await VlcSession.ProbeAsync(
+            (port, password, _) =>
+            {
+                seen = (port, password);
+                return Task.FromResult(Status("stopped", 0, 0));
+            },
+            9090, "secret", Ct);
+
+        Assert.Equal((9090, "secret"), seen);
     }
 }

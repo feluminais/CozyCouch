@@ -60,6 +60,31 @@ public sealed class MpcHcWebSession : IAttachableSession
     /// <summary>A session wired to the real web interface of a running MPC-HC or MPC-BE.</summary>
     public static MpcHcWebSession CreateAttached(string name, int port) => new(name, port, SharedClient.FetchAsync);
 
+    /// <summary>
+    /// One request to the web interface at <paramref name="port"/>, to tell an MPC-HC that answers from another program
+    /// on the port and from no answer. <see cref="AttachAsync"/> counts all but the first as no MPC-HC.
+    /// </summary>
+    public static Task<WebProbe> ProbeAsync(int port, CancellationToken ct) => ProbeAsync(SharedClient.FetchAsync, port, ct);
+
+    /// <param name="fetch">Asks the web interface for <c>variables.html</c>.</param>
+    public static async Task<WebProbe> ProbeAsync(MpcWebFetcher fetch, int port, CancellationToken ct)
+    {
+        try
+        {
+            var html = await fetch(port, ct).ConfigureAwait(false);
+            return MpcWebStatus.TryParse(html, out _) ? WebProbe.Answered : WebProbe.OtherProgram;
+        }
+        catch (HttpRequestException e) when (e.StatusCode is not null)
+        {
+            return WebProbe.OtherProgram;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or TimeoutException
+                                      || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return WebProbe.NoAnswer;
+        }
+    }
+
     public string PlayerName => _name;
 
     public bool TracksProgress => true;
@@ -147,6 +172,10 @@ public sealed class MpcHcWebSession : IAttachableSession
         catch (Exception e)
         {
             Trace.TraceError($"{_name} session: polling failed: {e.GetType().Name}: {e.Message}");
+
+            // Nothing else would end the session, and the next look for players can follow this one again.
+            _pump.Raise(new PlaybackEvent.ReportingStopped());
+            _pump.Raise(new PlaybackEvent.Closed());
         }
     }
 

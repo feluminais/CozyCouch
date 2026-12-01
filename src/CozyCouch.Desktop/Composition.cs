@@ -142,7 +142,7 @@ public static class Composition
         services.AddSingleton(_ => new CustomPosters(paths.Posters));
         services.AddSingleton(sp => new ImageCache(
             sp.GetRequiredService<HttpClient>(), sp.GetRequiredService<Connectivity>(), paths.Images,
-            custom: sp.GetRequiredService<CustomPosters>()));
+            custom: sp.GetRequiredService<CustomPosters>(), hub: sp.GetRequiredService<ActivityHub>()));
 
         services.AddSingleton(sp =>
         {
@@ -238,7 +238,8 @@ public static class Composition
         services.AddSingleton(sp =>
         {
             var playback = sp.GetRequiredService<PlaybackService>();
-            return new PlayerWatcher(sp.GetRequiredService<SettingsStore>(), playback.AttachAsync, () => playback.CurrentPlayer);
+            return new PlayerWatcher(
+                sp.GetRequiredService<SettingsStore>(), playback.AttachAsync, () => playback.CurrentPlayer, hub: sp.GetRequiredService<ActivityHub>());
         });
 
         AddSharing(services, paths);
@@ -291,7 +292,7 @@ public static class Composition
                 sp.GetRequiredService<IFolderActions>(),
                 sp.GetRequiredService<ActivityHub>(),
                 dialogs.PickFolderAsync,
-                question => dialogs.ConfirmAsync(question, "Remove", danger: true));
+                prompt => dialogs.ConfirmAsync(prompt.Question, prompt.Yes, danger: true, detail: prompt.Detail));
         });
         services.AddSingleton(sp =>
         {
@@ -326,7 +327,13 @@ public static class Composition
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(restart ?? AppRestart.Unavailable);
         services.AddSingleton(sp => new ActivityHub(sp.GetRequiredService<TimeProvider>()));
-        services.AddSingleton(_ => new SettingsStore(paths.Settings));
+        services.AddSingleton(sp =>
+        {
+            var store = new SettingsStore(paths.Settings);
+            // The hub is asked for when it happens: a file can turn corrupt at any read.
+            store.CorruptKept += kept => SettingsNotice.LogReset(sp.GetRequiredService<ActivityHub>(), kept);
+            return store;
+        });
         services.AddSingleton(sp =>
         {
             var settings = sp.GetRequiredService<SettingsStore>();
@@ -364,9 +371,6 @@ public static class Composition
                 capabilities,
                 sp.GetService<AccountViewModel>(),
                 capabilities.Connection is null ? sp.GetRequiredService<ModeSwitch>().ConnectToServerAsync : null,
-                sp.GetService<ImdbBackfill>() is { } backfill
-                    ? new ImdbOffer(backfill.Pending, (question, detail) => dialogs.ConfirmAsync(question, "Fetch ratings", detail: detail), backfill.FillMissing)
-                    : null,
                 // Asked for at the press: the guide is built on this page's view model.
                 capabilities.Connection is null
                     ? () => sp.GetRequiredService<GuideViewModel>().OpenAt(GuidePage.Keys)
@@ -374,7 +378,8 @@ public static class Composition
                 sp.GetService<EpisodeRatingStore>() is { } edits && sp.GetService<MetadataCache>() is { } metadata
                     ? new EditedRatingsViewModel(edits, metadata, sp.GetRequiredService<ActivityHub>())
                     : null,
-                sp.GetService<AppHost>() is { } host ? host.RetryKeys : null);
+                sp.GetService<AppHost>() is { } host ? host.RetryKeys : null,
+                capabilities.Connection is null ? FollowChecks.ThisPc : null);
         });
         services.AddSingleton<GuideViewModel>();
         services.AddSingleton<RatingSwitches>();
@@ -398,7 +403,8 @@ public static class Composition
                 () => detector.Resolve(settings.Load())?.Name,
                 dialogs.ConfirmDeleteAsync,
                 name => dialogs.ConfirmAsync(
-                    $"Mark \"{name}\" as not a movie or show? It leaves the library for good. Files stay on disk.", "Mark"),
+                    $"Mark \"{name}\" as not a movie or show? It leaves the library. Files stay on disk.", "Mark",
+                    detail: "To bring it back, use Restore on the Folders page."),
                 sp.GetRequiredService<ShellParts>().IdentifyPending)
             {
                 Capabilities = sp.GetRequiredService<AppCapabilities>(),

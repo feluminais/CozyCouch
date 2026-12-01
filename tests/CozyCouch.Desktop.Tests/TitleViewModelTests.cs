@@ -1451,4 +1451,79 @@ public class TitleViewModelTests
             MoreMenu.Open(more).Select(i => i.Header as string));
         window.Close();
     }
+
+    // ---- Every file of the title, and files that are gone ----
+
+    [AvaloniaFact]
+    public async Task FixMatch_MovesTheVersionsAndMissingFilesThePageDoesNotList()
+    {
+        AddShow(); // lists files 24, 25, 26
+        _library.UnlistedFiles[2] = [30, 31];
+        var page = await Loaded(2);
+
+        await PickFirst(page, 99, TitleKind.Show);
+
+        Assert.Equal(["fix:24:99:Show", "fix:25:99:Show", "fix:26:99:Show", "fix:30:99:Show", "fix:31:99:Show"], _library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task NotAMovieOrShow_MarksTheFilesThePageDoesNotList_Too()
+    {
+        AddShow();
+        _library.UnlistedFiles[2] = [30];
+        var page = await Loaded(2);
+
+        await page.NotMediaCommand.ExecuteAsync(null);
+
+        Assert.Equal(["notmedia:24", "notmedia:25", "notmedia:26", "notmedia:30"], _library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task RemoveFromLibrary_ShowsForATitleWhoseFilesAreGone_AsksFirst_AndGoesBack()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", missing: true) with { CanRemoveMissing = true };
+        var page = await Loaded(1);
+        Assert.True(page.ShowRemoveMissing);
+
+        _t.ConfirmAnswer = false;
+        await page.RemoveMissingCommand.ExecuteAsync(null);
+        Assert.Empty(_library.Edits);
+
+        _t.ConfirmAnswer = true;
+        await page.RemoveMissingCommand.ExecuteAsync(null);
+
+        Assert.Equal(["removemissing:Title:1"], _library.Edits);
+        Assert.Equal("Remove \"Klaus\" from the library?", _t.Confirmations[^1].Question);
+        Assert.Equal(1, _t.WentBack);
+    }
+
+    [AvaloniaFact]
+    public async Task RemoveFromLibrary_IsNotShown_WhileTheFolderIsUnavailable()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", missing: true); // missing, and the library can't say it is gone
+        var page = await Loaded(1);
+
+        Assert.False(page.ShowRemoveMissing);
+        Assert.Empty(page.Files[0].RowMenu());
+    }
+
+    [AvaloniaFact]
+    public async Task AMissingEpisodesRow_OffersRemoveFromLibrary_AndThePageStays()
+    {
+        _library.Details[2] = FakeLibrary.Show(2, "Dark",
+            FakeLibrary.Season(2, 1,
+                FakeLibrary.Episode(204, 1, 4, "Alone", 24, missing: true) with { CanRemove = true },
+                FakeLibrary.Episode(205, 1, 5, "Dark Matter", 25)));
+        var page = await Loaded(2);
+        var gone = page.ListedSeason!.Episodes[0];
+        Assert.Empty(page.ListedSeason.Episodes[1].RowMenu());
+        _library.RemoveMissingResult = 0;
+
+        await gone.RowMenu().Choose("Remove from library");
+
+        Assert.Equal(["removemissing:Episode:204"], _library.Edits);
+        Assert.Equal("Remove \"Alone\" from the library?", _t.Confirmations[^1].Question);
+        Assert.Equal(0, _t.WentBack);
+        Assert.Equal("Nothing was removed. The files are back on disk, or their folder can't be read right now.", page.Notice);
+    }
 }

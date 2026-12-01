@@ -42,6 +42,9 @@ public sealed class AppHost(
     // "Rescan library" scans every enabled folder again, and a scan that works clears the failure.
     private const string RescanHint = "Press Rescan library in the status bar to scan it again.";
 
+    // One entry while the check for folders that came back fails; it leaves when a check works.
+    private const string RecheckKey = "folder-recheck";
+
     private readonly CancellationTokenSource _stopping = new();
     private readonly TaskCompletionSource _sharingSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _keyGate = new();
@@ -147,7 +150,12 @@ public sealed class AppHost(
         }
         catch (Exception e)
         {
-            hub.Log(ActivityLevel.Error, $"Library update stopped: {e.Message}", "Restart CozyCouch to try again.");
+            // A rescan does the scans and the identification over. What startup had not reached yet (watching the
+            // folders, following players) only a restart starts.
+            hub.Log(
+                ActivityLevel.Error,
+                $"Library update stopped: {e.Message}",
+                "Press Rescan library in the status bar to scan the folders again. If the library still doesn't update, restart CozyCouch.");
         }
         finally
         {
@@ -155,8 +163,8 @@ public sealed class AppHost(
         }
     }
 
-    // Creates or upgrades the database here rather than on the UI thread. A locked or corrupt library.db, or a
-    // data folder that can't be written, ends startup: the status bar and Home say so and the activity panel opens.
+    // Creates or upgrades the database here rather than on the UI thread. A library.db that won't open ends startup:
+    // the status bar and Home say what to do about this failure, and the activity panel opens.
     private bool TryOpenDatabase()
     {
         try
@@ -167,11 +175,40 @@ public sealed class AppHost(
         }
         catch (Exception e)
         {
-            var hint = $"Make sure no other program is using {db.FilePath} and that you can write to it, then restart CozyCouch.";
+            var hint = OpenHint(db.Describe(e), db.FilePath);
             hub.Log(ActivityLevel.Error, $"Can't open the library: {e.Message}", hint);
             hub.SetLibraryError(hint);
             return false;
         }
+    }
+
+    /// <summary>
+    /// What to do about a library that won't open. Going back to a backup is done by hand, so the hint names the files
+    /// and their folder; the WAL and its index go out with the database, or SQLite would replay them into the copy.
+    /// </summary>
+    public static string OpenHint(LibraryProblem problem, string databasePath)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(databasePath));
+        var file = Path.GetFileName(databasePath);
+        var moveOut = $"close CozyCouch and move {file}, {file}-wal and {file}-shm out of {folder}";
+        var backup = problem.Backup is null ? null : Path.GetFileName(problem.Backup);
+        return problem.Kind switch
+        {
+            LibraryProblemKind.Damaged when backup is not null =>
+                $"The library file is damaged. To go back to the copy from before an update, {moveOut}, then copy {backup} there as {file}. Changes made after that copy are lost.",
+            LibraryProblemKind.Damaged =>
+                $"The library file is damaged. To start a new library, {moveOut}. Folders and watched marks have to be set again.",
+            LibraryProblemKind.BackupFailed =>
+                $"CozyCouch copies the library before it updates it, and the copy failed. Free some space on the disk with {folder}, check that you can write there, then restart CozyCouch.",
+            LibraryProblemKind.UpgradeFailed when backup is not null =>
+                $"This version couldn't update the library, and the file is unchanged. Restart CozyCouch to try again. If it fails again, install the version you had before. A copy from before the update is {backup} in {folder}.",
+            LibraryProblemKind.UpgradeFailed =>
+                "This version couldn't update the library, and the file is unchanged. Restart CozyCouch to try again. If it fails again, install the version you had before.",
+            LibraryProblemKind.NewerThanApp when backup is not null =>
+                $"A newer CozyCouch saved this library. Install the newest version to open it. To stay on this version, {moveOut}, then copy {backup} there as {file}. Changes the newer version made are lost.",
+            LibraryProblemKind.NewerThanApp => "A newer CozyCouch saved this library. Install the newest version to open it.",
+            _ => $"Make sure no other program is using {databasePath} and that you can write to it, then restart CozyCouch.",
+        };
     }
 
     /// <summary>
@@ -194,8 +231,8 @@ public sealed class AppHost(
     public Task IdentifyPendingAsync() => IdentifyAsync(_stopping.Token);
 
     /// <summary>
-    /// A key was saved in Settings, changed or not. It counts as working until its service rejects it again, and
-    /// identification asks with it.
+    /// A key was saved in Settings, changed or not. It counts as working until its service rejects it again,
+    /// identification asks with it, and with an OMDb key the IMDb ratings the library lacks start to come in.
     /// </summary>
     public void RetryKeys()
     {
@@ -207,6 +244,7 @@ public sealed class AppHost(
         }
 
         identification.LiftKeyBlock();
+        imdb?.FillMissing();
     }
 
     /// <summary>Identification asks again with a key that was rejected, as a rescan the person asked for does.</summary>
@@ -307,6 +345,7 @@ public sealed class AppHost(
         try
         {
             await RecheckFoldersAsync(_stopping.Token).ConfigureAwait(false);
+            hub.Resolve(RecheckKey);
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
         {
@@ -314,7 +353,12 @@ public sealed class AppHost(
         }
         catch (Exception e)
         {
-            hub.Log(ActivityLevel.Error, $"Couldn't check the folders: {e.Message}", "Restart CozyCouch to try again.");
+            // The timer below is set again whatever happened, so the next check is one interval away.
+            hub.Log(
+                ActivityLevel.Error,
+                $"Couldn't check the folders: {e.Message}",
+                "CozyCouch checks again by itself. To scan now, press Rescan library in the status bar.",
+                RecheckKey);
         }
 
         if (!_stopping.IsCancellationRequested) _recheckTimer?.Change(recheck.Interval, Timeout.InfiniteTimeSpan);

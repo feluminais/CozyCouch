@@ -176,6 +176,31 @@ public class MpvSessionTests
     }
 
     [Fact]
+    public async Task Attach_ReadingFails_SaysReportingStopped_ThenCloses_SoThePlayerCanBeFollowedAgain()
+    {
+        await using var session = CreateAttached();
+        await session.AttachAsync(Ct);
+        await _pipe.WaitUntilReading();
+
+        _pipe.FailReads(new InvalidOperationException("boom"));
+
+        await _events.WaitFor<PlaybackEvent.Closed>();
+        Assert.IsType<PlaybackEvent.ReportingStopped>(_events.All[^2]);
+    }
+
+    [Fact]
+    public async Task ReadingFails_SaysReportingStopped_AndTheExitStillEndsTheSession()
+    {
+        await using var session = await StartConnectedAsync();
+        await _pipe.WaitUntilReading();
+
+        _pipe.FailReads(new InvalidOperationException("boom"));
+
+        await _events.WaitFor<PlaybackEvent.ReportingStopped>();
+        Assert.Empty(_events.OfType<PlaybackEvent.Closed>());
+    }
+
+    [Fact]
     public async Task Attach_Dispose_RaisesNothing_AndNeverClosesMpv()
     {
         var session = CreateAttached();
@@ -600,6 +625,7 @@ public class MpvSessionTests
     {
         private readonly Channel<string?> _lines = Channel.CreateUnbounded<string?>();
         private readonly List<string> _written = [];
+        private volatile Exception? _failure;
         private int _reads;
 
         public bool Disposed { get; private set; }
@@ -609,12 +635,20 @@ public class MpvSessionTests
             get { lock (_written) return [.. _written]; }
         }
 
+        /// <summary>Makes the read the session waits in, or its next one, throw.</summary>
+        public void FailReads(Exception e)
+        {
+            _failure = e;
+            _lines.Writer.TryWrite("");
+        }
+
         public async Task<string?> ReadLineAsync(CancellationToken ct)
         {
             Interlocked.Increment(ref _reads);
             try
             {
-                return await _lines.Reader.ReadAsync(ct);
+                var line = await _lines.Reader.ReadAsync(ct);
+                return _failure is { } failure ? throw failure : line;
             }
             catch (ChannelClosedException)
             {
