@@ -143,7 +143,7 @@ public sealed class CardMenu
 
     public async Task DeleteCollectionAsync(int id, string name, IReadOnlyList<PosterItemViewModel> items, ICardPage page)
     {
-        var question = $"Delete the collection \"{name}\"? Its titles stay in the library. Files stay on disk.";
+        var question = $"Delete collection \"{name}\"? Titles stay in the library.";
         if (!await Dialogs.Confirm(question, "Delete")) return;
 
         await EditAsync("delete the collection", library => library.DeleteCollection(id), items, page);

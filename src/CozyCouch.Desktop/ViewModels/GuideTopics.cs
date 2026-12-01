@@ -28,8 +28,10 @@ public enum GuidePage
 /// <summary>What the guide shows for one page.</summary>
 public abstract record GuideTopic(GuidePage Page);
 
-/// <summary>The guide's first page: what CozyCouch does and tiles that lead to the pages most people need.</summary>
-public sealed record GuideOverview(string Intro, IReadOnlyList<GuideTile> Tiles) : GuideTopic(GuidePage.Overview);
+/// <summary>The guide's first page: tiles that lead to the pages most people need, the ones setup needs first.</summary>
+public sealed record GuideOverview(IReadOnlyList<GuideTileGroup> Groups) : GuideTopic(GuidePage.Overview);
+
+public sealed record GuideTileGroup(string Heading, IReadOnlyList<GuideTile> Tiles);
 
 public sealed record GuideTile(GuidePage Page, string Title, string Text);
 
@@ -40,8 +42,9 @@ public sealed record GuideKeys(SettingsViewModel Keys) : GuideTopic(GuidePage.Ke
 public sealed record GuideSharingSafety(int Port) : GuideTopic(GuidePage.SharingSafety);
 
 /// <summary>A page of text: an intro, then sections of steps or points, and a link to the app page it is about.</summary>
+/// <param name="Intro">Null when the title says it all.</param>
 public sealed record GuideArticle(
-    GuidePage Page, string Group, string Title, string Intro, IReadOnlyList<GuideSection> Sections, GuideLink? Link = null)
+    GuidePage Page, string Group, string Title, string? Intro, IReadOnlyList<GuideSection> Sections, GuideLink? Link = null)
     : GuideTopic(Page);
 
 /// <summary>A page's entry in the guide's sidebar.</summary>
@@ -99,284 +102,296 @@ public static class GuideTopics
     }
 
     public static GuideOverview Overview { get; } = new(
-        "CozyCouch finds the films and shows in your folders, fetches their details and remembers where you stopped. Add a key and a folder to begin.",
+    [
+        new("Getting started",
         [
-            new(GuidePage.Keys, "API keys", "Get a free key, so CozyCouch can identify your titles."),
-            new(GuidePage.Folders, "Add folders", "Point CozyCouch at the folders that hold your media."),
-            new(GuidePage.Players, "Players", "Choose the player CozyCouch starts."),
-            new(GuidePage.FixMatch, "Fix match", "Move a file that landed on the wrong title."),
-            new(GuidePage.Search, "Search", "Find titles in your library and on TMDB with Ctrl+F."),
-            new(GuidePage.Share, "Sharing", "Let family watch your library from their own PCs."),
-        ]);
+            new(GuidePage.Keys, "API keys", "Get a free key to identify titles."),
+            new(GuidePage.Folders, "Add folders", "Choose the folders that hold your media."),
+        ]),
+        new("More features",
+        [
+            new(GuidePage.Players, "Players", "Choose the video player."),
+            new(GuidePage.FixMatch, "Fix match", "Correct a wrongly identified title."),
+            new(GuidePage.Search, "Search", "Search your library and TMDB."),
+            new(GuidePage.Share, "Sharing", "Watch your library from another PC."),
+        ]),
+    ]);
 
     public static IReadOnlyList<GuideArticle> Articles { get; } =
     [
         new(GuidePage.Folders, "Getting started", "Add folders",
-            "CozyCouch reads the folders you add and finds the films and shows in them.",
+            null,
             [
                 new(null,
                 [
-                    "Open Folders and choose Add folder.",
-                    "Pick a folder that holds films, shows or both. Its subfolders are read too.",
-                    "Wait while the status bar shows the scan and identification.",
+                    "In Folders, choose Add folder.",
+                    "Pick a folder with films or shows. Subfolders are included.",
+                    "Wait for the scan in the status bar to finish.",
                 ], Numbered: true),
-                new("Good to know",
+                new("Notes",
                 [
-                    "Every start rescans, and new, changed and removed files are picked up while the app is open.",
-                    "Titles on an unplugged drive keep their progress and edits and come back with it.",
-                    "Remove takes a folder's titles out of the library. Disable keeps their progress and edits, and Locate… finds a folder that moved.",
-                    "A [tmdbid-123] tag in a file or folder name matches that TMDB title for certain.",
+                    "Files are rescanned at every start and while the app is open.",
+                    "Titles on an unplugged drive keep their progress and edits.",
+                    "Remove: takes a folder's titles out of the library.",
+                    "Disable: like Remove, with progress and edits kept.",
+                    "Locate… finds a folder that moved.",
+                    "A [tmdbid-123] tag in a file or folder name sets the TMDB title.",
                 ]),
             ],
             new("Open Folders", MainWindowViewModel.FoldersPage)),
 
         new(GuidePage.Home, "Your library", "Home",
-            "Home shows what to watch next.",
+            null,
             [
                 new(null,
                 [
-                    "Continue watching lists what you started and the next episode of a show you're watching.",
-                    "Recently added lists the newest titles in your folders.",
-                    "The arrow beside a row lists all of it.",
-                    "Remove from list, in a card's menu, takes a title off Continue watching and keeps its progress.",
+                    "Continue watching: titles you started, with the next episode of each show.",
+                    "Recently added: the newest titles.",
+                    "The arrow beside a row opens the full list.",
+                    "Remove from list, in a card's menu: takes a title off Continue watching. Its progress is kept.",
                 ]),
             ],
             new("Open Home", MainWindowViewModel.HomePage)),
 
         new(GuidePage.Browse, "Your library", "Movies and shows",
-            "Movies and Shows list every title in your library as posters. Press one to open its page.",
+            "Press a poster to open the title's page.",
             [
                 new("Find a title",
                 [
-                    "Type in the filter box to narrow the page by name.",
-                    "Filters narrows it by genre, actor, director or creator, decade, rating, length and language, or to unwatched titles.",
-                    "The sort menu orders by name, year or date added.",
-                    "Show hidden lists the titles you hid.",
+                    "Filter box: narrows the page by name.",
+                    "Filters: genre, actor, director or creator, decade, rating, length, language, unwatched.",
+                    "Sort menu: name, year or date added.",
+                    "Show hidden: lists the titles you hid.",
                 ]),
                 new("Change titles",
                 [
-                    "Right-click a poster, or press the Menu key or Shift+F10, to play, mark watched, rename, change the poster, fix the match, hide or delete it.",
-                    "Ctrl+click a poster, or hold the mouse button on it, to select several. Shift+click takes a range, Ctrl+A takes every title shown and Escape ends the selection.",
-                    "Rename and Hide change only CozyCouch's database, so files keep their names and torrents keep seeding.",
-                    "Delete from disk names the files, asks first and sends them to the Recycle Bin.",
+                    "Right-click a poster for its menu. On the keyboard, press the Menu key or Shift+F10.",
+                    "Ctrl+click a poster, or hold the mouse button on it, to select several.",
+                    "Shift+click selects a range. Ctrl+A selects every title shown. Escape ends the selection.",
+                    "Rename and Hide leave the files as they are.",
+                    "Delete from disk: lists the files, asks, then moves them to the Recycle Bin.",
                 ]),
                 new("A title's page",
                 [
-                    "Play starts the next episode, or resumes where you stopped.",
-                    "A show's episode graph shows its seasons as a grid, coloured by rating or by how far you got.",
-                    "Refresh fetches the title again from TMDB or OMDb.",
+                    "Play: resumes where you stopped, or starts the next episode.",
+                    "Episode graph: a show's seasons as a grid, coloured by rating or progress.",
+                    "Refresh: fetches the title again from TMDB or OMDb.",
                 ]),
             ],
             new("Open Movies", MainWindowViewModel.MoviesPage)),
 
         new(GuidePage.Collections, "Your library", "Collections",
-            "A collection groups titles that belong together, such as a film series and its spin-off show.",
+            "A collection groups related titles, such as a film series.",
             [
                 new(null,
                 [
                     "Right-click a title, or a selection, and choose Add to collection.",
                     "Pick a collection, or choose New collection and name it.",
                 ], Numbered: true),
-                new("Good to know",
+                new("Notes",
                 [
-                    "A collection shows as a folder at the top of Movies and Shows, wherever it holds a title of that kind.",
-                    "A title is in one collection at most.",
-                    "Deleting a collection puts its titles back on the page. No file is moved or renamed.",
+                    "A collection shows as a folder at the top of Movies and Shows, on each page it has a title on.",
+                    "A title can be in one collection.",
+                    "Deleting a collection keeps its titles.",
                 ]),
             ],
             new("Open Movies", MainWindowViewModel.MoviesPage)),
 
         new(GuidePage.Watchlist, "Your library", "Watchlist",
-            "The Watchlist keeps films and shows you want to get or watch later.",
+            "Films and shows to get or watch later.",
             [
                 new(null,
                 [
                     "Press Ctrl+F and type the title.",
                     "Open it from the online results and choose Add to Watchlist.",
                 ], Numbered: true),
-                new("Good to know",
+                new("Notes",
                 [
-                    "Its description, rating, poster, seasons and cast are stored, so the list works offline.",
-                    "Once its files are in your library, it's marked Downloaded.",
-                    "It leaves the list when you watch the film or start the show.",
+                    "The list works offline.",
+                    "A title is marked Downloaded once its files are in your library.",
+                    "A title leaves the list when you watch the film or start the show.",
                 ]),
             ],
             new("Open Watchlist", MainWindowViewModel.WatchlistPage)),
 
         new(GuidePage.Search, "Your library", "Search",
-            "Ctrl+F opens one search box over your library and TMDB.",
+            "Ctrl+F searches your library and TMDB.",
             [
                 new(null,
                 [
-                    "Titles in your library show at once, offline too.",
-                    "Online results open a title's page with its description and rating, even when it isn't in your library.",
-                    "Genres, actors, directors and decades such as \"90s\" list the titles that have them.",
-                    "Type > for commands, such as Rescan library.",
-                    "With nothing typed, the box lists your last 20 searches.",
+                    "Library titles show at once, offline too.",
+                    "Online results open the title's page.",
+                    "A genre, actor, director or decade such as \"90s\" lists its titles.",
+                    "> lists commands, such as Rescan library.",
+                    "An empty box lists your last 20 searches.",
                 ]),
             ],
             new("Open search", SearchTarget)),
 
         new(GuidePage.EpisodeRatings, "Your library", "Fix episode ratings",
-            "The rating service sometimes sends no score for an episode. You can enter the score yourself.",
+            "Enter a score yourself when the rating service sends none.",
             [
                 new("Find the episodes",
                 [
-                    "Open the show's page. A line above the graph, such as 2 IMDb ratings unavailable, lists the episodes. With more than three, click the count to open the list.",
+                    "On the show's page, a line above the graph, such as 2 IMDb ratings unavailable, lists the episodes. With more than three, click the count.",
                     "Click an episode in the list to go to it.",
                     "Point at a blank cell in the graph to read why it has no rating.",
                 ]),
                 new("Find the score",
                 [
-                    "Open Activity. A show with missing ratings has one entry there.",
-                    "Click IMDb episode list or TMDB episode list on that entry. The provider's page for the season opens in your browser.",
-                    "Find the episode by its number and note its rating out of 10.",
+                    "In Activity, find the show's entry.",
+                    "Click IMDb episode list or TMDB episode list. The season's page opens in your browser.",
+                    "Note the episode's rating out of 10.",
                 ], Numbered: true),
                 new("Enter the score",
                 [
-                    "Right-click the episode in the Progress graph, the Ratings graph or the episode list, and choose Edit rating. If the menu lists IMDb and TMDB, pick the one you looked up.",
-                    "Type the score, from 1 to 10, and click Save.",
+                    "Right-click the episode in a graph or the episode list and choose Edit rating. If the menu lists IMDb and TMDB, pick the one you looked up.",
+                    "Type a score from 1 to 10 and click Save.",
                 ], Numbered: true),
-                new("Good to know",
+                new("Notes",
                 [
-                    "A pencil marks a score you entered wherever it is shown.",
-                    "The episode leaves the list on the show's page. The show's entry in Activity counts one fewer, and goes when none is left.",
-                    "To see the provider's score again, right-click the episode and choose Reset rating.",
-                    "Settings, on the Edited ratings tab, lists every score you entered beside the provider's. Check providers asks IMDb and TMDB again. Use provider rating removes your edit.",
+                    "A pencil marks a score you entered.",
+                    "The episode leaves the list on the show's page. The show's entry in Activity counts one fewer.",
+                    "Reset rating, in the episode's menu: brings back the provider's score.",
+                    "Settings > Edited ratings lists every score you entered.",
+                    "Check providers: asks IMDb and TMDB again.",
+                    "Use provider rating: removes your edit.",
                 ]),
             ]),
 
         new(GuidePage.Review, "Matching", "Needs review",
-            "A file CozyCouch can't place for sure waits in Needs review. Its entry shows at the bottom of the sidebar, with a count, while a file waits.",
+            "Files that can't be identified for sure wait in Needs review, at the bottom of the sidebar.",
             [
                 new(null,
                 [
                     "Open Needs review.",
-                    "Pick one of the candidates, or search TMDB for the right title.",
+                    "Pick a candidate, or search TMDB for the title.",
                     "For a file that is neither a film nor a show, choose Not a movie or show.",
                 ], Numbered: true),
-                new("Good to know",
+                new("Notes",
                 [
-                    "Your pick carries over to the other episodes in the same show folder.",
+                    "Your pick applies to the other episodes in the same show folder.",
                 ]),
             ],
             new("Open Needs review", MainWindowViewModel.ReviewPage)),
 
         new(GuidePage.FixMatch, "Matching", "Fix match",
-            "Fix match moves a title's files to the right TMDB title when CozyCouch picked the wrong one.",
+            "Fix match moves a title's files to the right TMDB title.",
             [
                 new(null,
                 [
-                    "Open the title's page and choose Fix match from the ⋯ menu, or right-click its poster.",
+                    "On the title's page, choose Fix match from the ⋯ menu. Or right-click its poster.",
                     "Search for the right title and choose Use this.",
                 ], Numbered: true),
                 new("Match automatically",
                 [
-                    "After a pick of your own, Fix match also offers Match automatically. It forgets your pick and searches again, as when the files were first found.",
-                    "The page then shows the title found. A file CozyCouch isn't sure of goes to Needs review.",
+                    "Offered after a pick of your own. It drops your pick and identifies the files again.",
+                    "A file that can't be identified for sure goes to Needs review.",
                 ]),
-                new("Good to know",
+                new("Notes",
                 [
-                    "A pick carries over to the other episodes of that show folder, including ones added later.",
-                    "Fixing a match needs the internet and a key.",
+                    "A pick applies to the other episodes of that show folder, including ones added later.",
+                    "Fix match needs the internet and a key.",
                 ]),
             ]),
 
         new(GuidePage.NotMedia, "Matching", "Not a movie or show",
-            "A sample, a clip or anything else that isn't a film or a show can leave the library.",
+            "Takes a sample, a clip or another stray file out of the library.",
             [
                 new(null,
                 [
-                    "On the title's page, open the ⋯ menu and choose Not a movie or show. In Needs review, the button is on the file's row.",
+                    "On the title's page, open the ⋯ menu and choose Not a movie or show. In Needs review, use the button on the file's row.",
                     "Confirm.",
                 ], Numbered: true),
-                new("Good to know",
+                new("Notes",
                 [
                     "The file stays on disk and isn't identified again.",
+                    "Restore, on the Folders page: brings it back.",
                 ]),
             ]),
 
         new(GuidePage.Players, "Watching", "Players",
-            "CozyCouch starts the player you already use and reads the position from it.",
+            null,
             [
                 new(null,
                 [
                     "Open Settings.",
-                    "Under Player, pick a detected player, or browse to any program.",
+                    "Under Player, pick a detected player or browse to a program.",
                 ], Numbered: true),
-                new("How each player is followed",
+                new("Position tracking",
                 [
-                    "MPC-HC, MPC-BE, mpv and VLC report the position while you watch.",
-                    "Any other program gets the file, and CozyCouch asks whether you finished when it closes.",
-                    "A player you start yourself is followed too. mpv needs one line in mpv.conf, and the others need their web interface on, at the port Settings shows.",
+                    "MPC-HC, MPC-BE, mpv, VLC: the position is read while you watch.",
+                    "Other programs: CozyCouch asks whether you finished when the player closes.",
+                    "A player you start yourself is followed too.",
+                    "mpv needs one line in mpv.conf. The others need their web interface on, at the port Settings shows.",
                 ]),
             ],
             new("Open Settings", MainWindowViewModel.SettingsPage)),
 
         new(GuidePage.Progress, "Watching", "Resume and watched",
-            "CozyCouch remembers where you stopped in each file.",
+            null,
             [
                 new(null,
                 [
-                    "Play on a title's page resumes where you stopped, or starts the next episode.",
+                    "Play: resumes where you stopped, or starts the next episode.",
                     "A file counts as watched at 90% of its length.",
-                    "Mark watched and Mark unwatched set it by hand, for an episode, a whole show or a selection.",
-                    "Progress is kept offline, and stays when a file moves or a drive is unplugged.",
+                    "Mark watched, Mark unwatched: set it by hand for an episode, a show or a selection.",
+                    "Progress is kept offline, when a file moves and when its drive is unplugged.",
                 ]),
             ],
             new("Open Home", MainWindowViewModel.HomePage)),
 
         new(GuidePage.Share, "Sharing", "Share your library",
-            "Family and friends can watch your library from their own PCs with CozyCouch. Your PC has to keep CozyCouch running, in the tray at least.",
+            "Others watch your library from their own PCs. CozyCouch has to stay running on yours, in the tray at least.",
             [
                 new(null,
                 [
-                    "Open Sharing and turn sharing on. When Windows asks about the firewall, allow Private networks only.",
+                    "In Sharing, turn sharing on. If Windows asks about the firewall, allow Private networks only.",
                     "Choose Add person and pick the folders they may see.",
-                    "On your own network, choose Add nearby device on their row and give them the 6-digit code. From anywhere else, choose New invite and send it.",
+                    "On your network: choose Add nearby device on their row and give them the 6-digit code. Anywhere else: choose New invite and send it.",
                 ], Numbered: true),
-                new("Good to know",
+                new("Notes",
                 [
                     "An invite works once and lasts 24 hours. A code lasts 10 minutes.",
                     "For an invite used outside your home, enter your public address under Connection and forward the port on your router.",
-                    "Each person's progress is their own, and they use your keys.",
+                    "Each person has their own progress and uses your keys.",
                 ]),
             ],
             new("Open Sharing", MainWindowViewModel.SharingPage)),
 
         new(GuidePage.Join, "Sharing", "Join a shared library",
-            "With CozyCouch on both PCs, you can watch a library someone shares with you.",
+            "Both PCs need CozyCouch.",
             [
                 new("On the same network",
                 [
-                    "Ask them to choose Add nearby device on their Sharing page. A 6-digit code appears.",
+                    "Ask the owner to choose Add nearby device on their Sharing page. A 6-digit code appears.",
                     "In Settings, under Someone else's library, choose Connect to a server, then Find on this network.",
-                    "Pick their library, type the code and choose a password.",
+                    "Pick the library, type the code and choose a password.",
                 ], Numbered: true),
                 new("From anywhere else",
                 [
-                    "Ask them for an invite.",
+                    "Ask the owner for an invite.",
                     "Choose Connect to a server and paste the invite.",
                     "Choose a password.",
                 ], Numbered: true),
-                new("Good to know",
+                new("Notes",
                 [
                     "You need no key of your own.",
-                    "Use this PC's library, in Settings, takes you back to your own library.",
+                    "Use this PC's library, in Settings: returns to your own library.",
                 ]),
             ],
             new("Open Settings", MainWindowViewModel.SettingsPage)),
 
         new(GuidePage.Settings, "Settings", "Settings and updates",
-            "Settings holds your keys, the player and the sizes the app is drawn at.",
+            null,
             [
                 new(null,
                 [
-                    "TMDB key and OMDb key: paste a key and press Save. Show reveals a saved key.",
-                    "Show IMDb ratings first picks the rating cards show, when you have both keys.",
-                    "UI size and Poster size make text and posters larger or smaller.",
-                    "Check for new versions asks GitHub once a day. The status bar says when a newer version is out, and you install it yourself.",
-                    "Your library, settings and keys are kept in %LOCALAPPDATA%\\CozyCouch.",
+                    "TMDB key, OMDb key: paste a key and press Save. Show reveals a saved key.",
+                    "Show IMDb ratings first: picks the rating on cards, when you have both keys.",
+                    "UI size, Poster size: scale text and posters.",
+                    "Check for new versions: asks GitHub once a day. The status bar announces a newer version, and you install it yourself.",
+                    "Library, settings and keys are kept in %LOCALAPPDATA%\\CozyCouch.",
                 ]),
             ],
             new("Open Settings", MainWindowViewModel.SettingsPage)),

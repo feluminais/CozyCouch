@@ -218,7 +218,7 @@ public class CollectionGridTests
 
         Assert.Contains("deletecollection:1", _world.Library.Edits);
         Assert.False(grid.IsInCollection);
-        Assert.Equal("Delete the collection \"Xenomorphs\"? Its titles stay in the library. Files stay on disk.", _world.Confirmations[^1]);
+        Assert.Equal("Delete collection \"Xenomorphs\"? Titles stay in the library.", _world.Confirmations[^1]);
     }
 
     [AvaloniaFact]

@@ -30,7 +30,8 @@
                 <views:EditedRatingsView DataContext="{Binding EditedRatings}" />
             </Panel>
 
-            <StackPanel Spacing="40" HorizontalAlignment="Left" IsVisible="{Binding !ShowsEditedRatings}">
+            <!-- Parts with a rule between them, as on Sharing. A part that can hide takes its rule with it. -->
+            <StackPanel Spacing="20" HorizontalAlignment="Left" IsVisible="{Binding !ShowsEditedRatings}">
                 <StackPanel Spacing="10" IsVisible="{Binding ShowAccount}">
                     <TextBlock Classes="rowTitle" Text="Account" />
                     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="4">
@@ -67,6 +68,8 @@
                     <TextBlock Text="{Binding Account.LeaveMessage}" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}"
                                IsVisible="{Binding Account.HasLeaveMessage}" />
                 </StackPanel>
+
+                <Border Classes="rule" IsVisible="{Binding ShowAccount}" />
 
                 <StackPanel Spacing="10" IsVisible="{Binding ShowTmdbKey}">
                     <TextBlock Classes="rowTitle" Text="TMDB key" />
@@ -111,6 +114,15 @@
                     </StackPanel>
                 </StackPanel>
 
+                <Border Classes="rule">
+                    <Border.IsVisible>
+                        <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                            <Binding Path="ShowTmdbKey" />
+                            <Binding Path="ShowOmdbKey" />
+                        </MultiBinding>
+                    </Border.IsVisible>
+                </Border>
+
                 <StackPanel Spacing="10">
                     <TextBlock Classes="rowTitle" Text="Ratings" />
                     <StackPanel Spacing="10" IsVisible="{Binding ShowRatingSource}">
@@ -139,6 +151,8 @@
                                   OffContent="Shows" AutomationProperties.Name="Shows" />
                 </StackPanel>
 
+                <Border Classes="rule" />
+
                 <StackPanel Spacing="10">
                     <TextBlock Classes="rowTitle" Text="Player" />
                     <ComboBox ItemsSource="{Binding Players}" SelectedItem="{Binding SelectedPlayer}"
@@ -156,34 +170,6 @@
                     <Button Classes="textLink" Command="{Binding BrowsePlayerCommand}" HorizontalAlignment="Left">
                         <TextBlock Text="{Binding BrowseLabel}" TextDecorations="Underline" />
                     </Button>
-                </StackPanel>
-
-                <StackPanel Spacing="10">
-                    <TextBlock Classes="rowTitle" Text="{Binding DisplayTitle}" />
-                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="8">
-                        <TextBlock Text="UI size" VerticalAlignment="Center" />
-                        <ComboBox Grid.Column="1" MinWidth="140" ItemsSource="{Binding UiSizeOptions}"
-                                  SelectedItem="{Binding SelectedUiSize}" AutomationProperties.Name="UI size">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="vm:UiSizeOption">
-                                    <TextBlock Text="{Binding Label}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <TextBlock Grid.Row="1" Text="Poster size" VerticalAlignment="Center" />
-                        <ComboBox Grid.Row="1" Grid.Column="1" MinWidth="140" ItemsSource="{Binding PosterSizeOptions}"
-                                  SelectedItem="{Binding SelectedPosterSize}" AutomationProperties.Name="Poster size">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="vm:PosterSizeOption">
-                                    <TextBlock Text="{Binding Label}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                    </Grid>
-                    <CheckBox Content="{Binding GrowLabel}" IsChecked="{Binding GrowWithWindow}" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding GrowHint}" />
-                    <ToggleSwitch x:Name="ScrollTextSwitch" IsChecked="{Binding ScrollLongText}" OnContent="{Binding ScrollLabel}"
-                                  OffContent="{Binding ScrollLabel}" AutomationProperties.Name="{Binding ScrollLabel}" />
                 </StackPanel>
 
                 <StackPanel Spacing="10" IsVisible="{Binding ShowOtherPlayers}">
@@ -213,12 +199,46 @@
                                IsVisible="{Binding FollowStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
 
+                <Border Classes="rule" />
+
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="rowTitle" Text="{Binding DisplayTitle}" />
+                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="8">
+                        <TextBlock Text="UI size" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1" MinWidth="140" ItemsSource="{Binding UiSizeOptions}"
+                                  SelectedItem="{Binding SelectedUiSize}" AutomationProperties.Name="UI size">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:UiSizeOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Grid.Row="1" Text="Poster size" VerticalAlignment="Center" />
+                        <ComboBox Grid.Row="1" Grid.Column="1" MinWidth="140" ItemsSource="{Binding PosterSizeOptions}"
+                                  SelectedItem="{Binding SelectedPosterSize}" AutomationProperties.Name="Poster size">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PosterSizeOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </Grid>
+                    <CheckBox Content="{Binding GrowLabel}" IsChecked="{Binding GrowWithWindow}" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding GrowHint}" />
+                    <ToggleSwitch x:Name="ScrollTextSwitch" IsChecked="{Binding ScrollLongText}" OnContent="{Binding ScrollLabel}"
+                                  OffContent="{Binding ScrollLabel}" AutomationProperties.Name="{Binding ScrollLabel}" />
+                </StackPanel>
+
+                <Border Classes="rule" />
+
                 <StackPanel Spacing="10" IsVisible="{Binding CanConnectToServer}">
                     <TextBlock Classes="rowTitle" Text="Someone else's library" />
                     <Button Content="Connect to a server" Command="{Binding ConnectToServerCommand}" />
                     <TextBlock Text="{Binding ConnectMessage}" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}"
                                IsVisible="{Binding HasConnectMessage}" />
                 </StackPanel>
+
+                <Border Classes="rule" IsVisible="{Binding CanConnectToServer}" />
 
                 <StackPanel Spacing="10">
                     <TextBlock Classes="rowTitle" Text="About" />

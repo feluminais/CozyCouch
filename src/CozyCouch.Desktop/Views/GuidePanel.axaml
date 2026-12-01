@@ -97,26 +97,37 @@
 
                     <DataTemplate DataType="vm:GuideOverview">
                         <StackPanel Spacing="16">
-                            <StackPanel Spacing="6">
-                                <TextBlock Classes="emptyTitle" Text="CozyCouch guide" />
-                                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Intro}" />
-                            </StackPanel>
-                            <ItemsControl ItemsSource="{Binding Tiles}" Margin="0,0,-10,0">
+                            <TextBlock Classes="emptyTitle" Text="CozyCouch guide" />
+                            <ItemsControl ItemsSource="{Binding Groups}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <UniformGrid Columns="2" />
+                                        <StackPanel Spacing="10" />
                                     </ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:GuideTile">
-                                        <Button Classes="tile"
-                                                Command="{Binding $parent[views:GuidePanel].((vm:GuideViewModel)DataContext).ShowCommand}"
-                                                CommandParameter="{Binding Page}">
-                                            <StackPanel Spacing="4">
-                                                <TextBlock Classes="tileTitle" Text="{Binding Title}" />
-                                                <TextBlock Classes="muted" Text="{Binding Text}" TextWrapping="Wrap" />
-                                            </StackPanel>
-                                        </Button>
+                                    <DataTemplate x:DataType="vm:GuideTileGroup">
+                                        <StackPanel Spacing="10">
+                                            <TextBlock Classes="rowTitle" Text="{Binding Heading}" />
+                                            <ItemsControl ItemsSource="{Binding Tiles}" Margin="0,0,-10,0">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <UniformGrid Columns="2" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:GuideTile">
+                                                        <Button Classes="tile"
+                                                                Command="{Binding $parent[views:GuidePanel].((vm:GuideViewModel)DataContext).ShowCommand}"
+                                                                CommandParameter="{Binding Page}">
+                                                            <StackPanel Spacing="4">
+                                                                <TextBlock Classes="tileTitle" Text="{Binding Title}" />
+                                                                <TextBlock Classes="muted" Text="{Binding Text}" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
@@ -127,7 +138,8 @@
                         <StackPanel Spacing="20">
                             <StackPanel Spacing="6">
                                 <TextBlock Classes="emptyTitle" Text="{Binding Title}" />
-                                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Intro}" />
+                                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Intro}"
+                                           IsVisible="{Binding Intro, Converter={x:Static ObjectConverters.IsNotNull}}" />
                             </StackPanel>
                             <ItemsControl ItemsSource="{Binding Sections}">
                                 <ItemsControl.ItemsPanel>
