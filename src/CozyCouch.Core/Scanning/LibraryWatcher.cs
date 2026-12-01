@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Parsing;
 using CozyCouch.Core.Storage;
@@ -6,12 +7,20 @@ namespace CozyCouch.Core.Scanning;
 
 /// <summary>
 /// Keeps the database current while the app is open: one <see cref="FileSystemWatcher"/> per enabled library
-/// folder, and a debounced rescan of a folder once its files stop changing. A folder never has two scans at
-/// once; a change that lands during a scan queues exactly one more. It only reads the library folders.
+/// folder. A change in a folder that has been quiet rescans it once its files stop changing. Changes after that,
+/// as a long copy keeps making them, are collected into one rescan per interval. A file that a rescan found still
+/// held by the program writing it is rescanned for as soon as it is free. A folder never has two scans at once.
+/// It only reads the library folders.
 /// </summary>
 public sealed class LibraryWatcher : IDisposable
 {
     public static readonly TimeSpan DefaultDebounce = TimeSpan.FromSeconds(2);
+
+    /// <summary>The shortest time from the end of a folder's rescan to the next one that its changes cause.</summary>
+    public static readonly TimeSpan DefaultInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>How often the files a rescan had to skip are tried again.</summary>
+    public static readonly TimeSpan DefaultHeldCheck = TimeSpan.FromSeconds(5);
 
     private const int BufferSize = 64 * 1024;
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(30);
@@ -28,17 +37,22 @@ public sealed class LibraryWatcher : IDisposable
     private readonly FolderStore _folders;
     private readonly ActivityHub _hub;
     private readonly TimeSpan _debounce;
+    private readonly TimeSpan _interval;
+    private readonly TimeSpan _heldCheck;
     private readonly object _gate = new();
     private readonly Dictionary<int, Watch> _watches = [];
     private bool _started;
     private bool _disposed;
 
-    public LibraryWatcher(LibraryScanner scanner, FolderStore folders, ActivityHub hub, TimeSpan? debounce = null)
+    public LibraryWatcher(LibraryScanner scanner, FolderStore folders, ActivityHub hub, TimeSpan? debounce = null,
+        TimeSpan? interval = null, TimeSpan? heldCheck = null)
     {
         _scanner = scanner;
         _folders = folders;
         _hub = hub;
         _debounce = debounce ?? DefaultDebounce;
+        _interval = interval ?? DefaultInterval;
+        _heldCheck = heldCheck ?? DefaultHeldCheck;
     }
 
     /// <summary>Raised on a background thread after a folder's rescan finished, with the folder id.</summary>
@@ -143,6 +157,7 @@ public sealed class LibraryWatcher : IDisposable
             };
             var created = watch = new Watch(folder, fsw);
             created.Timer = new Timer(_ => OnTimer(created), null, Timeout.Infinite, Timeout.Infinite);
+            created.HeldTimer = new Timer(_ => OnHeldCheck(created), null, Timeout.Infinite, Timeout.Infinite);
 
             // Only changes the scanner cares about: a torrent client writing a partial download, or a file in a
             // hidden folder, would otherwise keep the folder rescanning for as long as the download runs.
@@ -181,6 +196,7 @@ public sealed class LibraryWatcher : IDisposable
             _hub.Log(ActivityLevel.Warning, $"Can't watch {Path.GetFileName(folder.Path)} for changes.", ex.Message);
             fsw?.Dispose();
             watch?.Timer?.Dispose();
+            watch?.HeldTimer?.Dispose();
             watch?.Cancel.Dispose();
             return null;
         }
@@ -201,67 +217,135 @@ public sealed class LibraryWatcher : IDisposable
         return !NonVideoExtensions.Contains(Path.GetExtension(fullPath));
     }
 
-    /// <summary>Restarts the folder's quiet-period timer.</summary>
+    /// <summary>Plans a rescan for a change in the folder.</summary>
     private void Schedule(Watch watch)
     {
         lock (_gate)
         {
             if (watch.Closed) return;
-            watch.Timer!.Change(_debounce, Timeout.InfiniteTimeSpan);
+            // A running scan may already be past what changed, so it plans the next one when it ends.
+            if (watch.Scanning) watch.Changed = true;
+            else Arm(watch);
         }
+    }
+
+    // Sets the timer to the end of the quiet period, or to the end of the interval when that is later. Needs _gate.
+    private void Arm(Watch watch)
+    {
+        var rest = watch.ScannedAt is { } at ? _interval - Stopwatch.GetElapsedTime(at) : TimeSpan.Zero;
+        watch.Timer!.Change(rest > _debounce ? rest : _debounce, Timeout.InfiniteTimeSpan);
     }
 
     private void OnTimer(Watch watch)
     {
+        lock (_gate) StartScan(watch, forFreedFile: false);
+    }
+
+    // Needs _gate.
+    private void StartScan(Watch watch, bool forFreedFile)
+    {
+        if (watch.Closed || watch.Scanning) return;
+        watch.Scanning = true;
+        watch.Changed = false;
+        watch.Timer!.Change(Timeout.Infinite, Timeout.Infinite); // this scan covers what the timer was set for
+        watch.HeldTimer!.Change(Timeout.Infinite, Timeout.Infinite);
+        watch.Running = Task.Run(() => RunScan(watch, forFreedFile));
+    }
+
+    private async Task RunScan(Watch watch, bool forFreedFile)
+    {
+        ScanResult? result = null;
+        try
+        {
+            result = await _scanner.ScanAsync(watch.Folder, watch.Cancel.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (watch.Cancel.IsCancellationRequested)
+        {
+            // Stopping: the scan transaction rolled back, the next start rescans.
+        }
+        catch (Exception ex)
+        {
+            // A failed scan must not end the watcher.
+            _hub.Log(ActivityLevel.Error, $"Rescan of {Path.GetFileName(watch.Folder.Path)} failed.", ex.Message);
+            if (!watch.Closed) Notify(() => RescanFailed?.Invoke(watch.Folder));
+        }
+
+        if (result is not null && !watch.Closed) Notify(() => Rescanned?.Invoke(watch.Folder.Id));
+
         lock (_gate)
         {
+            watch.Scanning = false;
+            watch.ScannedAt = Stopwatch.GetTimestamp();
             if (watch.Closed) return;
-            if (watch.Scanning)
-            {
-                // Already scanning: the scan loop runs exactly one more pass when this one ends.
-                watch.Pending = true;
-                return;
-            }
 
-            watch.Scanning = true;
-            watch.Running = Task.Run(() => RunScans(watch));
+            // A failed scan is not tried again for a held file: it would fail again at every check.
+            var skipped = result?.SkippedLocked ?? [];
+            Hold(watch, skipped, forFreedFile);
+            if (watch.Held.Count > 0) watch.HeldTimer!.Change(_heldCheck, Timeout.InfiniteTimeSpan);
+            // A skipped file nothing waits for is looked at again after the interval.
+            if (watch.Changed || skipped.Count > watch.Held.Count) Arm(watch);
         }
     }
 
-    private async Task RunScans(Watch watch)
+    // The files to try again. A rescan made for a freed file only keeps waiting for the ones already waited for:
+    // when files are copied one after another, chasing each new one would rescan the folder all the way through.
+    // Needs _gate.
+    private static void Hold(Watch watch, IReadOnlyList<string> skipped, bool forFreedFile)
     {
-        while (true)
+        var held = new Dictionary<string, FileStamp?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in skipped)
         {
-            var scanned = false;
-            try
-            {
-                await _scanner.ScanAsync(watch.Folder, watch.Cancel.Token).ConfigureAwait(false);
-                scanned = true;
-            }
-            catch (OperationCanceledException) when (watch.Cancel.IsCancellationRequested)
-            {
-                // Stopping: the scan transaction rolled back, the next start rescans.
-            }
-            catch (Exception ex)
-            {
-                // A failed scan must not end the watcher.
-                _hub.Log(ActivityLevel.Error, $"Rescan of {Path.GetFileName(watch.Folder.Path)} failed.", ex.Message);
-                if (!watch.Closed) Notify(() => RescanFailed?.Invoke(watch.Folder));
-            }
+            if (!forFreedFile || watch.Held.ContainsKey(path)) held[path] = null;
+        }
 
-            if (scanned && !watch.Closed) Notify(() => Rescanned?.Invoke(watch.Folder.Id));
+        watch.Held = held;
+    }
 
-            lock (_gate)
+    /// <summary>
+    /// Tries the files the last rescan skipped. One that can be opened and has not changed since the check before
+    /// is finished, and the folder is rescanned for it without waiting for the interval.
+    /// </summary>
+    private void OnHeldCheck(Watch watch)
+    {
+        Dictionary<string, FileStamp?> held;
+        lock (_gate)
+        {
+            if (watch.Closed || watch.Scanning) return;
+            held = watch.Held;
+        }
+
+        // Read the files outside the lock; a slow drive must not stall the other folders.
+        var seen = held.Keys.ToDictionary(path => path, path => Stamp(Path.Combine(watch.Folder.Path, path)));
+
+        lock (_gate)
+        {
+            // A scan that started meanwhile has its own list.
+            if (watch.Closed || watch.Scanning || !ReferenceEquals(held, watch.Held)) return;
+
+            if (seen.Any(s => s.Value is not null && s.Value == held[s.Key]))
             {
-                if (watch.Pending && !watch.Closed)
-                {
-                    watch.Pending = false;
-                    continue;
-                }
-
-                watch.Scanning = false;
+                StartScan(watch, forFreedFile: true);
                 return;
             }
+
+            foreach (var (path, stamp) in seen) held[path] = stamp;
+            watch.HeldTimer!.Change(_heldCheck, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    /// <summary>The file's size and time, or null while it is held or when it is gone.</summary>
+    private static FileStamp? Stamp(string path)
+    {
+        if (LibraryScanner.IsLocked(path)) return null;
+
+        try
+        {
+            var file = new FileInfo(path);
+            return new FileStamp(file.Length, file.LastWriteTimeUtc);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 
@@ -288,6 +372,7 @@ public sealed class LibraryWatcher : IDisposable
         lock (_gate)
         {
             watch.Timer!.Dispose();
+            watch.HeldTimer!.Dispose();
             running = watch.Running;
         }
 
@@ -298,7 +383,7 @@ public sealed class LibraryWatcher : IDisposable
         }
         catch (AggregateException)
         {
-            // RunScans handles its own failures; nothing to surface here.
+            // RunScan handles its own failures; nothing to surface here.
         }
 
         watch.Cancel.Dispose();
@@ -310,10 +395,21 @@ public sealed class LibraryWatcher : IDisposable
         public FileSystemWatcher Watcher { get; } = watcher;
         public CancellationTokenSource Cancel { get; } = new();
         public Timer? Timer { get; set; }
+        public Timer? HeldTimer { get; set; }
         public Task? Running { get; set; }
         public volatile bool Closed;
         public volatile bool Broken;
         public bool Scanning { get; set; }
-        public bool Pending { get; set; }
+
+        /// <summary>Something changed while the running scan was under way.</summary>
+        public bool Changed { get; set; }
+
+        /// <summary>When the last rescan ended, as a <see cref="Stopwatch"/> timestamp; null before the first.</summary>
+        public long? ScannedAt { get; set; }
+
+        /// <summary>The skipped files to try again, each with what the last check saw of it.</summary>
+        public Dictionary<string, FileStamp?> Held { get; set; } = [];
     }
+
+    private readonly record struct FileStamp(long Size, DateTime Written);
 }

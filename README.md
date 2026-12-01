@@ -190,7 +190,9 @@ says when requests are possible again.
 ## Library
 
 - The library rescans on startup and skips files whose size and modified time are unchanged. A file watcher picks up new,
-  changed and removed files while the app is open.
+  changed and removed files while the app is open. While a folder keeps changing, as during a long copy, the app rescans
+  it every five minutes. A file still being copied at the first of those rescans is also picked up as soon as the copy
+  finishes.
 - If a drive is unplugged or a file moves, the title keeps its progress and edits and recovers when the file returns. A file
   with the same name and size that turns up elsewhere in a library folder is relinked automatically.
 - **Delete from disk** is a separate, explicit action, for one title or a selection. It names the files, asks first and
