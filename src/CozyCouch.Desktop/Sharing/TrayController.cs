@@ -44,8 +44,8 @@ public sealed class SharingTrayReason(SharingController sharing) : ITrayReason
     public string? QuitQuestion => sharing.Watching switch
     {
         0 => null,
-        1 => "Someone is watching. Quit and stop their stream?",
-        var watching => string.Create(CultureInfo.InvariantCulture, $"{watching} streams are playing. Quit and stop them?"),
+        1 => "Quit and stop 1 stream?",
+        var watching => string.Create(CultureInfo.InvariantCulture, $"Quit and stop {watching} streams?"),
     };
 
     public bool ExitsWhenOver => false;

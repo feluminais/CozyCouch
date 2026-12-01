@@ -543,7 +543,7 @@ public sealed class RemoteUiTests : IDisposable
             return Task.FromResult(false);
         }).ConnectToServerAsync();
 
-        Assert.Contains("stops sharing", Assert.Single(asked), StringComparison.Ordinal);
+        Assert.Contains("Sharing stops", Assert.Single(asked), StringComparison.Ordinal);
         Assert.Equal(AppMode.ThisPc, store.Load().Mode);
         Assert.Empty(restarts);
     }

@@ -684,7 +684,7 @@ public class CardMenuTests
         Assert.Equal(["removemissing:Title:1"], _world.Library.Edits);
         var asked = _world.Titles.Confirmations[^1];
         Assert.Equal("Remove \"Heat\" from the library?", asked.Question);
-        Assert.Equal("Its files are missing. Their watch progress is deleted too.", asked.Detail);
+        Assert.Equal("Its watch progress is deleted too.", asked.Detail);
         Assert.Empty(_world.Messages);
     }
 

@@ -10,8 +10,8 @@ internal static class MissingFiles
 
     /// <summary>The question before one title, episode or file goes.</summary>
     public static ConfirmPrompt Prompt(string name) => new(
-        $"Remove \"{name}\" from the library?", "Its files are missing. Their watch progress is deleted too.", "Remove");
+        $"Remove \"{name}\" from the library?", "Its watch progress is deleted too.", "Remove");
 
     public static ConfirmPrompt Prompt(int titles) => new(
-        $"Remove {Plural.Of(titles, "title")} from the library?", "Their files are missing. Their watch progress is deleted too.", "Remove");
+        $"Remove {Plural.Of(titles, "title")} from the library?", "Their watch progress is deleted too.", "Remove");
 }

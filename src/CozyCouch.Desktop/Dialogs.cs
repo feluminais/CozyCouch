@@ -130,10 +130,10 @@ public sealed class Dialogs
                     Spacing = 6,
                     Children =
                     {
-                        new TextBlock { Text = $"{player} is still playing. Close it too?", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                        new TextBlock { Text = $"Close {player} too?", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                         new TextBlock
                         {
-                            Text = "If you leave it playing, CozyCouch won't save how far you get.",
+                            Text = "If it keeps playing, its position isn't saved.",
                             Classes = { "muted" },
                             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
                         },

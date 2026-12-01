@@ -466,8 +466,8 @@ public sealed partial class SharingViewModel : PageViewModel
     }
 
     private static string OffQuestion(int watching) => watching == 1
-        ? "Someone is watching. Turn sharing off and stop their stream?"
-        : string.Create(CultureInfo.InvariantCulture, $"{watching} streams are playing. Turn sharing off and stop them?");
+        ? "Turn sharing off and stop 1 stream?"
+        : string.Create(CultureInfo.InvariantCulture, $"Turn sharing off and stop {watching} streams?");
 
     // ---- How sharing works ----
 
@@ -679,7 +679,7 @@ public sealed partial class SharingViewModel : PageViewModel
     {
         ConnectionMessage = null;
         if (!await _dialogs.Confirm(
-                "Replace the certificate? Everyone is disconnected and needs a new invite.",
+                "Replace certificate? Everyone needs a new invite.",
                 "Replace",
                 true))
         {
@@ -888,7 +888,7 @@ public sealed partial class SharingViewModel : PageViewModel
             return;
         }
 
-        var question = $"Reset {row.Name}'s password? Their devices sign out, and they'll need the new invite to get back in.";
+        var question = $"Reset {row.Name}'s password? Their devices sign out until they use the new invite.";
         if (!await _dialogs.Confirm(question, "Reset", true)) return;
 
         await InTurnAsync(() => _s.Accounts.ResetPassword(row.Id));
@@ -942,7 +942,7 @@ public sealed partial class SharingViewModel : PageViewModel
     private Task ToggleDisabledAsync(PersonRow? row) => row is not { CanManage: true } ? Task.CompletedTask : ActAsync(row, async () =>
     {
         var disable = !row.IsDisabled;
-        var question = $"Disable {row.Name}? They're signed out and their streams stop. Nothing is deleted.";
+        var question = $"Disable {row.Name}? They're signed out and their streams stop.";
         if (disable && !await _dialogs.Confirm(question, "Disable", true)) return;
 
         await InTurnAsync(() => _s.Accounts.Disable(row.Id, disable));
@@ -951,7 +951,7 @@ public sealed partial class SharingViewModel : PageViewModel
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task RemoveAsync(PersonRow? row) => row is not { CanManage: true } ? Task.CompletedTask : ActAsync(row, async () =>
     {
-        var question = $"Remove {row.Name}? Their watch progress and devices are deleted, and this can't be undone.";
+        var question = $"Remove {row.Name}? Their watch progress and devices are deleted.";
         if (await _dialogs.Confirm(question, "Remove", true)) await InTurnAsync(() => _s.Accounts.Remove(row.Id));
     });
 
