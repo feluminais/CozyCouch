@@ -111,6 +111,8 @@
                     </StackPanel>
                 </StackPanel>
 
+                <views:ImdbDataPanel x:Name="ImdbDataPanel" DataContext="{Binding ImdbData}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).ShowImdbData}" />
+
                 <StackPanel Spacing="10">
                     <TextBlock Classes="rowTitle" Text="Ratings" />
                     <StackPanel Spacing="10" IsVisible="{Binding ShowRatingSource}">

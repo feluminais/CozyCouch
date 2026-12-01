@@ -1,4 +1,5 @@
 using CozyCouch.Core.Activity;
+using CozyCouch.Core.Metadata.Imdb;
 using CozyCouch.Core.Settings;
 using CozyCouch.Core.Storage;
 
@@ -283,8 +284,48 @@ public sealed class MetadataCache(
             .ToList();
 
     /// <summary>
+    /// Gives every stored library title and season the ratings <paramref name="data"/> has for it, without the network.
+    /// A rating the data lacks stays as it was, so a score from OMDb or an earlier file is not lost.
+    /// </summary>
+    /// <returns>How many titles and seasons changed.</returns>
+    public int ApplyImdb(ImdbDataset data)
+    {
+        var now = _clock.GetUtcNow();
+        var changed = 0;
+        foreach (var title in store.AllTitles(CacheScope.Library))
+        {
+            var details = title.Details;
+            if (details.ImdbId is not { } imdbId || OmdbIds.IsOmdb(details.TmdbId)) continue;
+
+            if (data.Title(imdbId) is { } rating && (details.ImdbRating != rating.Value || details.ImdbVotes != rating.Votes))
+            {
+                store.PutTitle(CacheScope.Library, details with { ImdbRating = rating.Value, ImdbVotes = rating.Votes }, title.FetchedAt, now);
+                changed++;
+            }
+
+            if (details.Kind != TitleKind.Show) continue;
+
+            foreach (var season in store.CachedSeasonNumbers(CacheScope.Library, details.TmdbId))
+            {
+                if (store.GetSeason(CacheScope.Library, details.TmdbId, season) is not { } entry) continue;
+
+                var found = data.Season(imdbId, season);
+                if (found.Count == 0) continue;
+
+                var merged = WithImdb(entry.Details, found);
+                if (merged.Episodes.SequenceEqual(entry.Details.Episodes)) continue;
+
+                store.PutSeason(CacheScope.Library, details.TmdbId, merged, entry.FetchedAt, now);
+                changed++;
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
     /// Library titles and seasons whose IMDb rating was never looked up, though the title has an IMDb id. Each one is
-    /// one request to OMDb.
+    /// one request to OMDb, or none when IMDb's file is loaded.
     /// </summary>
     public IReadOnlyList<(int TmdbId, TitleKind Kind, int? Season)> MissingImdb()
     {

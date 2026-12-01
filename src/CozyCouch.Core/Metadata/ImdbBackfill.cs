@@ -77,7 +77,7 @@ public sealed class ImdbBackfill(
             var fetched = false;
             while (!ct.IsCancellationRequested)
             {
-                if (!settings.Load().HasOmdbKey) break; // the key was removed; the next call finds what is missing then
+                if (!settings.Load().HasImdbRatings) break; // the key and the file are gone; the next call finds what is missing then
 
                 var missing = cache.MissingImdb();
                 if (missing.Count == 0)

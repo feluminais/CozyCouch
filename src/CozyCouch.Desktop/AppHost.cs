@@ -3,6 +3,7 @@ using CozyCouch.Core.Activity;
 using CozyCouch.Core.Identification;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Metadata.Imdb;
 using CozyCouch.Core.Playback;
 using CozyCouch.Core.Scanning;
 using CozyCouch.Core.Settings;
@@ -37,7 +38,8 @@ public sealed class AppHost(
     SharingController sharing,
     FactsBackfill facts,
     ImdbBackfill? imdb = null,
-    UpdateChecker? updates = null)
+    UpdateChecker? updates = null,
+    ImdbDataUpdater? imdbData = null)
 {
     // "Rescan library" scans every enabled folder again, and a scan that works clears the failure.
     private const string RescanHint = "Press Rescan library in the status bar to scan it again.";
@@ -81,6 +83,7 @@ public sealed class AppHost(
         watcher.RescanFailed += ShowScanFailed; // the watcher logs it
         playback.ProgressChanged += OnProgressChanged;
         if (imdb is not null) imdb.RatingsChanged += library.NotifyChanged;
+        if (imdbData is not null) imdbData.RatingsChanged += library.NotifyChanged;
 
         updates?.Start(); // needs no library
         _startup = Task.Run(() => RunStartupAsync(_stopping.Token));
@@ -99,6 +102,7 @@ public sealed class AppHost(
         watcher.RescanFailed -= ShowScanFailed;
         playback.ProgressChanged -= OnProgressChanged;
         if (imdb is not null) imdb.RatingsChanged -= library.NotifyChanged;
+        if (imdbData is not null) imdbData.RatingsChanged -= library.NotifyChanged;
         await _stopping.CancelAsync().ConfigureAwait(false);
         if (_recheckTimer is { } timer) await timer.DisposeAsync().ConfigureAwait(false);
 
@@ -139,6 +143,7 @@ public sealed class AppHost(
             await identification.WhenIdleAsync().WaitAsync(ct).ConfigureAwait(false);
             // Titles are no longer refreshed in bulk: an ongoing show is checked when it is opened. What the library
             // shows as a rating just follows the keys and the choice, from what is already stored.
+            imdbData?.Reconcile(); // IMDb's file may have been deleted or copied in while the app was closed
             refresher.SyncRatings(settings.Load().LeadRating);
             library.NotifyChanged();
             imdb?.FillMissing(); // IMDb ratings the run before, or a scan over OMDb's limit, left out
