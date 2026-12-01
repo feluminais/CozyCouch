@@ -229,8 +229,14 @@ public static class GuideTopics
             new("Open search", SearchTarget)),
 
         new(GuidePage.EpisodeRatings, "Your library", "Fix episode ratings",
-            "Enter a score yourself when the rating service sends none.",
+            "Download IMDb's ratings file, or enter a score yourself, when the rating service sends none.",
             [
+                new("Download IMDb's ratings",
+                [
+                    "In Settings, find IMDb ratings file and click Download.",
+                    "The file holds IMDb's rating of every episode. The missing scores fill in when it has loaded.",
+                    "Click Update there later for newer ratings.",
+                ], Numbered: true),
                 new("Find the episodes",
                 [
                     "On the show's page, a line above the graph, such as 2 IMDb ratings unavailable, lists the episodes. With more than three, click the count.",
@@ -388,7 +394,8 @@ public static class GuideTopics
                 new(null,
                 [
                     "TMDB key, OMDb key: paste a key and press Save. Show reveals a saved key.",
-                    "Show IMDb ratings first: picks the rating on cards, when you have both keys.",
+                    "IMDb ratings file: Download fetches IMDb's ratings to this PC, with no OMDb key. Update fetches them again, Remove deletes them.",
+                    "Show IMDb ratings first: picks the rating on cards, when you have TMDB and IMDb ratings.",
                     "UI size, Poster size: scale text and posters.",
                     "Check for new versions: asks GitHub once a day. The status bar announces a newer version, and you install it yourself.",
                     "Library, settings and keys are kept in %LOCALAPPDATA%\\CozyCouch.",

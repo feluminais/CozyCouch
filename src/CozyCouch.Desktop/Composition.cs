@@ -8,6 +8,7 @@ using CozyCouch.Core.Activity;
 using CozyCouch.Core.Identification;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Metadata.Imdb;
 using CozyCouch.Core.Metadata.Omdb;
 using CozyCouch.Core.Metadata.Tmdb;
 using CozyCouch.Core.Playback;
@@ -36,6 +37,9 @@ public sealed record DataPaths(string Database, string Settings, string Images, 
 
     /// <summary>The sharing server's certificate, next to the settings file.</summary>
     public string Certificate => Path.Combine(Path.GetDirectoryName(Settings) ?? ".", "certificate.bin");
+
+    /// <summary>IMDb's ratings as loaded from its files, next to the settings file.</summary>
+    public string ImdbData => Path.Combine(Path.GetDirectoryName(Settings) ?? ".", "imdb.db");
 
     /// <summary>Pictures chosen as posters, next to the settings file. Unlike the image cache, nothing here can be fetched again.</summary>
     public string Posters => Path.Combine(Path.GetDirectoryName(Settings) ?? ".", "posters");
@@ -114,8 +118,11 @@ public static class Composition
                 sp.GetRequiredService<TimeProvider>());
         });
 
+        services.AddSingleton(_ => new ImdbDataset(paths.ImdbData));
+
         // What the app reads titles through: stored answers first, then TMDB, or OMDb when only it has a key or the
-        // title came from it. With an OMDb key, OMDb also adds IMDb ratings to TMDB's titles.
+        // title came from it. IMDb ratings are added to TMDB's titles from IMDb's file when it is loaded, and from OMDb
+        // with an OMDb key.
         services.AddSingleton(sp =>
         {
             var settings = sp.GetRequiredService<SettingsStore>();
@@ -131,9 +138,9 @@ public static class Composition
                 sp.GetRequiredService<MetadataCacheStore>(),
                 (tmdbId, kind) => titles.ByTmdb(tmdbId, kind) is not null || saved.Contains(tmdbId, kind),
                 () => settings.Load().LeadRating,
-                sp.GetRequiredService<OmdbClient>(),
+                new ImdbRatings(sp.GetRequiredService<ImdbDataset>(), sp.GetRequiredService<OmdbClient>(), () => settings.Load().HasOmdbKey),
                 sp.GetRequiredService<TimeProvider>(),
-                () => settings.Load().HasOmdbKey,
+                () => settings.Load().HasImdbRatings,
                 sp.GetRequiredService<ActivityHub>());
         });
         services.AddSingleton<IMetadataProvider>(sp => sp.GetRequiredService<MetadataCache>());
@@ -179,6 +186,14 @@ public static class Composition
             sp.GetRequiredService<TitleStore>(),
             sp.GetRequiredService<Connectivity>(),
             sp.GetRequiredService<ActivityHub>(),
+            sp.GetRequiredService<TimeProvider>()));
+
+        services.AddSingleton(sp => new ImdbDataUpdater(
+            sp.GetRequiredService<HttpClient>(),
+            sp.GetRequiredService<ImdbDataset>(),
+            sp.GetRequiredService<SettingsStore>(),
+            sp.GetRequiredService<MetadataCache>(),
+            sp.GetRequiredService<MetadataRefresher>(),
             sp.GetRequiredService<TimeProvider>()));
 
         services.AddSingleton(sp => new ImdbBackfill(
@@ -379,7 +394,10 @@ public static class Composition
                     ? new EditedRatingsViewModel(edits, metadata, sp.GetRequiredService<ActivityHub>())
                     : null,
                 sp.GetService<AppHost>() is { } host ? host.RetryKeys : null,
-                capabilities.Connection is null ? FollowChecks.ThisPc : null);
+                capabilities.Connection is null ? FollowChecks.ThisPc : null,
+                sp.GetService<ImdbDataset>() is { } imdbData && sp.GetService<ImdbDataUpdater>() is { } imdbUpdater
+                    ? new ImdbDataViewModel(imdbData, imdbUpdater, sp.GetRequiredService<ActivityHub>())
+                    : null);
         });
         services.AddSingleton<GuideViewModel>();
         services.AddSingleton<RatingSwitches>();

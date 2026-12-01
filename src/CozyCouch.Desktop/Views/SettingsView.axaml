@@ -114,6 +114,8 @@
                     </StackPanel>
                 </StackPanel>
 
+                <views:ImdbDataPanel x:Name="ImdbDataPanel" DataContext="{Binding ImdbData}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).ShowImdbData}" />
+
                 <Border Classes="rule">
                     <Border.IsVisible>
                         <MultiBinding Converter="{x:Static BoolConverters.Or}">

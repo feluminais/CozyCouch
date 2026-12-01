@@ -53,9 +53,12 @@ public sealed partial class SettingsViewModel : PageViewModel
         Action? openKeyGuide = null,
         EditedRatingsViewModel? editedRatings = null,
         Action? keySaved = null,
-        FollowChecks? followChecks = null)
+        FollowChecks? followChecks = null,
+        ImdbDataViewModel? imdbData = null)
         : base("Settings")
     {
+        ImdbData = imdbData;
+        if (imdbData is not null) imdbData.Changed += ReadSavedKeys;
         _keySaved = keySaved;
         _followChecks = followChecks;
         _openKeyGuide = openKeyGuide;
@@ -73,6 +76,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         TmdbKey = saved.TmdbKey ?? "";
         OmdbKey = saved.OmdbKey ?? "";
         _savedKeys = (saved.HasTmdbKey, saved.HasOmdbKey);
+        _imdbRatings = saved.HasImdbRatings;
         _applying = true; // showing the saved choices must not save them again
         try
         {
@@ -217,11 +221,19 @@ public sealed partial class SettingsViewModel : PageViewModel
     // Whether a TMDB and an OMDb key are saved; what was typed and not saved yet doesn't count.
     private (bool Tmdb, bool Omdb) _savedKeys;
 
+    // IMDb ratings are at hand: by OMDb key, from IMDb's file, or both.
+    private bool _imdbRatings;
+
+    /// <summary>The IMDb ratings file; null on a viewer's PC, whose ratings come from the owner's.</summary>
+    public ImdbDataViewModel? ImdbData { get; }
+
+    public bool ShowImdbData => ImdbData is not null && ShowsOwnerParts;
+
     /// <summary>
-    /// The sources are a choice only with both keys, which one shows first included; with one, that key's rating is
-    /// shown. A viewer sees the owner's choice.
+    /// The sources are a choice only with both at hand (a TMDB key, and IMDb ratings by key or file), which one shows
+    /// first included; with one, that source's rating is shown. A viewer sees the owner's choice.
     /// </summary>
-    public bool ShowRatingSource => ShowsOwnerParts && _savedKeys is (true, true);
+    public bool ShowRatingSource => ShowsOwnerParts && _savedKeys.Tmdb && _imdbRatings;
 
     /// <summary>IMDb's rating is shown first, where a title has one, instead of TMDB's.</summary>
     [ObservableProperty]
@@ -238,9 +250,9 @@ public sealed partial class SettingsViewModel : PageViewModel
     public string RatingPlacesTitle => "Show ratings in";
 
     /// <summary>An icon is a choice while its source's ratings can show: with one key, that key's source.</summary>
-    public bool ShowTmdbIconSwitch => !ShowsOwnerParts || (_savedKeys is (true, true) ? TmdbRatingsOn : _savedKeys is not (false, true));
+    public bool ShowTmdbIconSwitch => !ShowsOwnerParts || ((_savedKeys.Tmdb, _imdbRatings) is (true, true) ? TmdbRatingsOn : (_savedKeys.Tmdb, _imdbRatings) is not (false, true));
 
-    public bool ShowImdbIconSwitch => !ShowsOwnerParts || (_savedKeys is (true, true) ? ImdbRatingsOn : _savedKeys is not (true, false));
+    public bool ShowImdbIconSwitch => !ShowsOwnerParts || ((_savedKeys.Tmdb, _imdbRatings) is (true, true) ? ImdbRatingsOn : (_savedKeys.Tmdb, _imdbRatings) is not (true, false));
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowRatingOrder), nameof(ShowTmdbIconSwitch))]
@@ -319,6 +331,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         {
             var current = _settings.Load();
             _savedKeys = (current.HasTmdbKey, current.HasOmdbKey);
+            _imdbRatings = current.HasImdbRatings;
         }
         catch (SettingsUnreadableException)
         {

@@ -1,0 +1,23 @@
+namespace CozyCouch.Core.Metadata.Imdb;
+
+/// <summary>
+/// Where IMDb ratings come from: the file loaded on this PC first, which costs nothing, then OMDb for what the file
+/// has no rating for, while an OMDb key is set. A season the file knows any episode of is answered from the file alone.
+/// </summary>
+public sealed class ImdbRatings(ImdbDataset data, IRatingLookup omdb, Func<bool> hasOmdbKey) : IRatingLookup
+{
+    public async Task<ImdbRating?> GetTitleAsync(string imdbId, CancellationToken ct)
+    {
+        if (data.Title(imdbId) is { } local) return local;
+
+        return hasOmdbKey() ? await omdb.GetTitleAsync(imdbId, ct).ConfigureAwait(false) : null;
+    }
+
+    public async Task<IReadOnlyDictionary<int, ImdbRating>> GetSeasonAsync(string showImdbId, int season, CancellationToken ct)
+    {
+        var local = data.Season(showImdbId, season);
+        if (local.Count > 0 || !hasOmdbKey()) return local;
+
+        return await omdb.GetSeasonAsync(showImdbId, season, ct).ConfigureAwait(false);
+    }
+}

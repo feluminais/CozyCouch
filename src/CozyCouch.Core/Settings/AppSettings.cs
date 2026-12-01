@@ -7,7 +7,7 @@ public sealed record AppSettings
 {
     public string? TmdbKey { get; init; }
 
-    /// <summary>Which rating is shown first when both keys are set. With one key, that key's rating is (<see cref="LeadRating"/>).</summary>
+    /// <summary>Which rating is shown first when both sources are at hand. With one, that one's rating is (<see cref="LeadRating"/>).</summary>
     public RatingSource RatingSource { get; init; } = RatingSource.Tmdb;
 
     /// <summary>
@@ -22,6 +22,16 @@ public sealed record AppSettings
     [JsonIgnore]
     public bool HasOmdbKey => !string.IsNullOrWhiteSpace(OmdbKey);
 
+    /// <summary>
+    /// IMDb's ratings file is loaded on this PC (<see cref="Metadata.Imdb.ImdbDataset"/>), so IMDb ratings come without
+    /// an OMDb key and without requests.
+    /// </summary>
+    public bool ImdbData { get; init; }
+
+    /// <summary>IMDb ratings can be had: through an OMDb key, from the loaded file, or both.</summary>
+    [JsonIgnore]
+    public bool HasImdbRatings => HasOmdbKey || ImdbData;
+
     /// <summary>The key titles are found with: TMDB's when it is set, else OMDb's; null when neither is.</summary>
     [JsonIgnore]
     public string? TitleKey => HasTmdbKey ? TmdbKey!.Trim() : HasOmdbKey ? OmdbKey!.Trim() : null;
@@ -30,8 +40,9 @@ public sealed record AppSettings
     public RatingVisibility Ratings { get; init; } = new();
 
     /// <summary>
-    /// The switches that apply: a source can be switched off only with both keys, where there is another to show, and
-    /// not on a viewer's PC, which shows what the owner's keys bring. With one key, only that source's icon can be off.
+    /// The switches that apply: a source can be switched off only with both sources at hand (a TMDB key, and IMDb
+    /// ratings by key or file), where there is another to show, and not on a viewer's PC, which shows what the owner's
+    /// keys bring. With one source, only its icon can be off.
     /// </summary>
     [JsonIgnore]
     public RatingVisibility VisibleRatings
@@ -39,21 +50,21 @@ public sealed record AppSettings
         get
         {
             var viewer = Mode == AppMode.Server;
-            if (!viewer && HasTmdbKey && HasOmdbKey) return Ratings;
+            if (!viewer && HasTmdbKey && HasImdbRatings) return Ratings;
 
             var sourcesOn = Ratings with { Tmdb = true, Imdb = true };
-            if (viewer || HasTmdbKey == HasOmdbKey) return sourcesOn;
+            if (viewer || HasTmdbKey == HasImdbRatings) return sourcesOn;
 
             return HasTmdbKey ? sourcesOn with { ImdbIcon = true } : sourcesOn with { TmdbIcon = true };
         }
     }
 
     /// <summary>
-    /// The rating shown first: with both keys the only source switched on, else the chosen one; IMDb's with only an OMDb
+    /// The rating shown first: with both sources the only one switched on, else the chosen one; IMDb's with only an OMDb
     /// key, TMDB's otherwise.
     /// </summary>
     [JsonIgnore]
-    public RatingSource LeadRating => HasTmdbKey && HasOmdbKey
+    public RatingSource LeadRating => HasTmdbKey && HasImdbRatings
             ? Ratings.Tmdb == Ratings.Imdb ? RatingSource : Ratings.Imdb ? RatingSource.Imdb : RatingSource.Tmdb
         : HasOmdbKey ? RatingSource.Imdb
         : RatingSource.Tmdb;

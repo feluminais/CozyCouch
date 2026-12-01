@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:CozyCouch.Desktop.ViewModels"
+             xmlns:views="using:CozyCouch.Desktop.Views"
              x:Class="CozyCouch.Desktop.Views.KeyGuidePanel"
              x:DataType="vm:GuideKeys">
     <UserControl.Styles>
@@ -93,6 +94,9 @@
             </Grid>
         </StackPanel>
 
+        <views:ImdbDataPanel x:Name="GuideImdbData" DataContext="{Binding ImdbData}"
+                             IsVisible="{Binding $parent[StackPanel].((vm:SettingsViewModel)DataContext).ShowImdbData}" />
+
         <StackPanel Spacing="10">
             <TextBlock Classes="rowTitle" Text="What each key gives" />
             <Grid Classes="compare" ColumnDefinitions="14*,10*,12*,10*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
@@ -128,6 +132,10 @@
             <TextBlock TextWrapping="Wrap">
                 <Run Text="With both keys:" FontWeight="SemiBold" />
                 <Run Text="a title's page shows both ratings. Settings picks the one on cards." />
+            </TextBlock>
+            <TextBlock TextWrapping="Wrap">
+                <Run Text="The IMDb ratings file:" FontWeight="SemiBold" />
+                <Run Text="with a TMDB key it gives IMDb's ratings without an OMDb key. It also has the episode ratings OMDb leaves out, and uses none of OMDb's daily requests." />
             </TextBlock>
         </StackPanel>
 
