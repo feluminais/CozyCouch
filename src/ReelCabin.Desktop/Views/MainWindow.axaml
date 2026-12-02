@@ -316,8 +316,13 @@
                     <Border Height="40" Background="Transparent"
                             chrome:WindowDecorationProperties.ElementRole="TitleBar">
                         <StackPanel Orientation="Horizontal" Spacing="10" Margin="20,0,0,0" VerticalAlignment="Center">
-                            <Image Source="avares://ReelCabin.Desktop/Assets/app-mark.png" Width="26" Height="26"
-                                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+                            <Viewbox Width="26" Height="26">
+                                <Canvas Width="160" Height="136">
+                                    <Path Data="{StaticResource AppMarkReel}" Fill="{DynamicResource AccentBrush}" />
+                                    <Path Data="{StaticResource AppMarkRoof}" Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="12"
+                                          StrokeLineCap="Round" StrokeJoin="Round" />
+                                </Canvas>
+                            </Viewbox>
                             <TextBlock Text="ReelCabin" FontFamily="{StaticResource DisplayFont}" FontSize="{DynamicResource BodyFontSize}"
                                        FontWeight="SemiBold" VerticalAlignment="Center" />
                         </StackPanel>

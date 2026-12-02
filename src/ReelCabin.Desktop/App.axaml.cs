@@ -30,6 +30,7 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        AppIcons.Follow(this);
         // Fluent caches its stock control accents against Dark even for variants derived from Dark.
         var dark = Styles.OfType<Avalonia.Themes.Fluent.FluentTheme>().Single().Palettes[Avalonia.Styling.ThemeVariant.Dark];
         var defaultAccent = dark.Accent;

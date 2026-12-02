@@ -1,6 +1,6 @@
 using System.Globalization;
+using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Platform;
 using Avalonia.Threading;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Playback;
@@ -85,8 +85,6 @@ public sealed class PlaybackTrayReason : ITrayReason
 /// </summary>
 public sealed class TrayController
 {
-    private static readonly Uri IconAsset = new("avares://ReelCabin.Desktop/Assets/app.ico");
-
     private readonly Window _window;
     private readonly IReadOnlyList<ITrayReason> _reasons;
     private readonly Func<string, Task<bool>> _confirmQuit;
@@ -111,11 +109,12 @@ public sealed class TrayController
         quit.Click += OnQuitClicked;
         Icon = new TrayIcon
         {
-            Icon = new WindowIcon(AssetLoader.Open(IconAsset)),
+            Icon = AppIcons.Current(),
             IsVisible = false,
             Menu = new NativeMenu { open, quit },
         };
         Icon.Clicked += (_, _) => ShowWindow();
+        if (Application.Current is { } app) app.ActualThemeVariantChanged += (_, _) => Icon.Icon = AppIcons.Current();
 
         _window.Closed += (_, _) => _closed = true;
         foreach (var reason in _reasons) reason.Changed += () => Dispatcher.UIThread.Post(Sync);
