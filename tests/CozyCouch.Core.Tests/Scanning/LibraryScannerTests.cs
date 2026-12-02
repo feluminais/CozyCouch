@@ -457,6 +457,30 @@ public sealed class LibraryScannerTests : IDisposable
     }
 
     [Fact]
+    public async Task Scan_LetsAnotherWriterIn_WhileItChecksTheFiles()
+    {
+        _lib.File(@"MoviesPlaying.2001.mkv");
+        await Scan();
+        var playing = Row(@"MoviesPlaying.2001.mkv").Id;
+        for (var i = 1; i <= 60; i++) _lib.File($@"MoviesMovie.{2001 + i}.mkv");
+        var progress = new ProgressStore(_db, _clock);
+        Task? saving = null;
+        var savedInTime = false;
+        _hub.StatusChanged += s =>
+        {
+            // Half-way through the files: a player saving its position must not wait for the scan to end.
+            if (s.ScanDone != 25 || saving is not null) return;
+            saving = Task.Run(() => progress.Save(1, playing, 30, 600));
+            savedInTime = saving.Wait(TimeSpan.FromSeconds(3));
+        };
+
+        await Scan();
+        await saving!;
+
+        Assert.True(savedInTime);
+    }
+
+    [Fact]
     public async Task Scan_WhoseStartAnnouncementThrows_StillEndsIdle()
     {
         _lib.File(@"Movies\Heat.1995.mkv");
