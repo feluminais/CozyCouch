@@ -60,7 +60,7 @@
 
                 <Border Classes="rule" IsVisible="{Binding ShowAccount}" />
 
-                <StackPanel Spacing="10" IsVisible="{Binding ShowTmdbKey}">
+                <StackPanel x:Name="TmdbKeyPart" Spacing="10" IsVisible="{Binding ShowTmdbKey}">
                     <TextBlock Classes="rowTitle" Text="TMDB key" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Finds titles, posters, episodes and TMDB ratings." />
@@ -85,7 +85,7 @@
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel Spacing="10" IsVisible="{Binding ShowOmdbKey}">
+                <StackPanel x:Name="OmdbKeyPart" Spacing="10" IsVisible="{Binding ShowOmdbKey}">
                     <TextBlock Classes="rowTitle" Text="OMDb key" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Adds IMDb ratings. Without a TMDB key, titles, posters and episodes come from OMDb." />
@@ -115,7 +115,18 @@
                 </Border>
 
                 <StackPanel Spacing="10">
-                    <TextBlock Classes="rowTitle" Text="Ratings" />
+                    <TextBlock Classes="rowTitle" Text="Rating sources" />
+                    <!-- Each source and whether this PC has it set up. -->
+                    <Grid x:Name="SourceList" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="4"
+                          IsVisible="{Binding ShowSourceList}">
+                        <TextBlock Text="TMDB API" />
+                        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding TmdbSourceStatus}" />
+                        <TextBlock Grid.Row="1" Text="IMDb pack" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Classes="muted" Text="{Binding PackSourceStatus}" />
+                        <TextBlock Grid.Row="2" Text="OMDb API" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Classes="muted" Text="{Binding OmdbSourceStatus}" />
+                    </Grid>
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding SourceOrder}" IsVisible="{Binding HasSourceOrder}" />
                     <StackPanel Spacing="10" IsVisible="{Binding ShowRatingSource}">
                         <ToggleSwitch x:Name="TmdbRatingsSwitch" IsChecked="{Binding TmdbRatingsOn}" OnContent="TMDB ratings"
                                       OffContent="TMDB ratings" AutomationProperties.Name="TMDB ratings" />
@@ -125,6 +136,17 @@
                                       OffContent="Show IMDb ratings first" AutomationProperties.Name="Show IMDb ratings first"
                                       IsVisible="{Binding ShowRatingOrder}" />
                     </StackPanel>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                        <TextBlock Text="Episode graph ratings" VerticalAlignment="Center" />
+                        <ComboBox x:Name="GridSourceBox" Grid.Column="1" MinWidth="140" ItemsSource="{Binding GridOptions}"
+                                  SelectedItem="{Binding SelectedGrid}" AutomationProperties.Name="Episode graph ratings">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:GridOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </Grid>
                     <ToggleSwitch x:Name="TmdbIconSwitch" IsChecked="{Binding TmdbIconOn}" OnContent="TMDB icon"
                                   OffContent="TMDB icon" AutomationProperties.Name="TMDB icon"
                                   IsVisible="{Binding ShowTmdbIconSwitch}" />

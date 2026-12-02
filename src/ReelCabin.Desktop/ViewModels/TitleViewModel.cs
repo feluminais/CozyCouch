@@ -409,7 +409,11 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private Task RefreshOnlineAsync()
     {
         // The library changing says nothing new about a TMDB title; whether it is on the watchlist may have.
-        if (_onlineRatings == (_s.VisibleRatings, _s.LeadRating())) return SyncWatchlistAsync();
+        if (_onlineRatings == (_s.VisibleRatings, _s.LeadRating()))
+        {
+            if (Graph is { } graph) FollowRatings(graph);
+            return SyncWatchlistAsync();
+        }
 
         return _query.RunAsync(
             () => _s.Search.GetOnlineDetailsAsync(_tmdbId, _onlineKind, CancellationToken.None).GetAwaiter().GetResult(),
@@ -560,12 +564,18 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
                 AskRating = _s.Dialogs.AskName,
                 LeadRating = lead,
                 OpenRatingGuide = _nav.OpenRatingGuide,
+                Source = _s.Ratings?.Grid ?? GridRatings.Auto,
+                Sources = _s.Ratings?.Sources ?? GridSources.All,
+                DataRevision = _s.Ratings?.DataRevision ?? 0,
+                OpenSourceSettings = _nav.OpenRatingSources,
+                SaveSource = SaveGridSource,
             };
             Graph = graph;
         }
 
         _graphCanLoad = identity != 0;
         graph!.SetLibrary(d.Seasons.Select(s => new LibrarySeason(s.Number, s.Episodes.Select(LibraryEpisodeOf).ToList())).ToList());
+        if (!replaced) FollowRatings(graph);
         graph.SelectedSeason = _selected?.Number;
         if (replaced && _graphCanLoad && !_closed) _ = graph.LoadAsync();
     }
@@ -676,8 +686,25 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             LeadRating = _s.LeadRating(),
             OpenRatingGuide = _nav.OpenRatingGuide,
             ShowImdbId = details.ImdbId,
+            Source = _s.Ratings?.Grid ?? GridRatings.Auto,
+            Sources = _s.Ratings?.Sources ?? GridSources.All,
+            DataRevision = _s.Ratings?.DataRevision ?? 0,
+            OpenSourceSettings = _nav.OpenRatingSources,
+            SaveSource = SaveGridSource,
         };
         if (!_closed) _ = Graph.LoadAsync();
+    }
+
+    // The source picked on the graph, the keys and the IMDb pack set up since, and stored ratings that changed.
+    private void FollowRatings(EpisodeGraphViewModel graph)
+    {
+        if (_s.Ratings is { } ratings) graph.Follow(ratings.Sources, ratings.Grid, ratings.DataRevision);
+    }
+
+    private void SaveGridSource(GridRatings source)
+    {
+        if (_s.Ratings?.SaveGrid(source) == false)
+            _s.Hub.Log(ActivityLevel.Warning, "Couldn't save the episode graph's rating source.", "Close any program that has settings.json open.");
     }
 
     /// <summary>The episode graph of a show: ratings for one that is not in the library, progress for one that is; null for a movie.</summary>

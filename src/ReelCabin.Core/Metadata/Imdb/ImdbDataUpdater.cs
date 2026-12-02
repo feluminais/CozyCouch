@@ -83,11 +83,21 @@ public sealed class ImdbDataUpdater(
 
     /// <summary>
     /// Brings the setting in line with the file on disk, which can be deleted or copied in while the app is closed, and
-    /// applies its ratings. For the start of the app.
+    /// applies its ratings, so stored scores also say they came from the file. For the start of the app.
     /// </summary>
     public void Reconcile()
     {
-        if (settings.Load().ImdbData != data.IsLoaded) Use();
+        if (settings.Load().ImdbData != data.IsLoaded)
+        {
+            Use();
+            return;
+        }
+
+        if (data.IsLoaded && cache.ApplyImdb(data) > 0)
+        {
+            refresher.SyncRatings(settings.Load().LeadRating);
+            RatingsChanged?.Invoke();
+        }
     }
 
     // The setting says whether IMDb ratings are at hand, which decides the rating shown first; then the stored titles

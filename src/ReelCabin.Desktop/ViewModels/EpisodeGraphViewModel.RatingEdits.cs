@@ -20,6 +20,9 @@ public sealed partial class EpisodeGraphViewModel
     /// <summary>Up to this many missing ratings are listed at once; more start as a count the viewer can open.</summary>
     public const int MissingRatingsShownAtOnce = 3;
 
+    /// <summary>The start of the key of an Activity entry about a show's missing episode ratings.</summary>
+    public const string MissingKeyPrefix = "episode-ratings-missing:";
+
     private IReadOnlyDictionary<EpisodeRatingKey, double> _manualRatings = new Dictionary<EpisodeRatingKey, double>();
     private int _editRevision; // goes up when a save starts and again when it lands; a read that saw neither is current
     private bool _reportedMissing;
@@ -71,7 +74,10 @@ public sealed partial class EpisodeGraphViewModel
             .ToArray();
 
     // The source a missing rating is reported for: the one whose rating leads on this graph.
-    private RatingSource MissingSource =>
+    private RatingSource MissingSource => AutoLead;
+
+    // The source whose rating the Auto view shows first.
+    private RatingSource AutoLead =>
         OmdbIds.IsOmdb(_tmdbId) || (_visible.Imdb && (!_visible.Tmdb || LeadRating == RatingSource.Imdb))
             ? RatingSource.Imdb
             : RatingSource.Tmdb;
@@ -220,7 +226,7 @@ public sealed partial class EpisodeGraphViewModel
                 var expected = details.Episodes
                     .Where(e => e.AirDate is { } aired ? aired < today : e.TmdbValue is > 0 || e.ImdbRating is > 0)
                     .Select(e => e.Number).ToHashSet();
-                missing.AddRange(season.Episodes.Where(e => e.Rating is null && expected.Contains(e.Number))
+                missing.AddRange(season.Episodes.Where(e => e.Ratings is not { Count: > 0 } && expected.Contains(e.Number))
                     .Select(e => new MissingRating(season.Number, e.Number)));
             }
         }
@@ -242,7 +248,7 @@ public sealed partial class EpisodeGraphViewModel
     {
         if (_hub is not { } hub || !IsLibrary || _tmdbId == 0 || _run is not null) return;
 
-        var key = string.Create(CultureInfo.InvariantCulture, $"episode-ratings-missing:{_tmdbId}:{source}");
+        var key = string.Create(CultureInfo.InvariantCulture, $"{MissingKeyPrefix}{_tmdbId}:{source}");
         if (!IsComplete && !_reportedMissing && hub.Find(key) is not null) return;
 
         if (missing.Count == 0)
@@ -261,7 +267,22 @@ public sealed partial class EpisodeGraphViewModel
         var message = missing.Count == 1
             ? $"{ShowName} is missing the {provider} rating of {missing[0].EpisodeCode}."
             : string.Create(CultureInfo.InvariantCulture, $"{ShowName} is missing {missing.Count} {provider} episode ratings.");
-        hub.Log(ActivityLevel.Warning, message, "The rating service sent no score.", key, links);
+        hub.Log(ActivityLevel.Warning, message, WhyMissing(source), key, links);
+    }
+
+    // Where the IMDb rating was looked for: the IMDb pack, OMDb or both. A missing TMDB rating has no hint, as TMDB is
+    // its only source and the message names it.
+    private string? WhyMissing(RatingSource source)
+    {
+        var sources = Sources;
+        if (source == RatingSource.Tmdb) return null;
+
+        return (sources.Pack, sources.Omdb) switch
+        {
+            (true, true) => "The IMDb pack and OMDb have no rating.",
+            (true, false) => "The IMDb pack has no rating.",
+            _ => "OMDb sent no rating.",
+        };
     }
 
     // One Activity entry per show for the seasons the last load left out; it leaves when they all arrived.

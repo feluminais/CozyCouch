@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ReelCabin.Desktop.Tests;
 
-/// <summary>Settings › IMDb ratings file, over the real services with IMDb's server answered by the test.</summary>
+/// <summary>Settings › IMDb pack, over the real services with IMDb's server answered by the test.</summary>
 public sealed class ImdbDataViewModelTests : IDisposable
 {
     private static readonly DateTimeOffset Published = new(2026, 12, 1, 5, 30, 0, TimeSpan.Zero);
@@ -80,7 +80,7 @@ public sealed class ImdbDataViewModelTests : IDisposable
         Assert.Null(file.Problem);
         Assert.True(settings.ShowRatingSource);
         Assert.True(_stack.Settings.Load().ImdbData);
-        Assert.Contains(_stack.Hub.Recent, e => e.Message == "IMDb ratings file loaded.");
+        Assert.Contains(_stack.Hub.Recent, e => e.Message == "IMDb pack downloaded.");
     }
 
     [AvaloniaFact]
@@ -109,7 +109,7 @@ public sealed class ImdbDataViewModelTests : IDisposable
         await file.DownloadCommand.ExecuteAsync(null);
         Ui.Flush();
 
-        Assert.Equal("Couldn't download the IMDb ratings file. Check the connection and try again.", file.Problem);
+        Assert.Equal("Couldn't download the IMDb pack. Check the connection and try again.", file.Problem);
         Assert.True(file.ShowProblem);
         Assert.Equal(loaded, file.Status);
         Assert.Contains(_stack.Hub.Recent, e => e.Level == ActivityLevel.Warning && e.Message == file.Problem);

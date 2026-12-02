@@ -625,7 +625,7 @@ public class LibraryEpisodeMapTests
         _t.Search.Seasons[(102, 1)] = new SeasonDetails(1, [new EpisodeDetails(1, 2, "Lies", 50, null, Rating: 9.1)]);
         var page = await Loaded();
         var view = new TitleView { DataContext = page };
-        var window = new Window { Width = 1000, Height = 800, Content = view };
+        var window = new Window { Width = 1000, Height = 1000, Content = view };
         window.Show();
         Ui.Flush();
 

@@ -57,6 +57,7 @@ public sealed class EpisodeGraph : Control
     private static readonly Typeface LabelFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.Normal);
     private static readonly Cursor Hand = new(StandardCursorType.Hand);
     private const double PencilScale = 0.7;
+    private const double FallbackDot = 2.5;
     private static readonly IPen DarkPencil = new ImmutablePen(Brushes.Black, 1 / PencilScale);
     private static readonly IPen LightPencil = new ImmutablePen(Brushes.White, 1 / PencilScale);
 
@@ -260,7 +261,14 @@ public sealed class EpisodeGraph : Control
         context.DrawRectangle(RatingBands.Fill(band), null, rect, 5, 5);
         var dark = RatingBands.DarkText(band);
         DrawText(context, CellText(episode.RatingText, dark ? Ink.Black : Ink.White), rect.X, rect.Y, rect.Width, rect.Height);
-        if (episode.Ratings is { Count: > 0 } ratings && ratings[0].IsEdited)
+        if (episode.IsFallback)
+        {
+            // The other source's rating, in the corner the pencil leaves free.
+            context.DrawEllipse(dark ? Brushes.Black : Brushes.White, null, new Point(rect.X + FallbackDot + 2, rect.Y + FallbackDot + 2),
+                FallbackDot, FallbackDot);
+        }
+
+        if (episode.IsEdited)
         {
             // In the corner, small enough to clear the digits of "10.0".
             using var corner = context.PushTransform(

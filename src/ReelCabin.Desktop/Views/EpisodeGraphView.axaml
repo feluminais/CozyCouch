@@ -54,23 +54,46 @@
         <Grid x:Name="Plots" ColumnDefinitions="0,0,*" RowDefinitions="Auto,Auto,Auto">
             <TextBlock x:Name="ProgressHeading" Classes="rowTitle" Text="Progress" Margin="0,0,0,8" IsVisible="False" />
             <TextBlock x:Name="RatingsHeading" Grid.Column="2" Classes="rowTitle" Text="Ratings" Margin="0,0,0,8" IsVisible="False" />
-            <!-- What the cells mean: the rating bands, or the viewer's progress. -->
-            <ItemsControl x:Name="RatingsLegend" Grid.Row="1" Grid.Column="2" Margin="0,0,0,8"
-                          ItemsSource="{x:Static views:EpisodeGraphView.Legend}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <WrapPanel />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="views:LegendEntry">
-                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
-                            <Ellipse Width="12" Height="12" Fill="{Binding Fill}" VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding Name}" Classes="muted" FontSize="{DynamicResource MetaFontSize}" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <!-- Whose ratings the cells show, then what the cells mean: the rating bands, or the viewer's progress. -->
+            <StackPanel x:Name="RatingsLegend" Grid.Row="1" Grid.Column="2" Margin="0,0,0,8" Spacing="8">
+                <ItemsControl x:Name="SourcePicker" ItemsSource="{Binding SourceOptions}" IsVisible="{Binding ShowSourcePicker}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel ItemSpacing="6" LineSpacing="6" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:GridSourceOption">
+                            <Button Classes="modeTab" Classes.active="{Binding IsSelected}" Classes.unavailable="{Binding !IsAvailable}"
+                                    Content="{Binding Label}" ToolTip.Tip="{Binding Tip}" CommandParameter="{Binding}"
+                                    Command="{Binding #Root.((vm:EpisodeGraphViewModel)DataContext).PickSourceCommand}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <WrapPanel>
+                    <ItemsControl ItemsSource="{x:Static views:EpisodeGraphView.Legend}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="views:LegendEntry">
+                                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
+                                    <Ellipse Width="12" Height="12" Fill="{Binding Fill}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Name}" Classes="muted" FontSize="{DynamicResource MetaFontSize}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel x:Name="FallbackLegendEntry" Orientation="Horizontal" Spacing="6" Margin="0,0,16,4" IsVisible="{Binding HasFallbackLegend}">
+                        <Panel Width="12" Height="12" VerticalAlignment="Center">
+                            <Ellipse Width="5" Height="5" Fill="{DynamicResource MutedTextBrush}" />
+                        </Panel>
+                        <TextBlock Text="{Binding FallbackLegend}" Classes="muted" FontSize="{DynamicResource MetaFontSize}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </WrapPanel>
+            </StackPanel>
             <WrapPanel x:Name="ProgressLegend" Grid.Row="1" Grid.Column="2" Margin="0,0,0,8" IsVisible="False">
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
                     <Border Width="14" Height="14" CornerRadius="3" Background="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
@@ -133,12 +156,15 @@
                                               TextElement.FontSize="{DynamicResource SmallFontSize}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
-                                            <StackPanel Orientation="Horizontal" Spacing="12" />
+                                            <StackPanel Spacing="2" />
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="metadata:RatingPick">
-                                            <controls:RatingLabel Value="{Binding Value}" Source="{Binding Icon}" IsEdited="{Binding IsEdited}" />
+                                        <DataTemplate x:DataType="vm:CardRating">
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <controls:RatingLabel Value="{Binding Pick.Value}" Source="{Binding Pick.Icon}" IsEdited="{Binding Pick.IsEdited}" />
+                                                <TextBlock Classes="muted" Text="{Binding Origin}" VerticalAlignment="Center" />
+                                            </StackPanel>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>

@@ -72,7 +72,7 @@ public sealed class ImdbDataset : IRatingLookup
         command.CommandText = "SELECT rating, votes FROM titles WHERE id = $id";
         command.Parameters.AddWithValue("$id", id);
         using var reader = command.ExecuteReader();
-        return reader.Read() ? new ImdbRating(reader.GetDouble(0), reader.GetInt32(1)) : null;
+        return reader.Read() ? new ImdbRating(reader.GetDouble(0), reader.GetInt32(1)) { From = ImdbOrigin.File } : null;
     }
 
     /// <summary>The rated episodes of one season, by episode number; empty when there are none or nothing is loaded.</summary>
@@ -87,7 +87,7 @@ public sealed class ImdbDataset : IRatingLookup
         command.Parameters.AddWithValue("$show", show);
         command.Parameters.AddWithValue("$season", season);
         using var reader = command.ExecuteReader();
-        while (reader.Read()) found[reader.GetInt32(0)] = new ImdbRating(reader.GetDouble(1), reader.GetInt32(2));
+        while (reader.Read()) found[reader.GetInt32(0)] = new ImdbRating(reader.GetDouble(1), reader.GetInt32(2)) { From = ImdbOrigin.File };
 
         return found;
     }

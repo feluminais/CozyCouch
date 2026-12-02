@@ -8,10 +8,13 @@ namespace ReelCabin.Desktop.ViewModels;
 /// </summary>
 public sealed class RatingSwitches
 {
+    private readonly SettingsStore? _settings;
     private volatile AppSettings _current;
+    private int _dataRevision;
 
     public RatingSwitches(SettingsStore settings)
     {
+        _settings = settings;
         _current = settings.Load();
         settings.Changed += saved =>
         {
@@ -25,6 +28,50 @@ public sealed class RatingSwitches
 
     public RatingSource Lead => _current.LeadRating;
 
+    /// <summary>Whose ratings the episode graph colours its cells with.</summary>
+    public GridRatings Grid => _current.GridRatings;
+
+    /// <summary>Which sources of the episode graph this PC can show; a viewer shows what the owner's keys bring.</summary>
+    public GridSources Sources => _current.Mode == AppMode.Server
+        ? GridSources.All
+        : new GridSources(_current.HasTmdbKey, _current.HasOmdbKey, _current.ImdbData);
+
+    /// <summary>Goes up whenever stored ratings changed under the pages: the IMDb pack was loaded, or OMDb filled scores in.</summary>
+    public int DataRevision => Volatile.Read(ref _dataRevision);
+
     /// <summary>Other ratings are to be shown now. Raised on the thread that saved the settings.</summary>
     public event Action? Changed;
+
+    /// <summary>Stored ratings changed. Call from any thread.</summary>
+    public void NoteDataChanged() => Interlocked.Increment(ref _dataRevision);
+
+    /// <summary>Keeps the episode graph's source for the next page; false when settings.json could not be written.</summary>
+    public bool SaveGrid(GridRatings grid)
+    {
+        if (_settings is null) return false;
+
+        try
+        {
+            _settings.Update(s => s with { GridRatings = grid });
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SettingsUnreadableException)
+        {
+            return false;
+        }
+    }
+}
+
+/// <summary>The sources the episode graph can show on this PC: a TMDB key, an OMDb key, the IMDb pack.</summary>
+public sealed record GridSources(bool Tmdb, bool Omdb, bool Pack)
+{
+    public static GridSources All { get; } = new(true, true, true);
+
+    public bool Has(GridRatings grid) => grid switch
+    {
+        GridRatings.Tmdb => Tmdb,
+        GridRatings.Imdb => Omdb,
+        GridRatings.ImdbPack => Pack,
+        _ => true,
+    };
 }
