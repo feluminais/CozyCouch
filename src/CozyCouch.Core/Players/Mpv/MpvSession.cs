@@ -199,13 +199,16 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
         lock (_gate) return Task.FromResult(_pump.IsFinished ? null : _lastTimePos);
     }
 
-    /// <summary>The <c>pause</c> and <c>time-pos</c> mpv last reported; null until Loaded and once mpv has gone.</summary>
+    /// <summary>
+    /// The <c>pause</c> and <c>time-pos</c> mpv last reported; null until Loaded, until mpv has reported both (each
+    /// is its own property change, and <c>time-pos</c> can come after <c>duration</c>), and once mpv has gone.
+    /// </summary>
     public Task<PlayerSnapshot?> SnapshotAsync(CancellationToken ct)
     {
         lock (_gate)
         {
-            return Task.FromResult<PlayerSnapshot?>(_loadedRaised && !_pump.IsFinished
-                ? new PlayerSnapshot(_paused == false, _lastTimePos ?? TimeSpan.Zero)
+            return Task.FromResult<PlayerSnapshot?>(_loadedRaised && !_pump.IsFinished && _paused is { } paused && _lastTimePos is { } at
+                ? new PlayerSnapshot(!paused, at)
                 : null);
         }
     }

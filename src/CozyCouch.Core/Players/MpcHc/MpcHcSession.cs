@@ -175,16 +175,24 @@ public sealed class MpcHcSession : IControllablePlayer
         }
     }
 
-    /// <summary>The play state MPC-HC last reported and its position asked for now; null until Loaded and once it has gone.</summary>
+    /// <summary>
+    /// The play state MPC-HC last reported and its position asked for now; null until Loaded, until MPC-HC has
+    /// reported a play state, and once it has gone.
+    /// </summary>
     public async Task<PlayerSnapshot?> SnapshotAsync(CancellationToken ct)
     {
         lock (_gate)
         {
-            if (!_loadedRaised) return null;
+            if (!_loadedRaised || _playState is null) return null;
         }
 
         if (await GetPositionAsync(ct) is not { } at) return null;
-        lock (_gate) return _loadedRaised && !_pump.IsFinished ? new PlayerSnapshot(_playState == MpcPlayState.Play, at) : null;
+        lock (_gate)
+        {
+            return _loadedRaised && !_pump.IsFinished && _playState is { } state
+                ? new PlayerSnapshot(state == MpcPlayState.Play, at)
+                : null;
+        }
     }
 
     /// <summary>Starts playback. Does nothing until MPC-HC has connected.</summary>

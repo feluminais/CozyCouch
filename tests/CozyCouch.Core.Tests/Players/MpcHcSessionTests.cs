@@ -418,6 +418,18 @@ public class MpcHcSessionTests
     }
 
     [Fact]
+    public async Task Snapshot_NullUntilThePlayStateIsKnown()
+    {
+        _transport.Reply = (cmd, _) => cmd == MpcApi.CMD_GETCURRENTPOSITION ? (MpcApi.CMD_CURRENTPOSITION, "42.500") : null;
+        await using var session = await LoadedAsync();
+        Assert.Null(await session.SnapshotAsync(Ct)); // Loaded, but no CMD_PLAYMODE yet: not "paused"
+
+        _transport.Receive(MpcApi.CMD_PLAYMODE, "1");
+
+        Assert.Equal(new PlayerSnapshot(false, TimeSpan.FromSeconds(42.5)), await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
     public async Task Snapshot_ReportsStateAndPosition()
     {
         _transport.Reply = (cmd, _) => cmd == MpcApi.CMD_GETCURRENTPOSITION ? (MpcApi.CMD_CURRENTPOSITION, "42.500") : null;
@@ -435,6 +447,8 @@ public class MpcHcSessionTests
     {
         _transport.Reply = (cmd, _) => cmd == MpcApi.CMD_GETCURRENTPOSITION ? (MpcApi.CMD_CURRENTPOSITION, "42.500") : null;
         await using var session = await LoadedAsync();
+        _transport.Receive(MpcApi.CMD_PLAYMODE, "0");
+        Assert.NotNull(await session.SnapshotAsync(Ct));
 
         _transport.Receive(MpcApi.CMD_DISCONNECT, "");
 
@@ -478,6 +492,7 @@ public class MpcHcSessionTests
     public async Task Command_WhenTransportFails_DoesNotThrow()
     {
         await using var session = await LoadedAsync();
+        _transport.Receive(MpcApi.CMD_PLAYMODE, "0");
         _transport.Reply = (_, _) => throw new Win32Exception(1400, "Invalid window handle.");
 
         await session.PlayAsync(Ct);

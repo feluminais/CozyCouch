@@ -646,6 +646,21 @@ public class MpvSessionTests
     }
 
     [Fact]
+    public async Task Snapshot_NullWhileThePositionOrPauseIsUnknown()
+    {
+        await using var session = await StartConnectedAsync();
+
+        await _pipe.FeedAsync("""{"event":"property-change","id":3,"name":"duration","data":1500}""");
+        Assert.Null(await session.SnapshotAsync(Ct)); // Loaded, but no time-pos yet: not 0:00
+
+        await _pipe.FeedAsync("""{"event":"property-change","id":2,"name":"time-pos","data":754.5}""");
+        Assert.Null(await session.SnapshotAsync(Ct)); // no pause state yet
+
+        await _pipe.FeedAsync("""{"event":"property-change","id":4,"name":"pause","data":true}""");
+        Assert.Equal(new PlayerSnapshot(false, TimeSpan.FromSeconds(754.5)), await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
     public async Task Snapshot_ReportsStateAndPosition()
     {
         await using var session = await StartConnectedAsync();
@@ -666,6 +681,8 @@ public class MpvSessionTests
         await using var session = await StartConnectedAsync();
         await _pipe.FeedAsync("""{"event":"property-change","id":3,"name":"duration","data":1500}""");
         await _pipe.FeedAsync("""{"event":"property-change","id":2,"name":"time-pos","data":12.25}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":4,"name":"pause","data":false}""");
+        Assert.NotNull(await session.SnapshotAsync(Ct));
         _clock.Advance(TimeSpan.FromSeconds(5));
 
         _process.Exit();
