@@ -20,8 +20,8 @@ AppName=ReelCabin
 AppVersion={#AppVersion}
 AppVerName=ReelCabin {#AppVersion}
 AppPublisher=feluminais
-AppPublisherURL=https://github.com/feluminais/CozyCouch
-AppSupportURL=https://github.com/feluminais/CozyCouch/issues
+AppPublisherURL=https://github.com/feluminais/ReelCabin
+AppSupportURL=https://github.com/feluminais/ReelCabin/issues
 VersionInfoVersion={#VersionNumber}
 ; Per user: no administrator prompt. The program goes to %LOCALAPPDATA%\Programs\ReelCabin, apart from the data in
 ; %LOCALAPPDATA%\ReelCabin, so uninstalling never touches the library or settings.

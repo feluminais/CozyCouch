@@ -61,7 +61,7 @@ public sealed class UpdateCheckerTests : IDisposable
 
         await checker.CheckIfDueAsync(Ct);
 
-        Assert.Equal(new AvailableUpdate(tag.TrimStart('v'), $"https://github.com/feluminais/CozyCouch/releases/tag/{tag}"), _hub.Current.Update);
+        Assert.Equal(new AvailableUpdate(tag.TrimStart('v'), $"https://github.com/feluminais/ReelCabin/releases/tag/{tag}"), _hub.Current.Update);
     }
 
     [Theory]
@@ -125,7 +125,7 @@ public sealed class UpdateCheckerTests : IDisposable
         await checker.CheckIfDueAsync(Ct);
 
         var request = Assert.Single(_releases.Asked);
-        Assert.Equal("https://api.github.com/repos/feluminais/CozyCouch/releases?per_page=20", request.RequestUri!.AbsoluteUri);
+        Assert.Equal("https://api.github.com/repos/feluminais/ReelCabin/releases?per_page=20", request.RequestUri!.AbsoluteUri);
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Null(request.Content);
         Assert.Null(request.Headers.Authorization);

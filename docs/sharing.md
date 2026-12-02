@@ -15,7 +15,7 @@ the app must stay running, in the tray at least, for people to connect. It works
    what arrives over a network Windows calls Public. The first time, Windows asks about the firewall: allow Private
    networks only.
 2. Choose **Add person** and pick the folders they may see.
-3. They install ReelCabin from the [latest release](https://github.com/feluminais/CozyCouch/releases). Windows
+3. They install ReelCabin from the [latest release](https://github.com/feluminais/ReelCabin/releases). Windows
    SmartScreen warns once, because the installer is unsigned.
 
 Then connect their PC in one of two ways.

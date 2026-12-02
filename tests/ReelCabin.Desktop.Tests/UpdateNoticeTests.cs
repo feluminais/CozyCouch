@@ -12,7 +12,7 @@ namespace ReelCabin.Desktop.Tests;
 
 public sealed class UpdateNoticeTests : IDisposable
 {
-    private static readonly AvailableUpdate Newer = new("0.3.0", "https://github.com/feluminais/CozyCouch/releases/tag/v0.3.0");
+    private static readonly AvailableUpdate Newer = new("0.3.0", "https://github.com/feluminais/ReelCabin/releases/tag/v0.3.0");
 
     private readonly string _dir = Directory.CreateTempSubdirectory("reelcabin-notice-").FullName;
     private readonly ActivityHub _hub = new();

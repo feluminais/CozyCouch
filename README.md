@@ -27,7 +27,7 @@ phones and TVs, use a media server such as Plex or Jellyfin.
 
 ## Quick start
 
-Download the installer ending in `win-x64-setup.exe` from the [latest release](https://github.com/feluminais/CozyCouch/releases)
+Download the installer ending in `win-x64-setup.exe` from the [latest release](https://github.com/feluminais/ReelCabin/releases)
 and run it. Releases up to 0.2 name it `CozyCouch-…`. It needs no .NET and no administrator rights, and the release also
 has a zip you can unpack anywhere. The installer is unsigned, so Windows SmartScreen warns once: choose **More info**,
 then **Run anyway**.
@@ -35,7 +35,7 @@ then **Run anyway**.
 To run from source instead, you need the .NET 10 SDK:
 
 ```bash
-git clone https://github.com/feluminais/CozyCouch ReelCabin
+git clone https://github.com/feluminais/ReelCabin
 cd ReelCabin
 dotnet run --project src/ReelCabin.Desktop
 ```
@@ -255,7 +255,7 @@ After a fresh clone, run `dotnet tool restore && dotnet husky install` once. The
 secrets with [gitleaks](https://github.com/gitleaks/gitleaks) when it's installed. To point the app at a throwaway data folder,
 for tests or screenshots, set the `REELCABIN_DATA_DIR` environment variable before starting it.
 
-Bug reports and feature requests go to [Issues](https://github.com/feluminais/CozyCouch/issues).
+Bug reports and feature requests go to [Issues](https://github.com/feluminais/ReelCabin/issues).
 
 ## Licence
 

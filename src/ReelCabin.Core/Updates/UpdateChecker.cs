@@ -15,8 +15,8 @@ namespace ReelCabin.Core.Updates;
 [SuppressMessage("Design", "CA1001", Justification = "Disposed through DisposeAsync.")]
 public sealed class UpdateChecker : IAsyncDisposable
 {
-    private const string Releases = "https://api.github.com/repos/feluminais/CozyCouch/releases?per_page=20";
-    private const string ReleasePage = "https://github.com/feluminais/CozyCouch/releases/tag/";
+    private const string Releases = "https://api.github.com/repos/feluminais/ReelCabin/releases?per_page=20";
+    private const string ReleasePage = "https://github.com/feluminais/ReelCabin/releases/tag/";
     private const int MaxReplyBytes = 4 * 1024 * 1024;
 
     private static readonly TimeSpan AskEvery = TimeSpan.FromDays(1);
