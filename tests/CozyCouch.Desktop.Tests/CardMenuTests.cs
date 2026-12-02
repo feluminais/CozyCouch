@@ -316,6 +316,27 @@ public class CardMenuTests
     }
 
     [AvaloniaFact]
+    public async Task PlayIn_OffersTheOtherPlayers_AndStartsTheFileInTheOnePicked()
+    {
+        _world.Library.Next[1] = 42;
+        var (_, card) = await One(State());
+        Assert.DoesNotContain("Play in", card.MenuEntries().Headers()); // Play's own player is the only one
+
+        _world.Titles.Players.AddRange([new("mpc-hc", "MPC-HC", true), new("vlc", "VLC", false), new("mpv", "mpv", false)]);
+        await _world.Menu.RefreshPlayersAsync();
+
+        var entries = card.MenuEntries();
+        Assert.Equal(["Open", "Play", "Play in"], entries.Headers()[..3]);
+        var players = entries.Entry("Play in").Submenu!();
+        Assert.Equal(["VLC", "mpv"], players.Headers());
+
+        await players.Choose("VLC");
+
+        Assert.Equal(42, Assert.Single(_world.Titles.Playback.Played).FileId);
+        Assert.Equal(["vlc"], _world.Titles.Playback.Players);
+    }
+
+    [AvaloniaFact]
     public async Task Open_OpensTheTitlePage_FromAContinueCardToo()
     {
         _world.Library.Continue.Add(FakeLibrary.Resume(7, "Klaus"));

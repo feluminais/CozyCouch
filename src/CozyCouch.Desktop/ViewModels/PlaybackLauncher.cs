@@ -26,13 +26,14 @@ public sealed class PlaybackLauncher
     }
 
     /// <summary>Call on the UI thread. Resumes the file where the viewer left it. A failed start is logged, not thrown.</summary>
-    public async Task PlayAsync(int fileId)
+    /// <param name="playerId">The player for this one start; null for the chosen one.</param>
+    public async Task PlayAsync(int fileId, string? playerId = null)
     {
         if (Interlocked.CompareExchange(ref _starting, 1, 0) != 0) return;
 
         try
         {
-            await Task.Run(() => _playback.PlayAsync(fileId, fromStart: false, CancellationToken.None));
+            await Task.Run(() => _playback.PlayAsync(fileId, fromStart: false, CancellationToken.None, playerId));
         }
         catch (Exception e)
         {

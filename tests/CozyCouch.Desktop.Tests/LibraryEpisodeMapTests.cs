@@ -357,8 +357,8 @@ public class LibraryEpisodeMapTests
         row.RaiseEvent(new ContextRequestedEventArgs());
         Ui.Flush();
         Assert.True(row.ContextMenu!.IsOpen);
-        var edit = Assert.Single(row.ContextMenu.Items.OfType<MenuItem>());
-        Assert.Equal("Edit rating", edit.Header);
+        Assert.Equal("Play", row.ContextMenu.Items.OfType<MenuItem>().First().Header);
+        var edit = Assert.Single(row.ContextMenu.Items.OfType<MenuItem>(), i => (string?)i.Header == "Edit rating");
         await ((IAsyncRelayCommand)edit.Command!).ExecuteAsync(null);
         row.ContextMenu.Close();
         Ui.Flush();

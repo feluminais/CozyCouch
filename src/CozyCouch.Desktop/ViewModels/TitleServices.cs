@@ -22,6 +22,9 @@ public sealed record TitleServices(
     Func<string, Task<bool>> ConfirmNotMedia,
     Func<Task> IdentifyPending)
 {
+    /// <summary>Every player a file can be opened in, for "Play in". Slow, like <see cref="PlayerName"/>.</summary>
+    public Func<IReadOnlyList<PlayerChoice>> Players { get; init; } = () => [];
+
     /// <summary>What this run of the app can do, which decides the edits a page offers.</summary>
     public AppCapabilities Capabilities { get; init; } = AppCapabilities.Local;
 
@@ -48,6 +51,21 @@ public sealed record TitleServices(
 
     /// <summary>Where "Change poster" finds other posters; null where the owner's PC isn't this one.</summary>
     public IPosterSource? PosterSource { get; init; }
+}
+
+/// <summary>A player a file can be opened in.</summary>
+/// <param name="IsDefault">It is the one Play starts.</param>
+public sealed record PlayerChoice(string Id, string Name, bool IsDefault)
+{
+    /// <summary>"Play in" and its players, or nothing when Play's own player is the only one.</summary>
+    /// <param name="header">The entry's name: "Play in" or "Resume in".</param>
+    /// <param name="play">Starts the file in the player with this id.</param>
+    public static IEnumerable<MenuEntry> Menu(IReadOnlyList<PlayerChoice> players, string header, Func<string, Task> play)
+    {
+        var others = players.Where(p => !p.IsDefault).ToList();
+        if (others.Count > 0)
+            yield return new MenuEntry(header) { Submenu = () => others.Select(p => new MenuEntry(p.Name, () => play(p.Id))).ToList() };
+    }
 }
 
 /// <summary>A question asked before a change that can't be taken back.</summary>

@@ -15,7 +15,8 @@ public interface IPlaybackService
     /// Plays a library file in the chosen player, resuming at the saved position unless the file is watched or
     /// <paramref name="fromStart"/> is set. Problems are logged to the activity hub, not thrown.
     /// </summary>
-    Task PlayAsync(int fileId, bool fromStart, CancellationToken ct);
+    /// <param name="playerId">The player for this one start (see <see cref="PlayerDetector.Installed"/>); null for the chosen one.</param>
+    Task PlayAsync(int fileId, bool fromStart, CancellationToken ct, string? playerId = null);
 
     /// <summary>
     /// A launch-only player closed, or a player that reports progress closed without having reported anything, so
@@ -113,12 +114,12 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
     /// </summary>
     public bool EndedWithNews => _endedWithNews;
 
-    public async Task PlayAsync(int fileId, bool fromStart, CancellationToken ct)
+    public async Task PlayAsync(int fileId, bool fromStart, CancellationToken ct, string? playerId = null)
     {
         await _playGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await PlayCoreAsync(fileId, fromStart, ct).ConfigureAwait(false);
+            await PlayCoreAsync(fileId, fromStart, playerId, ct).ConfigureAwait(false);
         }
         catch (ServerUnreachableException)
         {
@@ -304,7 +305,7 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         ProgressChanged?.Invoke();
     }
 
-    private async Task PlayCoreAsync(int fileId, bool fromStart, CancellationToken ct)
+    private async Task PlayCoreAsync(int fileId, bool fromStart, string? playerId, CancellationToken ct)
     {
         var target = await _source.ResolveAsync(fileId, ct).ConfigureAwait(false);
         if (target is null)
@@ -319,9 +320,12 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
             return;
         }
 
-        var player = _detector.Resolve(_settings.Load());
+        var settings = _settings.Load();
+        var player = playerId is null ? _detector.Resolve(settings) : _detector.Installed(settings).FirstOrDefault(p => p.Id == playerId);
         if (player is null)
         {
+            // Resolve logs its own reason; a player picked for this one start has only this.
+            if (playerId is not null) _hub.Log(ActivityLevel.Warning, "Player not found", "Choose another player in Settings");
             _source.Released(target.Locator);
             return;
         }

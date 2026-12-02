@@ -246,7 +246,7 @@
                 </ContentControl.DataTemplates>
             </ContentControl>
 
-            <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" MinHeight="{Binding ListHeight}">
+            <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" MinHeight="{Binding ListHeight}" Grid.IsSharedSizeScope="True">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <VirtualizingStackPanel />
@@ -293,9 +293,21 @@
                             <TextBlock Grid.Column="3" Classes="muted" FontSize="{DynamicResource MetaFontSize}" Text="{Binding StatusText}" VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis" IsVisible="{Binding !IsEditing}" />
                             <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Margin="0,0,4,0">
-                                <Panel Width="64">
-                                    <Button Content="Play" Classes="rowAction play" Command="{Binding PlayCommand}" IsVisible="{Binding CanPlay}" />
-                                </Panel>
+                                <!-- As wide as the widest Play in the list, so the buttons after it stay in their columns on a row that has none. -->
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" SharedSizeGroup="RowPlay" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Classes="rowAction play" Command="{Binding PlayCommand}" IsVisible="{Binding CanPlay}"
+                                            AutomationProperties.Name="{Binding PlayText}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Path Data="M0 0 L8 4.5 L0 9 Z" Width="8" Height="9" VerticalAlignment="Center"
+                                                  Fill="{Binding $parent[ContentPresenter].Foreground}" />
+                                            <TextBlock Text="{Binding PlayText}" VerticalAlignment="Center" MaxWidth="160"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
                                 <Panel Width="112">
                                     <Button Content="{Binding WatchedText}" Classes="rowAction" Command="{Binding ToggleWatchedCommand}"
                                             IsVisible="{Binding CanMarkWatched}" />

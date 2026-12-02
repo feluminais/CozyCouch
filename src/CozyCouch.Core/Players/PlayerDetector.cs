@@ -91,6 +91,19 @@ public sealed class PlayerDetector
         return found.OrderBy(p => Array.FindIndex(Players, k => k.Id == p.Id)).ToList();
     }
 
+    /// <summary>Every player a file can be opened in: the detected ones, then the custom program when its path is set and exists.</summary>
+    public IReadOnlyList<PlayerInfo> Installed(AppSettings settings)
+    {
+        var players = Detect().ToList();
+        if (Custom(settings) is { } custom) players.Add(custom);
+        return players;
+    }
+
+    private PlayerInfo? Custom(AppSettings settings) =>
+        settings.CustomPlayerPath is { } path && !string.IsNullOrWhiteSpace(path) && _fileExists(path)
+            ? new PlayerInfo(CustomId, Path.GetFileNameWithoutExtension(path), path, TracksProgress: false)
+            : null;
+
     /// <summary>
     /// The player to play with, or null when there is none. A missing player is one entry in the activity log however
     /// often this is asked, and the entry leaves once the player is found.
@@ -99,15 +112,14 @@ public sealed class PlayerDetector
     {
         if (settings.DefaultPlayerId == CustomId)
         {
-            var path = settings.CustomPlayerPath;
-            if (!string.IsNullOrWhiteSpace(path) && _fileExists(path))
+            if (Custom(settings) is { } custom)
             {
                 _hub.Resolve(ChosenMissingKey);
                 _hub.Resolve(NoPlayerKey);
-                return new PlayerInfo(CustomId, Path.GetFileNameWithoutExtension(path), path, TracksProgress: false);
+                return custom;
             }
 
-            _hub.Log(ActivityLevel.Warning, $"Player not found: {path ?? "custom player"}", "Choose another player in Settings", ChosenMissingKey);
+            _hub.Log(ActivityLevel.Warning, $"Player not found: {settings.CustomPlayerPath ?? "custom player"}", "Choose another player in Settings", ChosenMissingKey);
             return null;
         }
 

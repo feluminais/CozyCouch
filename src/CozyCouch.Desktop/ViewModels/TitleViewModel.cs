@@ -32,6 +32,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private bool _pickedByHand;
     private bool _closed;
     private readonly Lazy<string?> _player;
+    private readonly Lazy<IReadOnlyList<PlayerChoice>> _players;
     private string? _playerName;
     private bool _playerKnown;
     private int? _playFileId;
@@ -67,6 +68,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         _previewQuery = new BackgroundQuery(services.Hub, "the files to delete");
         _relocateQuery = new BackgroundQuery(services.Hub, "the fixed match");
         _player = new Lazy<string?>(services.PlayerName);
+        _players = new Lazy<IReadOnlyList<PlayerChoice>>(services.Players);
         Header = new EditableItem(null, TargetKind.Title, titleId, "", false);
         PlayText = "Play";
     }
@@ -400,7 +402,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         {
             var details = _s.Library.Title(_titleId);
             var next = details is null ? null : _s.Library.NextEpisodeFileId(_titleId);
-            return new Loaded(details, next, _player.Value); // the player is looked up once per page
+            return new Loaded(details, next, _player.Value, _players.Value); // the players are looked up once per page
         },
         Apply);
 
@@ -418,11 +420,12 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     [RelayCommand]
     private Task RetryOnlineAsync() => RefreshOnlineAsync();
 
-    private sealed record Loaded(TitleDetailsView? Details, int? NextFileId, string? Player);
+    private sealed record Loaded(TitleDetailsView? Details, int? NextFileId, string? Player, IReadOnlyList<PlayerChoice> Players);
 
     private void Apply(Loaded data)
     {
         _playerName = data.Player;
+        Players = data.Players;
         _playerKnown = true;
         IsLoaded = true;
 
@@ -889,15 +892,22 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (_playFileId is { } file) await _s.Launcher.PlayAsync(file);
     }
 
-    internal Task PlayFileAsync(int fileId)
+    /// <summary>What a row's Play button says: it names the player, once one is known.</summary>
+    internal string RowPlayText => _playerName is { } player ? $"Play in {player}" : "Play";
+
+    /// <summary>The players a row's menu offers under "Play in".</summary>
+    internal IReadOnlyList<PlayerChoice> Players { get; private set; } = [];
+
+    /// <param name="playerId">The player for this one start; null for the one Play names.</param>
+    internal Task PlayFileAsync(int fileId, string? playerId = null)
     {
-        if (_playerKnown && _playerName is null)
+        if (playerId is null && _playerKnown && _playerName is null)
         {
             _nav.OpenSettings();
             return Task.CompletedTask;
         }
 
-        return _s.Launcher.PlayAsync(fileId);
+        return _s.Launcher.PlayAsync(fileId, playerId);
     }
 
     [RelayCommand]
