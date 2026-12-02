@@ -132,7 +132,7 @@ public sealed class PlayerWatcher : IAsyncDisposable
             _hub?.Log(
                 ActivityLevel.Warning,
                 $"Couldn't look for players you opened: {e.Message}",
-                "Progress in a player you open yourself isn't saved until this works. CozyCouch tries again every few seconds.",
+                "Progress in a player you open yourself isn't saved until this works. The next try is in a few seconds.",
                 FailedKey);
         }
     }

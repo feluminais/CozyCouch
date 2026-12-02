@@ -425,7 +425,7 @@ public sealed partial class SharingViewModel : PageViewModel
             _ => OffLine,
         };
         StatusDetail = status == SharingStatus.On ? $"{ShownAddress()} · {WatchingCount(controller.Watching)}"
-            : controller.ComesBackAtLaunch ? "CozyCouch tries again the next time it starts, unless you turn this off."
+            : controller.ComesBackAtLaunch ? "Sharing starts again at the next launch, unless you turn this off."
             : "";
         Problem = controller.Problem;
         Warning = controller.Warning;

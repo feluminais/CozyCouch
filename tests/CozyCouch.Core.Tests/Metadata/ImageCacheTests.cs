@@ -331,7 +331,7 @@ public sealed class ImageCacheTests : IDisposable
             var entry = Assert.Single(_hub.Recent);
             Assert.Equal(ActivityLevel.Warning, entry.Level);
             Assert.StartsWith("Couldn't save posters: ", entry.Message);
-            Assert.Equal($"Check that you can write to {_dir} and that its disk has free space. CozyCouch tries again in a minute.", entry.Hint);
+            Assert.Equal($"Check that you can write to {_dir} and that its disk has free space. The next try is in a minute.", entry.Hint);
             Assert.Equal(0, handler.Calls); // nothing is fetched that can't be kept
         }
         finally

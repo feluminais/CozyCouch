@@ -54,7 +54,7 @@ public sealed class CompositionTests : IDisposable
         var entry = Assert.Single(services.GetRequiredService<ActivityHub>().Recent);
         Assert.Equal((ActivityLevel.Warning, "Settings were reset"), (entry.Level, entry.Message));
         Assert.Equal(
-            $"The settings file couldn't be read, so CozyCouch runs on default settings. Enter your keys and choices again in Settings. The old file is kept as settings.json.bad in {_dir}.",
+            $"Couldn't read the settings file. Default settings are in use. Enter your keys and choices again in Settings. The old file is kept as settings.json.bad in {_dir}.",
             entry.Hint);
         Assert.True(File.Exists(Paths.Settings + ".bad"));
     }

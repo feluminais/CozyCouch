@@ -501,7 +501,7 @@ public sealed class AppHostTests : IDisposable
             $"The library file is damaged. To start a new library, {moveOut}. Folders and watched marks have to be set again.",
             AppHost.OpenHint(new LibraryProblem(LibraryProblemKind.Damaged, null), database));
         Assert.Equal(
-            $"CozyCouch copies the library before it updates it, and the copy failed. Free some space on the disk with {_dir}, check that you can write there, then restart CozyCouch.",
+            $"Couldn't copy the library before updating it. Free some space on the disk with {_dir}, check that you can write there, then restart CozyCouch.",
             AppHost.OpenHint(new LibraryProblem(LibraryProblemKind.BackupFailed, null), database));
         Assert.Equal(
             $"This version couldn't update the library, and the file is unchanged. Restart CozyCouch to try again. If it fails again, install the version you had before. A copy from before the update is library.v9.bak in {_dir}.",
@@ -534,7 +534,7 @@ public sealed class AppHostTests : IDisposable
             await Ui.WaitUntil(() => clock.PendingTimers == 1);
 
             var entry = Assert.Single(Failures());
-            Assert.Equal("CozyCouch checks again by itself. To scan now, press Rescan library in the status bar.", entry.Hint);
+            Assert.Equal("The check repeats by itself. To scan now, press Rescan library in the status bar.", entry.Hint);
 
             Rename("folders_gone", "folders");
             clock.Advance(FolderRecheck.DefaultInterval);

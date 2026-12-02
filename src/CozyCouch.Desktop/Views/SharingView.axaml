@@ -243,7 +243,7 @@
                         <StackPanel Spacing="4">
                             <TextBlock Classes="heading" Text="Certificate" />
                             <TextBlock Classes="muted" TextWrapping="Wrap"
-                                       Text="Replacing the certificate disconnects everyone. They'll need a new invite." />
+                                       Text="Everyone is disconnected and needs a new invite." />
                             <Button Content="Replace certificate" Command="{Binding ReplaceCertificateCommand}" Margin="0,4,0,0" />
                         </StackPanel>
                     </StackPanel>

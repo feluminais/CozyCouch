@@ -77,7 +77,7 @@
                 <StackPanel Spacing="4">
                     <TextBlock Classes="emptyTitle" Text="Settings were reset" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="The settings file couldn't be read, so CozyCouch starts with default settings. Enter your keys and choices again in Settings. To see a shared library, connect with a new invite." />
+                               Text="Couldn't read the settings file. Default settings are in use. Enter your keys and choices again in Settings. To see a shared library, connect with a new invite." />
                 </StackPanel>
                 <StackPanel Spacing="4">
                     <TextBlock Classes="muted" Text="The old file is kept as" />

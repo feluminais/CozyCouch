@@ -664,7 +664,7 @@ public sealed class SharingControllerTests
         await using var world = new SharingWorld { ConnectionsArePublic = true, OnPublicNetwork = true };
         world.OpenDatabase();
         await world.Sharing.SetOnAsync(true);
-        Assert.Contains("refuses connections", world.Sharing.Warning, StringComparison.Ordinal);
+        Assert.Contains("connections on it are refused", world.Sharing.Warning, StringComparison.Ordinal);
         await Assert.ThrowsAsync<HttpRequestException>(() => world.PingAsync());
 
         await world.Sharing.SetAllowPublicNetworksAsync(true);
