@@ -251,7 +251,7 @@ public sealed class RemoteUiTests : IDisposable
         Assert.Contains("Sign out", buttons);
         Assert.Contains("Use this PC's library", buttons);
         Assert.Contains("Change password", buttons);
-        Assert.DoesNotContain("Connect to a server", buttons);
+        Assert.DoesNotContain("Connect", buttons);
     }
 
     [AvaloniaFact]
@@ -268,7 +268,7 @@ public sealed class RemoteUiTests : IDisposable
         Assert.True(settings.ShowTmdbKey);
         Assert.Null(settings.Account);
         Assert.Contains("TMDB key", shown);
-        Assert.Contains("Connect to a server", buttons);
+        Assert.Contains("Connect", buttons);
         Assert.DoesNotContain("Sign out", buttons);
     }
 

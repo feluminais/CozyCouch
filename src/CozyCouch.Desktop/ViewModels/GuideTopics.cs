@@ -371,13 +371,13 @@ public static class GuideTopics
                 new("On the same network",
                 [
                     "Ask the owner to choose Add nearby device on their Sharing page. A 6-digit code appears.",
-                    "In Settings, under Someone else's library, choose Connect to a server, then Find on this network.",
+                    "In Settings, under Join a shared library, choose Connect, then Find on this network.",
                     "Pick the library, type the code and choose a password.",
                 ], Numbered: true),
                 new("From anywhere else",
                 [
                     "Ask the owner for an invite.",
-                    "Choose Connect to a server and paste the invite.",
+                    "In Settings, under Join a shared library, choose Connect and paste the invite.",
                     "Choose a password.",
                 ], Numbered: true),
                 new("Notes",

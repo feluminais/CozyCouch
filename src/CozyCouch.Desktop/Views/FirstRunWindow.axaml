@@ -45,11 +45,11 @@
                             </StackPanel>
                         </Grid>
                     </Button>
-                    <Button x:Name="ConnectChoice" Classes="choice" AutomationProperties.Name="Connect to a server" Command="{Binding ConnectToServerCommand}">
+                    <Button x:Name="ConnectChoice" Classes="choice" AutomationProperties.Name="Join a shared library" Command="{Binding ConnectToServerCommand}">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
                             <Path Classes="icon" Data="M5 8 A2 2 0 1 0 5 12 A2 2 0 1 0 5 8 Z M14.5 3 A2 2 0 1 0 14.5 7 A2 2 0 1 0 14.5 3 Z M14.5 13 A2 2 0 1 0 14.5 17 A2 2 0 1 0 14.5 13 Z M6.8 9.1 L12.7 5.9 M6.8 10.9 L12.7 14.1" />
                             <StackPanel Grid.Column="1" Spacing="2">
-                                <TextBlock Text="Connect to a server" FontWeight="SemiBold" />
+                                <TextBlock Text="Join a shared library" FontWeight="SemiBold" />
                                 <TextBlock Classes="muted" Text="Someone shared their library with you." TextWrapping="Wrap" />
                             </StackPanel>
                         </Grid>
