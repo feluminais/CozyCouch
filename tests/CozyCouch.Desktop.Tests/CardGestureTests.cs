@@ -665,6 +665,25 @@ public class CardGestureTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task DraggingACard_OnMoviesInTheCustomSort_MovesIt_AndTheCollectionsStayOnOffer()
+    {
+        var (grid, view, window) = await ShownGrid(films: 4);
+        grid.SelectedSort = grid.SortOptions.Single(o => o.Sort == TitleSort.Custom);
+        await Ui.WaitUntil(() => grid.Items[0].Name == "Film 004"); // newest first
+        Settle(window);
+        var first = Poster(view, "Film 004");
+
+        StartDrag(window, Poster(view, "Film 001"));
+        Assert.True(view.FindControl<Border>("DropStrip")!.IsVisible);
+        DropAt(window, Middle(first, window) - new Vector(first.Bounds.Width / 4, 0));
+
+        Assert.Equal(["Film 001", "Film 004", "Film 003", "Film 002"], grid.Items.Select(i => i.Name));
+        Assert.Empty(_world.Opened);
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("titles:1,4,3,2"));
+        window.Close();
+    }
+
     // ---- The selection bar ----
 
     private static Button[] BarButtons(SelectionBar bar) =>

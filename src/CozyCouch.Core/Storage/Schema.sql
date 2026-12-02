@@ -245,7 +245,7 @@ CREATE TABLE collections (
 );
 
 -- A title can be in several collections. position is its place in the collection, counted together with
--- collection_saved; equal places go by name.
+-- collection_saved; equal places go newest first.
 CREATE TABLE collection_titles (
     collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
     title_id      INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
@@ -261,6 +261,13 @@ CREATE TABLE collection_saved (
     tmdb_id       INTEGER NOT NULL,
     position      INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (collection_id, kind, tmdb_id)
+);
+
+-- The custom order of the Movies and Shows pages: a title's place among the titles of its kind. A title with no row
+-- has not been placed yet and goes before the placed ones, newest first.
+CREATE TABLE title_order (
+    title_id INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL
 );
 
 -- Titles saved for later, in the library or not. Their details are in the 'library' cache scope.

@@ -16,8 +16,10 @@ internal sealed class LibraryBase
     private LibraryBase(
         IReadOnlyList<LibraryFolder> folders, List<FileEntry> files, Dictionary<int, TitleRow> titles,
         Dictionary<(TargetKind, int), OverrideRow> overrides, IReadOnlyList<CollectionRow> collections,
-        ILookup<int, CollectionMember> collectionTitles, ILookup<int, CollectionSavedMember> collectionSaved)
+        ILookup<int, CollectionMember> collectionTitles, ILookup<int, CollectionSavedMember> collectionSaved,
+        IReadOnlyDictionary<int, int> titlePlaces)
     {
+        TitlePlaces = titlePlaces;
         Folders = folders;
         Files = files;
         Titles = titles;
@@ -42,6 +44,9 @@ internal sealed class LibraryBase
 
     /// <summary>The watchlist titles of each collection, by collection id.</summary>
     public ILookup<int, CollectionSavedMember> CollectionSaved { get; }
+
+    /// <summary>Each placed title's place in the custom order of the Movies and Shows pages, by title id.</summary>
+    public IReadOnlyDictionary<int, int> TitlePlaces { get; }
 
     /// <summary>
     /// The files a link brings into their folder. Worked out once per base and only when asked, because it reads the disk,
@@ -118,7 +123,8 @@ internal sealed class LibraryBase
         var collections = new CollectionStore(db);
         return new LibraryBase(
             folders, files, titles, overrides, collections.All(),
-            collections.Members().ToLookup(m => m.CollectionId), collections.Saved().ToLookup(s => s.CollectionId));
+            collections.Members().ToLookup(m => m.CollectionId), collections.Saved().ToLookup(s => s.CollectionId),
+            new TitleOrderStore(db).All());
     }
 
     private sealed class FolderRowDto

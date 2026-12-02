@@ -10,7 +10,7 @@ namespace CozyCouch.Desktop.ViewModels;
 /// <summary>How the Collections page lists its tiles and the titles of a collection.</summary>
 public enum CollectionSort
 {
-    /// <summary>The order made by dragging; what was never moved goes by name, and what is added goes last.</summary>
+    /// <summary>The order made by dragging; titles that were never moved go newest first, and what is added goes last.</summary>
     Custom,
     Name,
 }

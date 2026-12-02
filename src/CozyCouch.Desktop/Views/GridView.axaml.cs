@@ -19,7 +19,7 @@ public partial class GridView : UserControl
         _ = new PosterRepeater(this, Cards, Scroller);
         _ = new ScrollMemory(this, Scroller);
         _ = new CardGestures(this, Locate);
-        var drag = new CardDrag(this, item => (DataContext as TitleGridViewModel)?.Carried(item) ?? [], PlaceAt);
+        var drag = new CardDrag(this, item => (DataContext as TitleGridViewModel)?.Carried(item) ?? [], PlaceAt, Scroller);
         drag.Started += _ =>
         {
             DropTargets.ItemsSource = (DataContext as TitleGridViewModel)?.DropTargets();
@@ -39,7 +39,8 @@ public partial class GridView : UserControl
         HeadingText.Margin = below ? new Thickness(0, 0, 0, 12) : new Thickness(0, 0, 16, 0);
     }
 
-    // A drag lands on the collection whose name the pointer is over.
+    // A drag lands on the collection whose name the pointer is over; in the custom sort, elsewhere among the cards it
+    // lands between two of them.
     private DropPlace? PlaceAt(Point at, IReadOnlyList<PosterItemViewModel> carried)
     {
         if (DataContext is not TitleGridViewModel page) return null;
@@ -53,7 +54,14 @@ public partial class GridView : UserControl
             if (bounds.Contains(at)) return new DropPlace(bounds, Outline: true, () => _ = page.DropOnAsync(target, carried));
         }
 
-        return null;
+        if (!page.CanReorder || this.TranslatePoint(at, Scroller) is not { } inside || !new Rect(Scroller.Bounds.Size).Contains(inside))
+            return null;
+        if (DropStrip.IsVisible && DropStrip.TranslatePoint(default, this) is { } strip && new Rect(strip, DropStrip.Bounds.Size).Contains(at))
+            return null;
+
+        return CardDrag.InsertionAt(Cards, this, at) is var (index, mark)
+            ? new DropPlace(mark, Outline: false, () => page.Move(carried, index))
+            : null;
     }
 
     // Where the focus goes after an edit: the card with the key, else the one now at its place, else this page.

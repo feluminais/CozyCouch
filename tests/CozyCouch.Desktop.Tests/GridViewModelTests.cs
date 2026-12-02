@@ -63,7 +63,7 @@ public class GridViewModelTests
         _library.TitleCards.Add(FakeLibrary.Card(4, "Hidden Figures", year: 2016, hidden: true));
         var grid = await Loaded();
         Assert.Equal(["Alien", "Coco", "Heat"], grid.Items.Select(i => i.Name)); // by name, hidden left out
-        Assert.Equal(["Name", "Year", "Date added"], grid.SortOptions.Select(o => o.Label));
+        Assert.Equal(["Name", "Year", "Date added", "Custom"], grid.SortOptions.Select(o => o.Label));
 
         grid.SelectedSort = grid.SortOptions.Single(o => o.Sort == TitleSort.Year);
         await Ui.WaitUntil(() => grid.Items[0].Name == "Coco");
@@ -80,6 +80,62 @@ public class GridViewModelTests
         grid.FilterText = "";
         Assert.Equal(3, grid.Items.Count);
         Assert.Equal(queries, _library.TitleQueries.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task CustomSort_StartsByDateAdded_AndDraggingMovesATitle()
+    {
+        _library.TitleCards.Add(FakeLibrary.Card(1, "Heat", added: new DateTime(2026, 3, 1)));
+        _library.TitleCards.Add(FakeLibrary.Card(2, "Coco", added: new DateTime(2026, 1, 1)));
+        _library.TitleCards.Add(FakeLibrary.Card(3, "Alien", added: new DateTime(2026, 2, 1)));
+        var grid = await Loaded();
+        Assert.False(grid.CanReorder); // by name
+
+        grid.SelectedSort = grid.SortOptions.Single(o => o.Sort == TitleSort.Custom);
+        await Ui.WaitUntil(() => grid.Items[0].Name == "Heat");
+        Assert.Equal(["Heat", "Alien", "Coco"], grid.Items.Select(i => i.Name));
+        Assert.True(grid.CanReorder);
+
+        grid.Move(grid.Carried(grid.Items.Single(i => i.Name == "Coco")), 0);
+
+        Assert.Equal(["Coco", "Heat", "Alien"], grid.Items.Select(i => i.Name));
+        await Ui.WaitUntil(() => _library.Edits.Contains("titles:2,1,3"));
+        await grid.RefreshAsync();
+        Assert.Equal(["Coco", "Heat", "Alien"], grid.Items.Select(i => i.Name));
+    }
+
+    [AvaloniaFact]
+    public async Task CustomSort_WithAFilter_PlacesTheTitleAmongAllOfThem()
+    {
+        _library.TitleCards.Add(FakeLibrary.Card(1, "Heat", added: new DateTime(2026, 4, 1)));
+        _library.TitleCards.Add(FakeLibrary.Card(2, "Ronin", added: new DateTime(2026, 3, 1)));
+        _library.TitleCards.Add(FakeLibrary.Card(3, "Hero", added: new DateTime(2026, 2, 1)));
+        _library.TitleCards.Add(FakeLibrary.Card(4, "Alien", added: new DateTime(2026, 1, 1)));
+        var grid = await Loaded();
+        grid.SelectedSort = grid.SortOptions.Single(o => o.Sort == TitleSort.Custom);
+        await Ui.WaitUntil(() => grid.Items[0].Name == "Heat");
+        grid.FilterText = "he";
+        Assert.Equal(["Heat", "Hero"], grid.Items.Select(i => i.Name));
+
+        grid.Move(grid.Carried(grid.Items.Single(i => i.Name == "Hero")), 0);
+
+        Assert.Equal(["Hero", "Heat"], grid.Items.Select(i => i.Name));
+        await Ui.WaitUntil(() => _library.Edits.Contains("titles:3,1,2,4"));
+        grid.Move(grid.Carried(grid.Items.Single(i => i.Name == "Hero")), 2); // after the last one shown
+        await Ui.WaitUntil(() => _library.Edits.Contains("titles:1,3,2,4"));
+    }
+
+    [AvaloniaFact]
+    public async Task AViewer_GetsNoCustomSort()
+    {
+        _library.TitleCards.Add(FakeLibrary.Card(1, "Heat"));
+        var grid = new TitleGridViewModel(TitleKind.Movie, _library, _hub, Posters.None(), new PageActions(_ => { }, _ => { }, _ => { }),
+            AppCapabilities.Local with { CanEditLibrary = false });
+        await grid.RefreshAsync();
+
+        Assert.DoesNotContain(grid.SortOptions, o => o.Sort == TitleSort.Custom);
+        Assert.False(grid.CanReorder);
+        Assert.Empty(grid.Carried(grid.Items[0]));
     }
 
     [AvaloniaFact]

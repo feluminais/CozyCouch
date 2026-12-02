@@ -4,7 +4,15 @@ namespace CozyCouch.Core.Library;
 
 public enum TargetKind { Title, Season, Episode, File, Folder }
 
-public enum TitleSort { Name, Year, DateAdded }
+public enum TitleSort
+{
+    Name,
+    Year,
+    DateAdded,
+
+    /// <summary>The order made by dragging. Titles that were never placed go first, newest first.</summary>
+    Custom,
+}
 
 /// <summary>
 /// The one interface the UI talks to for library data. Everything it returns is display-ready: overrides are
@@ -28,7 +36,7 @@ public interface ILibrary
     IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden);
 
     /// <summary>
-    /// Every collection, each with its titles, in their custom order: what was never reordered goes by name, and
+    /// Every collection, each with its titles, in their custom order: what was never reordered goes newest first, and
     /// what is added goes last. An empty collection is listed too. Collections belong to this PC's owner: a viewer
     /// gets none.
     /// </summary>
@@ -160,6 +168,9 @@ public interface ILibrary
 
     /// <summary>Puts the collection's watchlist titles in this order.</summary>
     void ReorderSavedInCollection(int collectionId, IReadOnlyList<SavedRef> saved);
+
+    /// <summary>Puts the titles in this order on the Movies or Shows page, for <see cref="TitleSort.Custom"/>.</summary>
+    void ReorderTitles(IReadOnlyList<int> titleIds);
 
     // ---- Posters ----
 

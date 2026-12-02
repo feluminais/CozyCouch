@@ -58,7 +58,7 @@ public sealed class SchemaV8Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(12, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(13, connection.ExecuteScalar<int>("PRAGMA user_version"));
         var rows = connection.Query<(string Name, double? Rating, double? Tmdb, double? Imdb, string? Source)>(
                 "SELECT name, rating, tmdb_rating, imdb_rating, rating_source FROM titles ORDER BY id")
             .ToList();

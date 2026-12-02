@@ -70,7 +70,13 @@ public sealed partial class LocalLibrary
     public IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden)
     {
         var snapshot = Snapshot();
-        return Sorted(Cards(snapshot, includeHidden).Where(c => c.Kind == kind), sort).ToList();
+        var cards = Cards(snapshot, includeHidden).Where(c => c.Kind == kind);
+        if (sort != TitleSort.Custom) return Sorted(cards, sort).ToList();
+
+        // Never placed first, newest first; then the placed ones by place.
+        var places = snapshot.Library.TitlePlaces;
+        return Sorted(cards, TitleSort.DateAdded)
+            .OrderBy(c => places.TryGetValue(c.TitleId, out var place) ? place : int.MinValue).ToList();
     }
 
     // ---- Watchlist ----
@@ -103,7 +109,7 @@ public sealed partial class LocalLibrary
         if (!_viewer.SeesHidden || _collections.All().Count == 0) return [];
 
         var snapshot = Snapshot();
-        var cards = Sorted(Cards(snapshot, includeHidden), TitleSort.Name).ToList();
+        var cards = Sorted(Cards(snapshot, includeHidden), TitleSort.DateAdded).ToList();
 
         // A watchlist title whose files have arrived is a library title from then on, the way the watchlist marks it.
         var held = new Dictionary<(int, TitleKind), int>();
@@ -124,7 +130,7 @@ public sealed partial class LocalLibrary
                     else saved.Add(new SavedRef(member.TmdbId, member.Kind));
                 }
 
-                // The cards are by name, and the sort keeps that order among equal places.
+                // The cards are newest first, and the sort keeps that order among equal places.
                 var titles = cards.Where(card => places.ContainsKey(card.TitleId)).OrderBy(card => places[card.TitleId]).ToList();
                 return new CollectionView(c.Id, c.Name, titles, saved);
             })

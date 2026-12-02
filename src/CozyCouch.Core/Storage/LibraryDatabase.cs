@@ -48,7 +48,7 @@ public sealed class LibraryNewerException(long found, int supported)
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 12;
+    private const int CurrentVersion = 13;
     private const string SchemaResource = "Schema.sql";
 
     // SQLite's primary result codes that say whose problem a failed open is.
@@ -223,6 +223,7 @@ public sealed class LibraryDatabase
             if (version < 10) MigrateToV10(connection);
             if (version < 11) MigrateToV11(connection);
             if (version < 12) MigrateToV12(connection);
+            if (version < 13) MigrateToV13(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -566,6 +567,15 @@ public sealed class LibraryDatabase
         ALTER TABLE collections ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE collection_titles ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE collection_saved ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+        """);
+
+    // To v13: a custom order for the Movies and Shows pages. No title has a place yet. Same text as Schema.sql.
+    private static void MigrateToV13(SqliteConnection connection) => Execute(connection,
+        """
+        CREATE TABLE title_order (
+            title_id INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL
+        );
         """);
 
     private static long ReadVersion(SqliteConnection connection)

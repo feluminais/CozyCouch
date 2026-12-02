@@ -508,11 +508,14 @@ public sealed class MatchStore(LibraryDatabase db)
     private static List<int> TitlesOf(SqliteConnection connection, SqliteTransaction transaction, int fileId) =>
         connection.Query<int>("SELECT title_id FROM file_titles WHERE file_id = @fileId", new { fileId }, transaction).ToList();
 
-    /// <summary>A title the file was the last one of hands its place in a collection to the title the file moved to.</summary>
+    /// <summary>A title the file was the last one of hands its place in a collection, and in the custom order, to the title the file moved to.</summary>
     private static void KeepCollection(SqliteConnection connection, SqliteTransaction transaction, List<int> previous, int newTitleId)
     {
         foreach (var from in previous.Where(id => id != newTitleId))
+        {
             CollectionStore.Follow(connection, transaction, from, newTitleId);
+            TitleOrderStore.Follow(connection, transaction, from, newTitleId);
+        }
     }
 
     /// <summary>Takes the write lock up front, so the user-link check and the write cannot be split by another writer.</summary>

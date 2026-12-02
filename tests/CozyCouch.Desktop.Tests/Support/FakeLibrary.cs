@@ -84,6 +84,8 @@ internal sealed class FakeLibrary : ILibrary
         {
             TitleSort.Year => cards.OrderByDescending(c => c.Year ?? int.MinValue).ThenBy(c => c.Name, StringComparer.Ordinal),
             TitleSort.DateAdded => cards.OrderByDescending(c => c.DateAdded).ThenBy(c => c.Name, StringComparer.Ordinal),
+            TitleSort.Custom => cards.OrderBy(c => TitlePlaces.TryGetValue(c.TitleId, out var place) ? place : int.MinValue)
+                .ThenByDescending(c => c.DateAdded).ThenBy(c => c.Name, StringComparer.Ordinal),
             _ => cards.OrderBy(c => c.Name, StringComparer.Ordinal),
         }).ToList();
     }
@@ -457,6 +459,16 @@ internal sealed class FakeLibrary : ILibrary
         }
 
         Changed?.Invoke();
+    }
+
+    /// <summary>The custom order <see cref="ReorderTitles"/> stored, by title id.</summary>
+    public Dictionary<int, int> TitlePlaces { get; } = [];
+
+    public void ReorderTitles(IReadOnlyList<int> titleIds)
+    {
+        Log($"titles:{string.Join(',', titleIds)}");
+        for (var i = 0; i < titleIds.Count; i++) TitlePlaces[titleIds[i]] = i + 1;
+        RaiseChanged();
     }
 
     public void ReorderCollection(int collectionId, IReadOnlyList<int> titleIds)

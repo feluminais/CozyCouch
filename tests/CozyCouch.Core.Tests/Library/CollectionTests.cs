@@ -152,6 +152,42 @@ public sealed class CollectionTests : IDisposable
     }
 
     [Fact]
+    public async Task TitlesNeverPlacedInACollection_GoNewestFirst()
+    {
+        var alien = await Movie("Alien", 1);
+        _clock.Advance(TimeSpan.FromDays(1));
+        var heat = await Movie("Heat", 2);
+        var id = _library.CreateCollection("Set", [alien, heat]);
+        using (var connection = _db.Open()) connection.Execute("UPDATE collection_titles SET position = 0"); // as a v11 file has them
+
+        Assert.Equal(["Heat", "Alien"], Collections().Single(c => c.Id == id).Titles.Select(t => t.Name));
+    }
+
+    // ---- The custom order of Movies and Shows ----
+
+    [Fact]
+    public async Task TheCustomOrder_StartsNewestFirst_AndKeepsTheOrderGiven()
+    {
+        var alien = await Movie("Alien", 1);
+        _clock.Advance(TimeSpan.FromDays(1));
+        var heat = await Movie("Heat", 2);
+        _clock.Advance(TimeSpan.FromDays(1));
+        var ronin = await Movie("Ronin", 3);
+        string[] Names() => [.. _library.Titles(TitleKind.Movie, TitleSort.Custom, includeHidden: false).Select(c => c.Name)];
+        Assert.Equal(["Ronin", "Heat", "Alien"], Names());
+
+        var changes = _changed;
+        _library.ReorderTitles([alien, ronin, heat]);
+
+        Assert.Equal(["Alien", "Ronin", "Heat"], Names());
+        Assert.Equal(changes + 1, _changed);
+        Assert.Equal(["Alien", "Heat", "Ronin"], _library.Titles(TitleKind.Movie, TitleSort.Name, false).Select(c => c.Name)); // other sorts stay
+        _clock.Advance(TimeSpan.FromDays(1));
+        await Movie("Zodiac", 4);
+        Assert.Equal(["Zodiac", "Alien", "Ronin", "Heat"], Names()); // a new title goes first
+    }
+
+    [Fact]
     public void TheWatchlistTitlesOfACollection_KeepTheirOrder()
     {
         var id = _library.CreateCollection("Set", []);

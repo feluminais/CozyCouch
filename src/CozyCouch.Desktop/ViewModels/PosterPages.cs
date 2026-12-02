@@ -154,7 +154,7 @@ public sealed record SortOption(TitleSort Sort, string Label);
 /// <summary>
 /// The Movies or Shows page: a poster grid of every title of its kind, with a sort, a text filter and a "Show hidden"
 /// switch. The library sorts and hides; the text filter runs in memory on the loaded titles, so typing never queries
-/// the database.
+/// the database. In the custom sort, dragging a title moves it, and the library stores the order.
 /// </summary>
 public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICardPage, ISelectionPage
 {
@@ -164,6 +164,9 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         new SortOption(TitleSort.Year, "Year"),
         new SortOption(TitleSort.DateAdded, "Date added"),
     ];
+
+    // A viewer can't store an order.
+    private static readonly SortOption[] OwnerSorts = [.. Sorts, new SortOption(TitleSort.Custom, "Custom")];
 
     private readonly TitleKind _kind;
     private readonly ILibrary _library;
@@ -198,17 +201,55 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         _ = new StatusFeed(hub, status => BusyTitle = LibraryBusy.Title(status));
     }
 
-    public IReadOnlyList<SortOption> SortOptions => Sorts;
+    public IReadOnlyList<SortOption> SortOptions => _capabilities.CanEditLibrary ? OwnerSorts : Sorts;
+
+    /// <summary>Dragging a title moves it: in the custom sort, once the titles are loaded.</summary>
+    public bool CanReorder => IsLoaded && _capabilities.CanEditLibrary && SelectedSort.Sort == TitleSort.Custom;
 
     /// <summary>
-    /// What a drag that starts on this card carries to a collection: the card, or every selected card when it is one
-    /// of several. Nothing where the library can't be edited.
+    /// What a drag that starts on this card carries to a collection or to another place: the card, or every selected
+    /// card when it is one of several. Nothing where the library can't be edited.
     /// </summary>
     public IReadOnlyList<PosterItemViewModel> Carried(PosterItemViewModel item)
     {
-        if (_menu is null || !_capabilities.CanEditLibrary || item is not PosterCardViewModel card) return [];
+        if ((_menu is null && !CanReorder) || !_capabilities.CanEditLibrary || item is not PosterCardViewModel card) return [];
 
-        return Selection.Count > 1 && Selection.Contains(card) ? Selection.Selected() : [card];
+        // In the order of the page, whatever order they were selected in.
+        return Selection.Count > 1 && Selection.Contains(card) ? Items.Where(i => i is PosterCardViewModel c && Selection.Contains(c)).ToList() : [card];
+    }
+
+    /// <summary>
+    /// Moves the cards, in the order they have, to before the card now at <paramref name="index"/> of the page; the
+    /// page's count is its end. A filter hides some titles: the cards land right before that card among all of them,
+    /// or right after the last one shown. The page shows the new order at once and the library stores it.
+    /// </summary>
+    public void Move(IReadOnlyList<PosterItemViewModel> carried, int index)
+    {
+        if (carried.Count == 0 || !CanReorder) return;
+
+        var moving = carried.OfType<PosterCardViewModel>().ToHashSet();
+        var shown = Items.OfType<PosterCardViewModel>().ToList();
+        var rest = _all.Where(c => !moving.Contains(c)).ToList();
+        var before = shown.Skip(Math.Clamp(index, 0, shown.Count)).FirstOrDefault(c => !moving.Contains(c));
+        var lastShown = shown.LastOrDefault(c => !moving.Contains(c));
+        var at = before is not null ? rest.IndexOf(before) : lastShown is not null ? rest.IndexOf(lastShown) + 1 : rest.Count;
+        rest.InsertRange(at, _all.Where(moving.Contains));
+        if (rest.SequenceEqual(_all)) return;
+
+        _all = rest;
+        ApplyFilter();
+        var titleIds = rest.Select(c => c.TitleId).ToList();
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                _library.ReorderTitles(titleIds);
+            }
+            catch (Exception e)
+            {
+                _hub.Log(ActivityLevel.Error, $"Couldn't store the new order: {e.Message}");
+            }
+        });
     }
 
     /// <summary>What dragged cards can be dropped on: a new collection, then every collection by name.</summary>
@@ -253,7 +294,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
     public BulkObservableCollection<PosterItemViewModel> Items { get; } = new();
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowEmpty), nameof(EmptyTitle), nameof(EmptyHint), nameof(HasEmptyHint))]
+    [NotifyPropertyChangedFor(nameof(ShowEmpty), nameof(EmptyTitle), nameof(EmptyHint), nameof(HasEmptyHint), nameof(CanReorder))]
     public partial bool IsLoaded { get; private set; }
 
     public bool ShowEmpty => IsLoaded && Items.Count == 0;
@@ -312,7 +353,11 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         FocusRequested?.Invoke(from?.Key, place);
     }
 
-    partial void OnSelectedSortChanged(SortOption value) => _ = RefreshAsync();
+    partial void OnSelectedSortChanged(SortOption value)
+    {
+        OnPropertyChanged(nameof(CanReorder));
+        _ = RefreshAsync();
+    }
 
     partial void OnShowHiddenChanged(bool value) => _ = RefreshAsync();
 

@@ -470,6 +470,8 @@ public sealed class SearchServiceTests : IDisposable
         public void RemoveSavedFromCollection(int collectionId, int tmdbId, TitleKind kind) => throw new NotSupportedException();
         public void ReorderCollections(IReadOnlyList<int> collectionIds) => throw new NotSupportedException();
         public void ReorderCollection(int collectionId, IReadOnlyList<int> titleIds) => throw new NotSupportedException();
+
+        public void ReorderTitles(IReadOnlyList<int> titleIds) => throw new NotSupportedException();
         public void ReorderSavedInCollection(int collectionId, IReadOnlyList<SavedRef> saved) => throw new NotSupportedException();
         public PosterState? Poster(int titleId) => throw new NotSupportedException();
         public void SetPoster(int titleId, string? posterPath) => throw new NotSupportedException();

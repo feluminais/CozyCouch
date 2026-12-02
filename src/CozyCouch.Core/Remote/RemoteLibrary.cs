@@ -170,6 +170,8 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
 
     public void ReorderCollection(int collectionId, IReadOnlyList<int> titleIds) => throw new NotSupportedException();
 
+    public void ReorderTitles(IReadOnlyList<int> titleIds) => throw new NotSupportedException();
+
     public void ReorderSavedInCollection(int collectionId, IReadOnlyList<SavedRef> saved) => throw new NotSupportedException();
 
     public PosterState? Poster(int titleId) => throw new NotSupportedException();

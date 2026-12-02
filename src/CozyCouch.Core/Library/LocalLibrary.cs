@@ -36,6 +36,7 @@ public sealed partial class LocalLibrary : ILibrary
     private readonly ProgressStore _progress;
     private readonly OverrideStore _overrides;
     private readonly CollectionStore _collections;
+    private readonly TitleOrderStore _titleOrder;
     private readonly CustomPosters? _posters;
     private readonly ConcurrentDictionary<int, ScanInfo> _scans;
     private readonly Shared _shared;
@@ -58,6 +59,7 @@ public sealed partial class LocalLibrary : ILibrary
         _cache = cache;
         _posters = posters;
         _collections = new CollectionStore(db);
+        _titleOrder = new TitleOrderStore(db);
         _sendToRecycleBin = sendToRecycleBin ?? RecycleBin.Send;
         _driveTypeOf = driveTypeOf ?? DriveTypeOf;
         _files = new FileStore(db);
@@ -87,6 +89,7 @@ public sealed partial class LocalLibrary : ILibrary
         _progress = source._progress;
         _overrides = source._overrides;
         _collections = source._collections;
+        _titleOrder = source._titleOrder;
         _posters = source._posters;
         _scans = source._scans;
         _shared = source._shared;
@@ -364,6 +367,12 @@ public sealed partial class LocalLibrary : ILibrary
     public void ReorderSavedInCollection(int collectionId, IReadOnlyList<SavedRef> saved)
     {
         _collections.ReorderSaved(collectionId, saved.Select(s => (s.TmdbId, s.Kind)).ToList());
+        RaiseChanged();
+    }
+
+    public void ReorderTitles(IReadOnlyList<int> titleIds)
+    {
+        _titleOrder.Reorder(titleIds);
         RaiseChanged();
     }
 
