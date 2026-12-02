@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:ReelCabin.Desktop"
              xmlns:controls="using:ReelCabin.Desktop.Controls"
+             xmlns:views="using:ReelCabin.Desktop.Views"
              xmlns:chrome="using:Avalonia.Controls.Chrome"
              x:Class="ReelCabin.Desktop.App"
              RequestedThemeVariant="Default">
@@ -512,6 +513,10 @@
         </Style>
         <Style Selector="StackPanel.dimmed, DockPanel.dimmed, Grid.dimmed">
             <Setter Property="Opacity" Value="0.5" />
+        </Style>
+        <!-- A dragged card leaves its place empty; a picture of it follows the pointer. -->
+        <Style Selector=":is(views|PosterHost).carried">
+            <Setter Property="Opacity" Value="0" />
         </Style>
 
         <!-- Selection: while a page is selecting, every card shows a round mark; a selected one is tinted and ticked.

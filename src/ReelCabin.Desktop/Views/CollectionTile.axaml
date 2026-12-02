@@ -5,7 +5,8 @@
                   xmlns:controls="using:ReelCabin.Desktop.Controls"
                   x:Class="ReelCabin.Desktop.Views.CollectionTile"
                   x:DataType="vm:CollectionTileViewModel"
-                  Width="{DynamicResource PosterWidth}">
+                  Width="{DynamicResource PosterWidth}"
+                  Classes.carried="{Binding IsCarried}">
     <!-- A folder the size of a poster card: a tab, up to four of its posters, the name and the count. -->
     <StackPanel Spacing="6" VerticalAlignment="Top">
         <Button Classes="card" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Name}">

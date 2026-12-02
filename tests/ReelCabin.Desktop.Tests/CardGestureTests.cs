@@ -591,7 +591,7 @@ public class CardGestureTests
         var first = Poster(view, "Film 001");
 
         StartDrag(window, Poster(view, "Film 003"));
-        Assert.Equal(2, DragMarks(window)); // the bar and the label
+        Assert.Equal(2, DragMarks(window)); // the bar and the picture
         var at = Middle(first, window) - new Vector(first.Bounds.Width / 4, 0);
         window.MouseMove(at, RawInputModifiers.LeftMouseButton);
         Settle(window);
@@ -662,6 +662,77 @@ public class CardGestureTests
         Assert.False(strip.IsVisible);
         Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("add:1:3", StringComparison.Ordinal));
         Assert.Empty(_world.Opened);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task DraggingACard_CarriesAPictureOfIt_AndLeavesItsPlaceEmpty()
+    {
+        var (_, view, window) = await ShownGrid();
+        var host = Host<PosterHost>(view, "Film 002");
+        var place = host.TranslatePoint(default, window);
+        var pressed = Middle(Poster(view, "Film 002"), window);
+
+        StartDrag(window, Poster(view, "Film 002"));
+
+        Assert.Equal(0, host.Opacity);
+        Assert.Equal(place, host.TranslatePoint(default, window)); // nothing moves into its place
+        var layer = Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!;
+        var picture = layer.Children.OfType<Border>().Single(b => b.Child is not null);
+        Assert.IsType<Avalonia.Media.Imaging.RenderTargetBitmap>(picture.GetVisualDescendants().OfType<Image>().Single().Source);
+        Assert.Equal(host.Bounds.Size, picture.Bounds.Size);
+        // The point pressed stays under the pointer.
+        var grab = pressed - place!.Value;
+        Assert.Equal(pressed + new Vector(12, 0) - grab, picture.TranslatePoint(default, window));
+
+        Press(window, PhysicalKey.Escape);
+        Settle(window);
+        Assert.Equal(1, host.Opacity);
+        Assert.Equal(0, DragMarks(window));
+        window.MouseUp(pressed, MouseButton.Left);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task DraggingSelectedCards_EmptiesEachPlace_AndCountsThem()
+    {
+        var (_, view, window) = await ShownGrid();
+        Click(window, Poster(view, "Film 001"), RawInputModifiers.Control);
+        Click(window, Poster(view, "Film 003"), RawInputModifiers.Control);
+
+        StartDrag(window, Poster(view, "Film 003"));
+
+        Assert.Equal(0, Host<PosterHost>(view, "Film 001").Opacity);
+        Assert.Equal(0, Host<PosterHost>(view, "Film 003").Opacity);
+        Assert.Equal(1, Host<PosterHost>(view, "Film 002").Opacity);
+        var picture = Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!.Children.OfType<Border>().Single(b => b.Child is not null);
+        Assert.Contains(picture.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "2 titles");
+        DropAt(window, new Point(5, 5));
+        Assert.Equal(1, Host<PosterHost>(view, "Film 001").Opacity);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task DraggingACard_OutsideTheCustomSort_SaysWhichSortRearranges_WithoutMovingTheCards()
+    {
+        var (grid, view, window) = await ShownGrid();
+        var hint = view.FindControl<Border>("SortHint")!;
+        var first = Host<PosterHost>(view, "Film 001");
+        var place = first.TranslatePoint(default, window);
+
+        StartDrag(window, Poster(view, "Film 002"));
+        Assert.True(hint.IsVisible);
+        Assert.Equal("Choose Custom sorting to rearrange titles", hint.GetVisualDescendants().OfType<TextBlock>().Single().Text);
+        Assert.Equal(place, first.TranslatePoint(default, window));
+        DropAt(window, new Point(5, 5));
+        Assert.False(hint.IsVisible);
+
+        grid.SelectedSort = grid.SortOptions.Single(o => o.Sort == TitleSort.Custom);
+        await Ui.WaitUntil(() => grid.CanReorder);
+        Settle(window);
+        StartDrag(window, Poster(view, "Film 002"));
+        Assert.False(hint.IsVisible);
+        Press(window, PhysicalKey.Escape);
         window.Close();
     }
 
