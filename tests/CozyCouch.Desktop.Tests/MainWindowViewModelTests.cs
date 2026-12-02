@@ -503,6 +503,32 @@ public partial class MainWindowViewModelTests
     }
 
     [AvaloniaFact]
+    public void ActivityPanel_ClickingTheHeading_HidesThePanel()
+    {
+        var vm = Create();
+        vm.ToggleActivityCommand.Execute(null);
+        var panel = new ActivityPanel { DataContext = vm.Activity, HeaderCommand = vm.ToggleActivityCommand };
+        var window = new Window { Width = 650, Height = 240, Content = panel };
+        window.Show();
+        Flush();
+        try
+        {
+            var header = Assert.Single(panel.GetVisualDescendants().OfType<Button>(), b => b.Name == "Header");
+            Assert.Equal(panel.Bounds.Width, header.Bounds.Width); // the whole row is the target, not only the word
+
+            var middle = header.TranslatePoint(new Point(header.Bounds.Width / 2, header.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(middle, MouseButton.Left);
+            window.MouseUp(middle, MouseButton.Left);
+
+            Assert.False(vm.IsActivityOpen);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void OpeningTheActivityPanel_MarksProblemsSeen()
     {
         var vm = Create();

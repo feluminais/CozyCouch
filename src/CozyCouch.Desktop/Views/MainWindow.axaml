@@ -299,6 +299,7 @@
 
             <views:ActivityPanel DockPanel.Dock="Bottom" Height="220"
                                  DataContext="{Binding Activity}"
+                                 HeaderCommand="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ToggleActivityCommand}"
                                  IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsActivityOpen}" />
 
             <!-- Sidebar: runs the full height, so the mark sits in the title strip's band. -->

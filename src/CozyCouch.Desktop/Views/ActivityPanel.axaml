@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:CozyCouch.Desktop.ViewModels"
              x:Class="CozyCouch.Desktop.Views.ActivityPanel"
+             x:Name="Root"
              x:DataType="vm:ActivityPanelViewModel">
     <UserControl.Styles>
         <Style Selector=":is(TextBlock).error">
@@ -18,12 +19,40 @@
             <Setter Property="TextDecorations" Value="Underline" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
+        <Style Selector="Button.panelHeader">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="Button.panelHeader /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="Button.panelHeader:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+        </Style>
+        <Style Selector="Button.panelHeader:pressed">
+            <Setter Property="RenderTransform" Value="none" />
+        </Style>
     </UserControl.Styles>
 
     <Border Background="{DynamicResource PanelBrush}"
             BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
         <Grid RowDefinitions="Auto,*">
-            <TextBlock Text="Activity" FontWeight="SemiBold" Margin="12,8" />
+            <!-- The whole heading row hides the panel, the way the status bar under it shows it. -->
+            <Button x:Name="Header" Classes="panelHeader" Command="{Binding #Root.HeaderCommand}"
+                    ToolTip.Tip="Hide activity">
+                <DockPanel>
+                    <Path DockPanel.Dock="Right" Data="M0.75 0.75 L5 5 L9.25 0.75" Width="10" Height="6"
+                          StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
+                          Stroke="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="Activity" FontWeight="SemiBold" />
+                </DockPanel>
+            </Button>
             <TextBlock Grid.Row="1" Classes="muted" Text="No activity yet" Margin="12,0"
                        IsVisible="{Binding IsEmpty}" />
             <ScrollViewer Grid.Row="1">
