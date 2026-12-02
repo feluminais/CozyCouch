@@ -55,6 +55,48 @@ Files that a symbolic link or junction brings into a folder are skipped, and the
 certificate means everyone needs a new invite. If this PC connects to someone else's server for a while, sharing comes back
 on when you switch back to your own library.
 
+## Watch together
+
+You and the people who watch your library can watch one file together, each in their own player on their own PC.
+Sharing must be on, and anyone connected can start a session. Each person's progress saves as it does when they watch
+alone.
+
+1. Open a title's page and press **Watch together** beside Play, or choose **Watch together** in an episode's right-click
+   menu. The file opens paused in your player, where you last stopped, and you are the host.
+2. A bar appears at the top of every page with the title, everyone in the session and what each player is doing:
+   Loading, Ready, Playing, Buffering or Finished.
+3. The others see a line such as "Anna is watching Dune" on Home and press **Join**. Home lists a session to the people
+   whose folders hold its file.
+4. When the bar shows everyone Ready, the host presses **Start**. Until then every player stays paused.
+
+Someone who joins later opens the file where the others are.
+
+By default anyone's play, pause or seek moves every player. The host can change that with the button in the bar, which
+shows **Anyone** or **Host only** and switches to the other when pressed. The others see the setting as plain text.
+Under **Host only**, a guest's play, pause or seek is undone and their bar says "Only the host can control playback".
+
+If someone's player stalls for 3 seconds, every player pauses and the bar says "Waiting for Anna". Playback goes on when
+Anna catches up or leaves, after 30 seconds, or when the host presses **Continue**. In the last two cases the others
+play on while Anna's player follows, and she pauses them again only after she has caught up.
+
+When an episode of a show ends, the host gets **Next episode**. It opens the next episode for everyone, paused at its
+start, and the host presses **Start** again. Anyone whose folders don't hold that episode leaves the session.
+
+To leave, press **Leave** in the bar, close the player or play another file. After **Leave** the player stays open and
+stops following the others. If the host leaves, the person who has been in the session longest becomes host. Turning
+sharing off ends every session.
+
+Watch together works when the player picked in **Settings** is MPC-HC, MPC-BE, mpv or VLC. With any other player,
+**Watch together** and **Join** open nothing and the activity panel says "Choose MPC-HC, mpv or VLC to watch together."
+With sharing off it says "Turn sharing on to watch together."
+
+If the connection to the sharing PC drops, the player keeps playing and the bar says "Out of sync. Reconnecting."
+CozyCouch rejoins the session when the connection returns. After 15 seconds without contact the others go on without
+you, and if you were the host, the role passes on as if you had left.
+
+Away from your home network, your upload speed is the limit. Each person outside it streams the file from this PC on
+their own, so a 36 GB remux of a 2 h 20 min film needs about 34 Mbit/s of upload for each of them.
+
 ## What protects you
 
 | Protection | How it works |
