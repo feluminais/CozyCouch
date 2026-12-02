@@ -21,6 +21,46 @@
 
             <!-- Parts with a rule between them, as on Sharing. A part that can hide takes its rule with it. -->
             <StackPanel Spacing="20" HorizontalAlignment="Left">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="rowTitle" Text="{Binding DisplayTitle}" />
+                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="8">
+                        <TextBlock Text="UI size" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1" MinWidth="140" ItemsSource="{Binding UiSizeOptions}"
+                                  SelectedItem="{Binding SelectedUiSize}" AutomationProperties.Name="UI size">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:UiSizeOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Grid.Row="1" Text="Poster size" VerticalAlignment="Center" />
+                        <ComboBox Grid.Row="1" Grid.Column="1" MinWidth="140" ItemsSource="{Binding PosterSizeOptions}"
+                                  SelectedItem="{Binding SelectedPosterSize}" AutomationProperties.Name="Poster size">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PosterSizeOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Grid.Row="2" Text="Theme" VerticalAlignment="Center" />
+                        <ComboBox Grid.Row="2" Grid.Column="1" MinWidth="140" ItemsSource="{Binding ThemeOptions}"
+                                  SelectedItem="{Binding SelectedTheme}" AutomationProperties.Name="Theme">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ThemeOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </Grid>
+                    <CheckBox Content="{Binding GrowLabel}" IsChecked="{Binding GrowWithWindow}" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding GrowHint}" />
+                    <ToggleSwitch x:Name="ScrollTextSwitch" IsChecked="{Binding ScrollLongText}" OnContent="{Binding ScrollLabel}"
+                                  OffContent="{Binding ScrollLabel}" AutomationProperties.Name="{Binding ScrollLabel}"
+                                  IsEnabled="{Binding CanScrollLongText}" />
+                </StackPanel>
+
+                <Border Classes="rule" />
+
                 <StackPanel Spacing="10" IsVisible="{Binding ShowAccount}">
                     <TextBlock Classes="rowTitle" Text="Account" />
                     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="4">
@@ -230,46 +270,6 @@
                     </DockPanel>
                     <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding FollowStatus}"
                                IsVisible="{Binding FollowStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                </StackPanel>
-
-                <Border Classes="rule" />
-
-                <StackPanel Spacing="10">
-                    <TextBlock Classes="rowTitle" Text="{Binding DisplayTitle}" />
-                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="8">
-                        <TextBlock Text="UI size" VerticalAlignment="Center" />
-                        <ComboBox Grid.Column="1" MinWidth="140" ItemsSource="{Binding UiSizeOptions}"
-                                  SelectedItem="{Binding SelectedUiSize}" AutomationProperties.Name="UI size">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="vm:UiSizeOption">
-                                    <TextBlock Text="{Binding Label}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <TextBlock Grid.Row="1" Text="Poster size" VerticalAlignment="Center" />
-                        <ComboBox Grid.Row="1" Grid.Column="1" MinWidth="140" ItemsSource="{Binding PosterSizeOptions}"
-                                  SelectedItem="{Binding SelectedPosterSize}" AutomationProperties.Name="Poster size">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="vm:PosterSizeOption">
-                                    <TextBlock Text="{Binding Label}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <TextBlock Grid.Row="2" Text="Theme" VerticalAlignment="Center" />
-                        <ComboBox Grid.Row="2" Grid.Column="1" MinWidth="140" ItemsSource="{Binding ThemeOptions}"
-                                  SelectedItem="{Binding SelectedTheme}" AutomationProperties.Name="Theme">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="vm:ThemeOption">
-                                    <TextBlock Text="{Binding Label}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                    </Grid>
-                    <CheckBox Content="{Binding GrowLabel}" IsChecked="{Binding GrowWithWindow}" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding GrowHint}" />
-                    <ToggleSwitch x:Name="ScrollTextSwitch" IsChecked="{Binding ScrollLongText}" OnContent="{Binding ScrollLabel}"
-                                  OffContent="{Binding ScrollLabel}" AutomationProperties.Name="{Binding ScrollLabel}"
-                                  IsEnabled="{Binding CanScrollLongText}" />
                 </StackPanel>
 
                 <Border Classes="rule" />
