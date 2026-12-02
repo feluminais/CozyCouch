@@ -115,15 +115,12 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public bool HasEditedRatings => EditedRatings is not null;
 
-    /// <summary>The page shows the list of edited ratings in place of the settings.</summary>
+    /// <summary>The Edited ratings part is open and shows its list.</summary>
     [ObservableProperty]
     public partial bool ShowsEditedRatings { get; set; }
 
     [RelayCommand]
-    private void ShowGeneral() => ShowsEditedRatings = false;
-
-    [RelayCommand]
-    private void ShowEditedRatings() => ShowsEditedRatings = HasEditedRatings;
+    private void ToggleEditedRatings() => ShowsEditedRatings = !ShowsEditedRatings && HasEditedRatings;
 
     partial void OnShowsEditedRatingsChanged(bool value)
     {

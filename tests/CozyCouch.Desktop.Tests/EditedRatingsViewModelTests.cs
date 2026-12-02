@@ -209,7 +209,7 @@ public sealed class EditedRatingsViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task TheSettingsPage_HasTwoTabs_AndTheListShowsWithALongShowNameTrimmed()
+    public async Task TheSettingsPage_OpensTheList_InAScrollerOfItsOwn_WithALongShowNameTrimmed()
     {
         var longName = string.Join(' ', Enumerable.Repeat("The Extraordinarily Long Running Show", 6));
         _provider.Name = longName;
@@ -224,20 +224,20 @@ public sealed class EditedRatingsViewModelTests : IDisposable
         try
         {
             Ui.Flush();
-            var general = view.FindControl<Button>("GeneralTab")!;
-            var edited = view.FindControl<Button>("EditedRatingsTab")!;
-            var list = view.GetVisualDescendants().OfType<EditedRatingsView>().Single();
-            Assert.Contains("active", general.Classes);
-            Assert.False(list.IsEffectivelyVisible);
+            var heading = view.FindControl<Button>("EditedRatingsHeading")!;
+            var scroller = view.FindControl<ScrollViewer>("EditedRatingsScroller")!;
+            Assert.True(heading.IsEffectivelyVisible);
+            Assert.False(scroller.IsEffectivelyVisible);
 
-            edited.Command!.Execute(null);
+            heading.Command!.Execute(null);
             await Ui.WaitUntil(() => _vm.Rows.Count == 12);
             window.UpdateLayout();
+            var list = view.GetVisualDescendants().OfType<EditedRatingsView>().Single();
 
-            Assert.Contains("active", edited.Classes);
-            Assert.DoesNotContain("active", general.Classes);
             Assert.True(list.IsEffectivelyVisible);
-            Assert.Single(view.GetVisualDescendants().OfType<ScrollViewer>(), s => s.Classes.Contains("page"));
+            Assert.True(view.FindControl<ToggleSwitch>("ContinueWatchingRatingsSwitch")!.IsEffectivelyVisible, "The settings stay on the page.");
+            Assert.True(scroller.Bounds.Height <= 360.5, "The list grows the page instead of scrolling.");
+            Assert.True(scroller.Extent.Height > scroller.Viewport.Height, "Twelve rows fit without scrolling.");
             var rows = list.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("listRow")).ToList();
             Assert.NotEmpty(rows);
             Assert.Single(rows.Select(r => Math.Round(r.Bounds.Height)).Distinct()); // one height, whatever the text
@@ -248,7 +248,7 @@ public sealed class EditedRatingsViewModelTests : IDisposable
                 Assert.True(button.Bounds.Right <= row.Bounds.Width + 0.5, "The button is pushed off the row.");
             });
 
-            general.Command!.Execute(null);
+            heading.Command!.Execute(null);
             Ui.Flush();
             Assert.False(list.IsEffectivelyVisible);
         }

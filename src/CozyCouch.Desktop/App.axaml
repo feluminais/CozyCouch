@@ -333,6 +333,10 @@
             <Setter Property="StrokeJoin" Value="Round" />
             <Setter Property="Stroke" Value="{DynamicResource MutedTextBrush}" />
         </Style>
+        <!-- A heading that opens its part in place points down while open. -->
+        <Style Selector="Path.headingChevron.open">
+            <Setter Property="RenderTransform" Value="rotate(90deg)" />
+        </Style>
         <Style Selector="Button.headingLink:pointerover Path.headingChevron">
             <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
         </Style>

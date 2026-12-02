@@ -19,19 +19,8 @@
             <StackPanel Spacing="20">
             <TextBlock Classes="pageTitle" Text="{Binding Title}" />
 
-            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasEditedRatings}">
-                <Button x:Name="GeneralTab" Classes="modeTab" Classes.active="{Binding !ShowsEditedRatings}" Content="General"
-                        Command="{Binding ShowGeneralCommand}" />
-                <Button x:Name="EditedRatingsTab" Classes="modeTab" Classes.active="{Binding ShowsEditedRatings}" Content="Edited ratings"
-                        Command="{Binding ShowEditedRatingsCommand}" />
-            </StackPanel>
-
-            <Panel IsVisible="{Binding ShowsEditedRatings}">
-                <views:EditedRatingsView DataContext="{Binding EditedRatings}" />
-            </Panel>
-
             <!-- Parts with a rule between them, as on Sharing. A part that can hide takes its rule with it. -->
-            <StackPanel Spacing="20" HorizontalAlignment="Left" IsVisible="{Binding !ShowsEditedRatings}">
+            <StackPanel Spacing="20" HorizontalAlignment="Left">
                 <StackPanel Spacing="10" IsVisible="{Binding ShowAccount}">
                     <TextBlock Classes="rowTitle" Text="Account" />
                     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="4">
@@ -152,7 +141,27 @@
                     <ToggleSwitch x:Name="ShowsRatingsSwitch" IsChecked="{Binding ShowsRatings}" OnContent="Shows"
                                   OffContent="Shows" AutomationProperties.Name="Shows" />
                 </StackPanel>
+            </StackPanel>
 
+            <!-- Fills the column, unlike the parts around it; its list scrolls inside a fixed height. -->
+            <StackPanel Spacing="12" IsVisible="{Binding HasEditedRatings}">
+                <Button x:Name="EditedRatingsHeading" Classes="headingLink" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left" Command="{Binding ToggleEditedRatingsCommand}"
+                        AutomationProperties.Name="Edited ratings">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <TextBlock Classes="rowTitle" Text="Edited ratings" VerticalAlignment="Center" />
+                        <Viewbox Height="{DynamicResource RowTitleFontSize}" VerticalAlignment="Center">
+                            <Path Classes="headingChevron" Classes.open="{Binding ShowsEditedRatings}" RenderTransformOrigin="50%,50%" />
+                        </Viewbox>
+                    </StackPanel>
+                </Button>
+                <ScrollViewer x:Name="EditedRatingsScroller" MaxHeight="360" IsVisible="{Binding ShowsEditedRatings}"
+                              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <views:EditedRatingsView DataContext="{Binding EditedRatings}" Margin="0,0,16,0" />
+                </ScrollViewer>
+            </StackPanel>
+
+            <StackPanel Spacing="20" HorizontalAlignment="Left">
                 <Border Classes="rule" />
 
                 <StackPanel Spacing="10">
