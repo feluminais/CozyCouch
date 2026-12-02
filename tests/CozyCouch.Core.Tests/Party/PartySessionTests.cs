@@ -47,7 +47,7 @@ public sealed class PartySessionTests : IAsyncLifetime
         _folderId = new FolderStore(_db).Add(_library.Root).Id;
         _playback = new PlaybackService(source, source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub, _ =>
         {
-            var player = new FakePlayerSession();
+            var player = new FakePlayerSession { ClosesAsItStarts = PlayersCloseAsTheyStart };
             Players.Add(player);
             return player;
         });
@@ -60,6 +60,8 @@ public sealed class PartySessionTests : IAsyncLifetime
     private List<FakePlayerSession> Players { get; } = [];
 
     private FakePlayerSession Player => Players[^1];
+
+    private bool PlayersCloseAsTheyStart { get; set; }
 
     private long NowMs => _clock.GetUtcNow().ToUnixTimeMilliseconds();
 
@@ -162,6 +164,40 @@ public sealed class PartySessionTests : IAsyncLifetime
         await UntilAsync(() => _session.State is null);
         Assert.Contains("leave", _parties.Calls);
         Assert.Equal([HostSeat], _parties.Room!.Seats.Select(s => s.Id));
+    }
+
+    // A player that closes before the session listens for it would otherwise leave a member reporting Loading for good.
+    [Fact]
+    public async Task PlayerClosedWhileOpening_Leaves()
+    {
+        var file = AddFile("Movie (2020).mkv");
+        _parties.OpenStartedRoom(file, startS: 100, startedAgo: TimeSpan.FromSeconds(10));
+        PlayersCloseAsTheyStart = true;
+
+        // As for a player that didn't start: no session, and the activity log says why.
+        Assert.Null(await _session.JoinAsync("r1", Ct));
+        Assert.Single(Player.Starts);
+        Assert.Null(_session.State);
+        Assert.Contains("leave", _parties.Calls);
+        Assert.Equal([HostSeat], _parties.Room!.Seats.Select(s => s.Id));
+        Assert.Contains(_hub.Recent, e => e.Message == "mpv reported no progress");
+
+        // The next episode's player closes the same way, after Join has returned: the session leaves on its own.
+        PlayersCloseAsTheyStart = false;
+        Assert.Null(await _session.JoinAsync("r1", Ct));
+        var next = AddFile("Show S01E02.mkv");
+        PlayersCloseAsTheyStart = true;
+        _parties.Room!.MoveTo(HostSeat, new PartyFile(next, 1, "Show", Hour), NowMs);
+        _parties.RaiseChanged();
+        await UntilAsync(() => _session.State?.FileId == next);
+        _clock.Advance(PartyRules.TickEvery);
+
+        Assert.Null(_session.State);
+        Assert.Equal(2, _parties.Calls.Count(c => c == "leave"));
+        Assert.Equal([HostSeat], _parties.Room.Seats.Select(s => s.Id));
+        var calls = _parties.Calls.Count;
+        _clock.Advance(PartyRules.StatusEvery);
+        Assert.Equal(calls, _parties.Calls.Count);
     }
 
     [Fact]

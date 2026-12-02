@@ -20,6 +20,8 @@ public sealed class PartySession : IAsyncDisposable
     public const string ChoosePlayerReason = "Choose MPC-HC, mpv or VLC to watch together.";
     public const string TurnSharingOnReason = "Turn sharing on to watch together.";
 
+    private const int NothingPlays = -1;
+
     private readonly IPartyService _service;
     private readonly IPlaybackService _playback;
     private readonly TimeProvider _time;
@@ -43,6 +45,9 @@ public sealed class PartySession : IAsyncDisposable
     private volatile bool _outOfSync;
     private volatile bool _opening;
     private int _playerEnded;
+
+    // The file the playback service last said plays, or NothingPlays; heard while opening too.
+    private int _nowPlaying = NothingPlays;
 
     public PartySession(IPartyService service, IPlaybackService playback, TimeProvider time)
     {
@@ -331,7 +336,8 @@ public sealed class PartySession : IAsyncDisposable
             _opening = false;
         }
 
-        if (player is null)
+        // Closed before it was ever asked where it is: the Closed came while opening, when this session ignores it.
+        if (player is null || Volatile.Read(ref _nowPlaying) != fileId)
             return false;
 
         _player = player;
@@ -464,6 +470,7 @@ public sealed class PartySession : IAsyncDisposable
     // The player closed, or moved to a file other than the room's. A move this session makes itself is expected.
     private void OnNowPlayingChanged(int? fileId)
     {
+        Volatile.Write(ref _nowPlaying, fileId ?? NothingPlays);
         if (!_opening && _state is { } state && fileId != state.FileId)
             _ = Task.Run(LeaveAsync);
     }

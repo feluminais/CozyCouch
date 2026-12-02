@@ -27,6 +27,9 @@ public sealed class FakePlayerSession(bool tracksProgress = true) : IControllabl
     /// <summary>When set, <see cref="StartAsync(string, TimeSpan?, CancellationToken)"/> throws it.</summary>
     public Exception? StartFailure { get; set; }
 
+    /// <summary>When set, the player closes as it starts: the start succeeds and Closed follows before it returns.</summary>
+    public bool ClosesAsItStarts { get; set; }
+
     /// <summary>When set, play, pause and seek throw it, as a player killed mid-command can.</summary>
     public Exception? CommandFailure { get; set; }
 
@@ -64,6 +67,7 @@ public sealed class FakePlayerSession(bool tracksProgress = true) : IControllabl
         ct.ThrowIfCancellationRequested();
         if (StartFailure is not null) throw StartFailure;
         Starts.Add((filePath, startAt, paused));
+        if (ClosesAsItStarts) Raise(new PlaybackEvent.Closed());
         return Task.CompletedTask;
     }
 
