@@ -3,8 +3,6 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CozyCouch.Core.Activity;
-using CozyCouch.Core.Library;
-using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Party;
 
 namespace CozyCouch.Desktop.ViewModels;
@@ -37,22 +35,16 @@ public sealed partial class PartyBarViewModel : ObservableObject, IDisposable
     public const string OutOfSyncText = "Out of sync. Reconnecting.";
 
     private readonly PartySession _session;
-    private readonly ILibrary _library;
     private readonly ActivityHub _hub;
     private int _applyQueued;
     private int _entering;
     private bool _disposed;
     private PartyControl _control;
 
-    // The title whose kind was asked for, and whether it is a show; Next episode is for shows.
-    private int? _kindOf;
-    private bool _isShow;
-
-    public PartyBarViewModel(PartySession session, IPartyService service, ILibrary library, ActivityHub hub)
+    public PartyBarViewModel(PartySession session, IPartyService service, ActivityHub hub)
     {
         _session = session;
         Service = service;
-        _library = library;
         _hub = hub;
         session.Changed += OnSessionChanged;
     }
@@ -102,7 +94,7 @@ public sealed partial class PartyBarViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool ShowContinue { get; private set; }
 
-    /// <summary>The host, at the end of an episode of a show.</summary>
+    /// <summary>The host, at the end of a file that has a following episode to move to.</summary>
     [ObservableProperty]
     public partial bool ShowNextEpisode { get; private set; }
 
@@ -242,40 +234,8 @@ public sealed partial class PartyBarViewModel : ObservableObject, IDisposable
         CanChangeControl = host;
         ShowStart = host && !state.Started;
         ShowContinue = host && state.Started && state.WaitingFor is not null;
-        ShowNextEpisode = host && state.Ended && IsShow(state.TitleId);
+        ShowNextEpisode = host && state.Ended && state.CanMoveOn;
         IsOutOfSync = outOfSync;
-    }
-
-    // Asked for once a room ends, off the UI thread: a viewer's library answers over the network. A title that can't be
-    // read counts as no show until the room next changes, when it is asked for again.
-    private bool IsShow(int titleId)
-    {
-        if (_kindOf == titleId) return _isShow;
-
-        _kindOf = titleId;
-        _isShow = false;
-        _ = LookUpKindAsync(titleId);
-        return false;
-    }
-
-    private async Task LookUpKindAsync(int titleId)
-    {
-        bool show;
-        try
-        {
-            show = await Task.Run(() => _library.Title(titleId)?.Kind == TitleKind.Show);
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            Trace.TraceInformation($"The party's title couldn't be read: {e.Message}");
-            if (_kindOf == titleId) _kindOf = null;
-            return;
-        }
-
-        if (_kindOf != titleId || !show) return;
-
-        _isShow = true;
-        Apply();
     }
 
     private static string StateText(MemberState state) => state switch

@@ -378,8 +378,7 @@ public static class Composition
         services.AddSingleton(sp => new PartySession(
             sp.GetRequiredService<IPartyService>(), sp.GetRequiredService<IPlaybackService>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new PartyBarViewModel(
-            sp.GetRequiredService<PartySession>(), sp.GetRequiredService<IPartyService>(),
-            sp.GetRequiredService<ILibrary>(), sp.GetRequiredService<ActivityHub>()));
+            sp.GetRequiredService<PartySession>(), sp.GetRequiredService<IPartyService>(), sp.GetRequiredService<ActivityHub>()));
         services.AddSingleton(sp =>
         {
             var dialogs = sp.GetRequiredService<Dialogs>();

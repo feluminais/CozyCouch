@@ -12,10 +12,9 @@ namespace CozyCouch.Desktop.Tests;
 public class PartyBarViewModelTests
 {
     private readonly ActivityHub _hub = new();
-    private readonly FakeLibrary _library = new();
     private readonly PartyWorld _w;
 
-    public PartyBarViewModelTests() => _w = new PartyWorld(_hub, _library);
+    public PartyBarViewModelTests() => _w = new PartyWorld(_hub);
 
     private PartyBarViewModel Bar => _w.Bar;
 
@@ -92,24 +91,21 @@ public class PartyBarViewModelTests
     [AvaloniaFact]
     public async Task Host_AtTheEndOfAnEpisode_HasNextEpisode()
     {
-        _library.Details[1] = FakeLibrary.Show(1, "Dark", FakeLibrary.Season(1, 1, FakeLibrary.Episode(101, 1, 1, "Secrets", 10)));
         await HostAsync(s => s with { Started = true, Playing = true });
 
-        await ChangeAsync(s => s with { Playing = false, Ended = true }, () => Bar.ShowNextEpisode);
+        await ChangeAsync(s => s with { Playing = false, Ended = true, CanMoveOn = true }, () => Bar.ShowNextEpisode);
 
         Assert.Equal((false, false, true, true), Buttons());
     }
 
+    // The room says when there is nowhere to move on to: a film, the last episode, or a next one gone from disk.
     [AvaloniaFact]
-    public async Task Host_AtTheEndOfAMovie_HasNoNextEpisode()
+    public async Task Next_OnTheLastEpisode_HidesTheButton()
     {
-        _library.Details[1] = FakeLibrary.Movie(1, "Dune");
         await HostAsync(s => s with { Started = true, Playing = true });
 
-        await ChangeAsync(s => s with { Playing = false, Ended = true, Members = [s.Members[0] with { State = MemberState.Ended }] },
+        await ChangeAsync(s => s with { Playing = false, Ended = true, CanMoveOn = false, Members = [s.Members[0] with { State = MemberState.Ended }] },
             () => Bar.People[0].StateText == "Finished");
-        await Task.Delay(50); // the title's kind is looked up off the UI thread
-        Ui.Flush();
 
         Assert.Equal((false, false, false, true), Buttons());
     }
@@ -117,7 +113,6 @@ public class PartyBarViewModelTests
     [AvaloniaFact]
     public async Task GuestSeesControlAsText()
     {
-        _library.Details[1] = FakeLibrary.Show(1, "Dark", FakeLibrary.Season(1, 1, FakeLibrary.Episode(101, 1, 1, "Secrets", 10)));
         await GuestAsync(s => s with { Control = PartyControl.HostOnly });
 
         Assert.Equal((false, false, false, false), Buttons());
@@ -126,9 +121,7 @@ public class PartyBarViewModelTests
         // Whatever the room does, a guest has no host button.
         await ChangeAsync(s => s with { Started = true, WaitingFor = "Anna" }, () => Bar.StatusText == "Waiting for Anna");
         Assert.Equal((false, false, false, false), Buttons());
-        await ChangeAsync(s => s with { WaitingFor = null, Ended = true }, () => Bar.StatusText is null);
-        await Task.Delay(50);
-        Ui.Flush();
+        await ChangeAsync(s => s with { WaitingFor = null, Ended = true, CanMoveOn = true }, () => Bar.StatusText is null);
         Assert.Equal((false, false, false, false), Buttons());
     }
 

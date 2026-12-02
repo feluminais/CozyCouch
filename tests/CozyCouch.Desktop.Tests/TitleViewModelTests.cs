@@ -370,7 +370,7 @@ public class TitleViewModelTests
 
     private PartyWorld WithParty()
     {
-        var world = new PartyWorld(_hub, _library, _t.Playback);
+        var world = new PartyWorld(_hub, _t.Playback);
         _t.Party = world.Bar;
         world.Parties.Room = PartyWorld.Room();
         return world;

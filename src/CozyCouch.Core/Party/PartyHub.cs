@@ -10,6 +10,8 @@ public sealed record PartyGuest(PartySeat Seat, Viewer Viewer);
 /// Every watch-together room the sharing server holds. Request threads and the hub's own timer call in at once, so one
 /// lock covers every room, and <see cref="Changed"/> is raised outside it. A room whose file the caller can't reach
 /// answers as one that doesn't exist, and a member who can no longer reach it leaves. A device sits in one room at most.
+/// A room's state says whether Next can move it on (<see cref="PartyState.CanMoveOn"/>), worked out once each time an
+/// ended room changes.
 /// </summary>
 /// <param name="nextFile">The file to play after a given one, for a viewer, or null for none.</param>
 /// <param name="savedPositionS">Where an account's playback of a file starts, in seconds.</param>
@@ -58,7 +60,7 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
             room.Viewers[who.Seat.Id] = who.Viewer;
             _rooms.Add(room.Party.Id, room);
             _ticker ??= time.CreateTimer(_ => Tick(), null, PartyRules.TickEvery, PartyRules.TickEvery);
-            state = room.Party.State(who.Seat.Id, nowMs);
+            state = StateOf(room, who.Seat.Id, nowMs);
         }
 
         Changed?.Invoke();
@@ -234,7 +236,7 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
 
                 var seq = room.Party.Seq;
                 changed = act(room, nowMs) | room.Party.Seq != seq;
-                state = room.Party.State(who.Seat.Id, nowMs);
+                state = StateOf(room, who.Seat.Id, nowMs);
             }
         }
 
@@ -249,14 +251,33 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
         var party = room.Party;
         if (!party.State(who.Seat.Id, nowMs).Members.Any(m => m.Id == who.Seat.Id && m.IsHost))
             return;
-        if (nextFile(who.Viewer, party.File.FileId) is not { } nextId || nextId == party.File.FileId)
-            return;
-        if (access.File(who.Viewer, nextId) is not { Missing: false } next)
+        if (NextFor(who.Viewer, party.File.FileId) is not { } next)
             return;
 
-        foreach (var seat in party.Seats.Where(s => s.Id != who.Seat.Id && !CanReach(room.Viewers[s.Id], nextId)))
+        foreach (var seat in party.Seats.Where(s => s.Id != who.Seat.Id && !CanReach(room.Viewers[s.Id], next.FileId)))
             Remove(room, seat.Id, nowMs);
         party.MoveTo(who.Seat.Id, ToPartyFile(next), nowMs);
+    }
+
+    // The file Next moves to from fileId for this viewer: another one, that they reach and that is on disk.
+    private ReachableFile? NextFor(Viewer viewer, int fileId) =>
+        nextFile(viewer, fileId) is { } nextId && nextId != fileId && access.File(viewer, nextId) is { Missing: false } next ? next : null;
+
+    // Called with _gate held. Whether there is a next file is asked only of an ended room, once for each Seq and host.
+    private PartyState StateOf(Room room, int seatId, long nowMs)
+    {
+        var state = room.Party.State(seatId, nowMs);
+        if (!state.Ended || state.Members.FirstOrDefault(m => m.IsHost) is not { } host || !room.Viewers.TryGetValue(host.Id, out var viewer))
+            return state;
+
+        var asked = (state.Seq, host.Id, viewer);
+        if (room.MoveOnAsked != asked)
+        {
+            room.MoveOnAsked = asked;
+            room.CanMoveOn = NextFor(viewer, state.FileId) is not null;
+        }
+
+        return state with { CanMoveOn = room.CanMoveOn };
     }
 
     // viewer, when given, replaces the stored one of each seat that matches.
@@ -334,5 +355,10 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
 
         /// <summary>By seat id, one per member.</summary>
         public Dictionary<int, Viewer> Viewers { get; } = [];
+
+        /// <summary>The Seq, host and host's viewer <see cref="CanMoveOn"/> was worked out for.</summary>
+        public (long Seq, int HostId, Viewer Viewer)? MoveOnAsked { get; set; }
+
+        public bool CanMoveOn { get; set; }
     }
 }

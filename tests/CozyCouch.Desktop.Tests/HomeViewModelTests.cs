@@ -42,7 +42,7 @@ public class HomeViewModelTests : IDisposable
 
     private PartyWorld WithParties(params PartySummary[] rooms)
     {
-        _party = new PartyWorld(_hub, _library, _playback);
+        _party = new PartyWorld(_hub, _playback);
         _party.Parties.Rooms.AddRange(rooms);
         return _party;
     }

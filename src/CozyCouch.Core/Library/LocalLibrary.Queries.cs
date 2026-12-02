@@ -291,8 +291,9 @@ public sealed partial class LocalLibrary
 
     /// <summary>
     /// The file of the episode after this file's in the show's play order, watched or not, passing over hidden files.
-    /// A missing file is the answer as it is, so a caller that can't play it stops there. Null after the last episode,
-    /// for a film, and for a file this viewer can't reach.
+    /// Of several copies of that episode, one on disk wins. When every copy is missing, a missing one is the answer as it
+    /// is, so a caller that can't play it stops there. Null after the last episode, for a film, and for a file this viewer
+    /// can't reach.
     /// </summary>
     public int? NextEpisodeFileAfter(int fileId)
     {
@@ -300,7 +301,11 @@ public sealed partial class LocalLibrary
         if (!snapshot.FilesById.TryGetValue(fileId, out var file) || file.TitleId is not { } titleId) return null;
         if (!snapshot.Titles.TryGetValue(titleId, out var title) || title.Kind != TitleKind.Show) return null;
 
-        return InPlayOrder(snapshot.FilesByTitle[titleId].Where(f => !f.Hidden)).FirstOrDefault(f => ComesAfter(f, file, []))?.Id;
+        var after = InPlayOrder(snapshot.FilesByTitle[titleId].Where(f => !f.Hidden)).Where(f => ComesAfter(f, file, [])).ToList();
+        if (after.FirstOrDefault() is not { } next) return null;
+        if (!next.Missing || next.Episodes.Count == 0) return next.Id;
+
+        return (after.FirstOrDefault(f => !f.Missing && f.FirstKey == next.FirstKey) ?? next).Id;
     }
 
     private static FileEntry? NextToPlay(TitleRow title, List<FileEntry> all)

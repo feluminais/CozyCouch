@@ -132,12 +132,12 @@ internal sealed class PartyWorld
 {
     public const int Me = 0;
 
-    public PartyWorld(ActivityHub hub, FakeLibrary library, FakePlayback? playback = null)
+    public PartyWorld(ActivityHub hub, FakePlayback? playback = null)
     {
         Playback = playback ?? new FakePlayback();
         Playback.ControlledPlayer ??= new FakeControlledPlayer();
         Session = new PartySession(Parties, Playback, Clock);
-        Bar = new PartyBarViewModel(Session, Parties, library, hub);
+        Bar = new PartyBarViewModel(Session, Parties, hub);
     }
 
     public FakeParties Parties { get; } = new();

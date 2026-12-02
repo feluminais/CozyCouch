@@ -169,4 +169,17 @@ public sealed class NextEpisodeFileAfterTests : IDisposable
 
         Assert.Equal(e2, After(e1));
     }
+
+    [Fact]
+    public async Task NextEpisodeFileAfter_PrefersAPresentCopy()
+    {
+        var (show, e1, _, _) = await TwoSeasons();
+        var copy = await FileIn(_folderA, _rootA, "Skippy.S01E02.x265.mkv", show, (1, 2));
+
+        // The copy that comes first in play order is gone from disk; the other copy of the same episode is there.
+        File.Delete(_rootA.PathOf("Skippy.S01E02.mkv"));
+        await _scanner.ScanAsync(_folderA, Ct);
+
+        Assert.Equal(copy, After(e1));
+    }
 }

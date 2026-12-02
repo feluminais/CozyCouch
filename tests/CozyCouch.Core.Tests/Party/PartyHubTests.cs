@@ -300,6 +300,60 @@ public sealed class PartyHubTests : IDisposable
         Assert.Equal(changes, _changes);
     }
 
+    // Ended, as far as the room can tell: the scanned files have no known length, so any end counts.
+    private static PartyState? Ended(PartyHub hub, PartyGuest host, PartyState room)
+    {
+        var started = hub.Command(host, room.Id, new PartyCommand(PartyCommandKind.Start, null, null))!;
+        Assert.False(started.CanMoveOn);
+        return hub.Report(host, room.Id, new PartyStatus(MemberState.Ended, 60));
+    }
+
+    [Fact]
+    public async Task Next_WithNoNextFile_StateSaysSo()
+    {
+        using var hub = NewHub();
+        var show = Show("Skippy", 2);
+        var last = hub.Create(_host, await FileIn(_folderA, _rootA, "Skippy.S01E01.mkv", show, (1, 1)))!;
+        var film = hub.Create(_kim, await OpenFilm())!;
+
+        var lastEnded = Ended(hub, _host, last)!;
+        var filmEnded = Ended(hub, _kim, film)!;
+
+        Assert.True(lastEnded.Ended && filmEnded.Ended);
+        Assert.False(lastEnded.CanMoveOn);
+        Assert.False(filmEnded.CanMoveOn);
+    }
+
+    [Fact]
+    public async Task Ended_WithANextFile_StateSaysSo()
+    {
+        var asked = 0;
+        using var hub = NewHub(nextFile: (viewer, fileId) =>
+        {
+            asked++;
+            return _owner.ForViewer(viewer).NextEpisodeFileAfter(fileId);
+        });
+        var show = Show("Skippy", 2);
+        var first = await FileIn(_folderA, _rootA, "Skippy.S01E01.mkv", show, (1, 1));
+        await FileIn(_folderA, _rootA, "Skippy.S01E02.mkv", show, (1, 2));
+        var room = hub.Create(_host, first)!;
+        hub.Join(_sam, room.Id);
+        Assert.False(room.CanMoveOn);
+
+        var ended = Ended(hub, _host, room)!;
+        Assert.True(ended.CanMoveOn);
+        Assert.True(hub.Get(_sam, room.Id)!.CanMoveOn);
+
+        // Asked once for the ended room, not again for each status that changes nothing.
+        hub.Report(_host, room.Id, new PartyStatus(MemberState.Ended, 60));
+        hub.Get(_host, room.Id);
+        Assert.Equal(1, asked);
+
+        var moved = hub.Command(_host, room.Id, Send(PartyCommandKind.Next, ended))!;
+        Assert.False(moved.Ended);
+        Assert.False(moved.CanMoveOn);
+    }
+
     [Fact]
     public async Task Next_ToTheSameFile_ChangesNothing()
     {

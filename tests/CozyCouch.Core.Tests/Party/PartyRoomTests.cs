@@ -878,6 +878,13 @@ public sealed class PartyRoomTests
         Assert.Equal(state.Members, back.Members);
         Assert.Equal(state, back with { Members = state.Members });
 
+        // CanMoveOn came later: a reply without it reads as false.
+        var canMoveOn = JsonSerializer.Serialize(state with { CanMoveOn = true }, ApiJson.Options);
+        Assert.Contains("\"canMoveOn\":true", canMoveOn, StringComparison.Ordinal);
+        var older = JsonSerializer.Deserialize<PartyState>(canMoveOn.Replace(",\"canMoveOn\":true", "", StringComparison.Ordinal), ApiJson.Options)!;
+        Assert.False(older.CanMoveOn);
+        Assert.Equal(state, older with { Members = state.Members });
+
         AssertRoundTrips(new PartySummary("r1", 10, 20, "The Film", "Sam", 2));
         AssertRoundTrips(new PartyCommand(PartyCommandKind.Seek, 61.25, 4), "\"kind\":\"Seek\"");
         AssertRoundTrips(new PartyCommand(PartyCommandKind.Continue, null, null), "\"kind\":\"Continue\"");
