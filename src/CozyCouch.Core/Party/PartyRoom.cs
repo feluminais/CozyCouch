@@ -28,8 +28,8 @@ public enum CommandOutcome
 /// <remarks>
 /// While the room plays, a member who reports buffering for <see cref="PartyRules.StallAfter"/> holds it: playback stops
 /// for everyone until they catch up or leave, <see cref="PartyRules.HoldLimit"/> passes, or the host continues. After the
-/// last two the member is left behind, and so is anyone who joins a started room: they hold no one until a report says
-/// they are ready or playing within <see cref="PartyRules.DriftLimit"/> of the room.
+/// last two the member, and anyone else stalled as long, is left behind, and so is anyone who joins a started room: they
+/// hold no one until a report says they are ready or playing within <see cref="PartyRules.DriftLimit"/> of the room.
 /// </remarks>
 public sealed class PartyRoom
 {
@@ -269,8 +269,7 @@ public sealed class PartyRoom
         if (!_playing)
             return;
 
-        var stalled = _members.Find(m =>
-            !m.LeftBehind && m.BufferingSinceMs is { } since && Past(since, nowMs, PartyRules.StallAfter));
+        var stalled = _members.Find(m => !m.LeftBehind && Stalled(m, nowMs));
         if (stalled is null)
             return;
 
@@ -279,9 +278,17 @@ public sealed class PartyRoom
         _holdSinceMs = nowMs;
     }
 
+    /// <param name="leaveBehind">True when the room stops waiting without the member catching up: after
+    /// <see cref="PartyRules.HoldLimit"/> or the host's Continue.</param>
     private void Resume(long nowMs, bool leaveBehind)
     {
-        _holdFor!.LeftBehind = leaveBehind;
+        // Everyone else stalled as long goes behind too, or the next of them would hold the room again at once.
+        if (leaveBehind)
+        {
+            foreach (var member in _members.Where(m => m == _holdFor || Stalled(m, nowMs)))
+                member.LeftBehind = true;
+        }
+
         _holdFor = null;
         _playing = true;
         _atMs = nowMs;
@@ -305,6 +312,9 @@ public sealed class PartyRoom
 
     private bool NearTheEnd(long nowMs) =>
         File.DurationS is not { } durationS || durationS <= 0 || durationS - Expected(nowMs) <= PartyRules.EndMargin.TotalSeconds;
+
+    private static bool Stalled(Member member, long nowMs) =>
+        member.BufferingSinceMs is { } since && Past(since, nowMs, PartyRules.StallAfter);
 
     private bool IsHost(int seatId) => _host?.Seat.Id == seatId;
 

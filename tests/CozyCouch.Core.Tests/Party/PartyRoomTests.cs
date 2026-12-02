@@ -10,9 +10,11 @@ public sealed class PartyRoomTests
     private const long T0 = 1_800_000_000_000;
     private const int HostId = 0;
     private const int GuestId = 7;
+    private const int KimId = 2;
 
     private static readonly PartySeat Host = new(HostId, 1, "Sam");
     private static readonly PartySeat Guest = new(GuestId, 2, "Anna");
+    private static readonly PartySeat Kim = new(KimId, 3, "Kim");
     private static readonly PartyFile Film = new(10, 20, "The Film", 1800);
 
     private static long Ms(TimeSpan span) => (long)span.TotalMilliseconds;
@@ -29,6 +31,30 @@ public sealed class PartyRoomTests
         var room = NewRoom(startS, file);
         Assert.Equal(CommandOutcome.Applied, room.Command(HostId, new PartyCommand(PartyCommandKind.Start, null, null), T0));
         return room;
+    }
+
+    private static PartyRoom StartedRoomWithKim()
+    {
+        var room = NewRoom();
+        Assert.True(room.Join(Kim, T0));
+        Assert.Equal(CommandOutcome.Applied, room.Command(HostId, new PartyCommand(PartyCommandKind.Start, null, null), T0));
+        return room;
+    }
+
+    // From fromMs up to toMs: every member reports each StatusEvery (those listed buffering, the rest ready) and the
+    // room ticks each TickEvery.
+    private static void Run(PartyRoom room, long fromMs, long toMs, params int[] buffering)
+    {
+        for (var t = fromMs; t < toMs; t += Ms(PartyRules.TickEvery))
+        {
+            if ((t - fromMs) % Ms(PartyRules.StatusEvery) == 0)
+            {
+                foreach (var seat in room.Seats)
+                    room.Report(seat.Id, new PartyStatus(buffering.Contains(seat.Id) ? MemberState.Buffering : MemberState.Ready, 100), t);
+            }
+
+            room.Tick(t);
+        }
     }
 
     private static CommandOutcome Send(PartyRoom room, int seatId, PartyCommandKind kind, long nowMs, double? positionS = null) =>
@@ -300,6 +326,106 @@ public sealed class PartyRoomTests
         room.Report(HostId, new PartyStatus(MemberState.Playing, 100), resumedAt + 2_000);
         room.Tick(resumedAt + 2_000 + Ms(PartyRules.StallAfter));
         Assert.True(Look(room, resumedAt + 6_000).Playing);
+    }
+
+    [Fact]
+    public void Hold_EndsAfter30s_AndLeavesEveryoneStalledBehind()
+    {
+        var room = StartedRoomWithKim();
+        room.Report(GuestId, new PartyStatus(MemberState.Buffering, 100), T0);
+        room.Report(KimId, new PartyStatus(MemberState.Buffering, 100), T0);
+        var heldAt = T0 + Ms(PartyRules.StallAfter);
+        var resumedAt = heldAt + Ms(PartyRules.HoldLimit);
+
+        Run(room, heldAt, resumedAt, GuestId, KimId);
+        Assert.Equal("Anna", Look(room, resumedAt).WaitingFor);
+
+        Run(room, resumedAt, resumedAt + 60_000, GuestId, KimId);
+        var state = Look(room, resumedAt + 60_000);
+        Assert.True(state.Playing);
+        Assert.Null(state.WaitingFor);
+        Assert.Equal(resumedAt, state.AtMs);
+    }
+
+    [Fact]
+    public void Continue_LeavesEveryoneStalledBehind()
+    {
+        var room = StartedRoomWithKim();
+        room.Report(GuestId, new PartyStatus(MemberState.Buffering, 100), T0);
+        room.Report(KimId, new PartyStatus(MemberState.Buffering, 100), T0);
+        var heldAt = T0 + Ms(PartyRules.StallAfter);
+        Assert.True(room.Tick(heldAt));
+
+        Assert.Equal(CommandOutcome.Applied, room.Command(HostId, new PartyCommand(PartyCommandKind.Continue, null, null), heldAt + 1_000));
+
+        Run(room, heldAt + 1_000, heldAt + 61_000, GuestId, KimId);
+        var state = Look(room, heldAt + 61_000);
+        Assert.True(state.Playing);
+        Assert.Null(state.WaitingFor);
+        Assert.Equal(heldAt + 1_000, state.AtMs);
+    }
+
+    [Fact]
+    public void HostLeaves_MidHold_TheNewHostCanContinue()
+    {
+        var room = StartedRoomWithKim();
+        room.Report(KimId, new PartyStatus(MemberState.Buffering, 100), T0);
+        var heldAt = T0 + Ms(PartyRules.StallAfter);
+        Assert.True(room.Tick(heldAt));
+        Assert.Equal("Kim", Look(room, heldAt).WaitingFor);
+
+        Assert.True(room.Leave(HostId, heldAt + 1_000));
+        Assert.Equal("Kim", Look(room, heldAt + 1_000).WaitingFor);
+        Assert.Equal(CommandOutcome.Refused, room.Command(HostId, new PartyCommand(PartyCommandKind.Continue, null, null), heldAt + 2_000));
+        Assert.Equal(CommandOutcome.Applied, room.Command(GuestId, new PartyCommand(PartyCommandKind.Continue, null, null), heldAt + 2_000));
+
+        var state = Look(room, heldAt + 2_000);
+        Assert.True(state.Playing);
+        Assert.Null(state.WaitingFor);
+        Assert.Equal(heldAt + 2_000, state.AtMs);
+    }
+
+    [Fact]
+    public void WaitedFor_GoingSilent_EndsTheHoldWhenTickRemovesThem()
+    {
+        var room = StartedRoom();
+        room.Report(GuestId, new PartyStatus(MemberState.Buffering, 100), T0);
+        Assert.True(room.Tick(T0 + Ms(PartyRules.StallAfter)));
+        for (var t = T0 + Ms(PartyRules.StallAfter); t < T0 + Ms(PartyRules.SilentAfter); t += Ms(PartyRules.StatusEvery))
+            room.Report(HostId, new PartyStatus(MemberState.Ready, 100), t);
+
+        var goneAt = T0 + Ms(PartyRules.SilentAfter);
+        Assert.False(room.Tick(goneAt - 1));
+        Assert.Equal("Anna", Look(room, goneAt - 1).WaitingFor);
+
+        Assert.True(room.Tick(goneAt));
+        var state = Look(room, goneAt);
+        Assert.Equal([HostId], room.Seats.Select(s => s.Id));
+        Assert.True(state.Playing);
+        Assert.Null(state.WaitingFor);
+        Assert.Equal(goneAt, state.AtMs);
+    }
+
+    [Fact]
+    public void BufferingThatStartsDuringAHold_IsJudgedOnItsOwn()
+    {
+        var room = StartedRoomWithKim();
+        room.Report(GuestId, new PartyStatus(MemberState.Buffering, 100), T0);
+        var heldAt = T0 + Ms(PartyRules.StallAfter);
+        var resumedAt = heldAt + Ms(PartyRules.HoldLimit);
+        var kimBuffersAt = resumedAt - 2_000;
+
+        Run(room, heldAt, kimBuffersAt, GuestId);
+        Run(room, kimBuffersAt, resumedAt, GuestId, KimId);
+
+        // Released with Kim 2 s into a stall: Anna is left behind, Kim is not.
+        Run(room, resumedAt, kimBuffersAt + Ms(PartyRules.StallAfter), GuestId, KimId);
+        var released = Look(room, resumedAt);
+        Assert.True(released.Playing);
+        Assert.Equal(resumedAt, released.AtMs);
+
+        Assert.True(room.Tick(kimBuffersAt + Ms(PartyRules.StallAfter)));
+        Assert.Equal("Kim", Look(room, kimBuffersAt + Ms(PartyRules.StallAfter)).WaitingFor);
     }
 
     [Fact]
