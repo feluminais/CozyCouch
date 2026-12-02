@@ -26,6 +26,7 @@ public sealed class SchemaV11Tests : IDisposable
     internal static void DowngradeToV10(SqliteConnection connection) => connection.Execute(
         """
         DROP TABLE IF EXISTS collection_saved;
+        ALTER TABLE collections DROP COLUMN position;
         DROP TABLE IF EXISTS collection_titles;
         CREATE TABLE collection_titles (
             title_id      INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
@@ -59,7 +60,7 @@ public sealed class SchemaV11Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(11, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(12, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(["Crime", "Later"], connection.Query<string>("SELECT name FROM collections ORDER BY id"));
         Assert.Equal([(1L, 1L), (1L, 2L)],
             connection.Query<(long, long)>("SELECT collection_id, title_id FROM collection_titles ORDER BY title_id"));
@@ -78,7 +79,7 @@ public sealed class SchemaV11Tests : IDisposable
         store.AddSaved(2, 77, TitleKind.Movie);
 
         Assert.Equal(2, store.Members().Count(m => m.TitleId == 1));
-        Assert.Equal(new CollectionSavedMember(2, 77, TitleKind.Movie), Assert.Single(store.Saved()));
+        Assert.Equal((2, 77, TitleKind.Movie), Assert.Single(store.Saved()) is var m ? (m.CollectionId, m.TmdbId, m.Kind) : default);
         using var connection = db.Open();
         connection.Execute("DELETE FROM collections WHERE id = 2");
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM collection_saved"));

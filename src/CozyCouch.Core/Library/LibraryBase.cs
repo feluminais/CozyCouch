@@ -16,7 +16,7 @@ internal sealed class LibraryBase
     private LibraryBase(
         IReadOnlyList<LibraryFolder> folders, List<FileEntry> files, Dictionary<int, TitleRow> titles,
         Dictionary<(TargetKind, int), OverrideRow> overrides, IReadOnlyList<CollectionRow> collections,
-        ILookup<int, int> collectionTitles, ILookup<int, CollectionSavedMember> collectionSaved)
+        ILookup<int, CollectionMember> collectionTitles, ILookup<int, CollectionSavedMember> collectionSaved)
     {
         Folders = folders;
         Files = files;
@@ -38,7 +38,7 @@ internal sealed class LibraryBase
     public IReadOnlyList<CollectionRow> Collections { get; }
 
     /// <summary>The library titles of each collection, by collection id.</summary>
-    public ILookup<int, int> CollectionTitles { get; }
+    public ILookup<int, CollectionMember> CollectionTitles { get; }
 
     /// <summary>The watchlist titles of each collection, by collection id.</summary>
     public ILookup<int, CollectionSavedMember> CollectionSaved { get; }
@@ -118,7 +118,7 @@ internal sealed class LibraryBase
         var collections = new CollectionStore(db);
         return new LibraryBase(
             folders, files, titles, overrides, collections.All(),
-            collections.Members().ToLookup(m => m.CollectionId, m => m.TitleId), collections.Saved().ToLookup(s => s.CollectionId));
+            collections.Members().ToLookup(m => m.CollectionId), collections.Saved().ToLookup(s => s.CollectionId));
     }
 
     private sealed class FolderRowDto

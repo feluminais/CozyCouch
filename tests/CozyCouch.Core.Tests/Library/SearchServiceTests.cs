@@ -458,7 +458,7 @@ public sealed class SearchServiceTests : IDisposable
         public DeletePreview PreviewDelete(int titleId) => throw new NotSupportedException();
         public DeletePreview PreviewDelete(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
         public Task<DeleteResult> DeleteFromDiskAsync(DeletePreview preview) => throw new NotSupportedException();
-        public IReadOnlyList<CollectionView> Collections(TitleSort sort, bool includeHidden) => throw new NotSupportedException();
+        public IReadOnlyList<CollectionView> Collections(bool includeHidden) => throw new NotSupportedException();
         public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched) => throw new NotSupportedException();
         public void SetTitlesHidden(IReadOnlyCollection<int> titleIds, bool hidden) => throw new NotSupportedException();
         public int CreateCollection(string name, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
@@ -468,6 +468,9 @@ public sealed class SearchServiceTests : IDisposable
         public void RemoveFromCollection(int collectionId, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
         public void AddSavedToCollection(int collectionId, int tmdbId, TitleKind kind) => throw new NotSupportedException();
         public void RemoveSavedFromCollection(int collectionId, int tmdbId, TitleKind kind) => throw new NotSupportedException();
+        public void ReorderCollections(IReadOnlyList<int> collectionIds) => throw new NotSupportedException();
+        public void ReorderCollection(int collectionId, IReadOnlyList<int> titleIds) => throw new NotSupportedException();
+        public void ReorderSavedInCollection(int collectionId, IReadOnlyList<SavedRef> saved) => throw new NotSupportedException();
         public PosterState? Poster(int titleId) => throw new NotSupportedException();
         public void SetPoster(int titleId, string? posterPath) => throw new NotSupportedException();
         public void SetPosterImage(int titleId, byte[] png) => throw new NotSupportedException();

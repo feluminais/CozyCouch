@@ -97,13 +97,13 @@ public sealed partial class LocalLibrary
 
     // ---- Collections ----
 
-    public IReadOnlyList<CollectionView> Collections(TitleSort sort, bool includeHidden)
+    public IReadOnlyList<CollectionView> Collections(bool includeHidden)
     {
         // One small query first: a library without collections isn't read whole to say so.
         if (!_viewer.SeesHidden || _collections.All().Count == 0) return [];
 
         var snapshot = Snapshot();
-        var cards = Sorted(Cards(snapshot, includeHidden), sort).ToList();
+        var cards = Sorted(Cards(snapshot, includeHidden), TitleSort.Name).ToList();
 
         // A watchlist title whose files have arrived is a library title from then on, the way the watchlist marks it.
         var held = new Dictionary<(int, TitleKind), int>();
@@ -113,18 +113,20 @@ public sealed partial class LocalLibrary
         }
 
         return snapshot.Library.Collections
-            .OrderBy(c => SortKey(c.Name), StringComparer.Ordinal).ThenBy(c => c.Id)
+            .OrderBy(c => c.Position).ThenBy(c => SortKey(c.Name), StringComparer.Ordinal).ThenBy(c => c.Id)
             .Select(c =>
             {
-                var ids = snapshot.Library.CollectionTitles[c.Id].ToHashSet();
+                var places = snapshot.Library.CollectionTitles[c.Id].ToDictionary(m => m.TitleId, m => m.Position);
                 var saved = new List<SavedRef>();
-                foreach (var member in snapshot.Library.CollectionSaved[c.Id])
+                foreach (var member in snapshot.Library.CollectionSaved[c.Id].OrderBy(m => m.Position))
                 {
-                    if (held.TryGetValue((member.TmdbId, member.Kind), out var titleId)) ids.Add(titleId);
+                    if (held.TryGetValue((member.TmdbId, member.Kind), out var titleId)) places.TryAdd(titleId, member.Position);
                     else saved.Add(new SavedRef(member.TmdbId, member.Kind));
                 }
 
-                return new CollectionView(c.Id, c.Name, cards.Where(card => ids.Contains(card.TitleId)).ToList(), saved);
+                // The cards are by name, and the sort keeps that order among equal places.
+                var titles = cards.Where(card => places.ContainsKey(card.TitleId)).OrderBy(card => places[card.TitleId]).ToList();
+                return new CollectionView(c.Id, c.Name, titles, saved);
             })
             .ToList();
     }

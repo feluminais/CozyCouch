@@ -517,6 +517,115 @@ public class CardGestureTests
         window.Close();
     }
 
+    // ---- Dragging ----
+
+    private static void StartDrag(Window window, Control from)
+    {
+        var at = Middle(from, window);
+        window.MouseMove(at);
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseMove(at + new Vector(12, 0), RawInputModifiers.LeftMouseButton);
+        Settle(window);
+    }
+
+    private static void DropAt(Window window, Point at)
+    {
+        window.MouseMove(at, RawInputModifiers.LeftMouseButton);
+        Settle(window);
+        window.MouseUp(at, MouseButton.Left);
+        Settle(window);
+    }
+
+    private static int DragMarks(Window window) =>
+        Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!.Children.Count;
+
+    [AvaloniaFact]
+    public async Task DraggingACard_InACollection_MovesItThere_AndOpensNothing()
+    {
+        _world.AddFilms(6);
+        _world.AddCollection(1, "Favourites", 1, 2, 3);
+        var page = await _world.Collections();
+        var view = new CollectionsView { DataContext = page };
+        var window = Show(view);
+        page.OpenCollection(1);
+        Settle(window);
+        var first = Poster(view, "Film 001");
+
+        StartDrag(window, Poster(view, "Film 003"));
+        Assert.Equal(2, DragMarks(window)); // the bar and the label
+        var at = Middle(first, window) - new Vector(first.Bounds.Width / 4, 0);
+        window.MouseMove(at, RawInputModifiers.LeftMouseButton);
+        Settle(window);
+        var bar = Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!.Children.OfType<Border>().First();
+        Assert.True(bar.IsVisible);
+        Assert.NotNull(bar.Background); // drawn in the accent colour
+        Assert.True(bar.Bounds.Height > 100);
+        DropAt(window, at);
+
+        Assert.Equal(["Film 003", "Film 001", "Film 002"], page.Names());
+        Assert.Equal(0, DragMarks(window));
+        Assert.Empty(_world.Opened);
+        Assert.False(page.Selection.IsActive);
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("order:1:3,1,2"));
+
+        // Escape lets go of a drag without moving anything.
+        StartDrag(window, Poster(view, "Film 002"));
+        Press(window, PhysicalKey.Escape);
+        DropAt(window, Middle(Poster(view, "Film 003"), window) - new Vector(40, 0));
+        Assert.Equal(["Film 003", "Film 001", "Film 002"], page.Names());
+        Assert.Equal(0, DragMarks(window));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task DraggingATile_MovesTheCollection()
+    {
+        _world.AddCollection(1, "One");
+        _world.AddCollection(2, "Two");
+        _world.AddCollection(3, "Three");
+        var page = await _world.Collections();
+        var view = new CollectionsView { DataContext = page };
+        var window = Show(view);
+        var last = Poster(view, "Three");
+
+        StartDrag(window, Poster(view, "One"));
+        DropAt(window, Middle(last, window) + new Vector(last.Bounds.Width / 4, 0));
+
+        Assert.Equal(["Two", "Three", "One"], page.Names());
+        Assert.False(page.IsOpen); // the drag is no click on the tile
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("order:2,3,1"));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task DraggingACard_OnMovies_ShowsTheCollections_AndADropAddsIt()
+    {
+        _world.AddCollection(1, "Set");
+        var (grid, view, window) = await ShownGrid();
+        var strip = view.FindControl<Border>("DropStrip")!;
+        Assert.False(strip.IsVisible);
+
+        StartDrag(window, Poster(view, "Film 002"));
+
+        Assert.True(strip.IsVisible);
+        var names = strip.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+        Assert.Equal(["Drop on a collection to add", "New collection", "Set"], names);
+        var target = strip.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Set");
+        DropAt(window, Middle(target, window));
+
+        Assert.False(strip.IsVisible);
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("add:1:2"));
+        Assert.Empty(_world.Opened);
+
+        // Let go anywhere else and nothing is added.
+        StartDrag(window, Poster(view, "Film 003"));
+        DropAt(window, Middle(Poster(view, "Film 005"), window));
+        Assert.False(strip.IsVisible);
+        Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("add:1:3", StringComparison.Ordinal));
+        Assert.Empty(_world.Opened);
+        window.Close();
+    }
+
     // ---- The selection bar ----
 
     private static Button[] BarButtons(SelectionBar bar) =>

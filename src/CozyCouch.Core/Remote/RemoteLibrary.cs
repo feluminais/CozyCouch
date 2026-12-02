@@ -66,7 +66,7 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
     }
 
     // Collections belong to the owner's PC and are not shared.
-    public IReadOnlyList<CollectionView> Collections(TitleSort sort, bool includeHidden) => [];
+    public IReadOnlyList<CollectionView> Collections(bool includeHidden) => [];
 
     public IReadOnlyList<ReviewItem> NeedsReview() => [];
 
@@ -165,6 +165,12 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
     public void AddSavedToCollection(int collectionId, int tmdbId, TitleKind kind) => throw new NotSupportedException();
 
     public void RemoveSavedFromCollection(int collectionId, int tmdbId, TitleKind kind) => throw new NotSupportedException();
+
+    public void ReorderCollections(IReadOnlyList<int> collectionIds) => throw new NotSupportedException();
+
+    public void ReorderCollection(int collectionId, IReadOnlyList<int> titleIds) => throw new NotSupportedException();
+
+    public void ReorderSavedInCollection(int collectionId, IReadOnlyList<SavedRef> saved) => throw new NotSupportedException();
 
     public PosterState? Poster(int titleId) => throw new NotSupportedException();
 

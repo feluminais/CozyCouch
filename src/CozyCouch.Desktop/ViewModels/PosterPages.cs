@@ -145,6 +145,9 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
     }
 }
 
+/// <summary>Where dragged cards can be dropped: a collection, or a new one when <paramref name="Id"/> is null.</summary>
+public sealed record DropTarget(int? Id, string Name);
+
 /// <summary>A sort the grid offers.</summary>
 public sealed record SortOption(TitleSort Sort, string Label);
 
@@ -196,6 +199,30 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
     }
 
     public IReadOnlyList<SortOption> SortOptions => Sorts;
+
+    /// <summary>
+    /// What a drag that starts on this card carries to a collection: the card, or every selected card when it is one
+    /// of several. Nothing where the library can't be edited.
+    /// </summary>
+    public IReadOnlyList<PosterItemViewModel> Carried(PosterItemViewModel item)
+    {
+        if (_menu is null || !_capabilities.CanEditLibrary || item is not PosterCardViewModel card) return [];
+
+        return Selection.Count > 1 && Selection.Contains(card) ? Selection.Selected() : [card];
+    }
+
+    /// <summary>What dragged cards can be dropped on: a new collection, then every collection by name.</summary>
+    public IReadOnlyList<DropTarget> DropTargets() =>
+        [new DropTarget(null, "New collection"), .. (_menu?.Collections ?? []).Select(c => new DropTarget(c.Id, c.Name))];
+
+    /// <summary>Adds the dropped cards' titles to the collection; a new one asks for its name first.</summary>
+    public Task DropOnAsync(DropTarget target, IReadOnlyList<PosterItemViewModel> items)
+    {
+        var cards = items.OfType<PosterCardViewModel>().ToList();
+        if (_menu is null || cards.Count == 0) return Task.CompletedTask;
+
+        return target.Id is { } id ? _menu.SetMembershipAsync(id, cards, member: true, this) : _menu.NewCollectionAsync(cards, this);
+    }
 
     /// <summary>Hidden titles never leave the owner's PC, so a viewer has nothing to switch on.</summary>
     public bool CanShowHidden => _capabilities.CanEditLibrary;

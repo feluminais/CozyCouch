@@ -19,6 +19,16 @@
     <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,20">
             <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                <TextBlock Classes="muted" Text="Sort" Margin="0,0,12,0" VerticalAlignment="Center" IsVisible="{Binding ShowSort}" />
+                <ComboBox MinWidth="120" Margin="0,0,12,0" VerticalAlignment="Center" ItemsSource="{Binding SortOptions}"
+                          SelectedItem="{Binding SelectedSort}" IsVisible="{Binding ShowSort}"
+                          ToolTip.Tip="Custom is the order made by dragging">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CollectionSortOption">
+                            <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
                 <Button Content="New collection" Command="{Binding NewCollectionCommand}"
                         IsVisible="{Binding !IsOpen}" VerticalAlignment="Center" />
                 <Button Content="Add titles" Command="{Binding StartAddingCommand}"

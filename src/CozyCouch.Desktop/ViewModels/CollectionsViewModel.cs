@@ -7,14 +7,31 @@ using CozyCouch.Core.Settings;
 
 namespace CozyCouch.Desktop.ViewModels;
 
+/// <summary>How the Collections page lists its tiles and the titles of a collection.</summary>
+public enum CollectionSort
+{
+    /// <summary>The order made by dragging; what was never moved goes by name, and what is added goes last.</summary>
+    Custom,
+    Name,
+}
+
+public sealed record CollectionSortOption(CollectionSort Sort, string Label);
+
 /// <summary>
 /// The Collections page. It lists the collections as folder tiles. Opening one shows its titles in two groups: the
 /// ones in the library, then the ones that are only on the watchlist. "Add titles" turns the open collection into a
 /// picker: every library and watchlist title, narrowed by what is typed, where a click puts a title in or takes it out.
+/// The tiles and the titles of a collection are in a custom order that dragging changes; sorting by name leaves it stored.
 /// </summary>
 public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISelectionPage
 {
     public const string RemoveEntry = "Remove from collection";
+
+    private static readonly CollectionSortOption[] Sorts =
+    [
+        new CollectionSortOption(CollectionSort.Custom, "Custom"),
+        new CollectionSortOption(CollectionSort.Name, "Name"),
+    ];
 
     private readonly ILibrary _library;
     private readonly IWatchlist? _watchlist;
@@ -74,8 +91,19 @@ public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISe
 
     /// <summary>The open collection shows what can be added: a click on a card puts it in or takes it out.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanStartAdding), nameof(ShowCollectionActions), nameof(ShowsMarks))]
+    [NotifyPropertyChangedFor(nameof(CanStartAdding), nameof(ShowCollectionActions), nameof(ShowsMarks), nameof(ShowSort))]
     public partial bool IsAdding { get; private set; }
+
+    public IReadOnlyList<CollectionSortOption> SortOptions => Sorts;
+
+    /// <summary>The order of the tiles and of the titles in a collection. The titles to add are always by name.</summary>
+    [ObservableProperty]
+    public partial CollectionSortOption SelectedSort { get; set; } = Sorts[0];
+
+    public bool ShowSort => !IsAdding;
+
+    /// <summary>Dragging changes the order: in the custom order, and not among the titles to add.</summary>
+    public bool CanReorder => IsLoaded && !IsAdding && SelectedSort.Sort == CollectionSort.Custom;
 
     public bool CanStartAdding => IsOpen && !IsAdding;
 
@@ -91,7 +119,7 @@ public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISe
     public bool HasSaved => Saved.Count > 0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowEmpty), nameof(CanReorder))]
     public partial bool IsLoaded { get; private set; }
 
     public bool ShowEmpty => IsLoaded && Items.Count == 0 && Saved.Count == 0;
@@ -210,6 +238,82 @@ public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISe
         Scroll(0);
     }
 
+    partial void OnSelectedSortChanged(CollectionSortOption value)
+    {
+        OnPropertyChanged(nameof(CanReorder));
+        Show();
+    }
+
+    /// <summary>
+    /// What a drag that starts on this item moves: the item, or every selected card of its group when it is one of
+    /// several selected. Nothing when the order can't change now.
+    /// </summary>
+    public IReadOnlyList<PosterItemViewModel> Carried(PosterItemViewModel item)
+    {
+        if (!CanReorder || GroupOf(item) is not { } group) return [];
+
+        return item is PosterCardViewModel card && Selection.Count > 1 && Selection.Contains(card)
+            ? group.Where(i => i is PosterCardViewModel c && Selection.Contains(c)).ToList()
+            : [item];
+    }
+
+    /// <summary>
+    /// Moves the items, in the order they have, to before the item now at <paramref name="index"/> of their group; the
+    /// group's count is its end. The page shows the new order at once and the library stores it.
+    /// </summary>
+    public void Move(IReadOnlyList<PosterItemViewModel> carried, int index)
+    {
+        if (carried.Count == 0 || !CanReorder || GroupOf(carried[0]) is not { } group) return;
+
+        var moving = carried.ToHashSet();
+        var order = group.Where(i => !moving.Contains(i)).ToList();
+        order.InsertRange(group.Take(Math.Clamp(index, 0, group.Count)).Count(i => !moving.Contains(i)), group.Where(moving.Contains));
+        if (order.SequenceEqual(group)) return;
+
+        Action<ILibrary> store;
+        if (_openId is not { } id)
+        {
+            var byTile = _collections.ToDictionary(c => (PosterItemViewModel)c.Tile);
+            _collections = order.Select(tile => byTile[tile]).ToList();
+            var ids = _collections.Select(c => c.Tile.Id).ToList();
+            store = library => library.ReorderCollections(ids);
+        }
+        else
+        {
+            var cards = order.Cast<PosterCardViewModel>().ToList();
+            var saved = ReferenceEquals(group, Saved);
+            _collections = _collections
+                .Select(c => c.Tile.Id != id ? c : saved ? c with { Saved = cards } : c with { Titles = cards })
+                .ToList();
+            if (saved)
+            {
+                var refs = cards.Select(CardMenu.SavedOf).OfType<SavedRef>().ToList();
+                store = library => library.ReorderSavedInCollection(id, refs);
+            }
+            else
+            {
+                var titleIds = cards.Select(c => c.TitleId).ToList();
+                store = library => library.ReorderCollection(id, titleIds);
+            }
+        }
+
+        CollectionUpdate.Apply(group, order);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                store(_library);
+            }
+            catch (Exception e)
+            {
+                _hub.Log(ActivityLevel.Error, $"Couldn't store the new order: {e.Message}");
+            }
+        });
+    }
+
+    private BulkObservableCollection<PosterItemViewModel>? GroupOf(PosterItemViewModel item) =>
+        Items.Contains(item) ? Items : Saved.Contains(item) ? Saved : null;
+
     partial void OnAddTextChanged(string value)
     {
         if (IsAdding) Show();
@@ -244,12 +348,12 @@ public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISe
 
         var cards = PosterCards.Index(titles);
         var wantedBy = entries.Zip(wanted).ToDictionary(pair => new SavedRef(pair.First.TmdbId, pair.First.Kind));
-        var collections = _library.Collections(TitleSort.Name, includeHidden: false)
+        var collections = _library.Collections(includeHidden: false)
             .Select(collection =>
             {
                 var inside = collection.Titles.Select(t => cards.GetValueOrDefault($"t{t.TitleId}")).OfType<PosterCardViewModel>().ToList();
                 // A watchlist title taken off the watchlist is no longer anywhere to show.
-                var saved = collection.Saved.Where(wantedBy.ContainsKey).Select(s => wantedBy[s]).OrderBy(p => p.Second.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                var saved = collection.Saved.Where(wantedBy.ContainsKey).Select(s => wantedBy[s]).ToList();
                 var tile = CollectionTileViewModel.For(
                     collection, _posters, t => OpenCollection(t.Id), saved.Select(p => p.First).ToList(), tiles.GetValueOrDefault(collection.Id));
                 tile.Menu ??= () => _menu.ForCollection(tile, this);
@@ -341,7 +445,7 @@ public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISe
         IReadOnlyList<PosterItemViewModel> saved;
         if (_openId is not { } id || _collections.FirstOrDefault(c => c.Tile.Id == id) is not { } open)
         {
-            items = _collections.Select(c => c.Tile).ToList();
+            items = ByName(_collections.Select(c => c.Tile));
             saved = [];
         }
         else if (IsAdding)
@@ -355,8 +459,8 @@ public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISe
         }
         else
         {
-            items = open.Titles;
-            saved = open.Saved;
+            items = ByName(open.Titles);
+            saved = ByName(open.Saved);
         }
 
         var changed = false;
@@ -381,8 +485,12 @@ public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISe
         OnPropertyChanged(nameof(HasEmptyHint));
     }
 
-    /// <param name="Titles">Its library titles.</param>
-    /// <param name="Saved">Its watchlist titles.</param>
+    // The items as stored, which is the custom order, or by name when that sort is chosen.
+    private IReadOnlyList<PosterItemViewModel> ByName(IEnumerable<PosterItemViewModel> items) =>
+        SelectedSort.Sort == CollectionSort.Name ? items.OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList() : items.ToList();
+
+    /// <param name="Titles">Its library titles, in the custom order.</param>
+    /// <param name="Saved">Its watchlist titles, in the custom order.</param>
     private sealed record Loaded(
         CollectionTileViewModel Tile, IReadOnlyList<PosterCardViewModel> Titles, IReadOnlyList<PosterCardViewModel> Saved);
 

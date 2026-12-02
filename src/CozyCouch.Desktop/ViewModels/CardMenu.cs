@@ -60,19 +60,20 @@ public sealed class CardMenu
 
     private CardDialogs Dialogs => _s.Dialogs;
 
-    /// <summary>Every collection, for "Add to collection".</summary>
+    /// <summary>Every collection, by name, for "Add to collection".</summary>
     public IReadOnlyList<CollectionName> Collections { get; private set; } = [];
 
     /// <summary>Reads the collections again. Call on the UI thread when the library changes.</summary>
     public Task RefreshCollectionsAsync() => !CanEdit
         ? Task.CompletedTask
         : _query.RunAsync(
-            () => _s.Library.Collections(TitleSort.Name, includeHidden: true)
+            () => _s.Library.Collections(includeHidden: true)
                 .Select(c => new CollectionName(c.Id, c.Name)
                 {
                     TitleIds = c.Titles.Select(t => t.TitleId).ToHashSet(),
                     Saved = c.Saved.ToHashSet(),
                 })
+                .OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ToList(),
             found => Collections = found);
 

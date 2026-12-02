@@ -35,6 +35,7 @@ public partial class CollectionsView : UserControl
         _ = new PosterRepeater(this, SavedCards, Scroller);
         _ = new ScrollMemory(this, Scroller);
         _ = new CardGestures(this, Locate);
+        _ = new CardDrag(this, item => _page?.Carried(item) ?? [], PlaceAt, Scroller);
         DataContextChanged += (_, _) => Follow(this.IsAttachedToVisualTree() ? DataContext as CollectionsViewModel : null);
         AttachedToVisualTree += (_, _) => Follow(DataContext as CollectionsViewModel);
         DetachedFromVisualTree += (_, _) => Follow(null);
@@ -76,6 +77,18 @@ public partial class CollectionsView : UserControl
         if (page.AddText.Length > 0) page.AddText = "";
         else page.StopAdding();
         e.Handled = true;
+    }
+
+    // A drag lands between two cards of the group it started in. Outside the cards' area it lands nowhere.
+    private DropPlace? PlaceAt(Point at, IReadOnlyList<PosterItemViewModel> carried)
+    {
+        if (_page is not { } page || this.TranslatePoint(at, Scroller) is not { } inside) return null;
+        if (!new Rect(Scroller.Bounds.Size).Contains(inside)) return null;
+
+        var repeater = page.Saved.Contains(carried[0]) ? SavedCards : Cards;
+        return CardDrag.InsertionAt(repeater, this, at) is var (index, mark)
+            ? new DropPlace(mark, Outline: false, () => page.Move(carried, index))
+            : null;
     }
 
     // Where the focus goes after an edit: the card with the key, else the one now at its place. With no card left, the

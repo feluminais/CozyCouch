@@ -153,6 +153,11 @@ Inside a collection, **Add titles** lists your library and your watchlist: type 
 or click it again to take it out. Watchlist titles you don't have yet are listed under **On the watchlist**, and move up
 once their files are in your library.
 
+Drag a title inside a collection to put it where you want it, and drag a collection on the **Collections** page the same
+way. **Sort** switches between **Custom**, the order you made, and **Name**; sorting by name keeps the custom order for
+when you switch back. A title you add goes to the end. On **Movies** and **Shows**, dragging a title, or a selection,
+shows your collections in a strip at the bottom: drop it on one to add it.
+
 Collections live in CozyCouch's database, so no file is moved or renamed, and deleting a collection keeps its titles.
 People watching your shared library don't see collections.
 

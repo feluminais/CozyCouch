@@ -37,6 +37,11 @@ public sealed class RemoteLibraryTests
         "DeleteCollection",
         "AddToCollection",
         "RemoveFromCollection",
+        "AddSavedToCollection",
+        "RemoveSavedFromCollection",
+        "ReorderCollections",
+        "ReorderCollection",
+        "ReorderSavedInCollection",
         "Poster",
         "SetPoster",
         "SetPosterImage",
@@ -405,6 +410,9 @@ public sealed class RemoteLibraryTests
             "RemoveFromCollection" => () => library.RemoveFromCollection(1, [1]),
             "AddSavedToCollection" => () => library.AddSavedToCollection(1, 1, TitleKind.Movie),
             "RemoveSavedFromCollection" => () => library.RemoveSavedFromCollection(1, 1, TitleKind.Movie),
+            "ReorderCollections" => () => library.ReorderCollections([1]),
+            "ReorderCollection" => () => library.ReorderCollection(1, [1]),
+            "ReorderSavedInCollection" => () => library.ReorderSavedInCollection(1, [new SavedRef(1, TitleKind.Movie)]),
             "Poster" => () => library.Poster(1),
             "SetPoster" => () => library.SetPoster(1, null),
             "SetPosterImage" => () => library.SetPosterImage(1, [1]),
@@ -430,7 +438,7 @@ public sealed class RemoteLibraryTests
         Assert.Equal(poster, heat.PosterPath);
         Assert.Equal(poster, world.Library.Title(world.Heat)!.PosterPath);
         Assert.True(heat.State!.CanPlay);
-        Assert.Empty(world.Library.Collections(TitleSort.Name, includeHidden: false));
+        Assert.Empty(world.Library.Collections(includeHidden: false));
         var images = new RemoteImages(world.Client, world.ImagesDir);
         var local = await images.GetAsync(poster, 342, Ct);
         Assert.Equal(picture, await File.ReadAllBytesAsync(local!, Ct));
