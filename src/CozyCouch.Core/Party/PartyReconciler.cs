@@ -1,0 +1,206 @@
+using CozyCouch.Core.Players;
+
+namespace CozyCouch.Core.Party;
+
+/// <summary>What following a room asks of this app: something to do to the player, a command for the room, or words to show.</summary>
+public abstract record PartyAction
+{
+    public sealed record Play : PartyAction;
+
+    public sealed record Pause : PartyAction;
+
+    public sealed record Seek(double PositionS) : PartyAction;
+
+    /// <summary>A person moved their own player and may: the room hears it.</summary>
+    public sealed record Send(PartyCommand Command) : PartyAction;
+
+    public sealed record Notice(string Text) : PartyAction;
+}
+
+/// <summary>
+/// Keeps one player in step with a room: each <see cref="Step"/> compares what the player does with what the room says
+/// and returns what to do about it. Has no clock, I/O or locking of its own: time is the serverNowMs argument, and the
+/// caller keeps calls from overlapping.
+/// </summary>
+/// <remarks>
+/// A change the player shows since the last step (playing or paused, or a position more than
+/// <see cref="PartyRules.DriftLimit"/> from where it should have run to) is the echo of this app's own move when one of
+/// that kind went out within <see cref="PartyRules.EchoWindow"/>, and a person's otherwise. A person's move goes to the
+/// room, or is undone when they may not make it. Anything else follows the room.
+/// </remarks>
+public sealed class PartyReconciler
+{
+    public const string HostOnlyNotice = "Only the host can control playback";
+
+    // Positions since the player last paused or jumped, oldest first: what a stall is judged on.
+    private readonly Queue<(long AtMs, double PositionS)> _playingSince = new();
+
+    private int? _fileId;
+    private PlayerSnapshot? _last;
+    private long _lastAtMs;
+    private long? _playSentMs;
+    private long? _pauseSentMs;
+    private long? _seekSentMs;
+    private SeekGuard? _guard;
+    private bool _ended;
+
+    /// <summary>What the next status says.</summary>
+    public MemberState Reported { get; private set; } = MemberState.Loading;
+
+    /// <param name="state">The room as this member last heard it.</param>
+    /// <param name="player">What the player does now, or null while it can't say.</param>
+    /// <param name="serverNowMs">The server's time now, in Unix milliseconds.</param>
+    public IReadOnlyList<PartyAction> Step(PartyState state, PlayerSnapshot? player, long serverNowMs)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.FileId != _fileId)
+            Forget(state.FileId);
+
+        if (player is not { } now)
+        {
+            // What the player did while it couldn't say is nobody's move.
+            _last = null;
+            _playingSince.Clear();
+            Reported = MemberState.Loading;
+            return [];
+        }
+
+        var nowS = now.Position.TotalSeconds;
+        var flipped = false;
+        var jumped = false;
+        if (_last is { } last)
+        {
+            var predictedS = last.Position.TotalSeconds + (last.Playing ? (serverNowMs - _lastAtMs) / 1000.0 : 0);
+            var moved = Math.Abs(nowS - predictedS) > PartyRules.DriftLimit.TotalSeconds;
+            flipped = last.Playing != now.Playing && !Recent(now.Playing ? _playSentMs : _pauseSentMs, serverNowMs, PartyRules.EchoWindow);
+            jumped = moved && !Recent(_seekSentMs, serverNowMs, PartyRules.EchoWindow);
+            if (moved)
+                _playingSince.Clear();
+        }
+
+        Reported = Report(state, now, nowS, serverNowMs);
+        _last = now;
+        _lastAtMs = serverNowMs;
+
+        if (state.Ended)
+            return [];
+
+        return flipped || jumped ? PersonMoved(state, now, nowS, flipped, jumped, serverNowMs) : Follow(state, now, nowS, serverNowMs);
+    }
+
+    /// <summary>The player reached the end of the file. Holds until the room moves to another file.</summary>
+    public void PlayerEnded() => _ended = true;
+
+    /// <summary>Where the room's playback is at <paramref name="nowMs"/>, in seconds.</summary>
+    internal static double ExpectedS(PartyState state, long nowMs) =>
+        state.Playing ? state.PositionS + (nowMs - state.AtMs) / 1000.0 : state.PositionS;
+
+    private static bool Recent(long? sentMs, long nowMs, TimeSpan within) => sentMs is { } at && nowMs - at < within.TotalMilliseconds;
+
+    private static bool RoomPlays(PartyState state) => state.Started && state.Playing;
+
+    private static Anchor AnchorOf(PartyState state) => new(state.Started, state.Playing, state.PositionS, state.AtMs);
+
+    private IReadOnlyList<PartyAction> PersonMoved(PartyState state, PlayerSnapshot now, double nowS, bool flipped, bool jumped, long nowMs)
+    {
+        var mayControl = state.Control == PartyControl.Anyone || state.Members.Any(m => m.Id == state.You && m.IsHost);
+        if (state.Started && mayControl)
+        {
+            if (!jumped)
+                return [new PartyAction.Send(new PartyCommand(now.Playing ? PartyCommandKind.Play : PartyCommandKind.Pause, null, state.Seq))];
+
+            // Both in one step: the seek goes now and the flip next step, with the Seq the seek leaves behind.
+            if (flipped)
+                _last = now with { Playing = !now.Playing };
+            return [new PartyAction.Send(new PartyCommand(PartyCommandKind.Seek, nowS, state.Seq))];
+        }
+
+        var undo = new List<PartyAction>();
+        if (jumped)
+            undo.Add(SeekTo(state, nowMs));
+        if (flipped)
+            undo.Add(PlayOrPause(RoomPlays(state), nowMs));
+
+        // Before Start nobody steers, so there is nothing to say about who may.
+        if (state.Started)
+            undo.Add(new PartyAction.Notice(HostOnlyNotice));
+        return undo;
+    }
+
+    private List<PartyAction> Follow(PartyState state, PlayerSnapshot now, double nowS, long nowMs)
+    {
+        var actions = new List<PartyAction>();
+        if (_guard is { } guard && (guard.Room != AnchorOf(state) || Math.Abs(nowS - guard.TargetS) > PartyRules.PositionStep.TotalSeconds))
+            _guard = null;
+
+        // A player still sitting where this app seeked it is on its way, however far the room has run since.
+        var drift = Math.Abs(nowS - ExpectedS(state, nowMs));
+        if (drift > PartyRules.DriftLimit.TotalSeconds && _guard is null && !Recent(_seekSentMs, nowMs, PartyRules.SeekGap))
+            actions.Add(SeekTo(state, nowMs));
+
+        var playing = RoomPlays(state);
+        if (now.Playing != playing && !Recent(playing ? _playSentMs : _pauseSentMs, nowMs, PartyRules.EchoWindow))
+            actions.Add(PlayOrPause(playing, nowMs));
+        return actions;
+    }
+
+    private PartyAction.Seek SeekTo(PartyState state, long nowMs)
+    {
+        var targetS = ExpectedS(state, nowMs);
+        _seekSentMs = nowMs;
+        _guard = new SeekGuard(targetS, AnchorOf(state));
+        return new PartyAction.Seek(targetS);
+    }
+
+    private PartyAction PlayOrPause(bool play, long nowMs)
+    {
+        if (play)
+        {
+            _playSentMs = nowMs;
+            return new PartyAction.Play();
+        }
+
+        _pauseSentMs = nowMs;
+        return new PartyAction.Pause();
+    }
+
+    private MemberState Report(PartyState state, PlayerSnapshot now, double nowS, long nowMs)
+    {
+        if (!now.Playing)
+            _playingSince.Clear();
+        else
+            _playingSince.Enqueue((nowMs, nowS));
+
+        // Keeps the newest sample at least StallWindow old at the head.
+        var windowMs = PartyRules.StallWindow.TotalMilliseconds;
+        while (_playingSince.Count > 1 && nowMs - _playingSince.ElementAt(1).AtMs >= windowMs)
+            _playingSince.Dequeue();
+
+        if (_ended)
+            return MemberState.Ended;
+        if (!state.Started)
+            return MemberState.Ready;
+
+        var stalled = _playingSince.TryPeek(out var then) && nowMs - then.AtMs >= windowMs
+            && nowS - then.PositionS < PartyRules.StallProgress.TotalSeconds;
+        return RoomPlays(state) && now.Playing && stalled ? MemberState.Buffering : MemberState.Playing;
+    }
+
+    private void Forget(int fileId)
+    {
+        _fileId = fileId;
+        _last = null;
+        _playSentMs = null;
+        _pauseSentMs = null;
+        _seekSentMs = null;
+        _guard = null;
+        _ended = false;
+        _playingSince.Clear();
+    }
+
+    /// <summary>Where the room's playback was anchored: any change to it is a new place to follow.</summary>
+    private readonly record struct Anchor(bool Started, bool Playing, double PositionS, long AtMs);
+
+    /// <summary>This app's last seek, until the player moves on from it or the room moves elsewhere.</summary>
+    private readonly record struct SeekGuard(double TargetS, Anchor Room);
+}

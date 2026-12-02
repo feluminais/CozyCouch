@@ -29,4 +29,19 @@ public static class PartyRules
 
     /// <summary>How close to the end of the file a member's end of playback has to come to end the room.</summary>
     public static TimeSpan EndMargin { get; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How far back a playing player's position is compared with now, to tell whether it is buffering.</summary>
+    public static TimeSpan StallWindow { get; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The least a playing player's position moves over <see cref="StallWindow"/> while it isn't buffering. MPC-HC can go
+    /// on reporting a running position while a stream stalls, which this doesn't catch.
+    /// </summary>
+    public static TimeSpan StallProgress { get; } = TimeSpan.FromSeconds(0.5);
+
+    /// <summary>
+    /// The coarsest step a player reports its position in: VLC gives whole seconds. A player within this of where the app
+    /// seeked it hasn't moved on from that seek yet.
+    /// </summary>
+    public static TimeSpan PositionStep { get; } = TimeSpan.FromSeconds(1);
 }

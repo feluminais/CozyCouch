@@ -1,0 +1,451 @@
+using CozyCouch.Core.Party;
+using CozyCouch.Core.Players;
+
+namespace CozyCouch.Core.Tests.Party;
+
+public sealed class PartyReconcilerTests
+{
+    private const long T0 = 1_800_000_000_000;
+    private const int HostId = 0;
+    private const int GuestId = 7;
+    private const long Seq = 42;
+    private const string HostOnlyNotice = "Only the host can control playback";
+
+    private static readonly long Tick = Ms(PartyRules.TickEvery);
+
+    private static long Ms(TimeSpan span) => (long)span.TotalMilliseconds;
+
+    /// <summary>The room as one member sees it: by default started and playing from 100 s at T0, seen by the host.</summary>
+    private static PartyState Room(
+        bool started = true, bool playing = true, double positionS = 100, long atMs = T0, int you = HostId,
+        PartyControl control = PartyControl.Anyone, string? waitingFor = null, bool ended = false, int fileId = 10, long seq = Seq) =>
+        new("r1", fileId, 20, "The Film", control, started, playing, positionS, atMs, seq, waitingFor, ended,
+            [new PartyMember(HostId, "Sam", MemberState.Playing, IsHost: true), new PartyMember(GuestId, "Anna", MemberState.Playing, IsHost: false)],
+            you, atMs);
+
+    private static PlayerSnapshot Player(bool playing, double positionS) => new(playing, TimeSpan.FromSeconds(positionS));
+
+    private static void Is(IReadOnlyList<PartyAction> actual, params PartyAction[] expected) => Assert.Equal(expected, actual);
+
+    private static PartyAction.Send Sent(PartyCommandKind kind, double? positionS = null) => new(new PartyCommand(kind, positionS, Seq));
+
+    [Fact]
+    public void Follows_PlayPauseAndDrift()
+    {
+        Is(new PartyReconciler().Step(Room(), Player(false, 100), T0), new PartyAction.Play());
+        Is(new PartyReconciler().Step(Room(playing: false), Player(true, 100), T0), new PartyAction.Pause());
+
+        // Ten seconds on the room is at 110.
+        Is(new PartyReconciler().Step(Room(), Player(true, 105), T0 + 10_000), new PartyAction.Seek(110));
+        Is(new PartyReconciler().Step(Room(), Player(false, 105), T0 + 10_000), new PartyAction.Seek(110), new PartyAction.Play());
+    }
+
+    [Fact]
+    public void Drift_Under2s_IsLeftAlone()
+    {
+        Is(new PartyReconciler().Step(Room(), Player(true, 108.1), T0 + 10_000));
+        Is(new PartyReconciler().Step(Room(), Player(true, 111.9), T0 + 10_000));
+        Is(new PartyReconciler().Step(Room(playing: false), Player(false, 98.1), T0 + 10_000));
+    }
+
+    [Fact]
+    public void Seeks_AtMostOncePer5s()
+    {
+        var reconciler = new PartyReconciler();
+        var seeks = new List<long>();
+
+        // The player never takes the seek and runs on 20 s behind the room.
+        for (var t = 0L; t <= 12_000; t += Tick)
+        {
+            var actions = reconciler.Step(Room(), Player(true, 80 + t / 1000.0), T0 + t);
+            if (actions.Any(a => a is PartyAction.Seek)) seeks.Add(t);
+            Assert.DoesNotContain(actions, a => a is PartyAction.Send);
+        }
+
+        Assert.Equal([0L, 5_000L, 10_000L], seeks);
+    }
+
+    [Fact]
+    public void FrozenAfterItsOwnSeek_IsNotSeekedAgain_UntilItMoves()
+    {
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(Room(), Player(true, 50), T0), new PartyAction.Seek(100));
+
+        // The seek lands and the player sits on it, as MPC-HC can on a stream, for longer than SeekGap.
+        for (var t = Tick; t <= 7_000; t += Tick)
+            Is(reconciler.Step(Room(), Player(true, 100), T0 + t));
+
+        // Once it moves on, it is judged again.
+        Is(reconciler.Step(Room(), Player(true, 101.5), T0 + 7_500), new PartyAction.Seek(107.5));
+    }
+
+    [Fact]
+    public void OwnEcho_IsNotACommand()
+    {
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(Room(playing: false), Player(true, 100), T0), new PartyAction.Pause());
+        Is(reconciler.Step(Room(playing: false), Player(false, 100.3), T0 + Tick));
+
+        // Someone else seeks the paused room; the player follows and lands there.
+        var moved = Room(playing: false, positionS: 300, atMs: T0 + Tick, seq: Seq + 1);
+        Is(reconciler.Step(moved, Player(false, 100.3), T0 + 2 * Tick), new PartyAction.Seek(300));
+        Is(reconciler.Step(moved, Player(false, 300), T0 + 3 * Tick));
+
+        // Someone else plays it.
+        var playing = Room(positionS: 300, atMs: T0 + 3 * Tick, seq: Seq + 2);
+        Is(reconciler.Step(playing, Player(false, 300), T0 + 4 * Tick), new PartyAction.Play());
+        Is(reconciler.Step(playing, Player(true, 300.2), T0 + 5 * Tick));
+    }
+
+    [Fact]
+    public void PersonPause_SendsACommand_WithTheSeq()
+    {
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(Room(), Player(true, 100), T0));
+
+        Is(reconciler.Step(Room(), Player(false, 100.4), T0 + Tick), Sent(PartyCommandKind.Pause));
+    }
+
+    [Fact]
+    public void PersonSeek_SendsTheirPosition()
+    {
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(Room(), Player(true, 100), T0));
+
+        Is(reconciler.Step(Room(), Player(true, 640), T0 + Tick), Sent(PartyCommandKind.Seek, 640));
+    }
+
+    // Two at once go one per step, so each is sent with the Seq the other left: the seek first, then the pause.
+    [Fact]
+    public void PersonSeekAndPause_InOneStep_AreSentOneAfterTheOther()
+    {
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(Room(), Player(true, 100), T0));
+
+        Is(reconciler.Step(Room(), Player(false, 640), T0 + Tick), Sent(PartyCommandKind.Seek, 640));
+        var seeked = Room(positionS: 640, atMs: T0 + Tick, seq: Seq + 1);
+        Is(reconciler.Step(seeked, Player(false, 640), T0 + 2 * Tick), new PartyAction.Send(new PartyCommand(PartyCommandKind.Pause, null, Seq + 1)));
+        var paused = Room(playing: false, positionS: 640.5, atMs: T0 + 2 * Tick, seq: Seq + 2);
+        Is(reconciler.Step(paused, Player(false, 640), T0 + 3 * Tick));
+    }
+
+    [Fact]
+    public void GuestUnderHostOnly_IsUndone_WithTheNotice()
+    {
+        var room = Room(you: GuestId, control: PartyControl.HostOnly);
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(room, Player(true, 100), T0));
+
+        Is(reconciler.Step(room, Player(false, 100.5), T0 + Tick), new PartyAction.Play(), new PartyAction.Notice(HostOnlyNotice));
+        Is(reconciler.Step(room, Player(true, 101), T0 + 2 * Tick));
+        Is(reconciler.Step(room, Player(true, 400), T0 + 3 * Tick), new PartyAction.Seek(101.5), new PartyAction.Notice(HostOnlyNotice));
+    }
+
+    [Fact]
+    public void HostUnderHostOnly_IsSent()
+    {
+        var room = Room(control: PartyControl.HostOnly);
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(room, Player(true, 100), T0));
+
+        Is(reconciler.Step(room, Player(false, 100.5), T0 + Tick), Sent(PartyCommandKind.Pause));
+    }
+
+    [Fact]
+    public void BeforeStart_HoldsThePlayerPaused()
+    {
+        var room = Room(started: false, playing: false, positionS: 600);
+        var reconciler = new PartyReconciler();
+
+        Is(reconciler.Step(room, Player(true, 600), T0), new PartyAction.Pause());
+        Assert.Equal(MemberState.Ready, reconciler.Reported);
+        Is(reconciler.Step(room, Player(false, 600.3), T0 + Tick));
+
+        // Play pressed in the player before Start is undone, and the room hears nothing of it.
+        Is(reconciler.Step(room, Player(true, 600.3), T0 + 2 * Tick), new PartyAction.Pause());
+        Assert.Equal(MemberState.Ready, reconciler.Reported);
+    }
+
+    [Fact]
+    public void Hold_PausesThePlayer_AndIsNotSentAsACommand()
+    {
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(Room(), Player(true, 100), T0));
+
+        // Anna stalls: the room stops where it was expected to be.
+        var hold = Room(playing: false, positionS: 101, atMs: T0 + 2 * Tick, waitingFor: "Anna", seq: Seq + 1);
+        Is(reconciler.Step(hold, Player(true, 101), T0 + 2 * Tick), new PartyAction.Pause());
+        Is(reconciler.Step(hold, Player(false, 101.3), T0 + 3 * Tick));
+        Is(reconciler.Step(hold, Player(false, 101.3), T0 + 4 * Tick));
+    }
+
+    // The room holds ahead of the one who stalled; seeking there is how they catch up.
+    [Fact]
+    public void Hold_SeeksTheStalledPlayerToWhereTheRoomStopped()
+    {
+        var hold = Room(playing: false, positionS: 101, atMs: T0, waitingFor: "Anna", you: GuestId);
+
+        Is(new PartyReconciler().Step(hold, Player(true, 98), T0), new PartyAction.Seek(101), new PartyAction.Pause());
+    }
+
+    [Fact]
+    public void WholeSecondPositions_NeverLookLikeASeek()
+    {
+        var room = Room(positionS: 100.4);
+        var reconciler = new PartyReconciler();
+
+        // A late joiner far behind is seeked; VLC takes it 300 ms later and from then on drops the fraction.
+        Is(reconciler.Step(room, Player(true, 70), T0), new PartyAction.Seek(100.4));
+        for (var t = Tick; t <= 20_000; t += Tick)
+        {
+            Is(reconciler.Step(room, Player(true, Math.Floor(100.4 + (t - 300) / 1000.0)), T0 + t));
+            Assert.Equal(MemberState.Playing, reconciler.Reported);
+        }
+    }
+
+    [Fact]
+    public void StalledPlayer_ReportsBuffering()
+    {
+        var reconciler = new PartyReconciler();
+
+        reconciler.Step(Room(), Player(true, 100), T0);
+        Assert.Equal(MemberState.Playing, reconciler.Reported);
+        reconciler.Step(Room(), Player(true, 100.2), T0 + Tick);
+        Assert.Equal(MemberState.Playing, reconciler.Reported);
+        reconciler.Step(Room(), Player(true, 100.3), T0 + 2 * Tick);
+        Assert.Equal(MemberState.Buffering, reconciler.Reported);
+
+        reconciler.Step(Room(), Player(true, 100.9), T0 + 3 * Tick);
+        Assert.Equal(MemberState.Playing, reconciler.Reported);
+    }
+
+    [Fact]
+    public void NoSnapshot_IsLoading_AndTouchesNothing()
+    {
+        var reconciler = new PartyReconciler();
+
+        Is(reconciler.Step(Room(), null, T0));
+        Assert.Equal(MemberState.Loading, reconciler.Reported);
+    }
+
+    [Fact]
+    public void EndedRoom_LeavesThePlayerAlone()
+    {
+        var ended = Room(playing: false, positionS: 5_000, ended: true);
+        var reconciler = new PartyReconciler();
+
+        Is(reconciler.Step(ended, Player(true, 5_200), T0));
+        Is(reconciler.Step(ended, Player(false, 5_300), T0 + Tick));
+    }
+
+    [Fact]
+    public void PlayerEnded_IsReported_UntilTheRoomMovesToAnotherFile()
+    {
+        var reconciler = new PartyReconciler();
+        reconciler.Step(Room(), Player(true, 100), T0);
+
+        reconciler.PlayerEnded();
+        reconciler.Step(Room(), Player(false, 100.5), T0 + Tick);
+        Assert.Equal(MemberState.Ended, reconciler.Reported);
+
+        reconciler.Step(Room(started: false, playing: false, positionS: 0, fileId: 11, seq: Seq + 1), Player(false, 0), T0 + 2 * Tick);
+        Assert.Equal(MemberState.Ready, reconciler.Reported);
+    }
+
+    /// <summary>
+    /// Sam (host) and Anna each follow one room through a reconciler. Every message takes 200 ms each way and every player
+    /// takes 300 ms to do what the app asks. Sam pauses; Anna seeks a second later; Sam plays; then both pause in the same
+    /// tick. Nobody may end up fighting: the room takes one command per human action at most, and everything settles.
+    /// </summary>
+    [Fact]
+    public void TwoClients_WithDelay_NeverLoop()
+    {
+        var room = new PartyRoom("r1", new PartyFile(10, 20, "The Film", 7_200), new PartySeat(HostId, 1, "Sam"), 100, T0);
+        Assert.True(room.Join(new PartySeat(GuestId, 2, "Anna"), T0));
+        Assert.Equal(CommandOutcome.Applied, room.Command(HostId, new PartyCommand(PartyCommandKind.Start, null, null), T0));
+        var sim = new Simulation(room, T0);
+        var sam = sim.Add(HostId);
+        var anna = sim.Add(GuestId);
+
+        sim.RunTo(T0 + 2_100);
+        sam.Player.SetPlaying(false, sim.NowMs);
+        sim.RunTo(T0 + 3_100);
+        anna.Player.SeekTo(400, sim.NowMs);
+        sim.RunTo(T0 + 8_100);
+        sam.Player.SetPlaying(true, sim.NowMs);
+        sim.RunTo(T0 + 14_100);
+        sam.Player.SetPlaying(false, sim.NowMs);
+        anna.Player.SetPlaying(false, sim.NowMs);
+        sim.RunTo(T0 + 30_000);
+
+        var final = room.State(-1, sim.NowMs);
+        var expectedS = final.Playing ? final.PositionS + (sim.NowMs - final.AtMs) / 1000.0 : final.PositionS;
+        foreach (var client in new[] { sam, anna })
+        {
+            Assert.Equal(final.Playing, client.Player.Playing);
+            Assert.InRange(Math.Abs(client.Player.PositionAt(sim.NowMs) - expectedS), 0, PartyRules.DriftLimit.TotalSeconds);
+            Assert.DoesNotContain(client.Actions, a => a.AtMs > T0 + 20_000);
+        }
+
+        Assert.InRange(sam.CommandsTaken, 1, 3);
+        Assert.InRange(anna.CommandsTaken, 1, 2);
+    }
+
+    /// <summary>A room on a server and its members' players, run on one simulated clock.</summary>
+    private sealed class Simulation
+    {
+        private const long Latency = 200;
+        private const long PlayerDelay = 300;
+
+        private readonly PriorityQueue<Action, (long AtMs, long Order)> _events = new();
+        private readonly List<Client> _clients = [];
+        private readonly PartyRoom _room;
+        private long _order;
+
+        public Simulation(PartyRoom room, long startMs)
+        {
+            _room = room;
+            NowMs = startMs;
+            Every(Tick, () =>
+            {
+                if (_room.Tick(NowMs)) Broadcast();
+            });
+        }
+
+        public long NowMs { get; private set; }
+
+        public Client Add(int seatId)
+        {
+            var client = new Client(this, seatId, _room.State(seatId, NowMs), NowMs);
+            _clients.Add(client);
+            Every(Tick, client.Tick);
+            return client;
+        }
+
+        public void RunTo(long endMs)
+        {
+            while (_events.TryPeek(out _, out var next) && next.AtMs <= endMs)
+            {
+                var act = _events.Dequeue();
+                NowMs = next.AtMs;
+                act();
+            }
+
+            NowMs = endMs;
+        }
+
+        public void At(long atMs, Action act) => _events.Enqueue(act, (atMs, _order++));
+
+        /// <summary>A request from a client: it reaches the room after one latency and its reply comes back after another.</summary>
+        public void Request(Client from, Func<PartyRoom, long, bool> act) => At(NowMs + Latency, () =>
+        {
+            var changed = act(_room, NowMs);
+            var reply = _room.State(from.SeatId, NowMs);
+            At(NowMs + Latency, () => from.Take(reply));
+            if (changed) Broadcast();
+        });
+
+        // party-changed reaches each client after one latency, and each fetches the state.
+        private void Broadcast()
+        {
+            foreach (var client in _clients)
+                At(NowMs + Latency, () => Request(client, (_, _) => false));
+        }
+
+        private void Every(long periodMs, Action act)
+        {
+            void Run()
+            {
+                act();
+                At(NowMs + periodMs, Run);
+            }
+
+            At(NowMs, Run);
+        }
+
+        public sealed class Client(Simulation sim, int seatId, PartyState state, long startMs)
+        {
+            private readonly PartyReconciler _reconciler = new();
+            private PartyState _state = state;
+            private MemberState? _reported;
+            private long _reportedMs;
+
+            public int SeatId => seatId;
+
+            public SimPlayer Player { get; } = new(startMs);
+
+            public List<(long AtMs, PartyAction Action)> Actions { get; } = [];
+
+            public int CommandsTaken { get; private set; }
+
+            public void Take(PartyState reply)
+            {
+                if (reply.Seq >= _state.Seq) _state = reply;
+            }
+
+            public void Tick()
+            {
+                var now = sim.NowMs;
+                var snapshot = Player.Snapshot(now);
+                foreach (var action in _reconciler.Step(_state, snapshot, now))
+                {
+                    Actions.Add((now, action));
+                    switch (action)
+                    {
+                        case PartyAction.Play:
+                            sim.At(now + PlayerDelay, () => Player.SetPlaying(true, sim.NowMs));
+                            break;
+                        case PartyAction.Pause:
+                            sim.At(now + PlayerDelay, () => Player.SetPlaying(false, sim.NowMs));
+                            break;
+                        case PartyAction.Seek seek:
+                            sim.At(now + PlayerDelay, () => Player.SeekTo(seek.PositionS, sim.NowMs));
+                            break;
+                        case PartyAction.Send send:
+                            sim.Request(this, (room, at) =>
+                            {
+                                CommandsTaken++;
+                                var seq = room.Seq;
+                                room.Command(seatId, send.Command, at);
+                                return room.Seq != seq;
+                            });
+                            break;
+                    }
+                }
+
+                var reported = _reconciler.Reported;
+                if (reported == _reported && now - _reportedMs < Ms(PartyRules.StatusEvery)) return;
+
+                _reported = reported;
+                _reportedMs = now;
+                var status = new PartyStatus(reported, snapshot.Position.TotalSeconds);
+                sim.Request(this, (room, at) => room.Report(seatId, status, at));
+            }
+        }
+
+        public sealed class SimPlayer(long startMs)
+        {
+            private double _positionS = 100;
+            private long _atMs = startMs;
+
+            public bool Playing { get; private set; } = true;
+
+            public double PositionAt(long nowMs) => Playing ? _positionS + (nowMs - _atMs) / 1000.0 : _positionS;
+
+            public PlayerSnapshot Snapshot(long nowMs) => new(Playing, TimeSpan.FromSeconds(PositionAt(nowMs)));
+
+            public void SetPlaying(bool playing, long nowMs)
+            {
+                _positionS = PositionAt(nowMs);
+                _atMs = nowMs;
+                Playing = playing;
+            }
+
+            public void SeekTo(double positionS, long nowMs)
+            {
+                _positionS = positionS;
+                _atMs = nowMs;
+            }
+        }
+    }
+}
