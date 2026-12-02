@@ -14,12 +14,19 @@ namespace CozyCouch.Core.Metadata;
 /// <param name="maxBytes">Past this the folder has no room for viewers' requests. This PC's own posters still download.</param>
 /// <param name="custom">The pictures chosen as posters, which are served from their own folder and never downloaded.</param>
 /// <param name="hub">Told while the folder can't be written to.</param>
+/// <param name="bodyTimeout">How long one picture may take to arrive once its headers are in; a minute when null.</param>
 public sealed class ImageCache(
     HttpClient http, Connectivity connectivity, string imagesDir, TimeProvider? time = null, long maxBytes = 5L * 1024 * 1024 * 1024,
-    CustomPosters? custom = null, ActivityHub? hub = null)
+    CustomPosters? custom = null, ActivityHub? hub = null, TimeSpan? bodyTimeout = null)
 {
     private const string BaseUrl = "https://image.tmdb.org/t/p/";
     private const int MaxRememberedFailures = 1_000;
+
+    // The largest poster TMDB serves at these widths is well under a megabyte.
+    private const long MaxImageBytes = 20 * 1024 * 1024;
+
+    // The client's own timeout ends with the headers, and a download nobody stops would hold its name for good.
+    private readonly TimeSpan _bodyTimeout = bodyTimeout ?? TimeSpan.FromMinutes(1);
 
     private static readonly TimeSpan FailureMemory = TimeSpan.FromMinutes(5);
     private static readonly char[] InvalidNameChars = Path.GetInvalidFileNameChars();
@@ -134,9 +141,10 @@ public sealed class ImageCache(
                 return null;
             }
 
-            await using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+            using var deadline = new CancellationTokenSource(_bodyTimeout);
+            await using (var source = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false))
             {
-                await SaveAsync(source, temp, path).ConfigureAwait(false);
+                await SaveAsync(source, temp, path, deadline.Token).ConfigureAwait(false);
             }
 
             _writes.Worked();
@@ -147,7 +155,12 @@ public sealed class ImageCache(
             _writes.Failed(e.InnerException!);
             return null;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        catch (InvalidDataException)
+        {
+            RememberFailure(name);
+            return null;
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
         {
             // The image host is not the metadata service: this picture failed, and whether the app is online is for
             // the probe to say.
@@ -173,7 +186,7 @@ public sealed class ImageCache(
     }
 
     // Reads and writes in turn, so a failure is known to be the disk's or the network's: both throw IOException.
-    private static async Task SaveAsync(Stream source, string temp, string path)
+    private static async Task SaveAsync(Stream source, string temp, string path, CancellationToken ct)
     {
         FileStream? target = null;
         await OnDiskAsync(() =>
@@ -185,9 +198,13 @@ public sealed class ImageCache(
         await using (target)
         {
             var buffer = new byte[81920];
+            long total = 0;
             int read;
-            while ((read = await source.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
             {
+                total += read;
+                if (total > MaxImageBytes) throw new InvalidDataException("The picture is larger than any poster.");
+
                 var chunk = buffer.AsMemory(0, read);
                 await OnDiskAsync(() => target!.WriteAsync(chunk)).ConfigureAwait(false);
             }

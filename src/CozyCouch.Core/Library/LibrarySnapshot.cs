@@ -158,9 +158,9 @@ internal sealed class LibrarySnapshot
         IsHidden(TargetKind.Title, titleId) || FilesByTitle[titleId].All(f => f.Hidden);
 
     /// <param name="shared">The base kept for the sharing server, or null to read it fresh.</param>
-    public static LibrarySnapshot Load(LibraryDatabase db, Viewer viewer, SharedLibraryBase? shared = null)
+    public static LibrarySnapshot Load(LibraryDatabase db, Viewer viewer, SharedLibraryBase? shared = null, LibraryBase? known = null)
     {
-        var library = shared?.Get() ?? LibraryBase.Read(db);
+        var library = known ?? shared?.Get() ?? LibraryBase.Read(db);
         var allFolders = library.Folders;
         // Only the owner sees every folder, switched off ones included; a viewer's list holds what they can play.
         var folders = viewer.SeesHidden ? allFolders : allFolders.Where(f => f.Enabled && viewer.CanReach(f.Id)).ToList();

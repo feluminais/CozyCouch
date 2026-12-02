@@ -445,6 +445,32 @@ public sealed class RemoteLibraryTests
         Assert.Equal(0, world.Fixture.ImageRequests); // the picture is the owner's own file: nothing went to TMDB
     }
 
+    [Fact]
+    public async Task Images_AFolderPastItsCap_LosesItsOldestFiles_WhenANewOneArrives()
+    {
+        await using var world = await World.StartAsync();
+        world.Fixture.Owner.SetPosterImage(world.Heat, [9, 8, 7, 6]);
+        var poster = world.Fixture.Owner.Poster(world.Heat)!.Path!;
+        var folder = Path.Combine(world.ImagesDir, "remote");
+        Directory.CreateDirectory(folder);
+        for (var i = 0; i < 10; i++)
+        {
+            var old = Path.Combine(folder, $"w342old{i}.jpg");
+            await File.WriteAllBytesAsync(old, new byte[1000], Ct);
+            File.SetLastWriteTimeUtc(old, new DateTime(2026, 1, 1 + i, 0, 0, 0, DateTimeKind.Utc));
+        }
+
+        var images = new RemoteImages(world.Client, world.ImagesDir, maxFolderBytes: 5_000);
+
+        var local = await images.GetAsync(poster, 342, Ct);
+
+        // 10,004 bytes against a cap of 5,000: the oldest files go until four fifths of the cap is left.
+        Assert.True(File.Exists(local));
+        var left = Directory.GetFiles(folder).Select(Path.GetFileName).Order().ToList();
+        Assert.Equal(4, left.Count);
+        Assert.Equal(["w342old7.jpg", "w342old8.jpg", "w342old9.jpg"], left.Where(n => n!.StartsWith("w342old", StringComparison.Ordinal)));
+    }
+
     // A viewer's poster folder that refuses writes fails every card the same way: one entry, and no fetch that can't be kept.
     [Fact]
     public async Task Images_AFolderThatRefusesWrites_IsOneEntry_PausesTheFetching_AndLeavesWhenAWriteWorks()

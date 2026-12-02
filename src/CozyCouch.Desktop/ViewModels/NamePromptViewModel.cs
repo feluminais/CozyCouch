@@ -16,8 +16,8 @@ public sealed record NamePrompt(string Heading, string Name, string Confirm)
     /// <summary>An empty name is an answer.</summary>
     public bool AllowEmpty { get; init; }
 
-    /// <summary>The longest name the box takes; 0 for no limit.</summary>
-    public int MaxLength { get; init; }
+    /// <summary>The longest name the box takes. Left alone, it is the limit every text box has.</summary>
+    public int MaxLength { get; init; } = 512;
 
     /// <summary>Why a name (trimmed, not empty) can't be used, or null when it can.</summary>
     public Func<string, string?> Check { get; init; } = _ => null;

@@ -306,6 +306,29 @@ public sealed class CollectionTests : IDisposable
     }
 
     [Fact]
+    public void ACollectionName_TakesAHundredCharacters_AndNoMore()
+    {
+        var id = _library.CreateCollection(new string('a', CollectionStore.MaxNameLength), []);
+
+        Assert.Throws<ArgumentException>(() => _library.CreateCollection(new string('b', CollectionStore.MaxNameLength + 1), []));
+        Assert.Throws<ArgumentException>(() => _library.RenameCollection(id, new string('c', CollectionStore.MaxNameLength + 1)));
+
+        Assert.Equal(new string('a', 100), Scalar<string>("SELECT name FROM collections"));
+    }
+
+    [Fact]
+    public void TheLibrary_TakesAThousandCollections_AndNoMore()
+    {
+        var store = new CollectionStore(_db);
+        for (var i = 0; i < CollectionStore.MaxCollections; i++) store.Create($"Shelf {i}", []);
+
+        var refused = Assert.Throws<InvalidOperationException>(() => _library.CreateCollection("One more", []));
+
+        Assert.Equal("There are 1,000 collections already. Delete one to make another.", refused.Message);
+        Assert.Equal(1_000, Scalar<int>("SELECT COUNT(*) FROM collections"));
+    }
+
+    [Fact]
     public async Task AFailedEdit_LeavesNothingHalfDone()
     {
         var heat = await Movie("Heat", 1);

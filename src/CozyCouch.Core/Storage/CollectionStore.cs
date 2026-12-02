@@ -1,3 +1,4 @@
+using System.Globalization;
 using CozyCouch.Core.Metadata;
 using Dapper;
 using Microsoft.Data.Sqlite;
@@ -22,6 +23,12 @@ public sealed record CollectionSavedMember(int CollectionId, int TmdbId, TitleKi
 /// </summary>
 public sealed class CollectionStore(LibraryDatabase db)
 {
+    /// <summary>The longest name. The dialogs stop at it too; this holds for every other caller.</summary>
+    public const int MaxNameLength = 100;
+
+    /// <summary>How many collections a library takes: each one is a tile on its page and a line in every card's menu.</summary>
+    public const int MaxCollections = 1_000;
+
     public IReadOnlyList<CollectionRow> All()
     {
         using var connection = db.Open();
@@ -54,6 +61,10 @@ public sealed class CollectionStore(LibraryDatabase db)
         var text = Clean(name);
         using var connection = db.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
+        if (connection.ExecuteScalar<int>("SELECT COUNT(*) FROM collections", transaction: transaction) >= MaxCollections)
+            throw new InvalidOperationException(string.Create(
+                CultureInfo.InvariantCulture, $"There are {MaxCollections:N0} collections already. Delete one to make another."));
+
         var id = connection.ExecuteScalar<int>("INSERT INTO collections(name, position) SELECT @text, 1 + COALESCE(MAX(position), 0) FROM collections RETURNING id", new { text }, transaction);
         Put(connection, transaction, id, titleIds);
         transaction.Commit();
@@ -215,9 +226,15 @@ public sealed class CollectionStore(LibraryDatabase db)
             throw Unknown(id);
     }
 
-    private static string Clean(string name) => string.IsNullOrWhiteSpace(name)
-        ? throw new ArgumentException("A collection needs a name.", nameof(name))
-        : name.Trim();
+    private static string Clean(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("A collection needs a name.", nameof(name));
+
+        var text = name.Trim();
+        return text.Length <= MaxNameLength
+            ? text
+            : throw new ArgumentException($"A collection name takes {MaxNameLength} characters at most.", nameof(name));
+    }
 
     private static ArgumentException Unknown(int id) => new($"There is no collection with id {id}.", nameof(id));
 

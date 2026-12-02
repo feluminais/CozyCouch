@@ -9,12 +9,24 @@ namespace CozyCouch.Desktop;
 /// The last-chance handler: an exception nothing else caught (on the UI thread, on any thread, or in a task nobody
 /// awaited) is appended to error.log in the data folder and shown in the activity panel. The TMDB key never reaches
 /// either: the saved key and any api_key parameter are masked first.
+/// <para>
+/// A handled error on the UI thread can come back on every frame, so the log is bounded three ways: an error seen in
+/// the last minute is counted instead of written, one entry holds at most <see cref="MaxEntryChars"/>, and a log of
+/// <see cref="MaxLogBytes"/> becomes error.log.old, replacing the one before it.
+/// </para>
 /// </summary>
-public sealed partial class ErrorReporter(ActivityHub hub, string logPath, Func<string?> tmdbKey)
+public sealed partial class ErrorReporter(ActivityHub hub, string logPath, Func<string?> tmdbKey, TimeProvider? time = null)
 {
+    public const long MaxLogBytes = 1024 * 1024;
+    private const int MaxEntryChars = 64 * 1024;
+    private const int MaxMessageChars = 300;
+    private const int MaxRemembered = 16;
     private const string Hint = "Details are in error.log in the CozyCouch data folder.";
+    private static readonly TimeSpan RepeatWindow = TimeSpan.FromMinutes(1);
 
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly Lock _gate = new();
+    private readonly Dictionary<string, Seen> _seen = [];
     private bool _installed;
 
     /// <summary>Hooks the three unhandled-exception events. Call once, after the services are built.</summary>
@@ -46,21 +58,61 @@ public sealed partial class ErrorReporter(ActivityHub hub, string logPath, Func<
     /// <summary>Writes the exception to error.log and logs it to the activity panel. Never throws.</summary>
     public void Report(Exception exception, string source)
     {
-        var details = Mask(exception.ToString());
-        try
+        var details = Cut(Mask(exception.ToString()), MaxEntryChars);
+        lock (_gate)
         {
-            lock (_gate)
+            var key = $"{source}|{details}";
+            var now = _time.GetTimestamp();
+            var repeats = 0;
+            if (_seen.TryGetValue(key, out var seen))
             {
+                if (_time.GetElapsedTime(seen.WrittenAt, now) < RepeatWindow)
+                {
+                    seen.Repeats++;
+                    return;
+                }
+
+                repeats = seen.Repeats;
+            }
+            else if (_seen.Count >= MaxRemembered)
+            {
+                _seen.Remove(_seen.MinBy(s => s.Value.WrittenAt).Key);
+            }
+
+            _seen[key] = new Seen { WrittenAt = now };
+            try
+            {
+                StartANewLogWhenFull();
+                var counted = repeats switch
+                {
+                    0 => "",
+                    1 => $"Repeated 1 more time.{Environment.NewLine}",
+                    _ => string.Create(CultureInfo.InvariantCulture, $"Repeated {repeats} more times.{Environment.NewLine}"),
+                };
                 File.AppendAllText(logPath,
-                    string.Create(CultureInfo.InvariantCulture, $"{DateTimeOffset.Now:O} ({source}){Environment.NewLine}{details}{Environment.NewLine}{Environment.NewLine}"));
+                    string.Create(CultureInfo.InvariantCulture, $"{DateTimeOffset.Now:O} ({source}){Environment.NewLine}{counted}{details}{Environment.NewLine}{Environment.NewLine}"));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The activity panel still gets it.
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // The activity panel still gets it.
-        }
 
-        hub.Log(ActivityLevel.Error, $"Something went wrong: {Mask(exception.Message)}", Hint);
+        hub.Log(ActivityLevel.Error, $"Something went wrong: {Cut(Mask(exception.Message), MaxMessageChars)}", Hint);
+    }
+
+    private void StartANewLogWhenFull()
+    {
+        if (new FileInfo(logPath) is { Exists: true, Length: >= MaxLogBytes }) File.Move(logPath, logPath + ".old", overwrite: true);
+    }
+
+    private static string Cut(string text, int max) => text.Length <= max ? text : string.Concat(text.AsSpan(0, max), "…");
+
+    private sealed class Seen
+    {
+        public long WrittenAt { get; init; }
+
+        public int Repeats { get; set; }
     }
 
     private string Mask(string text)

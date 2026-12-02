@@ -467,6 +467,32 @@ public sealed class AppHostTests : IDisposable
             return Task.CompletedTask;
         });
     }
+    [AvaloniaFact]
+    public async Task Startup_CopiesTheLibrary_AndSaysSoWhenItCant()
+    {
+        await RunAsync(Build(Path.Combine(_dir, "library.db")), vm =>
+        {
+            Assert.True(File.Exists(Path.Combine(_dir, "library.weekly.bak")));
+            Assert.DoesNotContain(vm.Activity.Entries, e => e.Message.StartsWith("Couldn't back up the library", StringComparison.Ordinal));
+            return Task.CompletedTask;
+        });
+
+        // A folder where the copy goes: the copy fails, and the library still opens.
+        var second = Directory.CreateDirectory(Path.Combine(_dir, "second")).FullName;
+        Directory.CreateDirectory(Path.Combine(second, "library.weekly.bak.tmp"));
+        await File.WriteAllTextAsync(Path.Combine(second, "library.weekly.bak.tmp", "in the way"), "");
+        var services = Build(Path.Combine(second, "library.db"));
+        var hub = services.GetRequiredService<ActivityHub>();
+        await RunAsync(services, vm =>
+        {
+            var entry = Assert.Single(hub.Recent, e => e.Message.StartsWith("Couldn't back up the library: ", StringComparison.Ordinal));
+            Assert.Equal(ActivityLevel.Warning, entry.Level);
+            Assert.Equal($"Check that you can write to {second} and that its disk has free space, then restart CozyCouch.", entry.Hint);
+            Assert.Null(Assert.IsType<HomeViewModel>(vm.CurrentPage).LibraryError);
+            return Task.CompletedTask;
+        });
+    }
+
     // ---- A library that won't open ----
 
     [AvaloniaFact]
@@ -480,7 +506,7 @@ public sealed class AppHostTests : IDisposable
         {
             var hint = Assert.IsType<HomeViewModel>(vm.CurrentPage).LibraryError;
             Assert.Equal(
-                $"The library file is damaged. To go back to the copy from before an update, close CozyCouch and move library.db, library.db-wal and library.db-shm out of {_dir}, then copy library.v9.bak there as library.db. Changes made after that copy are lost.",
+                $"The library file is damaged. To go back to the last copy, close CozyCouch and move library.db, library.db-wal and library.db-shm out of {_dir}, then copy library.v9.bak there as library.db. Changes made after that copy are lost.",
                 hint);
             Assert.Contains(vm.Activity.Entries, e => e.IsError && e.Message.StartsWith("Can't open the library", StringComparison.Ordinal));
             return Task.CompletedTask;

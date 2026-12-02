@@ -169,6 +169,41 @@ internal sealed class LibraryBase
 }
 
 /// <summary>
+/// The owner's <see cref="LibraryBase"/>, kept for as long as nothing is written to the database: one refresh of the
+/// shell asks several questions at once and each would read every row. It never hands out a base older than a write
+/// that has finished, reported or not, which <see cref="SharedLibraryBase"/> does for up to its <c>MaxAge</c>.
+/// </summary>
+internal sealed class CurrentLibraryBase(LibraryDatabase db)
+{
+    private readonly Lock _gate = new();
+    private LibraryBase? _kept;
+    private long _keptAt;
+
+    public LibraryBase Get()
+    {
+        var writes = db.Writes;
+        lock (_gate)
+        {
+            if (_kept is { } kept && _keptAt == writes) return kept;
+        }
+
+        var fresh = LibraryBase.Read(db);
+        lock (_gate)
+        {
+            // A commit that started during the read, or one whose connection is still open, may be missing from it:
+            // the read answers this call and is not kept.
+            if (db.Writes == writes && !db.HasOpenWriter)
+            {
+                _kept = fresh;
+                _keptAt = writes;
+            }
+        }
+
+        return fresh;
+    }
+}
+
+/// <summary>
 /// A <see cref="LibraryBase"/> kept between requests, for the sharing server, where five viewers ask for the same
 /// 5,000 titles. It is dropped on every change the library reports, and after <see cref="MaxAge"/> for a write that
 /// reported nothing.

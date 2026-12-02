@@ -165,9 +165,16 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
         var siblings = videos
             .GroupBy(v => Path.GetDirectoryName(v.RelPath) ?? "", StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Select(v => v.Name).ToList(), StringComparer.OrdinalIgnoreCase);
-        ParsedMedia Parse(DiskFile file) => PathParser.Parse(
-            file.RelPath,
-            siblings[Path.GetDirectoryName(file.RelPath) ?? ""].Where(n => !n.Equals(file.Name, StringComparison.OrdinalIgnoreCase)).ToList());
+        var parsedFiles = new Dictionary<string, ParsedMedia>(StringComparer.OrdinalIgnoreCase);
+        ParsedMedia Parse(DiskFile file)
+        {
+            if (parsedFiles.TryGetValue(file.RelPath, out var known)) return known;
+            var parsed = PathParser.Parse(
+                file.RelPath,
+                siblings[Path.GetDirectoryName(file.RelPath) ?? ""].Where(n => !n.Equals(file.Name, StringComparison.OrdinalIgnoreCase)).ToList());
+            parsedFiles[file.RelPath] = parsed;
+            return parsed;
+        }
 
         var seen = new HashSet<long>();
         var added = new List<DiskFile>();
@@ -176,8 +183,12 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
         var fresh = new HashSet<long>();
         int changed = 0, restored = 0, markedMissing = 0, relinked = 0;
 
-        using var transaction = connection.BeginTransaction();
+        // The slow part comes before the write lock: opening each new or changed file (seconds each on a share
+        // that is waking up) and parsing its name. A transaction held over it would make every other writer, a
+        // player saving its position among them, wait for the whole scan.
         hub.ReportScan(folder.Id, 0, videos.Count);
+        var rewrites = new List<(ExistingRow Row, DiskFile File, string Json)>();
+        var returned = new List<ExistingRow>();
         var done = 0;
         foreach (var file in videos)
         {
@@ -186,23 +197,9 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
             {
                 seen.Add(row.Id);
                 var isChanged = row.Size != file.Size || row.Mtime != file.Mtime;
-                if (isChanged && IsLocked(file.FullPath))
-                {
-                    locked.Add(file.RelPath);
-                }
-                else if (isChanged)
-                {
-                    var json = ParsedJson.Serialize(Parse(file));
-                    UpdateFile(connection, transaction, row.Id, file.RelPath, file, json, json != row.ParsedJson);
-                    fresh.Add(row.Id);
-                    changed++;
-                    if (row.Missing != 0) restored++;
-                }
-                else if (row.Missing != 0)
-                {
-                    Execute(connection, transaction, "UPDATE files SET missing = 0 WHERE id = @id", new { id = row.Id });
-                    restored++;
-                }
+                if (isChanged && IsLocked(file.FullPath)) locked.Add(file.RelPath);
+                else if (isChanged) rewrites.Add((row, file, ParsedJson.Serialize(Parse(file))));
+                else if (row.Missing != 0) returned.Add(row);
             }
             else if (IsLocked(file.FullPath))
             {
@@ -211,11 +208,27 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
             }
             else
             {
+                Parse(file);
                 added.Add(file);
             }
 
             done++;
             if (done % ProgressStep == 0 || done == videos.Count) hub.ReportScan(folder.Id, done, videos.Count);
+        }
+
+        using var transaction = connection.BeginTransaction();
+        foreach (var (row, file, json) in rewrites)
+        {
+            UpdateFile(connection, transaction, row.Id, file.RelPath, file, json, json != row.ParsedJson);
+            fresh.Add(row.Id);
+            changed++;
+            if (row.Missing != 0) restored++;
+        }
+
+        foreach (var row in returned)
+        {
+            Execute(connection, transaction, "UPDATE files SET missing = 0 WHERE id = @id", new { id = row.Id });
+            restored++;
         }
 
         // Rows the walk did not reach: a moved file shows up as one of these plus one new file. A row below a

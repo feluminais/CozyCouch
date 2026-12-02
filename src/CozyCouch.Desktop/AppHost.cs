@@ -10,6 +10,7 @@ using CozyCouch.Core.Settings;
 using CozyCouch.Core.Storage;
 using CozyCouch.Core.Updates;
 using CozyCouch.Desktop.Sharing;
+using Microsoft.Data.Sqlite;
 
 namespace CozyCouch.Desktop;
 
@@ -132,6 +133,8 @@ public sealed class AppHost(
             await sharing.ResumeAsync().ConfigureAwait(false);
             _sharingSettled.TrySetResult();
 
+            BackUpLibrary();
+
             await ScanInTurnAsync(line, ct, scanned => _ = IdentifyAsync(ct)).ConfigureAwait(false);
 
             ct.ThrowIfCancellationRequested();
@@ -168,6 +171,28 @@ public sealed class AppHost(
         }
     }
 
+    // Before the scans write to it. A copy that can't be made is said once per launch, and the library works without it.
+    private void BackUpLibrary()
+    {
+        try
+        {
+            db.BackUpIfDue(recheck.Clock);
+        }
+        catch (SqliteException e)
+        {
+            // The library itself is at fault, so the advice is the one for a library that won't open.
+            hub.Log(ActivityLevel.Warning, $"Couldn't back up the library: {e.Message}", OpenHint(db.Describe(e), db.FilePath));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            var folder = Path.GetDirectoryName(Path.GetFullPath(db.FilePath));
+            hub.Log(
+                ActivityLevel.Warning,
+                $"Couldn't back up the library: {e.Message}",
+                $"Check that you can write to {folder} and that its disk has free space, then restart CozyCouch.");
+        }
+    }
+
     // Creates or upgrades the database here rather than on the UI thread. A library.db that won't open ends startup:
     // the status bar and Home say what to do about this failure, and the activity panel opens.
     private bool TryOpenDatabase()
@@ -188,7 +213,7 @@ public sealed class AppHost(
     }
 
     /// <summary>
-    /// What to do about a library that won't open. Going back to a backup is done by hand, so the hint names the files
+    /// What to do about a library that won't open. Going back to a copy is done by hand, so the hint names the files
     /// and their folder; the WAL and its index go out with the database, or SQLite would replay them into the copy.
     /// </summary>
     public static string OpenHint(LibraryProblem problem, string databasePath)
@@ -200,7 +225,7 @@ public sealed class AppHost(
         return problem.Kind switch
         {
             LibraryProblemKind.Damaged when backup is not null =>
-                $"The library file is damaged. To go back to the copy from before an update, {moveOut}, then copy {backup} there as {file}. Changes made after that copy are lost.",
+                $"The library file is damaged. To go back to the last copy, {moveOut}, then copy {backup} there as {file}. Changes made after that copy are lost.",
             LibraryProblemKind.Damaged =>
                 $"The library file is damaged. To start a new library, {moveOut}. Folders and watched marks have to be set again.",
             LibraryProblemKind.BackupFailed =>

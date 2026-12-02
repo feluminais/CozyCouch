@@ -39,6 +39,7 @@ public sealed partial class LocalLibrary : ILibrary
     private readonly CustomPosters? _posters;
     private readonly ConcurrentDictionary<int, ScanInfo> _scans;
     private readonly Shared _shared;
+    private readonly CurrentLibraryBase _current;
     private readonly Viewer _viewer;
     private readonly bool _usesSharedBase;
 
@@ -69,6 +70,7 @@ public sealed partial class LocalLibrary : ILibrary
         _shared = new Shared(shareSnapshots ? new SharedLibraryBase(db, timeProvider ?? TimeProvider.System) : null);
         _viewer = Viewer.Owner;
         _usesSharedBase = false;
+        _current = new CurrentLibraryBase(db);
     }
 
     private LocalLibrary(LocalLibrary source, Viewer viewer)
@@ -90,6 +92,7 @@ public sealed partial class LocalLibrary : ILibrary
         _shared = source._shared;
         _viewer = viewer;
         _usesSharedBase = true;
+        _current = source._current;
     }
 
     /// <summary>
@@ -641,14 +644,18 @@ public sealed partial class LocalLibrary : ILibrary
 
     /// <summary>
     /// Another viewer's copy reads the library part of the snapshot from the shared base when there is one (see
-    /// <c>shareSnapshots</c>). The owner's own instance never does: it is the one edits and tests write around.
+    /// <c>shareSnapshots</c>), which can be a few seconds behind a write nobody reported. The owner's own instance is the
+    /// one edits and tests write around, so it reads the library part again after every write and keeps it until the next.
     /// </summary>
-    internal LibrarySnapshot Snapshot() => LibrarySnapshot.Load(_db, _viewer, _usesSharedBase ? _shared.Base : null);
+    internal LibrarySnapshot Snapshot() => _usesSharedBase
+        ? LibrarySnapshot.Load(_db, _viewer, _shared.Base)
+        : LibrarySnapshot.Load(_db, _viewer, known: _current.Get());
 
     /// <inheritdoc />
     public int FilesBehindLinks()
     {
-        var snapshot = Snapshot();
+        // Links are read from the disk and a base remembers the answer, so the owner reads one for this question alone.
+        var snapshot = _usesSharedBase ? Snapshot() : LibrarySnapshot.Load(_db, _viewer);
         var behindLinks = snapshot.Library.BehindLinks(new FolderLinks());
         return snapshot.Files.Count(f => !f.Hidden && behindLinks.Contains(f.Id));
     }

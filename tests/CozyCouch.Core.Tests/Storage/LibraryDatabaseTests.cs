@@ -1,5 +1,6 @@
 using Dapper;
 using CozyCouch.Core.Storage;
+using CozyCouch.Core.Tests.Support;
 using Microsoft.Data.Sqlite;
 
 namespace CozyCouch.Core.Tests.Storage;
@@ -101,6 +102,54 @@ public sealed class LibraryDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Open_SyncsTheDiskAtCheckpoints_NotOnEveryCommit()
+    {
+        var db = new LibraryDatabase(DbPath);
+
+        using var first = db.Open();
+        using var second = db.Open();
+
+        // 1 is NORMAL. The setting belongs to the connection, so each one has to carry it.
+        Assert.Equal(1, first.ExecuteScalar<int>("PRAGMA synchronous"));
+        Assert.Equal(1, second.ExecuteScalar<int>("PRAGMA synchronous"));
+    }
+
+    [Fact]
+    public void Writes_MovesOnAWriteThroughAnyInstance_AndStaysOnARead()
+    {
+        var db = new LibraryDatabase(DbPath);
+        using (var warm = db.Open()) warm.ExecuteScalar<int>("SELECT COUNT(*) FROM folders");
+        var start = db.Writes;
+
+        using (var reader = db.Open()) reader.ExecuteScalar<int>("SELECT COUNT(*) FROM folders");
+        Assert.Equal(start, db.Writes);
+
+        using (var writer = db.Open()) writer.ExecuteScalar<long>(InsertFolder);
+        var afterOne = db.Writes;
+        Assert.True(afterOne > start);
+
+        // Another object for the same file: its writes outdate what was read through this one.
+        using (var other = new LibraryDatabase(DbPath).Open()) other.Execute("UPDATE folders SET enabled = 0");
+        Assert.True(db.Writes > afterOne);
+    }
+
+    [Fact]
+    public void Writes_LeavesARolledBackChangeOut()
+    {
+        var db = new LibraryDatabase(DbPath);
+        using var connection = db.Open();
+        var start = db.Writes;
+
+        using (var transaction = connection.BeginTransaction())
+        {
+            connection.Execute("INSERT INTO folders(path, enabled, added_at) VALUES ('X:\\Media', 1, '2026-01-01')", transaction: transaction);
+            transaction.Rollback();
+        }
+
+        Assert.Equal(start, db.Writes);
+    }
+
+    [Fact]
     public void Open_EnablesWalAndForeignKeys()
     {
         using var conn = new LibraryDatabase(DbPath).Open();
@@ -167,6 +216,91 @@ public sealed class LibraryDatabaseTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "library.v10.bak.tmp"), "");
 
         Assert.Equal(new LibraryProblem(LibraryProblemKind.Damaged, Path.Combine(_dir, "library.v9.bak")), ProblemOpening(db));
+    }
+
+    private string Weekly => Path.Combine(_dir, "library.weekly.bak");
+
+    private string WeeklyBefore => Path.Combine(_dir, "library.weekly.old.bak");
+
+    private static int FoldersIn(string file)
+    {
+        using var copy = new SqliteConnection($"Data Source={file};Pooling=False");
+        copy.Open();
+        return copy.ExecuteScalar<int>("SELECT COUNT(*) FROM folders");
+    }
+
+    [Fact]
+    public void BackUpIfDue_CopiesTheLibrary_ThenWaitsAWeek_AndKeepsTheCopyBefore()
+    {
+        var clock = new FakeClock();
+        var db = new LibraryDatabase(DbPath);
+        using (var connection = db.Open()) connection.ExecuteScalar<long>(InsertFolder);
+
+        Assert.True(db.BackUpIfDue(clock));
+        Assert.Equal(1, FoldersIn(Weekly));
+
+        using (var connection = db.Open()) connection.Execute("INSERT INTO folders(path, enabled, added_at) VALUES ('Y:/Media', 1, '2026-01-02')");
+        clock.Advance(TimeSpan.FromDays(6));
+        Assert.False(db.BackUpIfDue(clock));
+        Assert.Equal(1, FoldersIn(Weekly));
+        Assert.False(File.Exists(WeeklyBefore));
+
+        clock.Advance(TimeSpan.FromDays(2));
+        Assert.True(db.BackUpIfDue(clock));
+        Assert.Equal(2, FoldersIn(Weekly));
+        Assert.Equal(1, FoldersIn(WeeklyBefore));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void BackUpIfDue_OfALibraryThatFailsItsCheck_KeepsTheGoodCopy()
+    {
+        var clock = new FakeClock();
+        var db = new LibraryDatabase(DbPath);
+        using (var connection = db.Open())
+        {
+            for (var i = 0; i < 2000; i++)
+                connection.Execute("INSERT INTO folders(path, enabled, added_at) VALUES (@path, 1, '2026-01-01')", new { path = $"X:/Media {i} {new string('m', 200)}" });
+        }
+
+        Assert.True(db.BackUpIfDue(clock));
+        var good = File.ReadAllBytes(Weekly);
+
+        // The last pages of the file turn to noise, as a failing disk leaves them.
+        SqliteConnection.ClearAllPools();
+        using (var file = new FileStream(DbPath, FileMode.Open, FileAccess.Write))
+        {
+            file.Seek(-64 * 1024, SeekOrigin.End);
+            file.Write(Enumerable.Repeat((byte)0xA5, 64 * 1024).ToArray());
+        }
+
+        clock.Advance(TimeSpan.FromDays(8));
+        var damaged = new LibraryDatabase(DbPath);
+        var refused = Assert.Throws<SqliteException>(() => damaged.BackUpIfDue(clock));
+
+        // The same advice as for a library that won't open, with the copy to go back to.
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.Damaged, Weekly), damaged.Describe(refused));
+
+        Assert.Equal(good, File.ReadAllBytes(Weekly));
+        Assert.False(File.Exists(WeeklyBefore));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void Describe_ADamagedFile_NamesTheWeeklyCopy_WhenItIsTheLatest()
+    {
+        File.WriteAllText(DbPath, new string('x', 4096));
+        var db = new LibraryDatabase(DbPath);
+        File.WriteAllText(Path.Combine(_dir, "library.v9.bak"), "");
+        File.SetLastWriteTimeUtc(Path.Combine(_dir, "library.v9.bak"), new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
+        File.WriteAllText(Weekly, "");
+        File.SetLastWriteTimeUtc(Weekly, new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.Damaged, Path.Combine(_dir, "library.v9.bak")), ProblemOpening(db));
+
+        File.SetLastWriteTimeUtc(Weekly, new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.Damaged, Weekly), ProblemOpening(db));
     }
 
     [Fact]

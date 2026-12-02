@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Data;
 using System.Globalization;
 using CozyCouch.Core.Parsing;
 using Microsoft.Data.Sqlite;
@@ -63,7 +65,11 @@ public sealed class LibraryDatabase
     /// <summary>The person at this PC. The migration creates the row, and it is never removed.</summary>
     public const int OwnerId = 1;
 
+    // One count per database file this process opened, shared by every object on that file.
+    private static readonly ConcurrentDictionary<string, WriteCount> Counts = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly string _connectionString;
+    private readonly WriteCount _writes;
     private readonly object _initLock = new();
     private bool _initialized;
 
@@ -74,6 +80,7 @@ public sealed class LibraryDatabase
     public LibraryDatabase(string path)
     {
         FilePath = path;
+        _writes = Counts.GetOrAdd(Path.GetFullPath(path), _ => new WriteCount());
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = path,
@@ -83,6 +90,17 @@ public sealed class LibraryDatabase
     }
 
     public string FilePath { get; }
+
+    /// <summary>
+    /// Moves each time something is written to the file through any <see cref="LibraryDatabase"/> on it, and never on a
+    /// read. A write counts when its commit starts, which is before other connections can see it, and again when its
+    /// connection closes. A read holds every commit so far when this is the same before and after it and
+    /// <see cref="HasOpenWriter"/> is false after it.
+    /// </summary>
+    public long Writes => _writes.Value;
+
+    /// <summary>Whether a connection that committed something is still open: its commits may not be over.</summary>
+    public bool HasOpenWriter => _writes.OpenWriters > 0;
 
     /// <summary>Opens a new connection with WAL and foreign keys on. The caller disposes it.</summary>
     public SqliteConnection Open()
@@ -139,7 +157,10 @@ public sealed class LibraryDatabase
         {
             connection.Open();
             // WAL is stored in the file, but setting it is cheap and keeps a copied or reset file honest.
-            Execute(connection, "PRAGMA journal_mode = WAL");
+            // NORMAL syncs the disk at checkpoints, where the default syncs on every commit (milliseconds per saved
+            // position). In WAL mode a power cut can then lose the last commits and cannot damage the file.
+            Execute(connection, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL");
+            CountWrites(connection);
             return connection;
         }
         catch
@@ -236,25 +257,80 @@ public sealed class LibraryDatabase
         File.Move(temp, backup);
     }
 
+    /// <summary>How old the weekly copy gets before <see cref="BackUpIfDue"/> replaces it.</summary>
+    public static readonly TimeSpan BackupEvery = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Copies the library to library.weekly.bak when the copy there is a week old or missing, and keeps the copy before
+    /// it as library.weekly.old.bak. Watched marks, edits and collections exist nowhere else, and the copy made before
+    /// an upgrade can be months old. A library that fails SQLite's own check is not copied, so damage never replaces a
+    /// good copy. The two copies take twice the library's size on disk.
+    /// </summary>
+    /// <returns>Whether a copy was made.</returns>
+    /// <exception cref="SqliteException">The library failed its check; <see cref="Describe"/> sorts it as damaged.</exception>
+    public bool BackUpIfDue(TimeProvider time)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var weekly = WeeklyBackupPath;
+        if (File.Exists(weekly) && now - File.GetLastWriteTimeUtc(weekly) < BackupEvery) return false;
+
+        using var connection = Open();
+        using (var check = connection.CreateCommand())
+        {
+            check.CommandText = "PRAGMA quick_check(1)";
+            if (check.ExecuteScalar() as string != "ok")
+                throw new SqliteException("The library file failed its check.", SqliteCorrupt);
+        }
+
+        var temp = weekly + ".tmp";
+        try
+        {
+            File.Delete(temp);
+            using (var destination = new SqliteConnection(
+                       new SqliteConnectionStringBuilder { DataSource = temp, Pooling = false }.ToString()))
+            {
+                destination.Open();
+                connection.BackupDatabase(destination);
+            }
+
+            // The file's own time is what says when the next copy is due, so it comes from the same clock.
+            File.SetLastWriteTimeUtc(temp, now);
+            if (File.Exists(weekly)) File.Move(weekly, WeeklyBeforePath, overwrite: true);
+            File.Move(temp, weekly);
+            return true;
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
     private string BackupFolder => Path.GetDirectoryName(Path.GetFullPath(FilePath))!;
+
+    private string WeeklyBackupPath => Path.Combine(BackupFolder, "library.weekly.bak");
+
+    private string WeeklyBeforePath => Path.Combine(BackupFolder, "library.weekly.old.bak");
 
     private string BackupPath(long version) =>
         Path.Combine(BackupFolder, string.Create(CultureInfo.InvariantCulture, $"library.v{Math.Max(version, 3)}.bak"));
 
     private string? ExistingBackup(long version) => version >= 1 && File.Exists(BackupPath(version)) ? BackupPath(version) : null;
 
-    // The backup of the highest version: the one closest to what the library held last.
+    // The copy written last: a weekly one, or the one made before the latest upgrade when that came after it.
     private string? NewestBackup()
     {
         try
         {
-            return Directory.EnumerateFiles(BackupFolder, "library.v*.bak")
+            var beforeUpgrade = Directory.EnumerateFiles(BackupFolder, "library.v*.bak")
                 .Select(path => (Path: path, Name: Path.GetFileName(path)))
                 .Select(file => (file.Path, Version: int.TryParse(file.Name.AsSpan("library.v".Length, file.Name.Length - "library.v.bak".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var version) ? version : -1))
                 .Where(file => file.Version > 0)
                 .OrderByDescending(file => file.Version)
                 .Select(file => file.Path)
                 .FirstOrDefault();
+            return new[] { beforeUpgrade, WeeklyBackupPath, WeeklyBeforePath }
+                .Where(path => path is not null && File.Exists(path))
+                .MaxBy(path => File.GetLastWriteTimeUtc(path!));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -497,6 +573,53 @@ public sealed class LibraryDatabase
         using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA user_version";
         return (long)command.ExecuteScalar()!;
+    }
+
+    // SQLite calls the hook as a commit that wrote something starts, before other connections can see it.
+    private void CountWrites(SqliteConnection connection)
+    {
+        var writer = new Writer(_writes);
+        SQLitePCL.raw.sqlite3_commit_hook(connection.Handle, writer.OnCommit, null);
+        connection.StateChange += writer.OnStateChange;
+    }
+
+    private sealed class WriteCount
+    {
+        private long _value;
+        private int _openWriters;
+
+        public long Value => Interlocked.Read(ref _value);
+
+        public int OpenWriters => Volatile.Read(ref _openWriters);
+
+        // A reader checks the count and then the writers, so each step leaves one of the two saying "don't keep".
+        public void Committing(bool first)
+        {
+            if (first) Interlocked.Increment(ref _openWriters);
+            Interlocked.Increment(ref _value);
+        }
+
+        public void Closed()
+        {
+            Interlocked.Increment(ref _value);
+            Interlocked.Decrement(ref _openWriters);
+        }
+    }
+
+    private sealed class Writer(WriteCount count)
+    {
+        private int _wrote;
+
+        public int OnCommit(object userData)
+        {
+            count.Committing(first: Interlocked.Exchange(ref _wrote, 1) == 0);
+            return 0; // let the commit go ahead
+        }
+
+        public void OnStateChange(object sender, StateChangeEventArgs e)
+        {
+            if (e.CurrentState == ConnectionState.Closed && Interlocked.Exchange(ref _wrote, 0) == 1) count.Closed();
+        }
     }
 
     private static void Execute(SqliteConnection connection, string sql)
