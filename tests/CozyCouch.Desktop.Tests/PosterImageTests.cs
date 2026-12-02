@@ -107,6 +107,22 @@ public class PosterImageTests : IDisposable
     }
 
     [Fact]
+    public void LeaseCache_ALowerCapacity_LetsGoOfTheOldest()
+    {
+        var cache = new LeaseCache<Probe>(3);
+        var a = cache.Add("a", new Probe());
+        cache.Release(a);
+        cache.Release(cache.Add("b", new Probe()));
+        var c = cache.Add("c", new Probe()); // still held
+
+        cache.Capacity = 1;
+
+        Assert.True(a.Value!.Disposed);
+        Assert.False(c.Value!.Disposed);
+        Assert.Equal(1, cache.Count);
+    }
+
+    [Fact]
     public void LeaseCache_EvictsTheOldest_AndDisposesIt()
     {
         var cache = new LeaseCache<Probe>(2);

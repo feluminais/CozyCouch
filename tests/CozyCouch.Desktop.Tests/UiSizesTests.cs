@@ -40,4 +40,33 @@ public class UiSizesTests
         // 260 px wide (160 x 1.25 x 1.3) at 150% is 390 pixels, rounded up to 400.
         Assert.Equal(400, resources["PosterDecodeWidth"]);
     }
+
+    [Fact]
+    public void LowSpecMode_StopsMotion_AndLightensPosters()
+    {
+        var on = new AppSettings { LowSpec = new LowSpecSettings { On = true } };
+        var sizes = UiSizes.For(on, 1200);
+        Assert.False(sizes.Motion);
+        Assert.False(sizes.ScrollText);
+        Assert.True(sizes.LightPosters);
+
+        var resources = new ResourceDictionary();
+        sizes.Apply(resources, renderScaling: 1.5);
+        Assert.Equal(160, resources["PosterDecodeWidth"]); // the 160 px it is drawn at, before the 150%
+    }
+
+    [Fact]
+    public void LowSpecParts_ApplyOnlyWhileTheModeIsOn()
+    {
+        var off = UiSizes.For(new AppSettings { LowSpec = new LowSpecSettings { On = false } }, 1200);
+        Assert.True(off.Motion);
+        Assert.False(off.LightPosters);
+
+        var postersOnly = UiSizes.For(new AppSettings { LowSpec = new LowSpecSettings { On = true, StillMotion = false } }, 1200);
+        Assert.True(postersOnly.Motion);
+        Assert.True(postersOnly.LightPosters);
+    }
+
+    [Fact]
+    public void WindowsAnimationsOff_StopsMotion() => Assert.False(UiSizes.For(new AppSettings(), 1200, animations: false).Motion);
 }

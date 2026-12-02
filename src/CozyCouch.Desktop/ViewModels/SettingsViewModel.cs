@@ -98,6 +98,9 @@ public sealed partial class SettingsViewModel : PageViewModel
             SelectedPosterSize = PosterSizeOptions.First(o => o.Size == saved.PosterSize);
             GrowWithWindow = saved.GrowWithWindow;
             ScrollLongText = saved.ScrollLongText;
+            LowSpecOn = saved.LowSpec.On;
+            StillMotion = saved.LowSpec.StillMotion;
+            LightPosters = saved.LowSpec.LightPosters;
             CheckForUpdates = saved.CheckForUpdates;
         }
         finally
@@ -602,6 +605,45 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     partial void OnGrowWithWindowChanged(bool value) =>
         SaveChoice(s => s with { GrowWithWindow = value }, v => GrowWithWindow = v, value, !value);
+
+    // ---- Performance ----
+
+    public string PerformanceTitle => "Performance";
+
+    public string LowSpecLabel => "Low-spec mode";
+
+    public string LowSpecHint => "For slow PCs.";
+
+    public string StillMotionLabel => "No animations";
+
+    public string StillMotionHint => "Long text is cut short and shadows are off.";
+
+    public string LightPostersLabel => "Lighter posters";
+
+    public string LightPostersHint => "Fewer posters stay in memory. On a scaled display, they load at a lower resolution.";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanScrollLongText))]
+    public partial bool LowSpecOn { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanScrollLongText))]
+    public partial bool StillMotion { get; set; }
+
+    [ObservableProperty]
+    public partial bool LightPosters { get; set; }
+
+    /// <summary>Text can scroll: low-spec mode isn't keeping everything still.</summary>
+    public bool CanScrollLongText => !(LowSpecOn && StillMotion);
+
+    partial void OnLowSpecOnChanged(bool value) =>
+        SaveChoice(s => s with { LowSpec = s.LowSpec with { On = value } }, v => LowSpecOn = v, value, !value);
+
+    partial void OnStillMotionChanged(bool value) =>
+        SaveChoice(s => s with { LowSpec = s.LowSpec with { StillMotion = value } }, v => StillMotion = v, value, !value);
+
+    partial void OnLightPostersChanged(bool value) =>
+        SaveChoice(s => s with { LowSpec = s.LowSpec with { LightPosters = value } }, v => LightPosters = v, value, !value);
 
     // ---- About ----
 

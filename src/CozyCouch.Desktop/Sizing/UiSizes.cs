@@ -11,7 +11,7 @@ namespace CozyCouch.Desktop.Sizing;
 /// </summary>
 public sealed record UiSizes(
     double TextScale, double PosterWidth, double PosterGap, double SidebarWidth, double PageGutter, double TitlePosterWidth,
-    bool ScrollText = true)
+    bool ScrollText = true, bool Motion = true, bool LightPosters = false)
 {
     /// <summary>Window widths, in device-independent pixels, at which the layout steps up once more.</summary>
     public static readonly IReadOnlyList<double> StepWidths = [1600, 2200, 3000];
@@ -56,9 +56,10 @@ public sealed record UiSizes(
     public static int StepFor(double width, bool growWithWindow) =>
         growWithWindow ? StepWidths.Count(w => width >= w) : 0;
 
-    /// <param name="animations">Windows' animation effects are on; without them nothing scrolls.</param>
+    /// <param name="animations">Windows' animation effects are on; without them nothing moves.</param>
     public static UiSizes For(AppSettings settings, double windowWidth, bool animations = true)
     {
+        var motion = animations && !settings.LowSpec.NoMotion;
         var step = StepFor(windowWidth, settings.GrowWithWindow);
         var text = Math.Clamp(settings.UiSizePercent, 50, 300) / 100.0 * (1 + TextPerStep * step);
         var poster = (1 + PosterPerStep * step) * settings.PosterSize switch
@@ -75,15 +76,20 @@ public sealed record UiSizes(
             SidebarWidth: Math.Round(220 * text),
             PageGutter: 32 + 8 * step,
             TitlePosterWidth: Even(220 * (1 + PosterPerStep * step)),
-            ScrollText: settings.ScrollLongText && animations);
+            ScrollText: settings.ScrollLongText && motion,
+            Motion: motion,
+            LightPosters: settings.LowSpec.Light);
     }
 
     /// <summary>
     /// Writes every size into <paramref name="resources"/>. <paramref name="renderScaling"/> is the window's display
-    /// scaling: posters are decoded at the pixel width they are drawn at, never narrower.
+    /// scaling: posters are decoded at the pixel width they are drawn at, never narrower, unless they are
+    /// <see cref="LightPosters"/>, which are decoded at their width before scaling.
     /// </summary>
     public void Apply(IResourceDictionary resources, double renderScaling)
     {
+        if (LightPosters) renderScaling = 1;
+
         foreach (var (key, size) in Fonts) resources[key] = Math.Round(size * TextScale * 2) / 2;
 
         resources["PosterWidth"] = PosterWidth;

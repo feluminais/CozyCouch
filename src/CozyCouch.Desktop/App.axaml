@@ -379,6 +379,10 @@
         <Style Selector="Button.cardText:pointerover TextBlock.cardTitle, Button.cardText:focus-visible TextBlock.cardTitle">
             <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
         </Style>
+        <!-- A surface that floats over the page, such as the search palette, casts a shadow. -->
+        <Style Selector="Border.floating">
+            <Setter Property="BoxShadow" Value="0 16 40 0 #66000000" />
+        </Style>
         <Style Selector="controls|Marquee">
             <Setter Property="IsScrolling" Value="{DynamicResource ScrollLongText}" />
         </Style>
@@ -570,5 +574,8 @@
                 </ControlTemplate>
             </Setter>
         </Style>
+
+        <!-- Last, so it wins over the styles above. -->
+        <StyleInclude Source="/Styles/StillMotion.axaml" />
     </Application.Styles>
 </Application>
