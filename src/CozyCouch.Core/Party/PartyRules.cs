@@ -1,0 +1,32 @@
+namespace CozyCouch.Core.Party;
+
+/// <summary>Every threshold watching together runs by. Measured on MPC-HC, where echoes came back within 50 ms.</summary>
+public static class PartyRules
+{
+    /// <summary>How far a player may be from the room before it is seeked, and how close counts as caught up.</summary>
+    public static TimeSpan DriftLimit { get; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>The least time between two seeks that fix drift, so a slow player isn't seeked again before it lands.</summary>
+    public static TimeSpan SeekGap { get; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a member reports buffering before the room waits for them.</summary>
+    public static TimeSpan StallAfter { get; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long the room waits for a stalled member before it plays on without them.</summary>
+    public static TimeSpan HoldLimit { get; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long a member may send no status before they count as gone.</summary>
+    public static TimeSpan SilentAfter { get; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>How often a member sends its status.</summary>
+    public static TimeSpan StatusEvery { get; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long after the app moves a player its matching events count as the echo of that move.</summary>
+    public static TimeSpan EchoWindow { get; } = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>How often the server checks rooms for silent members, stalls and holds that ran out.</summary>
+    public static TimeSpan TickEvery { get; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How close to the end of the file a member's end of playback has to come to end the room.</summary>
+    public static TimeSpan EndMargin { get; } = TimeSpan.FromSeconds(30);
+}

@@ -1,0 +1,342 @@
+using CozyCouch.Core.Storage;
+
+namespace CozyCouch.Core.Party;
+
+/// <summary>Someone who can be in a room.</summary>
+/// <param name="Id">The device id; 0 is the sharing PC itself.</param>
+/// <param name="UserId">The account the device signs in as.</param>
+public sealed record PartySeat(int Id, int UserId, string Name);
+
+/// <param name="DurationS">The file's length in seconds, or null when unknown.</param>
+public sealed record PartyFile(int FileId, int TitleId, string Title, double? DurationS);
+
+public enum CommandOutcome
+{
+    Applied,
+
+    /// <summary>The command was based on an older <see cref="PartyState.Seq"/>, so the sender acted on a state that is gone.</summary>
+    Stale,
+
+    /// <summary>The sender may not give it now, or it lacks what it needs.</summary>
+    Refused,
+}
+
+/// <summary>
+/// One watch-together session: which file plays, where, and who is in it. Has no clock, I/O or locking of its own: time is
+/// the nowMs argument, in Unix milliseconds, and the caller keeps calls from overlapping.
+/// </summary>
+/// <remarks>
+/// While the room plays, a member who reports buffering for <see cref="PartyRules.StallAfter"/> holds it: playback stops
+/// for everyone until they catch up or leave, <see cref="PartyRules.HoldLimit"/> passes, or the host continues. After the
+/// last two the member is left behind, and so is anyone who joins a started room: they hold no one until a report says
+/// they are ready or playing within <see cref="PartyRules.DriftLimit"/> of the room.
+/// </remarks>
+public sealed class PartyRoom
+{
+    private readonly List<Member> _members = [];
+    private Member? _host;
+    private Member? _holdFor;
+    private long _holdSinceMs;
+    private PartyControl _control = PartyControl.Anyone;
+    private bool _started;
+    private bool _playing;
+    private bool _ended;
+    private double _positionS;
+    private long _atMs;
+
+    /// <param name="startS">Where Start begins, in seconds.</param>
+    public PartyRoom(string id, PartyFile file, PartySeat host, double startS, long nowMs)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(host);
+        Id = id;
+        File = file;
+        _positionS = startS;
+        _atMs = nowMs;
+        _host = new Member(host, nowMs, leftBehind: false);
+        _members.Add(_host);
+        Seq = 1;
+    }
+
+    public string Id { get; }
+
+    public PartyFile File { get; private set; }
+
+    public long Seq { get; private set; }
+
+    public bool IsEmpty => _members.Count == 0;
+
+    /// <summary>The members, in the order they joined.</summary>
+    public IReadOnlyList<PartySeat> Seats => [.. _members.Select(m => m.Seat)];
+
+    /// <param name="you">The caller's member id; -1, or anyone not in the room, reads as -1.</param>
+    public PartyState State(int you, long nowMs) => new(
+        Id, File.FileId, File.TitleId, File.Title, _control, _started, _playing, _positionS, _atMs, Seq,
+        _holdFor?.Seat.Name, _ended,
+        [.. _members.Select(m => new PartyMember(m.Seat.Id, m.Seat.Name, m.State, m == _host))],
+        Find(you) is null ? -1 : you, nowMs);
+
+    public PartySummary Summary() =>
+        new(Id, File.FileId, File.TitleId, File.Title, _host?.Seat.Name ?? "", _members.Count);
+
+    /// <returns>False for someone already in the room, or a room that has emptied.</returns>
+    public bool Join(PartySeat seat, long nowMs)
+    {
+        ArgumentNullException.ThrowIfNull(seat);
+        if (IsEmpty || Find(seat.Id) is not null)
+            return false;
+
+        var before = Look();
+        _members.Add(new Member(seat, nowMs, leftBehind: _started));
+        return Moved(before);
+    }
+
+    public bool Leave(int seatId, long nowMs)
+    {
+        if (Find(seatId) is not { } member)
+            return false;
+
+        var before = Look();
+        Remove(member, nowMs);
+        return Moved(before);
+    }
+
+    /// <summary>Applies Play, Pause, Seek, Start or Continue. Next is the host's <see cref="MoveTo"/> and is refused here.</summary>
+    public CommandOutcome Command(int seatId, PartyCommand command, long nowMs)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (Find(seatId) is not { } member)
+            return CommandOutcome.Refused;
+
+        var before = Look();
+        var outcome = command.Kind switch
+        {
+            PartyCommandKind.Start => Start(member, nowMs),
+            PartyCommandKind.Continue => Continue(member, nowMs),
+            PartyCommandKind.Play or PartyCommandKind.Pause or PartyCommandKind.Seek => Steer(member, command, nowMs),
+            _ => CommandOutcome.Refused,
+        };
+        Moved(before);
+        return outcome;
+    }
+
+    /// <returns>True when the control changed. Only the host may change it.</returns>
+    public bool SetControl(int seatId, PartyControl control)
+    {
+        if (!IsHost(seatId) || !Enum.IsDefined(control))
+            return false;
+
+        var before = Look();
+        _control = control;
+        return Moved(before);
+    }
+
+    /// <returns>True when the state changed, so the others must fetch it again. A report that only moves the member's
+    /// position changes nothing.</returns>
+    public bool Report(int seatId, PartyStatus status, long nowMs)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        if (Find(seatId) is not { } member || status.State is not { } state || !Enum.IsDefined(state))
+            return false;
+
+        var before = Look();
+        member.HeardMs = nowMs;
+        member.State = state;
+        member.BufferingSinceMs = state == MemberState.Buffering ? member.BufferingSinceMs ?? nowMs : null;
+
+        if (CaughtUp(state, status.PositionS, nowMs))
+        {
+            member.LeftBehind = false;
+            if (member == _holdFor)
+                Resume(nowMs, leaveBehind: false);
+        }
+
+        if (state == MemberState.Ended && _started && !_ended && NearTheEnd(nowMs))
+        {
+            Freeze(nowMs);
+            _holdFor = null;
+            _ended = true;
+        }
+
+        HoldIfStalled(nowMs);
+        return Moved(before);
+    }
+
+    /// <summary>Lets members who went silent leave, ends a hold that ran out and starts one for a member who stalled.</summary>
+    /// <returns>True when the state changed.</returns>
+    public bool Tick(long nowMs)
+    {
+        var before = Look();
+        foreach (var member in _members.Where(m => Past(m.HeardMs, nowMs, PartyRules.SilentAfter)).ToList())
+            Remove(member, nowMs);
+
+        if (_holdFor is not null && Past(_holdSinceMs, nowMs, PartyRules.HoldLimit))
+            Resume(nowMs, leaveBehind: true);
+
+        HoldIfStalled(nowMs);
+        return Moved(before);
+    }
+
+    /// <summary>Moves everyone to another file, paused at its start, to start again once all have loaded it. Host only.</summary>
+    public bool MoveTo(int seatId, PartyFile next, long nowMs)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        if (!IsHost(seatId))
+            return false;
+
+        var before = Look();
+        File = next;
+        _started = false;
+        _playing = false;
+        _ended = false;
+        _holdFor = null;
+        _positionS = 0;
+        _atMs = nowMs;
+        foreach (var member in _members)
+        {
+            member.State = MemberState.Loading;
+            member.BufferingSinceMs = null;
+            member.LeftBehind = false;
+        }
+
+        return Moved(before);
+    }
+
+    private CommandOutcome Start(Member member, long nowMs)
+    {
+        if (member != _host || _started)
+            return CommandOutcome.Refused;
+
+        _started = true;
+        _playing = true;
+        _atMs = nowMs;
+        return CommandOutcome.Applied;
+    }
+
+    private CommandOutcome Continue(Member member, long nowMs)
+    {
+        if (member != _host || _holdFor is null)
+            return CommandOutcome.Refused;
+
+        Resume(nowMs, leaveBehind: true);
+        return CommandOutcome.Applied;
+    }
+
+    private CommandOutcome Steer(Member member, PartyCommand command, long nowMs)
+    {
+        if (!_started || (_control == PartyControl.HostOnly && member != _host))
+            return CommandOutcome.Refused;
+        if (command.Seq != Seq)
+            return CommandOutcome.Stale;
+
+        switch (command.Kind)
+        {
+            case PartyCommandKind.Play:
+                if (_holdFor is not null)
+                    return CommandOutcome.Refused;
+                Freeze(nowMs);
+                _playing = true;
+                _ended = false;
+                return CommandOutcome.Applied;
+
+            case PartyCommandKind.Pause:
+                // A pause during a hold ends the hold too, or the hold's end would play against it.
+                Freeze(nowMs);
+                _holdFor = null;
+                return CommandOutcome.Applied;
+
+            default:
+                if (command.PositionS is not { } positionS || !double.IsFinite(positionS) || positionS < 0 || positionS > ProgressEntry.MaxSeconds)
+                    return CommandOutcome.Refused;
+                _positionS = positionS;
+                _atMs = nowMs;
+                _ended = false;
+                return CommandOutcome.Applied;
+        }
+    }
+
+    private void Remove(Member member, long nowMs)
+    {
+        _members.Remove(member);
+        if (member == _host)
+            _host = _members.FirstOrDefault();
+        if (member == _holdFor)
+            Resume(nowMs, leaveBehind: false);
+    }
+
+    private void HoldIfStalled(long nowMs)
+    {
+        if (!_playing)
+            return;
+
+        var stalled = _members.Find(m =>
+            !m.LeftBehind && m.BufferingSinceMs is { } since && Past(since, nowMs, PartyRules.StallAfter));
+        if (stalled is null)
+            return;
+
+        Freeze(nowMs);
+        _holdFor = stalled;
+        _holdSinceMs = nowMs;
+    }
+
+    private void Resume(long nowMs, bool leaveBehind)
+    {
+        _holdFor!.LeftBehind = leaveBehind;
+        _holdFor = null;
+        _playing = true;
+        _atMs = nowMs;
+    }
+
+    // Pins the expected position to nowMs and stops there; Play starts again from it.
+    private void Freeze(long nowMs)
+    {
+        _positionS = Expected(nowMs);
+        _atMs = nowMs;
+        _playing = false;
+    }
+
+    private double Expected(long nowMs) => _playing ? _positionS + (nowMs - _atMs) / 1000.0 : _positionS;
+
+    // Loading doesn't count: a player still opening the file would stall the moment it starts.
+    private bool CaughtUp(MemberState state, double? positionS, long nowMs) =>
+        state is MemberState.Ready or MemberState.Playing
+        && positionS is { } at
+        && Math.Abs(at - Expected(nowMs)) <= PartyRules.DriftLimit.TotalSeconds;
+
+    private bool NearTheEnd(long nowMs) =>
+        File.DurationS is not { } durationS || durationS <= 0 || durationS - Expected(nowMs) <= PartyRules.EndMargin.TotalSeconds;
+
+    private bool IsHost(int seatId) => _host?.Seat.Id == seatId;
+
+    private Member? Find(int seatId) => _members.Find(m => m.Seat.Id == seatId);
+
+    private static bool Past(long sinceMs, long nowMs, TimeSpan span) => nowMs - sinceMs >= span.TotalMilliseconds;
+
+    // The state as anyone sees it, to tell whether a call changed it.
+    private PartyState Look() => State(-1, 0);
+
+    private bool Moved(PartyState before)
+    {
+        var after = Look();
+        if (after == before with { Members = after.Members } && after.Members.SequenceEqual(before.Members))
+            return false;
+
+        Seq++;
+        return true;
+    }
+
+    private sealed class Member(PartySeat seat, long nowMs, bool leftBehind)
+    {
+        public PartySeat Seat { get; } = seat;
+
+        public MemberState State { get; set; } = MemberState.Loading;
+
+        /// <summary>When the member last sent a status, or joined.</summary>
+        public long HeardMs { get; set; } = nowMs;
+
+        /// <summary>When the run of buffering reports began, or null while the last report said something else.</summary>
+        public long? BufferingSinceMs { get; set; }
+
+        public bool LeftBehind { get; set; } = leftBehind;
+    }
+}
