@@ -131,7 +131,7 @@ rules are in [docs/identification.md](docs/identification.md).
   titles, `Shift+click` takes a range, `Ctrl+A` takes everything shown and `Escape` ends the selection.
 
 <p align="center">
-  <img src="docs/screenshots/show.png" alt="A show's page: poster, description, a Play button for the next episode, and the episode graph with watched, not watched and missing episodes" width="860">
+  <img src="docs/screenshots/show.png" alt="A show's page: poster, description, a Play button for the next episode, and the episode graph with watched and unwatched episodes beside their ratings" width="860">
 </p>
 
 ## Watchlist
