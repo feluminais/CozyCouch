@@ -43,7 +43,7 @@ public sealed class SchemaV5Tests : IDisposable
     {
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(11, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(12, connection.ExecuteScalar<int>("PRAGMA user_version"));
         var tables = TablesOf(connection);
         foreach (var table in CacheTables) Assert.Contains(table, tables);
     }
@@ -55,7 +55,7 @@ public sealed class SchemaV5Tests : IDisposable
 
         using var again = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(11, again.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(12, again.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("Show", again.ExecuteScalar<string>("SELECT name FROM titles"));
         var tables = TablesOf(again);
         foreach (var table in CacheTables) Assert.Contains(table, tables);

@@ -194,9 +194,16 @@ public static class GuideTopics
                     "Type a name, then click each title to add it. Click it again to take it out.",
                     "Choose Done.",
                 ], Numbered: true),
+                new("By dragging",
+                [
+                    "On Movies or Shows, drag a title onto a collection's name in the strip that appears. Selected titles go together.",
+                    "In a collection, drag a title to a new place. On the Collections page, drag a collection the same way.",
+                    "Sort by Name lists them by name. Sort by Custom shows your order again.",
+                ]),
                 new("Notes",
                 [
                     "A title can be in several collections, and stays on Movies or Shows.",
+                    "A title you add goes to the end of the collection.",
                     "Titles on your watchlist can be added too. A collection lists them under On the watchlist until their files are in your library.",
                     "Deleting a collection keeps its titles.",
                 ]),

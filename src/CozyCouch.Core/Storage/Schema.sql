@@ -239,14 +239,17 @@ CREATE TABLE recent_searches (
 
 -- Named groups of titles, shown as folders on the Movies and Shows pages. They live only here: no file moves.
 CREATE TABLE collections (
-    id   INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT    NOT NULL
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    name     TEXT    NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0 -- its place among the collections; equal places go by name
 );
 
--- A title can be in several collections.
+-- A title can be in several collections. position is its place in the collection, counted together with
+-- collection_saved; equal places go by name.
 CREATE TABLE collection_titles (
     collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
     title_id      INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+    position      INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (collection_id, title_id)
 );
 CREATE INDEX ix_collection_titles_title ON collection_titles(title_id);
@@ -256,6 +259,7 @@ CREATE TABLE collection_saved (
     collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
     kind          TEXT    NOT NULL,
     tmdb_id       INTEGER NOT NULL,
+    position      INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (collection_id, kind, tmdb_id)
 );
 

@@ -28,10 +28,11 @@ public interface ILibrary
     IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden);
 
     /// <summary>
-    /// Every collection, by name, each with its titles in <paramref name="sort"/> order. An empty one is listed too.
-    /// Collections belong to this PC's owner: a viewer gets none.
+    /// Every collection, each with its titles, in their custom order: what was never reordered goes by name, and
+    /// what is added goes last. An empty collection is listed too. Collections belong to this PC's owner: a viewer
+    /// gets none.
     /// </summary>
-    IReadOnlyList<CollectionView> Collections(TitleSort sort, bool includeHidden);
+    IReadOnlyList<CollectionView> Collections(bool includeHidden);
 
     /// <summary>The title page, or null when the title has no file in the library.</summary>
     TitleDetailsView? Title(int titleId);
@@ -150,6 +151,15 @@ public interface ILibrary
     void AddSavedToCollection(int collectionId, int tmdbId, TitleKind kind);
 
     void RemoveSavedFromCollection(int collectionId, int tmdbId, TitleKind kind);
+
+    /// <summary>Puts the collections in this order.</summary>
+    void ReorderCollections(IReadOnlyList<int> collectionIds);
+
+    /// <summary>Puts the collection's library titles in this order.</summary>
+    void ReorderCollection(int collectionId, IReadOnlyList<int> titleIds);
+
+    /// <summary>Puts the collection's watchlist titles in this order.</summary>
+    void ReorderSavedInCollection(int collectionId, IReadOnlyList<SavedRef> saved);
 
     // ---- Posters ----
 

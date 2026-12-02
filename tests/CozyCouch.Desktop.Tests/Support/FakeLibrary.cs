@@ -355,7 +355,7 @@ internal sealed class FakeLibrary : ILibrary
     /// <summary>The poster of each title, for <see cref="Poster"/>.</summary>
     public Dictionary<int, PosterState> Posters { get; } = [];
 
-    public IReadOnlyList<CollectionView> Collections(TitleSort sort, bool includeHidden)
+    public IReadOnlyList<CollectionView> Collections(bool includeHidden)
     {
         OnQuery?.Invoke(nameof(Collections));
         lock (CollectionRows)
@@ -363,9 +363,8 @@ internal sealed class FakeLibrary : ILibrary
             return CollectionRows
                 .Select(c => new CollectionView(c.Id, c.Name, TitleCards
                     .Where(t => c.TitleIds.Contains(t.TitleId) && (includeHidden || !t.Hidden))
-                    .OrderBy(t => t.Name, StringComparer.Ordinal).ToList(), SavedRows.GetValueOrDefault(c.Id)?.ToList()))
-                .OrderBy(c => c.Name, StringComparer.Ordinal)
-                .ToList();
+                    .OrderBy(t => Array.IndexOf(c.TitleIds, t.TitleId)).ToList(), SavedRows.GetValueOrDefault(c.Id)?.ToList()))
+                .ToList(); // the rows and each row's ids are in the custom order
         }
     }
 
@@ -445,6 +444,38 @@ internal sealed class FakeLibrary : ILibrary
         }
 
         RaiseChanged();
+    }
+
+    public void ReorderCollections(IReadOnlyList<int> collectionIds)
+    {
+        Log($"order:{string.Join(',', collectionIds)}");
+        lock (CollectionRows)
+        {
+            var rows = CollectionRows.OrderBy(c => collectionIds.ToList().IndexOf(c.Id)).ToList();
+            CollectionRows.Clear();
+            CollectionRows.AddRange(rows);
+        }
+
+        Changed?.Invoke();
+    }
+
+    public void ReorderCollection(int collectionId, IReadOnlyList<int> titleIds)
+    {
+        Log($"order:{collectionId}:{string.Join(',', titleIds)}");
+        lock (CollectionRows)
+        {
+            var at = CollectionRows.FindIndex(c => c.Id == collectionId);
+            CollectionRows[at] = CollectionRows[at] with { TitleIds = [.. titleIds] };
+        }
+
+        Changed?.Invoke();
+    }
+
+    public void ReorderSavedInCollection(int collectionId, IReadOnlyList<SavedRef> saved)
+    {
+        Log($"ordersaved:{collectionId}:{string.Join(',', saved.Select(s => s.TmdbId))}");
+        lock (CollectionRows) SavedRows[collectionId] = [.. saved];
+        Changed?.Invoke();
     }
 
     public void RemoveSavedFromCollection(int collectionId, int tmdbId, TitleKind kind)

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using CozyCouch.Desktop.Controls;
 using CozyCouch.Desktop.ViewModels;
 
@@ -18,6 +19,14 @@ public partial class GridView : UserControl
         _ = new PosterRepeater(this, Cards, Scroller);
         _ = new ScrollMemory(this, Scroller);
         _ = new CardGestures(this, Locate);
+        var drag = new CardDrag(this, item => (DataContext as TitleGridViewModel)?.Carried(item) ?? [], PlaceAt);
+        drag.Started += _ =>
+        {
+            DropTargets.ItemsSource = (DataContext as TitleGridViewModel)?.DropTargets();
+            DropStrip.IsVisible = true;
+            UpdateLayout();
+        };
+        drag.Ended += () => DropStrip.IsVisible = false;
         Header.SizeChanged += (_, e) => PlaceHeaderControls(e.NewSize.Width);
     }
 
@@ -28,6 +37,23 @@ public partial class GridView : UserControl
         var below = width < inLine + HeadingRoom;
         DockPanel.SetDock(HeaderControls, below ? Dock.Bottom : Dock.Right);
         HeadingText.Margin = below ? new Thickness(0, 0, 0, 12) : new Thickness(0, 0, 16, 0);
+    }
+
+    // A drag lands on the collection whose name the pointer is over.
+    private DropPlace? PlaceAt(Point at, IReadOnlyList<PosterItemViewModel> carried)
+    {
+        if (DataContext is not TitleGridViewModel page) return null;
+
+        foreach (var container in DropTargets.GetRealizedContainers())
+        {
+            if (container.DataContext is not DropTarget target || container.GetVisualChildren().FirstOrDefault() is not Control name) continue;
+            if (name.TranslatePoint(default, this) is not { } origin) continue;
+
+            var bounds = new Rect(origin, name.Bounds.Size);
+            if (bounds.Contains(at)) return new DropPlace(bounds, Outline: true, () => _ = page.DropOnAsync(target, carried));
+        }
+
+        return null;
     }
 
     // Where the focus goes after an edit: the card with the key, else the one now at its place, else this page.

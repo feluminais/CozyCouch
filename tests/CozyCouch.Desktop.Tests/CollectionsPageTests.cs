@@ -21,7 +21,7 @@ public class CollectionsPageTests
         _world.Library.TitleCards.Add(FakeLibrary.Card(5, "Dark", TitleKind.Show));
         _world.Watchlist.Listed.Add(FakeWatchlist.Entry(77, "Alien Romulus"));
         _world.Watchlist.Listed.Add(FakeWatchlist.Entry(78, "Ronin"));
-        _world.AddCollection(1, "Alien saga", 1, 3, 4);
+        _world.AddCollection(1, "Alien saga", 1, 4, 3);
         _world.Library.SavedRows[1] = [new SavedRef(77, TitleKind.Movie)];
     }
 
@@ -370,7 +370,7 @@ public class CollectionsPageTests
         page.StopAddingCommand.Execute(null);
 
         Assert.False(page.IsAdding);
-        Assert.Equal(["Alien Earth", "Heat", "Prometheus"], page.Names());
+        Assert.Equal(["Alien Earth", "Prometheus", "Heat"], page.Names()); // what is added goes last
         Assert.Equal(["Ronin"], page.SavedNames());
         Assert.DoesNotContain(page.Items.Concat(page.Saved).OfType<PosterCardViewModel>(), c => c.IsSelected);
         Assert.True(page.Selection.IsEnabled);
@@ -404,5 +404,92 @@ public class CollectionsPageTests
         Assert.Equal(["Alien saga"], page.Names());
         page.OpenCollection(1);
         Assert.Equal(["Alien", "Alien Earth", "Prometheus"], page.Names());
+    }
+
+    // ---- The custom order ----
+
+    [AvaloniaFact]
+    public async Task SortingByName_LeavesTheCustomOrderStored()
+    {
+        var page = await Opened();
+        Assert.True(page.CanReorder);
+        page.Move(page.Carried(page.Card("Prometheus")), 0);
+        Assert.Equal(["Prometheus", "Alien", "Alien Earth"], page.Names());
+
+        page.SelectedSort = page.SortOptions.Single(o => o.Sort == CollectionSort.Name);
+
+        Assert.Equal(["Alien", "Alien Earth", "Prometheus"], page.Names());
+        Assert.False(page.CanReorder);
+        Assert.Empty(page.Carried(page.Card("Alien")));
+
+        page.SelectedSort = page.SortOptions.Single(o => o.Sort == CollectionSort.Custom);
+
+        Assert.Equal(["Prometheus", "Alien", "Alien Earth"], page.Names());
+    }
+
+    [AvaloniaFact]
+    public async Task MovingATitle_ShowsTheNewOrderAtOnce_AndStoresIt()
+    {
+        var page = await Opened();
+
+        page.Move(page.Carried(page.Card("Prometheus")), 0);
+
+        Assert.Equal(["Prometheus", "Alien", "Alien Earth"], page.Names());
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("order:1:3,1,4"));
+        await page.RefreshAsync();
+        Assert.Equal(["Prometheus", "Alien", "Alien Earth"], page.Names());
+
+        page.Move(page.Carried(page.Card("Alien")), 1); // where it is already
+        page.Move(page.Carried(page.Card("Alien")), 2);
+        Assert.Single(_world.Library.Edits, e => e.StartsWith("order:", StringComparison.Ordinal));
+    }
+
+    [AvaloniaFact]
+    public async Task SelectedTitles_MoveTogether_AndStaySelected()
+    {
+        var page = await Opened();
+        page.Selection.Toggle(page.Card("Alien"));
+        page.Selection.Toggle(page.Card("Alien Earth"));
+
+        var carried = page.Carried(page.Card("Alien Earth"));
+        page.Move(carried, 3);
+
+        Assert.Equal(["Alien", "Alien Earth"], carried.Select(c => c.Name));
+        Assert.Equal(["Prometheus", "Alien", "Alien Earth"], page.Names());
+        Assert.Equal(2, page.Selection.Count);
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("order:1:3,1,4"));
+    }
+
+    [AvaloniaFact]
+    public async Task TheTiles_AndTheWatchlistTitles_MoveToo()
+    {
+        Seed();
+        _world.AddCollection(2, "Later");
+        _world.Library.SavedRows[1] = [new SavedRef(77, TitleKind.Movie), new SavedRef(78, TitleKind.Movie)];
+        var page = await _world.Collections();
+
+        page.Move(page.Carried(page.Items[1]), 0);
+
+        Assert.Equal(["Later", "Alien saga"], page.Names());
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("order:2,1"));
+
+        page.OpenCollection(1);
+        Assert.Equal(["Alien Romulus", "Ronin"], page.SavedNames());
+        page.Move(page.Carried(page.Saved[1]), 0);
+
+        Assert.Equal(["Ronin", "Alien Romulus"], page.SavedNames());
+        Assert.Equal(["Alien", "Alien Earth", "Prometheus"], page.Names()); // the library's group is its own
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("ordersaved:1:78,77"));
+    }
+
+    [AvaloniaFact]
+    public async Task WhileAdding_NothingIsCarried()
+    {
+        var page = await Opened();
+
+        page.StartAdding();
+
+        Assert.False(page.CanReorder);
+        Assert.Empty(page.Carried(page.Card("Alien")));
     }
 }

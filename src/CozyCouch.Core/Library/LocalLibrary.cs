@@ -346,6 +346,24 @@ public sealed partial class LocalLibrary : ILibrary
         RaiseChanged();
     }
 
+    public void ReorderCollections(IReadOnlyList<int> collectionIds)
+    {
+        _collections.Reorder(collectionIds);
+        RaiseChanged();
+    }
+
+    public void ReorderCollection(int collectionId, IReadOnlyList<int> titleIds)
+    {
+        _collections.ReorderTitles(collectionId, titleIds);
+        RaiseChanged();
+    }
+
+    public void ReorderSavedInCollection(int collectionId, IReadOnlyList<SavedRef> saved)
+    {
+        _collections.ReorderSaved(collectionId, saved.Select(s => (s.TmdbId, s.Kind)).ToList());
+        RaiseChanged();
+    }
+
     // ---- Posters ----
 
     public PosterState? Poster(int titleId)

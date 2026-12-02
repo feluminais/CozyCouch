@@ -89,7 +89,7 @@ public sealed class CollectionTests : IDisposable
         return connection.ExecuteScalar<T>(sql, args)!;
     }
 
-    private IReadOnlyList<CollectionView> Collections(bool includeHidden = false) => _library.Collections(TitleSort.Name, includeHidden);
+    private IReadOnlyList<CollectionView> Collections(bool includeHidden = false) => _library.Collections(includeHidden);
 
     private TitleCard Card(int titleId) =>
         _library.Titles(TitleKind.Movie, TitleSort.Name, true).Concat(_library.Titles(TitleKind.Show, TitleSort.Name, true))
@@ -98,7 +98,7 @@ public sealed class CollectionTests : IDisposable
     // ---- Collections ----
 
     [Fact]
-    public async Task Create_HoldsMoviesAndShows_InTheSortAsked()
+    public async Task Create_HoldsMoviesAndShows_InTheOrderGiven()
     {
         var alien = await Movie("Alien", 1);
         var heat = await Movie("Heat", 2);
@@ -108,22 +108,60 @@ public sealed class CollectionTests : IDisposable
 
         var collection = Assert.Single(Collections());
         Assert.Equal((id, "Favourites"), (collection.Id, collection.Name));
-        Assert.Equal(["Alien", "Arcane", "Heat"], collection.Titles.Select(t => t.Name));
+        Assert.Equal(["Heat", "Alien", "Arcane"], collection.Titles.Select(t => t.Name)); // as they were given
         Assert.Empty(collection.Saved);
-        var byYear = Assert.Single(_library.Collections(TitleSort.Year, false));
-        Assert.Equal("Arcane", byYear.Titles[0].Name); // 2010, the newest
     }
 
     [Fact]
-    public async Task Collections_AreListedByName()
+    public async Task Collections_AreListedAsMade_AndAReorderIsKept()
     {
         var a = await Movie("A", 1);
         var b = await Movie("B", 2);
 
-        _library.CreateCollection("Zulu", [a]);
-        _library.CreateCollection("The Alpha", [b]);
+        var zulu = _library.CreateCollection("Zulu", [a]);
+        var alpha = _library.CreateCollection("The Alpha", [b]);
+        Assert.Equal(["Zulu", "The Alpha"], Collections().Select(c => c.Name));
 
-        Assert.Equal(["The Alpha", "Zulu"], Collections().Select(c => c.Name)); // sorted like titles: articles aside
+        var changes = 0;
+        _library.Changed += () => changes++;
+        _library.ReorderCollections([alpha, zulu]);
+
+        Assert.Equal(["The Alpha", "Zulu"], Collections().Select(c => c.Name));
+        Assert.Equal(1, changes);
+        var third = _library.CreateCollection("Middle", []);
+        Assert.Equal(third, Collections()[^1].Id); // a new one goes last
+    }
+
+    [Fact]
+    public async Task TheTitlesOfACollection_KeepTheOrderGiven_AndWhatIsAddedGoesLast()
+    {
+        var alien = await Movie("Alien", 1);
+        var heat = await Movie("Heat", 2);
+        var ronin = await Movie("Ronin", 3);
+        var id = _library.CreateCollection("Set", [alien, heat]);
+        var other = _library.CreateCollection("Other", [alien, heat, ronin]);
+
+        _library.ReorderCollection(id, [heat, alien]);
+        _library.AddToCollection(id, [ronin]);
+
+        Assert.Equal(["Heat", "Alien", "Ronin"], Collections().Single(c => c.Id == id).Titles.Select(t => t.Name));
+        Assert.Equal(["Alien", "Heat", "Ronin"], Collections().Single(c => c.Id == other).Titles.Select(t => t.Name)); // its own order
+        _library.RemoveFromCollection(id, [heat]);
+        _library.AddToCollection(id, [heat]);
+        Assert.Equal(["Alien", "Ronin", "Heat"], Collections().Single(c => c.Id == id).Titles.Select(t => t.Name));
+    }
+
+    [Fact]
+    public void TheWatchlistTitlesOfACollection_KeepTheirOrder()
+    {
+        var id = _library.CreateCollection("Set", []);
+        _library.AddSavedToCollection(id, 5, TitleKind.Movie);
+        _library.AddSavedToCollection(id, 3, TitleKind.Show);
+        Assert.Equal([new SavedRef(5, TitleKind.Movie), new SavedRef(3, TitleKind.Show)], Collections().Single().Saved);
+
+        _library.ReorderSavedInCollection(id, [new SavedRef(3, TitleKind.Show), new SavedRef(5, TitleKind.Movie)]);
+
+        Assert.Equal([new SavedRef(3, TitleKind.Show), new SavedRef(5, TitleKind.Movie)], Collections().Single().Saved);
     }
 
     [Fact]
@@ -314,7 +352,7 @@ public sealed class CollectionTests : IDisposable
         _library.CreateCollection("Mine", [heat]);
         var viewer = _library.ForViewer(new Viewer(LibraryDatabase.OwnerId, null, OverNetwork: true));
 
-        Assert.Empty(viewer.Collections(TitleSort.Name, true));
+        Assert.Empty(viewer.Collections(true));
     }
 
     [Fact]

@@ -4,42 +4,46 @@ using Microsoft.Data.Sqlite;
 
 namespace CozyCouch.Core.Storage;
 
-public sealed record CollectionRow(int Id, string Name);
+/// <param name="Position">Its place among the collections. Equal places go by name.</param>
+public sealed record CollectionRow(int Id, string Name, int Position = 0);
 
 /// <summary>A library title in a collection.</summary>
-public sealed record CollectionMember(int CollectionId, int TitleId);
+/// <param name="Position">Its place in the collection, counted together with the watchlist titles. Equal places go by name.</param>
+public sealed record CollectionMember(int CollectionId, int TitleId, int Position = 0);
 
 /// <summary>A watchlist title in a collection, by its TMDB id: it has no library title while its files are not here.</summary>
-public sealed record CollectionSavedMember(int CollectionId, int TmdbId, TitleKind Kind);
+public sealed record CollectionSavedMember(int CollectionId, int TmdbId, TitleKind Kind, int Position = 0);
 
 /// <summary>
 /// Collections: named groups of titles that exist only in the database. A title can be in several, and a collection
 /// can be empty. A collection holds library titles and watchlist titles; the two are kept apart because a watchlist
-/// title has no library row. A title id that no longer exists is skipped.
+/// title has no library row. A title id that no longer exists is skipped. Each collection, and each title in one, has
+/// a place: what is added goes last, and a reorder rewrites the places of what it names.
 /// </summary>
 public sealed class CollectionStore(LibraryDatabase db)
 {
     public IReadOnlyList<CollectionRow> All()
     {
         using var connection = db.Open();
-        return connection.Query<Row>("SELECT id, name FROM collections ORDER BY id")
-            .Select(r => new CollectionRow((int)r.Id, r.Name))
+        return connection.Query<Row>("SELECT id, name, position FROM collections ORDER BY id")
+            .Select(r => new CollectionRow((int)r.Id, r.Name, (int)r.Position))
             .ToList();
     }
 
     public IReadOnlyList<CollectionMember> Members()
     {
         using var connection = db.Open();
-        return connection.Query<MemberRow>("SELECT collection_id AS CollectionId, title_id AS TitleId FROM collection_titles")
-            .Select(r => new CollectionMember((int)r.CollectionId, (int)r.TitleId))
+        return connection.Query<MemberRow>("SELECT collection_id AS CollectionId, title_id AS TitleId, position FROM collection_titles")
+            .Select(r => new CollectionMember((int)r.CollectionId, (int)r.TitleId, (int)r.Position))
             .ToList();
     }
 
     public IReadOnlyList<CollectionSavedMember> Saved()
     {
         using var connection = db.Open();
-        return connection.Query<SavedRow>("SELECT collection_id AS CollectionId, kind, tmdb_id AS TmdbId FROM collection_saved")
-            .Select(r => new CollectionSavedMember((int)r.CollectionId, (int)r.TmdbId, r.Kind == "show" ? TitleKind.Show : TitleKind.Movie))
+        return connection.Query<SavedRow>("SELECT collection_id AS CollectionId, kind, tmdb_id AS TmdbId, position FROM collection_saved")
+            .Select(r => new CollectionSavedMember(
+                (int)r.CollectionId, (int)r.TmdbId, r.Kind == "show" ? TitleKind.Show : TitleKind.Movie, (int)r.Position))
             .ToList();
     }
 
@@ -50,7 +54,7 @@ public sealed class CollectionStore(LibraryDatabase db)
         var text = Clean(name);
         using var connection = db.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
-        var id = connection.ExecuteScalar<int>("INSERT INTO collections(name) VALUES (@text) RETURNING id", new { text }, transaction);
+        var id = connection.ExecuteScalar<int>("INSERT INTO collections(name, position) SELECT @text, 1 + COALESCE(MAX(position), 0) FROM collections RETURNING id", new { text }, transaction);
         Put(connection, transaction, id, titleIds);
         transaction.Commit();
         return id;
@@ -110,7 +114,7 @@ public sealed class CollectionStore(LibraryDatabase db)
         using var transaction = connection.BeginTransaction(deferred: false);
         Require(connection, transaction, id);
         connection.Execute(
-            "INSERT OR IGNORE INTO collection_saved(collection_id, kind, tmdb_id) VALUES (@id, @kind, @tmdbId)",
+            $"INSERT OR IGNORE INTO collection_saved(collection_id, kind, tmdb_id, position) VALUES (@id, @kind, @tmdbId, {NextPlace})",
             new { id, kind = TitleStore.KindText(kind), tmdbId }, transaction);
         transaction.Commit();
     }
@@ -121,6 +125,57 @@ public sealed class CollectionStore(LibraryDatabase db)
         connection.Execute(
             "DELETE FROM collection_saved WHERE collection_id = @id AND kind = @kind AND tmdb_id = @tmdbId",
             new { id, kind = TitleStore.KindText(kind), tmdbId });
+    }
+
+    /// <summary>Puts the collections in this order. One that is not named keeps its place.</summary>
+    public void Reorder(IReadOnlyList<int> ids)
+    {
+        using var connection = db.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        for (var i = 0; i < ids.Count; i++)
+        {
+            connection.Execute("UPDATE collections SET position = @place WHERE id = @id", new { id = ids[i], place = i + 1 }, transaction);
+        }
+
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Puts the collection's library titles in this order, also where one is in it as a watchlist title whose files
+    /// have arrived. A title that is not named keeps its place.
+    /// </summary>
+    public void ReorderTitles(int id, IReadOnlyList<int> titleIds)
+    {
+        using var connection = db.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        for (var i = 0; i < titleIds.Count; i++)
+        {
+            connection.Execute(
+                """
+                UPDATE collection_titles SET position = @place WHERE collection_id = @id AND title_id = @titleId;
+                UPDATE collection_saved SET position = @place
+                WHERE collection_id = @id
+                  AND EXISTS (SELECT 1 FROM titles t WHERE t.id = @titleId AND t.kind = collection_saved.kind AND t.tmdb_id = collection_saved.tmdb_id);
+                """,
+                new { id, titleId = titleIds[i], place = i + 1 }, transaction);
+        }
+
+        transaction.Commit();
+    }
+
+    /// <summary>Puts the collection's watchlist titles in this order. One that is not named keeps its place.</summary>
+    public void ReorderSaved(int id, IReadOnlyList<(int TmdbId, TitleKind Kind)> saved)
+    {
+        using var connection = db.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        for (var i = 0; i < saved.Count; i++)
+        {
+            connection.Execute(
+                "UPDATE collection_saved SET position = @place WHERE collection_id = @id AND kind = @kind AND tmdb_id = @tmdbId",
+                new { id, kind = TitleStore.KindText(saved[i].Kind), tmdbId = saved[i].TmdbId, place = i + 1 }, transaction);
+        }
+
+        transaction.Commit();
     }
 
     /// <summary>
@@ -136,12 +191,20 @@ public sealed class CollectionStore(LibraryDatabase db)
             """,
             new { fromTitleId, toTitleId }, transaction);
 
+    // The place after the last one in the collection @id, over both of its tables.
+    private const string NextPlace =
+        """
+        (SELECT 1 + COALESCE(MAX(position), 0) FROM (
+            SELECT position FROM collection_titles WHERE collection_id = @id
+            UNION ALL SELECT position FROM collection_saved WHERE collection_id = @id))
+        """;
+
     private static void Put(SqliteConnection connection, SqliteTransaction transaction, int id, IReadOnlyCollection<int> titleIds)
     {
         foreach (var titleId in titleIds)
         {
             connection.Execute(
-                "INSERT OR IGNORE INTO collection_titles(collection_id, title_id) SELECT @id, id FROM titles WHERE id = @titleId",
+                $"INSERT OR IGNORE INTO collection_titles(collection_id, title_id, position) SELECT @id, id, {NextPlace} FROM titles WHERE id = @titleId",
                 new { id, titleId }, transaction);
         }
     }
@@ -162,12 +225,14 @@ public sealed class CollectionStore(LibraryDatabase db)
     {
         public long Id { get; set; }
         public string Name { get; set; } = "";
+        public long Position { get; set; }
     }
 
     private sealed class MemberRow
     {
         public long CollectionId { get; set; }
         public long TitleId { get; set; }
+        public long Position { get; set; }
     }
 
     private sealed class SavedRow
@@ -175,5 +240,6 @@ public sealed class CollectionStore(LibraryDatabase db)
         public long CollectionId { get; set; }
         public string Kind { get; set; } = "";
         public long TmdbId { get; set; }
+        public long Position { get; set; }
     }
 }
