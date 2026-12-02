@@ -4,9 +4,8 @@
              xmlns:views="using:CozyCouch.Desktop.Views"
              x:Class="CozyCouch.Desktop.Views.EditedRatingsView"
              x:DataType="vm:EditedRatingsViewModel">
-    <!-- Part of the Settings page, which scrolls it. -->
+    <!-- Part of the Settings page, inside a scroller of its own. -->
     <StackPanel Spacing="12">
-        <TextBlock Classes="muted" Text="Episode ratings you entered, beside each provider's own." TextWrapping="Wrap" />
         <WrapPanel ItemSpacing="12" LineSpacing="6">
             <Button x:Name="CheckButton" Content="Check providers" Command="{Binding CheckProvidersCommand}" VerticalAlignment="Center" />
             <TextBlock x:Name="ResultStatus" Classes="muted" Text="{Binding Status}" VerticalAlignment="Center"
@@ -14,7 +13,7 @@
                        IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </WrapPanel>
         <TextBlock x:Name="EmptyNote" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding IsEmpty}"
-                   Text="No edited ratings. To enter one, right-click an episode on a show's page and choose Edit rating." />
+                   Text="None yet. Right-click an episode and choose Edit rating." />
         <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
