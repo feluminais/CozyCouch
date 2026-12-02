@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Data;
 using System.Globalization;
 using CozyCouch.Core.Parsing;
 using Microsoft.Data.Sqlite;
@@ -63,7 +65,11 @@ public sealed class LibraryDatabase
     /// <summary>The person at this PC. The migration creates the row, and it is never removed.</summary>
     public const int OwnerId = 1;
 
+    // One count per database file this process opened, shared by every object on that file.
+    private static readonly ConcurrentDictionary<string, WriteCount> Counts = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly string _connectionString;
+    private readonly WriteCount _writes;
     private readonly object _initLock = new();
     private bool _initialized;
 
@@ -74,6 +80,7 @@ public sealed class LibraryDatabase
     public LibraryDatabase(string path)
     {
         FilePath = path;
+        _writes = Counts.GetOrAdd(Path.GetFullPath(path), _ => new WriteCount());
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = path,
@@ -83,6 +90,17 @@ public sealed class LibraryDatabase
     }
 
     public string FilePath { get; }
+
+    /// <summary>
+    /// Moves each time something is written to the file through any <see cref="LibraryDatabase"/> on it, and never on a
+    /// read. A write counts when its commit starts, which is before other connections can see it, and again when its
+    /// connection closes. A read holds every commit so far when this is the same before and after it and
+    /// <see cref="HasOpenWriter"/> is false after it.
+    /// </summary>
+    public long Writes => _writes.Value;
+
+    /// <summary>Whether a connection that committed something is still open: its commits may not be over.</summary>
+    public bool HasOpenWriter => _writes.OpenWriters > 0;
 
     /// <summary>Opens a new connection with WAL and foreign keys on. The caller disposes it.</summary>
     public SqliteConnection Open()
@@ -142,6 +160,7 @@ public sealed class LibraryDatabase
             // NORMAL syncs the disk at checkpoints, where the default syncs on every commit (milliseconds per saved
             // position). In WAL mode a power cut can then lose the last commits and cannot damage the file.
             Execute(connection, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL");
+            CountWrites(connection);
             return connection;
         }
         catch
@@ -499,6 +518,53 @@ public sealed class LibraryDatabase
         using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA user_version";
         return (long)command.ExecuteScalar()!;
+    }
+
+    // SQLite calls the hook as a commit that wrote something starts, before other connections can see it.
+    private void CountWrites(SqliteConnection connection)
+    {
+        var writer = new Writer(_writes);
+        SQLitePCL.raw.sqlite3_commit_hook(connection.Handle, writer.OnCommit, null);
+        connection.StateChange += writer.OnStateChange;
+    }
+
+    private sealed class WriteCount
+    {
+        private long _value;
+        private int _openWriters;
+
+        public long Value => Interlocked.Read(ref _value);
+
+        public int OpenWriters => Volatile.Read(ref _openWriters);
+
+        // A reader checks the count and then the writers, so each step leaves one of the two saying "don't keep".
+        public void Committing(bool first)
+        {
+            if (first) Interlocked.Increment(ref _openWriters);
+            Interlocked.Increment(ref _value);
+        }
+
+        public void Closed()
+        {
+            Interlocked.Increment(ref _value);
+            Interlocked.Decrement(ref _openWriters);
+        }
+    }
+
+    private sealed class Writer(WriteCount count)
+    {
+        private int _wrote;
+
+        public int OnCommit(object userData)
+        {
+            count.Committing(first: Interlocked.Exchange(ref _wrote, 1) == 0);
+            return 0; // let the commit go ahead
+        }
+
+        public void OnStateChange(object sender, StateChangeEventArgs e)
+        {
+            if (e.CurrentState == ConnectionState.Closed && Interlocked.Exchange(ref _wrote, 0) == 1) count.Closed();
+        }
     }
 
     private static void Execute(SqliteConnection connection, string sql)

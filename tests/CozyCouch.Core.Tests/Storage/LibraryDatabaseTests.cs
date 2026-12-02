@@ -114,6 +114,41 @@ public sealed class LibraryDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Writes_MovesOnAWriteThroughAnyInstance_AndStaysOnARead()
+    {
+        var db = new LibraryDatabase(DbPath);
+        using (var warm = db.Open()) warm.ExecuteScalar<int>("SELECT COUNT(*) FROM folders");
+        var start = db.Writes;
+
+        using (var reader = db.Open()) reader.ExecuteScalar<int>("SELECT COUNT(*) FROM folders");
+        Assert.Equal(start, db.Writes);
+
+        using (var writer = db.Open()) writer.ExecuteScalar<long>(InsertFolder);
+        var afterOne = db.Writes;
+        Assert.True(afterOne > start);
+
+        // Another object for the same file: its writes outdate what was read through this one.
+        using (var other = new LibraryDatabase(DbPath).Open()) other.Execute("UPDATE folders SET enabled = 0");
+        Assert.True(db.Writes > afterOne);
+    }
+
+    [Fact]
+    public void Writes_LeavesARolledBackChangeOut()
+    {
+        var db = new LibraryDatabase(DbPath);
+        using var connection = db.Open();
+        var start = db.Writes;
+
+        using (var transaction = connection.BeginTransaction())
+        {
+            connection.Execute("INSERT INTO folders(path, enabled, added_at) VALUES ('X:\\Media', 1, '2026-01-01')", transaction: transaction);
+            transaction.Rollback();
+        }
+
+        Assert.Equal(start, db.Writes);
+    }
+
+    [Fact]
     public void Open_EnablesWalAndForeignKeys()
     {
         using var conn = new LibraryDatabase(DbPath).Open();

@@ -189,6 +189,57 @@ public sealed class SharedLibraryBaseTests : IDisposable
     }
 
     [Fact]
+    public async Task TheOwnersLibrary_KeepsWhatItRead_WhileNothingIsWritten()
+    {
+        await MovieAsync("Heat");
+
+        var first = _plain.Snapshot().Library;
+        Assert.Same(first, _plain.Snapshot().Library);
+
+        await MovieAsync("Ronin");
+
+        Assert.NotSame(first, _plain.Snapshot().Library);
+    }
+
+    [Fact]
+    public async Task TheOwnersLibrary_KeepsNothing_WhileAConnectionThatWroteIsStillOpen()
+    {
+        await MovieAsync("Heat");
+
+        using (var writer = _db.Open())
+        {
+            writer.Execute("UPDATE titles SET name = name");
+
+            // Only closing it says its commits are over, and a read taken as one landed could be a commit behind.
+            Assert.NotSame(_plain.Snapshot().Library, _plain.Snapshot().Library);
+        }
+
+        Assert.Same(_plain.Snapshot().Library, _plain.Snapshot().Library);
+    }
+
+    [Fact]
+    public async Task TheOwnersLibrary_SeesAWriteMadeAroundIt_WhileAnotherReadIsRunning()
+    {
+        await MovieAsync("Heat");
+        _ = _plain.Snapshot();
+
+        // Eight readers and a writer at once: whatever a reader was handed, the read after the write holds it.
+        using var stop = new CancellationTokenSource();
+        var readers = Enumerable.Range(0, 8).Select(reader => Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested) _ = _plain.Snapshot();
+        }, Ct)).ToArray();
+        for (var i = 0; i < 20; i++)
+        {
+            await MovieAsync($"Movie {i}");
+            Assert.Equal(i + 2, _plain.Snapshot().Titles.Count);
+        }
+
+        await stop.CancelAsync();
+        await Task.WhenAll(readers);
+    }
+
+    [Fact]
     public async Task ALoadThatOverlapsAWrite_IsNotKept()
     {
         await MovieAsync("Heat");
