@@ -1,4 +1,4 @@
-title = "CozyCouch"
+title = "ReelCabin"
 
 [extend]
 useDefault = true
@@ -7,6 +7,6 @@ useDefault = true
 [[allowlists]]
 description = "TMDB test fixtures"
 paths = [
-  '''tests/CozyCouch\.Core\.Tests/Metadata/FixtureHandlerRecordTests\.cs''',
-  '''tests/CozyCouch\.Core\.Tests/Metadata/TmdbClientTests\.cs''',
+  '''tests/ReelCabin\.Core\.Tests/Metadata/FixtureHandlerRecordTests\.cs''',
+  '''tests/ReelCabin\.Core\.Tests/Metadata/TmdbClientTests\.cs''',
 ]

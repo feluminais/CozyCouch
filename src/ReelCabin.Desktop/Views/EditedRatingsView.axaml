@@ -1,0 +1,45 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ReelCabin.Desktop.ViewModels"
+             xmlns:views="using:ReelCabin.Desktop.Views"
+             x:Class="ReelCabin.Desktop.Views.EditedRatingsView"
+             x:DataType="vm:EditedRatingsViewModel">
+    <!-- Part of the Settings page, inside a scroller of its own. -->
+    <StackPanel Spacing="12">
+        <WrapPanel ItemSpacing="12" LineSpacing="6">
+            <Button x:Name="CheckButton" Content="Check providers" Command="{Binding CheckProvidersCommand}" VerticalAlignment="Center" />
+            <TextBlock x:Name="ResultStatus" Classes="muted" Text="{Binding Status}" VerticalAlignment="Center"
+                       AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
+                       IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </WrapPanel>
+        <TextBlock x:Name="EmptyNote" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding IsEmpty}"
+                   Text="None yet. Right-click an episode and choose Edit rating." />
+        <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <!-- Every line trims, so rows keep one height as the list scrolls. -->
+                <DataTemplate x:DataType="vm:EditedRatingRow">
+                    <Border Classes="listRow">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="{Binding Show}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Classes="muted" Text="{Binding Episode}" TextTrimming="CharacterEllipsis" />
+                                <StackPanel Orientation="Horizontal" Spacing="16">
+                                    <TextBlock Text="{Binding EditedScore}" />
+                                    <TextBlock Text="{Binding ProviderScore}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="{Binding UseLabel}" VerticalAlignment="Center" CommandParameter="{Binding}"
+                                    IsVisible="{Binding HasProviderRating}" Click="OnUseProviderRating"
+                                    Command="{Binding $parent[views:EditedRatingsView].((vm:EditedRatingsViewModel)DataContext).UseProviderRatingCommand}" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
+</UserControl>

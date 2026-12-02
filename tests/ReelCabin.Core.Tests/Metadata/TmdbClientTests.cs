@@ -1,0 +1,618 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using ReelCabin.Core.Activity;
+using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Metadata.Tmdb;
+using ReelCabin.Core.Tests.Support;
+
+namespace ReelCabin.Core.Tests.Metadata;
+
+public class TmdbClientTests
+{
+    private const string V3Key = "0123456789abcdef0123456789abcdef";
+    private const string BearerKey = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ0ZXN0In0.c2lnbmF0dXJl";
+    private static readonly CancellationToken Ct = CancellationToken.None;
+
+    private sealed record Rig(TmdbClient Client, ActivityHub Hub, FakeClock Clock);
+
+    private static Rig Build(HttpMessageHandler handler, string? key = V3Key)
+    {
+        var hub = new ActivityHub();
+        var clock = new FakeClock();
+        var client = new TmdbClient(new HttpClient(handler), () => key, hub, clock);
+        return new Rig(client, hub, clock);
+    }
+
+    private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private static async Task<MetadataUnavailableException> Unavailable(Func<Task> call) =>
+        await Assert.ThrowsAsync<MetadataUnavailableException>(call);
+
+    // --- mapping ---------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(TitleKind.Movie, "/3/movie/5/images")]
+    [InlineData(TitleKind.Show, "/3/tv/5/images")]
+    public async Task Posters_AsksForEnglishAndUntaggedOnes_AndKeepsPlainNames(TitleKind kind, string path)
+    {
+        Uri? asked = null;
+        var rig = Build(new StubHandler((_, request) =>
+        {
+            asked = request.RequestUri;
+            return Json("""
+                {"id":5,"posters":[{"file_path":"/first.jpg"},{"file_path":"/../x.jpg"},{"file_path":null},
+                 {"file_path":"/first.jpg"},{"file_path":"/vector.svg"},{"file_path":"/second.png"}],"backdrops":[{"file_path":"/b.jpg"}]}
+                """);
+        }));
+
+        var posters = await rig.Client.GetPostersAsync(5, kind, Ct);
+
+        Assert.Equal(["/first.jpg", "/second.png"], posters);
+        Assert.Equal(path, asked!.AbsolutePath);
+        Assert.Contains("include_image_language=en%2Cnull", asked.Query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Posters_StopAtSixty_AndATitleWithNoneGivesNone()
+    {
+        var many = string.Join(',', Enumerable.Range(0, 90).Select(i => $$"""{"file_path":"/p{{i}}.jpg"}"""));
+        var rig = Build(new StubHandler((call, _) => call == 1 ? Json($$"""{"posters":[{{many}}]}""") : Json("""{"id":5}""")));
+
+        Assert.Equal(60, (await rig.Client.GetPostersAsync(5, TitleKind.Movie, Ct)).Count);
+        Assert.Empty(await rig.Client.GetPostersAsync(5, TitleKind.Movie, Ct));
+    }
+
+    [Fact]
+    public async Task Search_MapsCandidates()
+    {
+        var rig = Build(new FixtureHandler());
+
+        var results = await rig.Client.SearchAsync("Dune", 2021, TitleKind.Movie, Ct);
+
+        Assert.Equal(2, results.Count);
+        Assert.Equal(
+            new SearchCandidate(438631, TitleKind.Movie, "Dune", "Dune", 2021, 87.123, 7.8,
+                "/d5NXSklXo0qyIYkgV94XAgMIckC.jpg",
+                "Paul Atreides, a brilliant and gifted young man born into a great destiny, must travel to the most dangerous planet in the universe.",
+                VoteCount: 11000),
+            results[0]);
+
+        // Empty release date, no poster, no votes: all become null rather than "" or 0.
+        var sparse = results[1];
+        Assert.Null(sparse.Year);
+        Assert.Null(sparse.Rating);
+        Assert.Null(sparse.PosterPath);
+        Assert.Null(sparse.Overview);
+        Assert.Equal(0, sparse.VoteCount);
+    }
+
+    [Fact]
+    public async Task Search_Show_UsesTvEndpointAndFirstAirDateYear()
+    {
+        var handler = new FixtureHandler();
+        var rig = Build(handler);
+
+        var results = await rig.Client.SearchAsync("Game of Thrones", 2011, TitleKind.Show, Ct);
+
+        var show = Assert.Single(results);
+        Assert.Equal((1399, TitleKind.Show, "Game of Thrones", 2011), (show.TmdbId, show.Kind, show.Name, show.Year));
+        Assert.Equal("/3/search/tv", handler.Requests[0].Uri.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task SearchAny_UsesMultiEndpoint_AndDropsPeople()
+    {
+        var handler = new FixtureHandler();
+        var rig = Build(handler);
+
+        var results = await rig.Client.SearchAnyAsync("ford", Ct);
+
+        Assert.Equal([(603, TitleKind.Movie, "Ford v Ferrari"), (1399, TitleKind.Show, "Fordland")],
+            results.Select(r => (r.TmdbId, r.Kind, r.Name)));
+        Assert.Equal("Le Mans '66", results[0].OriginalName);
+        Assert.Equal("/3/search/multi", handler.Requests[0].Uri.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task FindByImdbId_ReturnsMovie_OrNullWhenNothingMatches()
+    {
+        var rig = Build(new FixtureHandler());
+
+        Assert.Equal((603, TitleKind.Movie), await rig.Client.FindByImdbIdAsync("tt0133093", Ct));
+        Assert.Null(await rig.Client.FindByImdbIdAsync("tt0000000", Ct));
+    }
+
+    [Fact]
+    public async Task GetTitle_Movie_MapsRuntimeAndYear()
+    {
+        var rig = Build(new FixtureHandler());
+
+        var title = await rig.Client.GetTitleAsync(438631, TitleKind.Movie, Ct);
+
+        Assert.Equal(TitleKind.Movie, title.Kind);
+        Assert.Equal("Dune", title.Name);
+        Assert.Equal(2021, title.Year);
+        Assert.Null(title.EndYear);
+        Assert.Equal(155, title.RuntimeMin);
+        Assert.Equal(7.8, title.Rating);
+        Assert.Empty(title.SeasonNumbers);
+    }
+
+    [Fact]
+    public async Task GetTitle_EndedShow_HasEndYearFirstRuntimeAndSeasons()
+    {
+        var rig = Build(new FixtureHandler());
+
+        var title = await rig.Client.GetTitleAsync(1399, TitleKind.Show, Ct);
+
+        Assert.Equal(TitleKind.Show, title.Kind);
+        Assert.Equal((2011, 2019), (title.Year, title.EndYear));
+        Assert.Equal(60, title.RuntimeMin);
+        Assert.Equal([0, 1, 2], title.SeasonNumbers);
+    }
+
+    [Fact]
+    public async Task GetTitle_ReturningShow_HasNoEndYearRuntimeOrRating()
+    {
+        var rig = Build(new FixtureHandler());
+
+        var title = await rig.Client.GetTitleAsync(95396, TitleKind.Show, Ct);
+
+        Assert.Equal(2022, title.Year);
+        Assert.Null(title.EndYear);
+        Assert.Null(title.RuntimeMin);
+        Assert.Null(title.Rating);
+    }
+
+    [Fact]
+    public async Task GetTitle_Movie_CarriesTheImdbId_AndIsNeverOngoing()
+    {
+        var rig = Build(new StubHandler((_, _) => Json(
+            """{"id":11,"title":"Star Wars","release_date":"1977-05-25","imdb_id":"tt0076759","vote_average":8.2,"vote_count":100}""")));
+
+        var title = await rig.Client.GetTitleAsync(11, TitleKind.Movie, Ct);
+
+        Assert.Equal("tt0076759", title.ImdbId);
+        Assert.False(title.Ongoing);
+    }
+
+    [Fact]
+    public async Task GetTitle_Show_AsksForExternalIds_AndCarriesTheImdbId()
+    {
+        var requests = new List<Uri>();
+        var rig = Build(new StubHandler((_, request) =>
+        {
+            requests.Add(request.RequestUri!);
+            return Json("""{"id":1399,"name":"Game of Thrones","status":"Ended","external_ids":{"imdb_id":"tt0944947"}}""");
+        }));
+
+        var title = await rig.Client.GetTitleAsync(1399, TitleKind.Show, Ct);
+
+        Assert.Equal("tt0944947", title.ImdbId);
+        Assert.Contains("append_to_response=external_ids%2Caggregate_credits", Assert.Single(requests).Query);
+    }
+
+    [Fact]
+    public async Task GetTitle_Show_WithoutExternalIds_HasNoImdbId()
+    {
+        var rig = Build(new StubHandler((_, _) => Json("""{"id":5,"name":"Obscure","status":"Ended"}""")));
+
+        var title = await rig.Client.GetTitleAsync(5, TitleKind.Show, Ct);
+
+        Assert.Null(title.ImdbId);
+    }
+
+    [Theory]
+    [InlineData("Ended", false)]
+    [InlineData("Canceled", false)]
+    [InlineData("Returning Series", true)]
+    [InlineData("In Production", true)]
+    [InlineData("Some New Status", true)]
+    [InlineData(null, true)]
+    public async Task GetTitle_Show_IsOngoing_UnlessTmdbSaysEndedOrCanceled(string? status, bool ongoing)
+    {
+        var body = status is null
+            ? """{"id":7,"name":"Show"}"""
+            : $$"""{"id":7,"name":"Show","status":"{{status}}"}""";
+        var rig = Build(new StubHandler((_, _) => Json(body)));
+
+        var title = await rig.Client.GetTitleAsync(7, TitleKind.Show, Ct);
+
+        Assert.Equal(ongoing, title.Ongoing);
+    }
+
+    [Fact]
+    public async Task GetSeason_MapsEpisodes()
+    {
+        var rig = Build(new FixtureHandler());
+
+        var season = await rig.Client.GetSeasonAsync(1399, 1, Ct);
+
+        Assert.Equal(1, season.Season);
+        Assert.Equal(
+        [
+            new EpisodeDetails(1, 1, "Winter Is Coming", 62, new DateOnly(2011, 4, 17)),
+            new EpisodeDetails(1, 2, "The Kingsroad", 56, new DateOnly(2011, 4, 24)),
+            new EpisodeDetails(1, 3, "Lord Snow", null, null),
+        ], season.Episodes);
+    }
+
+    [Fact]
+    public async Task GetSeason_KeepsRatingVotesOverviewAndStill_AndNullsWhatNobodyFilledIn()
+    {
+        var rig = Build(new FixtureHandler());
+
+        var season = await rig.Client.GetSeasonAsync(9001, 1, Ct);
+
+        Assert.Equal(
+        [
+            new EpisodeDetails(1, 1, "Pilot", 44, new DateOnly(2020, 1, 5), "A town wakes up.", 8.46, 120, "/pilot.jpg"),
+            new EpisodeDetails(1, 2, "Unrated", null, null, null, null, 0, null),
+        ], season.Episodes);
+    }
+
+    // --- request shape ---------------------------------------------------------------------------
+
+    [Fact]
+    public async Task BearerVsApiKey_ChosenByShape()
+    {
+        var plain = new FixtureHandler();
+        await Build(plain, V3Key).Client.SearchAsync("Dune", 2021, TitleKind.Movie, Ct);
+
+        var request = Assert.Single(plain.Requests);
+        Assert.Null(request.Authorization);
+        Assert.Contains($"api_key={V3Key}", request.Uri.Query);
+
+        var jwt = new FixtureHandler();
+        await Build(jwt, BearerKey).Client.SearchAsync("Dune", 2021, TitleKind.Movie, Ct);
+
+        request = Assert.Single(jwt.Requests);
+        Assert.Equal($"Bearer {BearerKey}", request.Authorization);
+        Assert.DoesNotContain("api_key", request.Uri.Query);
+        Assert.DoesNotContain(BearerKey, request.Uri.ToString());
+    }
+
+    [Fact]
+    public async Task EveryRequest_AsksForEnglish()
+    {
+        var handler = new FixtureHandler();
+        var rig = Build(handler);
+
+        await rig.Client.SearchAsync("Dune", 2021, TitleKind.Movie, Ct);
+        await rig.Client.SearchAnyAsync("ford", Ct);
+        await rig.Client.FindByImdbIdAsync("tt0133093", Ct);
+        await rig.Client.GetTitleAsync(438631, TitleKind.Movie, Ct);
+        await rig.Client.GetTitleAsync(1399, TitleKind.Show, Ct);
+        await rig.Client.GetSeasonAsync(1399, 1, Ct);
+
+        Assert.Equal(6, handler.Requests.Count);
+        Assert.All(handler.Requests, r => Assert.Contains("language=en-US", r.Uri.Query));
+    }
+
+    // --- failures --------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task NoKey_ThrowsNoKey_WithoutHttpCall(string? key)
+    {
+        var handler = StubHandler.Status(HttpStatusCode.OK);
+        var rig = Build(handler, key);
+        rig.Hub.SetKeyState(KeyState.Ok);
+
+        var ex = await Unavailable(() => rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
+
+        Assert.Equal(new MetadataProblem(UnavailableReason.NoKey, ApiService.Tmdb), ex.Problem);
+        Assert.Equal(0, handler.Calls);
+        // Titles can come from OMDb, so a call without a TMDB key says nothing about the keys that are set.
+        Assert.Equal(KeyState.Ok, rig.Hub.Current.KeyState);
+    }
+
+    [Fact]
+    public async Task Http401_ThrowsKeyRejected_AndSetsHubKeyState()
+    {
+        var handler = StubHandler.Status(HttpStatusCode.Unauthorized);
+        var rig = Build(handler);
+
+        var ex = await Unavailable(() => rig.Client.GetTitleAsync(603, TitleKind.Movie, Ct));
+
+        Assert.Equal(UnavailableReason.KeyRejected, ex.Reason);
+        Assert.Equal(KeyState.Rejected, rig.Hub.Current.KeyState);
+        Assert.Equal(1, handler.Calls); // no retry
+        Assert.Empty(rig.Clock.Delays);
+        Assert.True(rig.Hub.Current.Online); // TMDB answered, so we are online
+    }
+
+    [Fact]
+    public async Task Http429_RetriesAfterDelay()
+    {
+        var handler = new StubHandler((call, _) => call <= 2
+            ? new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(5)) },
+            }
+            : Json("""{"results": [{"id": 1, "title": "Heat", "release_date": "1995-12-15"}]}"""));
+        var rig = Build(handler);
+
+        var results = await rig.Client.SearchAsync("Heat", null, TitleKind.Movie, Ct);
+
+        Assert.Equal("Heat", Assert.Single(results).Name);
+        Assert.Equal(3, handler.Calls);
+        Assert.Equal([TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)], rig.Clock.Delays);
+        Assert.Equal(KeyState.Ok, rig.Hub.Current.KeyState);
+    }
+
+    [Fact]
+    public async Task Http429_WithoutRetryAfter_WaitsTwoSeconds()
+    {
+        var handler = new StubHandler((call, _) => call == 1
+            ? new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            : Json("""{"results": []}"""));
+        var rig = Build(handler);
+
+        await rig.Client.SearchAsync("Heat", null, TitleKind.Movie, Ct);
+
+        Assert.Equal([TimeSpan.FromSeconds(2)], rig.Clock.Delays);
+    }
+
+    [Fact]
+    public async Task Http429_WithHttpDate_WaitsUntilThatTime()
+    {
+        var rig = Build(new StubHandler((call, _) => call == 1
+            ? new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Headers = { RetryAfter = new RetryConditionHeaderValue(new FakeClock().GetUtcNow().AddSeconds(7)) },
+            }
+            : Json("""{"results": []}""")));
+
+        await rig.Client.SearchAsync("Heat", null, TitleKind.Movie, Ct);
+
+        Assert.Equal([TimeSpan.FromSeconds(7)], rig.Clock.Delays);
+    }
+
+    [Fact]
+    public async Task Http429_GivesUpAfterThreeRetries_WithServerError()
+    {
+        var handler = StubHandler.Status(HttpStatusCode.TooManyRequests);
+        var rig = Build(handler);
+
+        var ex = await Unavailable(() => rig.Client.SearchAsync("Heat", null, TitleKind.Movie, Ct));
+
+        Assert.Equal(UnavailableReason.ServerError, ex.Reason);
+        Assert.Equal(4, handler.Calls); // first try plus three retries
+        Assert.Equal(3, rig.Clock.Delays.Count);
+    }
+
+    [Fact]
+    public async Task Http500_ThrowsServerError_WithoutRetry()
+    {
+        var handler = StubHandler.Status(HttpStatusCode.BadGateway);
+        var rig = Build(handler);
+
+        var ex = await Unavailable(() => rig.Client.SearchAsync("Heat", null, TitleKind.Movie, Ct));
+
+        Assert.Equal(UnavailableReason.ServerError, ex.Reason);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
+    public async Task GarbageBody_ThrowsServerError()
+    {
+        var rig = Build(new StubHandler((_, _) => Json("<html>oops</html>")));
+
+        var ex = await Unavailable(() => rig.Client.SearchAsync("Heat", null, TitleKind.Movie, Ct));
+
+        Assert.Equal(UnavailableReason.ServerError, ex.Reason);
+    }
+
+    [Fact]
+    public async Task NetworkFailure_ThrowsOffline_AndSetsHubOffline()
+    {
+        var handler = new StubHandler((_, _) => throw new HttpRequestException("No such host is known."));
+        var rig = Build(handler);
+        rig.Hub.SetOnline(true);
+
+        var ex = await Unavailable(() => rig.Client.SearchAsync("Heat", null, TitleKind.Movie, Ct));
+
+        Assert.Equal(UnavailableReason.Offline, ex.Reason);
+        Assert.False(rig.Hub.Current.Online);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
+    public async Task Timeout_ThrowsOffline()
+    {
+        var rig = Build(new StubHandler((_, _) => throw new TaskCanceledException("The request timed out.")));
+        rig.Hub.SetOnline(true);
+
+        var ex = await Unavailable(() => rig.Client.SearchAsync("Heat", null, TitleKind.Movie, Ct));
+
+        Assert.Equal(UnavailableReason.Offline, ex.Reason);
+        Assert.False(rig.Hub.Current.Online);
+    }
+
+    [Fact]
+    public async Task CancelledByCaller_PropagatesCancellation_AndLeavesStatusAlone()
+    {
+        var rig = Build(new FixtureHandler());
+        rig.Hub.SetOnline(true);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => rig.Client.SearchAsync("Dune", 2021, TitleKind.Movie, cts.Token));
+
+        Assert.True(rig.Hub.Current.Online);
+    }
+
+    [Fact]
+    public async Task Success_SetsHubOnlineAndKeyOk()
+    {
+        var rig = Build(new FixtureHandler());
+        rig.Hub.SetKeyState(KeyState.Rejected);
+
+        await rig.Client.SearchAsync("Dune", 2021, TitleKind.Movie, Ct);
+
+        Assert.True(rig.Hub.Current.Online);
+        Assert.Equal(KeyState.Ok, rig.Hub.Current.KeyState);
+    }
+
+    [Theory]
+    [InlineData(V3Key)] // sent as api_key= in the URL, so an echoed URL would carry it
+    [InlineData(BearerKey)]
+    public async Task TheKey_NeverAppearsInLogsOrExceptions(string key)
+    {
+        string? echoedUri = null;
+        var failures = new (string Name, Func<HttpMessageHandler> Handler)[]
+        {
+            ("network failure echoing the URL", () => new StubHandler((_, request) =>
+            {
+                echoedUri = request.RequestUri!.ToString();
+                throw new HttpRequestException($"Failed: {echoedUri}", new IOException($"inner: {echoedUri}"));
+            })),
+            ("401", () => StubHandler.Status(HttpStatusCode.Unauthorized)),
+            ("429 exhausted", () => StubHandler.Status(HttpStatusCode.TooManyRequests)),
+            ("500", () => StubHandler.Status(HttpStatusCode.InternalServerError)),
+            ("bad JSON", () => new StubHandler((_, _) => Json("<html>oops</html>"))),
+        };
+
+        foreach (var (name, handler) in failures)
+        {
+            var rig = Build(handler(), key);
+            var ex = await Unavailable(() => rig.Client.SearchAsync("Heat", null, TitleKind.Movie, Ct));
+
+            if (name.StartsWith("network", StringComparison.Ordinal) && key == V3Key)
+                Assert.Contains(key, echoedUri); // the echoed URL really carries a v3 key
+
+            Assert.True(!ex.Message.Contains(key, StringComparison.Ordinal), $"{name}: key in exception message");
+            Assert.True(!ex.ToString().Contains(key, StringComparison.Ordinal), $"{name}: key in exception ToString");
+            Assert.NotEmpty(rig.Hub.Recent);
+            foreach (var entry in rig.Hub.Recent)
+                Assert.True(!(entry.Message + entry.Hint).Contains(key, StringComparison.Ordinal),
+                    $"{name}: key in activity log");
+        }
+    }
+
+    // --- budget ----------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ARefusedBudget_IsRateLimited_WithoutARequest()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "reelcabin-tmdb-budget-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var clock = new FakeClock();
+            var budget = new ApiBudget(new ReelCabin.Core.Storage.LibraryDatabase(Path.Combine(dir, "library.db")), clock);
+            for (var i = 0; i < ApiBudget.TmdbPerHour; i++) Assert.True(budget.TryTake(ApiService.Tmdb));
+            var handler = new StubHandler((_, _) => Json("{}"));
+            var client = new TmdbClient(new HttpClient(handler), () => V3Key, new ActivityHub(), clock, budget);
+
+            var ex = await Unavailable(() => client.SearchAsync("Heat", null, TitleKind.Movie, Ct));
+
+            Assert.Equal(UnavailableReason.RateLimited, ex.Reason);
+            Assert.Equal(clock.GetUtcNow() + TimeSpan.FromHours(1), ex.RetryAt);
+            Assert.Equal(0, handler.Calls);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    // --- pacing ----------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task RequestQueue_AllowsTwentyPerSecond_ThenWaitsForTheWindow()
+    {
+        var rig = Build(new FixtureHandler());
+
+        for (var i = 0; i < 20; i++) await rig.Client.SearchAsync("Dune", 2021, TitleKind.Movie, Ct);
+        Assert.Empty(rig.Clock.Delays);
+
+        await rig.Client.SearchAsync("Dune", 2021, TitleKind.Movie, Ct);
+
+        Assert.Equal([TimeSpan.FromSeconds(1)], rig.Clock.Delays);
+    }
+
+    [Fact]
+    public async Task RequestQueue_SendsOneRequestAtATime()
+    {
+        var inFlight = 0;
+        var peak = 0;
+        var handler = new StubHandler((_, _) =>
+        {
+            var now = Interlocked.Increment(ref inFlight);
+            peak = Math.Max(peak, now);
+            Thread.Sleep(10);
+            Interlocked.Decrement(ref inFlight);
+            return Json("""{"results": []}""");
+        });
+        var rig = Build(handler);
+
+        await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => Task.Run(() => rig.Client.SearchAsync("Heat", null, TitleKind.Movie, Ct))));
+
+        Assert.Equal(8, handler.Calls);
+        Assert.Equal(1, peak);
+    }
+
+    [Fact]
+    public async Task ErrorsAndUnreachable_AreOneLineEach_GoneWhenTmdbAnswersAgain()
+    {
+        var mode = "500";
+        var rig = Build(new StubHandler((_, _) => mode switch
+        {
+            "500" => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+            "down" => throw new HttpRequestException("no route"),
+            _ => Json("""{"results":[]}"""),
+        }));
+
+        for (var i = 0; i < 5; i++) await Unavailable(() => rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
+        Assert.Equal("TMDB answered 500.", Assert.Single(rig.Hub.Recent).Message);
+
+        mode = "down";
+        for (var i = 0; i < 5; i++) await Unavailable(() => rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
+        Assert.Equal(2, rig.Hub.Recent.Count);
+
+        mode = "ok";
+        await rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct);
+        Assert.Empty(rig.Hub.Recent);
+    }
+
+    [Fact]
+    public async Task EveryRequestRefusedByTheBudget_SharesOneLineWithTheTimeItEnds_GoneWhenARequestFitsAgain()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "reelcabin-tmdb-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var hub = new ActivityHub();
+            var clock = new FakeClock();
+            var budget = new ApiBudget(new ReelCabin.Core.Storage.LibraryDatabase(Path.Combine(dir, "library.db")), clock);
+            for (var i = 0; i < ApiBudget.TmdbPerHour; i++) Assert.True(budget.TryTake(ApiService.Tmdb));
+            var client = new TmdbClient(new HttpClient(new StubHandler((_, _) => Json("""{"results":[]}"""))), () => V3Key, hub, clock, budget);
+
+            for (var i = 0; i < 20; i++)
+            {
+                var refused = await Unavailable(() => client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
+                Assert.Equal(new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb, clock.GetUtcNow() + TimeSpan.FromHours(1)), refused.Problem);
+            }
+
+            var line = Assert.Single(hub.Recent);
+            Assert.Equal(("TMDB request limit reached.", "Try again at 13:00."), (line.Message, line.Hint));
+
+            clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
+            await client.SearchAsync("Dune", null, TitleKind.Movie, Ct);
+            Assert.Empty(hub.Recent);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+}

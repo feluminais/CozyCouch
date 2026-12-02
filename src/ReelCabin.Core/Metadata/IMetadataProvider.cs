@@ -1,0 +1,45 @@
+namespace ReelCabin.Core.Metadata;
+
+/// <summary>
+/// Source of titles, posters, ratings and episode lists. Ids are TMDB's, or below zero for an IMDb title read from
+/// OMDb (see <see cref="OmdbIds"/>). Every method throws
+/// <see cref="MetadataUnavailableException"/> when the source cannot answer.
+/// </summary>
+public interface IMetadataProvider
+{
+    Task<IReadOnlyList<SearchCandidate>> SearchAsync(string title, int? year, TitleKind kind, CancellationToken ct);
+
+    /// <summary>Movies and shows matching a free-text query, for the search palette.</summary>
+    Task<IReadOnlyList<SearchCandidate>> SearchAnyAsync(string query, CancellationToken ct);
+
+    /// <summary><see cref="SearchAnyAsync"/> with the people the same search found.</summary>
+    async Task<SearchEverything> SearchEverythingAsync(string query, CancellationToken ct) =>
+        new(await SearchAnyAsync(query, ct).ConfigureAwait(false), []);
+
+    /// <summary>What a person acted in and directed; empty from a source that knows no people.</summary>
+    Task<PersonCredits> GetPersonCreditsAsync(int personId, CancellationToken ct) => Task.FromResult(new PersonCredits([], []));
+
+    Task<(int TmdbId, TitleKind Kind)?> FindByImdbIdAsync(string imdbId, CancellationToken ct);
+
+    Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct);
+
+    Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct);
+
+    /// <summary>
+    /// The season with every episode's description. A source that lists a season without them (OMDb) asks once per
+    /// episode, so this is for a person looking at the show, not for identification.
+    /// </summary>
+    Task<SeasonDetails> GetSeasonWithOverviewsAsync(int showTmdbId, int season, CancellationToken ct) => GetSeasonAsync(showTmdbId, season, ct);
+
+    /// <summary>An episode's description by the episode's own IMDb id; null from a source that has none.</summary>
+    Task<string?> GetEpisodeOverviewAsync(string episodeImdbId, CancellationToken ct) => Task.FromResult<string?>(null);
+
+    /// <summary>
+    /// The provider stores the seasons it hands out and decides itself when one is fetched again, so asking it twice
+    /// costs no second request and a caller keeps no copy of its own.
+    /// </summary>
+    bool KeepsSeasons => false;
+
+    /// <summary>The season as the provider last stored it, without asking the source; null when it stores none.</summary>
+    SeasonDetails? StoredSeason(int showTmdbId, int season) => null;
+}

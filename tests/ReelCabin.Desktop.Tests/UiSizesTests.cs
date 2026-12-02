@@ -1,0 +1,72 @@
+using Avalonia.Controls;
+using ReelCabin.Core.Settings;
+using ReelCabin.Desktop.Sizing;
+
+namespace ReelCabin.Desktop.Tests;
+
+public class UiSizesTests
+{
+    [Theory]
+    [InlineData(1599, 0)]
+    [InlineData(1600, 1)]
+    [InlineData(2560, 2)]
+    [InlineData(3840, 3)]
+    public void WiderWindows_StepUp(double width, int step) => Assert.Equal(step, UiSizes.StepFor(width, growWithWindow: true));
+
+    [Fact]
+    public void GrowingOff_KeepsTheSizesAtEveryWidth() =>
+        Assert.Equal(UiSizes.For(new AppSettings { GrowWithWindow = false }, 1200), UiSizes.For(new AppSettings { GrowWithWindow = false }, 3840));
+
+    [Fact]
+    public void UiSize_ScalesTextOnly_AndPosterSize_PostersOnly()
+    {
+        var baseline = UiSizes.For(new AppSettings(), 1200);
+        var biggerText = UiSizes.For(new AppSettings { UiSizePercent = 130 }, 1200);
+        var smallerPosters = UiSizes.For(new AppSettings { PosterSize = PosterSize.Small }, 1200);
+
+        Assert.True(biggerText.TextScale > baseline.TextScale);
+        Assert.Equal(baseline.PosterWidth, biggerText.PosterWidth);
+        Assert.True(smallerPosters.PosterWidth < baseline.PosterWidth);
+        Assert.Equal(baseline.TextScale, smallerPosters.TextScale);
+    }
+
+    [Fact]
+    public void Posters_AreDecodedAtTheirPixelWidth()
+    {
+        var resources = new ResourceDictionary();
+
+        UiSizes.For(new AppSettings { PosterSize = PosterSize.Large }, 2560).Apply(resources, renderScaling: 1.5);
+
+        // 260 px wide (160 x 1.25 x 1.3) at 150% is 390 pixels, rounded up to 400.
+        Assert.Equal(400, resources["PosterDecodeWidth"]);
+    }
+
+    [Fact]
+    public void LowSpecMode_StopsMotion_AndLightensPosters()
+    {
+        var on = new AppSettings { LowSpec = new LowSpecSettings { On = true } };
+        var sizes = UiSizes.For(on, 1200);
+        Assert.False(sizes.Motion);
+        Assert.False(sizes.ScrollText);
+        Assert.True(sizes.LightPosters);
+
+        var resources = new ResourceDictionary();
+        sizes.Apply(resources, renderScaling: 1.5);
+        Assert.Equal(160, resources["PosterDecodeWidth"]); // the 160 px it is drawn at, before the 150%
+    }
+
+    [Fact]
+    public void LowSpecParts_ApplyOnlyWhileTheModeIsOn()
+    {
+        var off = UiSizes.For(new AppSettings { LowSpec = new LowSpecSettings { On = false } }, 1200);
+        Assert.True(off.Motion);
+        Assert.False(off.LightPosters);
+
+        var postersOnly = UiSizes.For(new AppSettings { LowSpec = new LowSpecSettings { On = true, StillMotion = false } }, 1200);
+        Assert.True(postersOnly.Motion);
+        Assert.True(postersOnly.LightPosters);
+    }
+
+    [Fact]
+    public void WindowsAnimationsOff_StopsMotion() => Assert.False(UiSizes.For(new AppSettings(), 1200, animations: false).Motion);
+}

@@ -1,0 +1,127 @@
+using Avalonia;
+using Avalonia.Controls;
+using ReelCabin.Core.Settings;
+
+namespace ReelCabin.Desktop.Sizing;
+
+/// <summary>
+/// The sizes the views are drawn at: one record worked out from the Display settings and the main window's width, then
+/// written into the app's resources (<see cref="Apply"/>) under the keys the views read with DynamicResource. App.axaml
+/// holds the same keys at their default values, for the designer and the headless tests.
+/// </summary>
+public sealed record UiSizes(
+    double TextScale, double PosterWidth, double PosterGap, double SidebarWidth, double PageGutter, double TitlePosterWidth,
+    bool ScrollText = true, bool Motion = true, bool LightPosters = false)
+{
+    /// <summary>Window widths, in device-independent pixels, at which the layout steps up once more.</summary>
+    public static readonly IReadOnlyList<double> StepWidths = [1600, 2200, 3000];
+
+    /// <summary>The UI size choices on the Settings page, in percent.</summary>
+    public static readonly IReadOnlyList<int> UiSizeChoices = [90, 100, 115, 130, 150];
+
+    // Each step makes text 12% and posters 15% larger: posters carry a wide window, text only has to stay readable
+    // from further away.
+    private const double TextPerStep = 0.12;
+    private const double PosterPerStep = 0.15;
+
+    // Two ratings side by side, with their icons, at 100%.
+    private const double RatingPairWidth = 158;
+
+    // Font sizes at 100%, by resource key.
+    private static readonly (string Key, double Size)[] Fonts =
+    [
+        ("CaptionFontSize", 11),
+        ("SmallFontSize", 12),
+        ("MetaFontSize", 13),
+        ("BodyFontSize", 14),
+        ("ControlContentThemeFontSize", 14), // Fluent's own key for text in buttons, boxes and lists
+        ("RowTitleFontSize", 17),
+        ("DialogTitleFontSize", 18),
+        ("EmptyTitleFontSize", 20),
+        ("PageTitleFontSize", 28),
+    ];
+
+    public double PosterHeight => PosterWidth * 1.5;
+
+    public double TitlePosterHeight => TitlePosterWidth * 1.5;
+
+    /// <summary>
+    /// The poster, then the name, subtitle and rating lines under it and the 12 px under the card. Ratings that don't
+    /// scroll take a second line on a card too narrow for both.
+    /// </summary>
+    public double PosterCellHeight =>
+        Math.Ceiling(PosterHeight + (!ScrollText && RatingPairWidth * TextScale > PosterWidth ? 106 : 86) * TextScale);
+
+    /// <summary>How many steps a window of <paramref name="width"/> takes; 0 when growing is off.</summary>
+    public static int StepFor(double width, bool growWithWindow) =>
+        growWithWindow ? StepWidths.Count(w => width >= w) : 0;
+
+    /// <param name="animations">Windows' animation effects are on; without them nothing moves.</param>
+    public static UiSizes For(AppSettings settings, double windowWidth, bool animations = true)
+    {
+        var motion = animations && !settings.LowSpec.NoMotion;
+        var step = StepFor(windowWidth, settings.GrowWithWindow);
+        var text = Math.Clamp(settings.UiSizePercent, 50, 300) / 100.0 * (1 + TextPerStep * step);
+        var poster = (1 + PosterPerStep * step) * settings.PosterSize switch
+        {
+            PosterSize.Small => 0.8,
+            PosterSize.Large => 1.25,
+            _ => 1.0,
+        };
+
+        return new UiSizes(
+            TextScale: text,
+            PosterWidth: Even(160 * poster),
+            PosterGap: Math.Round(16 * (1 + PosterPerStep * step)),
+            SidebarWidth: Math.Round(220 * text),
+            PageGutter: 32 + 8 * step,
+            TitlePosterWidth: Even(220 * (1 + PosterPerStep * step)),
+            ScrollText: settings.ScrollLongText && motion,
+            Motion: motion,
+            LightPosters: settings.LowSpec.Light);
+    }
+
+    /// <summary>
+    /// Writes every size into <paramref name="resources"/>. <paramref name="renderScaling"/> is the window's display
+    /// scaling: posters are decoded at the pixel width they are drawn at, never narrower, unless they are
+    /// <see cref="LightPosters"/>, which are decoded at their width before scaling.
+    /// </summary>
+    public void Apply(IResourceDictionary resources, double renderScaling)
+    {
+        if (LightPosters) renderScaling = 1;
+
+        foreach (var (key, size) in Fonts) resources[key] = Math.Round(size * TextScale * 2) / 2;
+
+        resources["PosterWidth"] = PosterWidth;
+        resources["PosterHeight"] = PosterHeight;
+        resources["PosterDecodeWidth"] = DecodeWidth(PosterWidth, renderScaling);
+        resources["PosterGap"] = PosterGap;
+        resources["PosterCardMargin"] = new Thickness(0, 0, PosterGap, 12);
+        resources["PosterCellWidth"] = PosterWidth + PosterGap;
+        resources["PosterCellHeight"] = PosterCellHeight;
+        resources["ScrollLongText"] = ScrollText;
+        resources["TitlePosterWidth"] = TitlePosterWidth;
+        resources["TitlePosterHeight"] = TitlePosterHeight;
+        resources["TitlePosterDecodeWidth"] = DecodeWidth(TitlePosterWidth, renderScaling);
+        resources["SidebarWidth"] = SidebarWidth;
+        resources["NavItemHeight"] = Math.Round(36 * TextScale);
+        // The widest a column of settings or prose gets, so lines stay the same length in characters as text grows.
+        resources["ReadingWidth"] = Math.Round(640 * TextScale);
+        // The same for the size the guide opens at, and its sidebar.
+        resources["GuideWidth"] = Math.Round(780 * TextScale);
+        resources["GuideHeight"] = Math.Round(590 * TextScale);
+        resources["GuideSidebarWidth"] = Math.Round(190 * TextScale);
+        // The title strip stays 40 px (the window buttons are drawn for it), so the search pill stops short of it.
+        resources["SearchPillHeight"] = Math.Min(34, Math.Round(28 * TextScale));
+        resources["PageMargin"] = new Thickness(PageGutter, 12, PageGutter, 0);
+        // A page's scroller reaches back across the right gutter, to the window's edge, and pads its content by it.
+        resources["PageScrollerMargin"] = new Thickness(0, 0, -PageGutter, 0);
+        resources["PageScrollerPadding"] = new Thickness(0, 0, PageGutter, 0);
+    }
+
+    private static double Even(double value) => Math.Round(value / 2) * 2;
+
+    // Rounded up to 40 px, so a small change in size reuses the decoded pictures already in the cache.
+    private static int DecodeWidth(double width, double renderScaling) =>
+        (int)(Math.Ceiling(width * Math.Max(1, renderScaling) / 40) * 40);
+}

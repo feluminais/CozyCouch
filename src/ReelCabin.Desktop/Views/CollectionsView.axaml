@@ -1,0 +1,95 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ReelCabin.Desktop.ViewModels"
+             xmlns:views="using:ReelCabin.Desktop.Views"
+             xmlns:controls="using:ReelCabin.Desktop.Controls"
+             x:Class="ReelCabin.Desktop.Views.CollectionsView"
+             x:DataType="vm:CollectionsViewModel"
+             Classes.selecting="{Binding ShowsMarks}">
+    <UserControl.Resources>
+        <!-- The two kinds of tile. The repeater keeps a pool of each, so one is never reused as the other. -->
+        <DataTemplate x:Key="Card" x:DataType="vm:PosterCardViewModel">
+            <views:PosterCard Margin="{DynamicResource PosterCardMargin}" />
+        </DataTemplate>
+        <DataTemplate x:Key="Collection" x:DataType="vm:CollectionTileViewModel">
+            <views:CollectionTile Margin="{DynamicResource PosterCardMargin}" />
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,20">
+            <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                <TextBlock Classes="muted" Text="Sort" Margin="0,0,12,0" VerticalAlignment="Center" IsVisible="{Binding ShowSort}" />
+                <ComboBox MinWidth="120" Margin="0,0,12,0" VerticalAlignment="Center" ItemsSource="{Binding SortOptions}"
+                          SelectedItem="{Binding SelectedSort}" IsVisible="{Binding ShowSort}"
+                          ToolTip.Tip="Custom is the order made by dragging">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CollectionSortOption">
+                            <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Content="New collection" Command="{Binding NewCollectionCommand}"
+                        IsVisible="{Binding !IsOpen}" VerticalAlignment="Center" />
+                <Button Content="Add titles" Command="{Binding StartAddingCommand}"
+                        IsVisible="{Binding CanStartAdding}" VerticalAlignment="Center" />
+                <TextBox x:Name="AddBox" Width="260" PlaceholderText="Find a title to add" Text="{Binding AddText}"
+                         IsVisible="{Binding IsAdding}" KeyDown="OnAddBoxKeyDown" VerticalAlignment="Center" Margin="0,0,12,0"
+                         AutomationProperties.Name="Find a title to add" />
+                <Button Content="Done" Command="{Binding StopAddingCommand}"
+                        IsVisible="{Binding IsAdding}" VerticalAlignment="Center" />
+            </WrapPanel>
+            <controls:Marquee IsScrolling="False" Tip="{Binding CollectionName}">
+                <TextBlock Classes="pageTitle" Text="{Binding Heading}" VerticalAlignment="Center" Margin="0,0,16,0"
+                           TextTrimming="CharacterEllipsis" />
+            </controls:Marquee>
+        </DockPanel>
+
+        <!-- Inside a collection: the way back, and what can be done with the collection. -->
+        <WrapPanel DockPanel.Dock="Top" Margin="0,-12,0,12" IsVisible="{Binding ShowCollectionActions}">
+            <Button x:Name="BackButton" Classes="textLink" Command="{Binding CloseCollectionCommand}"
+                    VerticalAlignment="Center" Margin="0,0,24,4">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                    <Path Classes="icon" Data="M12 4.5 L6.5 10 L12 15.5" Margin="-5,0,0,0" />
+                    <TextBlock Text="Back" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button Content="Rename" Classes="small plain" Command="{Binding RenameCollectionCommand}"
+                    VerticalAlignment="Center" Margin="0,0,8,4" />
+            <Button Content="Delete collection" Classes="small plain danger" Command="{Binding DeleteCollectionCommand}"
+                    VerticalAlignment="Center" Margin="0,0,8,4" />
+        </WrapPanel>
+        <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Click a title to add it to the collection, or to take it out."
+                   Margin="0,-12,0,12" IsVisible="{Binding IsAdding}" />
+
+        <views:SelectionBar DockPanel.Dock="Bottom" DataContext="{Binding Selection}" />
+
+        <Panel>
+            <StackPanel IsVisible="{Binding ShowEmpty}" Spacing="6"
+                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock Classes="emptyTitle" Text="{Binding EmptyTitle}" HorizontalAlignment="Center" />
+                <TextBlock Classes="muted" Text="{Binding EmptyHint}" HorizontalAlignment="Center"
+                           IsVisible="{Binding HasEmptyHint}" />
+            </StackPanel>
+
+            <!-- Two grids in one scroller: the library's titles, then the watchlist's under their own heading. -->
+            <ScrollViewer x:Name="Scroller" Classes="page" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <ItemsRepeater x:Name="Cards" ItemsSource="{Binding Items}">
+                        <ItemsRepeater.Layout>
+                            <!-- The cell size follows the poster size resources; PosterRepeater binds them. -->
+                            <UniformGridLayout MinItemWidth="176" MinItemHeight="304" ItemsStretch="None" />
+                        </ItemsRepeater.Layout>
+                    </ItemsRepeater>
+                    <TextBlock Classes="rowTitle" Text="On the watchlist" Margin="0,8,0,16" IsVisible="{Binding HasSaved}" />
+                    <ItemsRepeater x:Name="SavedCards" ItemsSource="{Binding Saved}" IsVisible="{Binding HasSaved}"
+                                   ItemTemplate="{StaticResource Card}">
+                        <ItemsRepeater.Layout>
+                            <UniformGridLayout MinItemWidth="176" MinItemHeight="304" ItemsStretch="None" />
+                        </ItemsRepeater.Layout>
+                    </ItemsRepeater>
+                </StackPanel>
+            </ScrollViewer>
+        </Panel>
+    </DockPanel>
+</UserControl>

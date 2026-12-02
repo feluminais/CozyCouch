@@ -1,4 +1,4 @@
-; Inno Setup script for CozyCouch. Build it with scripts\Build-Installer.ps1, which publishes the app first and passes
+; Inno Setup script for ReelCabin. Build it with scripts\Build-Installer.ps1, which publishes the app first and passes
 ; AppVersion (such as 0.1.0-beta), VersionNumber (0.1.0.0), SourceDir (the published folder) and OutputDir.
 
 #ifndef AppVersion
@@ -16,31 +16,31 @@
 
 [Setup]
 AppId={{5E6296F9-320F-4736-A982-00DCBA33BA2C}
-AppName=CozyCouch
+AppName=ReelCabin
 AppVersion={#AppVersion}
-AppVerName=CozyCouch {#AppVersion}
+AppVerName=ReelCabin {#AppVersion}
 AppPublisher=feluminais
 AppPublisherURL=https://github.com/feluminais/CozyCouch
 AppSupportURL=https://github.com/feluminais/CozyCouch/issues
 VersionInfoVersion={#VersionNumber}
-; Per user: no administrator prompt. The program goes to %LOCALAPPDATA%\Programs\CozyCouch, apart from the data in
-; %LOCALAPPDATA%\CozyCouch, so uninstalling never touches the library or settings.
+; Per user: no administrator prompt. The program goes to %LOCALAPPDATA%\Programs\ReelCabin, apart from the data in
+; %LOCALAPPDATA%\ReelCabin, so uninstalling never touches the library or settings.
 PrivilegesRequired=lowest
-DefaultDirName={autopf}\CozyCouch
-DefaultGroupName=CozyCouch
+DefaultDirName={autopf}\ReelCabin
+DefaultGroupName=ReelCabin
 DisableProgramGroupPage=yes
-UninstallDisplayIcon={app}\CozyCouch.Desktop.exe
-SetupIconFile=..\src\CozyCouch.Desktop\Assets\app.ico
+UninstallDisplayIcon={app}\ReelCabin.Desktop.exe
+SetupIconFile=..\src\ReelCabin.Desktop\Assets\app.ico
 LicenseFile=..\LICENSE
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
 OutputDir={#OutputDir}
-OutputBaseFilename=CozyCouch-{#AppVersion}-win-x64-setup
+OutputBaseFilename=ReelCabin-{#AppVersion}-win-x64-setup
 Compression=lzma2/ultra
 SolidCompression=yes
 WizardStyle=modern
-; Stops a running CozyCouch (it may sit in the tray) before files are replaced, and starts it again after an update.
+; Stops a running ReelCabin (it may sit in the tray) before files are replaced, and starts it again after an update.
 CloseApplications=yes
 RestartApplications=yes
 
@@ -50,12 +50,53 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
+[InstallDelete]
+; The AppId stays the same, so Setup upgrades the old installation in place.
+Type: files; Name: "{app}\CozyCouch.Desktop.exe"
+Type: files; Name: "{app}\CozyCouch.Desktop.dll"
+Type: files; Name: "{app}\CozyCouch.Desktop.deps.json"
+Type: files; Name: "{app}\CozyCouch.Desktop.runtimeconfig.json"
+Type: files; Name: "{app}\CozyCouch.Core.dll"
+Type: files; Name: "{app}\CozyCouch.Server.dll"
+Type: files; Name: "{autoprograms}\CozyCouch.lnk"; Check: LegacyShortcutPointsHere(ExpandConstant('{autoprograms}\CozyCouch.lnk'))
+Type: files; Name: "{autodesktop}\CozyCouch.lnk"; Check: LegacyShortcutPointsHere(ExpandConstant('{autodesktop}\CozyCouch.lnk'))
+
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\CozyCouch"; Filename: "{app}\CozyCouch.Desktop.exe"
-Name: "{autodesktop}\CozyCouch"; Filename: "{app}\CozyCouch.Desktop.exe"; Tasks: desktopicon
+Name: "{autoprograms}\ReelCabin"; Filename: "{app}\ReelCabin.Desktop.exe"
+Name: "{autodesktop}\ReelCabin"; Filename: "{app}\ReelCabin.Desktop.exe"; Tasks: desktopicon
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ReelCabin"; ValueData: """{app}\ReelCabin.Desktop.exe"" --tray"; Flags: uninsdeletevalue; Check: HasLegacyRunEntry
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "CozyCouch"; Flags: deletevalue; Check: HasLegacyRunEntry
 
 [Run]
-Filename: "{app}\CozyCouch.Desktop.exe"; Description: "Start CozyCouch"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ReelCabin.Desktop.exe"; Description: "Start ReelCabin"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function HasLegacyRunEntry: Boolean;
+var
+  Command: String;
+begin
+  Result := RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'CozyCouch', Command)
+    and (CompareText(Command, ExpandConstant('"{app}\CozyCouch.Desktop.exe" --tray')) = 0);
+end;
+
+function LegacyShortcutPointsHere(const ShortcutPath: String): Boolean;
+var
+  Shell, Shortcut: Variant;
+  Target: String;
+begin
+  Result := False;
+  if not FileExists(ShortcutPath) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(ShortcutPath);
+    Target := Shortcut.TargetPath;
+    Result := CompareText(Target, ExpandConstant('{app}\CozyCouch.Desktop.exe')) = 0;
+  except
+    Log('Could not read the old shortcut: ' + ShortcutPath);
+  end;
+end;
