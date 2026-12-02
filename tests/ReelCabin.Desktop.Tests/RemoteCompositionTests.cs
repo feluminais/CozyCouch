@@ -2,6 +2,7 @@ using Avalonia.Headless.XUnit;
 using ReelCabin.Core.Accounts;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
+using ReelCabin.Core.Party;
 using ReelCabin.Core.Playback;
 using ReelCabin.Core.Players;
 using ReelCabin.Core.Remote;
@@ -194,6 +195,20 @@ public sealed class RemoteCompositionTests
 
         Assert.NotNull(viewer.Services.GetRequiredService<ISearchService>());
         Assert.IsType<RemoteLibrary>(viewer.Services.GetRequiredService<ILibrary>());
+    }
+
+    [Fact]
+    public async Task RemoteComposition_WatchTogether_GoesThroughTheServer()
+    {
+        await using var world = new SharingWorld();
+        await using var viewer = await Viewer.JoinAsync(world);
+
+        Assert.IsType<RemotePartyService>(viewer.Services.GetRequiredService<IPartyService>());
+        Assert.NotNull(viewer.Services.GetRequiredService<PartySession>());
+        var bar = viewer.Services.GetRequiredService<PartyBarViewModel>();
+        Assert.Same(bar, viewer.Services.GetRequiredService<MainWindowViewModel>().Party);
+        Assert.Same(bar, viewer.Services.GetRequiredService<TitleServices>().Party);
+        Assert.Null(viewer.Services.GetService<PartyHub>());
     }
 
     [AvaloniaFact]

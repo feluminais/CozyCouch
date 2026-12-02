@@ -5,6 +5,7 @@ using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Playback;
+using ReelCabin.Core.Players;
 using ReelCabin.Desktop.ViewModels;
 
 namespace ReelCabin.Desktop.Tests.Support;
@@ -74,6 +75,31 @@ internal sealed class FakePlayback : IPlaybackService
         CurrentPlayer = null;
         return Task.CompletedTask;
     }
+
+    public bool CanControlChosenPlayer { get; set; } = true;
+
+    /// <summary>Every PlayControlledAsync call, in order.</summary>
+    public List<(int FileId, TimeSpan StartAt, bool Paused)> ControlledPlays { get; } = [];
+
+    /// <summary>What PlayControlledAsync answers; null by default, as for a player that didn't start.</summary>
+    public IControllablePlayer? ControlledPlayer { get; set; }
+
+    /// <summary>When set, PlayControlledAsync answers what it completes with: a test can keep a start "in progress".</summary>
+    public Task<IControllablePlayer?>? ControlledGate { get; set; }
+
+    /// <summary>Like the real service, a player that starts is first said to play the file.</summary>
+    public async Task<IControllablePlayer?> PlayControlledAsync(int fileId, TimeSpan startAt, bool paused, CancellationToken ct)
+    {
+        lock (ControlledPlays) ControlledPlays.Add((fileId, startAt, paused));
+        var player = ControlledGate is { } gate ? await gate : ControlledPlayer;
+        if (player is not null) NowPlayingChanged?.Invoke(fileId);
+        return player;
+    }
+
+    public event Action<int?>? NowPlayingChanged;
+
+    /// <summary>Raised on the calling thread; the real service raises it on a player thread or the caller's.</summary>
+    public void RaiseNowPlayingChanged(int? fileId) => NowPlayingChanged?.Invoke(fileId);
 }
 
 internal static class Posters
@@ -276,6 +302,9 @@ internal sealed class Titles
     /// <summary>The page's clock: the "Updated 5 min ago" text moves only when a test advances it.</summary>
     public ManualClock Clock { get; } = new();
 
+    /// <summary>The session bar the pages start and join rooms through; null for a run without watch together.</summary>
+    public PartyBarViewModel? Party { get; set; }
+
     public TitleServices Services() => new(
         Library, Search, Hub, Posters, Launcher, () => Player, preview => ConfirmDelete(preview),
         name => { NotMediaAsked.Add(name); return Task.FromResult(ConfirmNotMedia); },
@@ -284,6 +313,7 @@ internal sealed class Titles
         Time = Clock,
         Players = () => Players.ToList(),
         Confirm = prompt => { Confirmations.Add(prompt); return Task.FromResult(ConfirmAnswer); },
+        Party = Party,
     };
 
     public TitleNavigation Navigation() => new(() => WentBack++, () => SettingsOpened++, Replaced.Add);

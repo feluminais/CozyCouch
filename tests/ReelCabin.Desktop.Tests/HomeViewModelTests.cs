@@ -7,7 +7,9 @@ using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Party;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Remote;
 using ReelCabin.Core.Settings;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
@@ -27,6 +29,8 @@ public class HomeViewModelTests : IDisposable
 
     public void Dispose() => File.Delete(_settingsPath);
 
+    private PartyWorld? _party;
+
     private MainWindowViewModel Create() =>
         new(_library, new StatusBarViewModel(_hub), new ActivityPanelViewModel(_hub), _hub,
             new FoldersViewModel(_library, new IdleFolderActions(), _hub, () => Task.FromResult<string?>(null), _ => Task.FromResult(true)),
@@ -34,7 +38,145 @@ public class HomeViewModelTests : IDisposable
                 new SettingsStore(_settingsPath),
                 new PlayerDetector(_ => false, () => [], _hub),
                 _hub, () => Task.FromResult<string?>(null), _ => { }),
-            Posters.Local(_asked), new Titles(_library, _hub, _playback) { Posters = Posters.Local(_asked) }.Services());
+            Posters.Local(_asked), new Titles(_library, _hub, _playback) { Posters = Posters.Local(_asked), Party = _party?.Bar }.Services());
+
+    private PartyWorld WithParties(params PartySummary[] rooms)
+    {
+        _party = new PartyWorld(_hub, _playback);
+        _party.Parties.Rooms.AddRange(rooms);
+        return _party;
+    }
+
+    private static PartySummary Summary(string id, string host, string title) => new(id, 10, 1, title, host, 2);
+
+    [AvaloniaFact]
+    public async Task Parties_ListWhatTheServiceReturns()
+    {
+        WithParties(Summary("r1", "Anna", "Dune"), Summary("r2", "Sam", "Arcane"));
+
+        var (shell, home) = await LoadedHome();
+
+        await Ui.WaitUntil(() => home.Parties.Count == 2);
+        Assert.Equal(["Anna is watching Dune", "Sam is watching Arcane"], home.Parties.Select(p => p.Text));
+        Assert.True(home.HasParties);
+        Assert.Same(_party!.Bar, shell.Party);
+    }
+
+    [AvaloniaFact]
+    public async Task Join_JoinsThatSession()
+    {
+        var world = WithParties(Summary("r1", "Anna", "Dune"), Summary("r2", "Sam", "Arcane"));
+        world.Parties.Room = PartyWorld.Room(host: false) with { Id = "r2" };
+        var (_, home) = await LoadedHome();
+        await Ui.WaitUntil(() => home.Parties.Count == 2);
+
+        await home.Parties[1].JoinCommand.ExecuteAsync(null);
+
+        Assert.Contains("join r2", world.Parties.Calls);
+        await Ui.WaitUntil(() => world.Bar.IsVisible);
+
+        // The room this device is in has no row of its own.
+        await Ui.WaitUntil(() => home.Parties.Count == 1);
+        Assert.Equal("Anna is watching Dune", home.Parties[0].Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Parties_ReloadOnChanged()
+    {
+        var world = WithParties();
+        var (_, home) = await LoadedHome();
+        await Ui.WaitUntil(() => world.Parties.Calls.Contains("list"));
+        Assert.Empty(home.Parties);
+        Assert.False(home.HasParties);
+
+        lock (world.Parties.Rooms) world.Parties.Rooms.Add(Summary("r1", "Anna", "Dune"));
+        await world.Parties.RaiseChangedAsync();
+
+        await Ui.WaitUntil(() => home.Parties.Count == 1);
+        Assert.True(home.HasParties);
+
+        lock (world.Parties.Rooms) world.Parties.Rooms.Clear();
+        await world.Parties.RaiseChangedAsync();
+
+        await Ui.WaitUntil(() => home.Parties.Count == 0);
+        Assert.False(home.HasParties);
+    }
+
+    [AvaloniaFact]
+    public async Task Parties_ThatCantLoad_ShowNone_AndSayNothing()
+    {
+        var world = WithParties(Summary("r1", "Anna", "Dune"));
+        var (_, home) = await LoadedHome();
+        await Ui.WaitUntil(() => home.Parties.Count == 1);
+
+        world.Parties.ListFailure = new ServerUnreachableException();
+        await world.Parties.RaiseChangedAsync();
+
+        await Ui.WaitUntil(() => home.Parties.Count == 0);
+        Assert.Empty(_hub.Recent);
+    }
+
+    [AvaloniaFact]
+    public async Task Parties_WhileSharingIsOff_AreNotAskedFor()
+    {
+        var world = WithParties(Summary("r1", "Anna", "Dune"));
+        world.Parties.Available = false;
+
+        var (_, home) = await LoadedHome();
+        await world.Parties.RaiseChangedAsync();
+        await Task.Delay(50);
+        Ui.Flush();
+
+        Assert.Empty(home.Parties);
+        Assert.DoesNotContain("list", world.Parties.Calls);
+    }
+
+    [AvaloniaFact]
+    public async Task Parties_RowShowsTheTextAndJoin_AboveContinueWatching()
+    {
+        WithParties(Summary("r1", "Anna", "Dune"));
+        var (_, home) = await LoadedHome();
+        await Ui.WaitUntil(() => home.Parties.Count == 1);
+
+        var view = new HomeView { DataContext = home };
+        var window = new Window { Width = 1000, Height = 700, Content = view };
+        window.Show();
+        Ui.Flush();
+
+        var text = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Anna is watching Dune");
+        var join = view.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Join"));
+        var heading = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Continue watching");
+        Assert.True(text.IsEffectivelyVisible);
+        Assert.True(join.IsEffectivelyVisible);
+        Assert.True(text.TranslatePoint(default, window)!.Value.Y < heading.TranslatePoint(default, window)!.Value.Y);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Parties_None_TakeNoSpace()
+    {
+        _library.Recent.Add(FakeLibrary.Card(1, "Coco"));
+
+        async Task<double> HeadingY(Func<bool>? listed = null)
+        {
+            var (_, home) = await LoadedHome();
+            if (listed is not null) await Ui.WaitUntil(listed);
+            var view = new HomeView { DataContext = home };
+            var window = new Window { Width = 1000, Height = 700, Content = view };
+            window.Show();
+            Ui.Flush();
+            var heading = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Continue watching");
+            var y = heading.TranslatePoint(default, window)!.Value.Y;
+            window.Close();
+            return y;
+        }
+
+        var without = await HeadingY();
+        var world = WithParties();
+        var with = await HeadingY(() => world.Parties.Calls.Contains("list"));
+
+        Assert.Equal(without, with);
+    }
 
     private async Task<(MainWindowViewModel Shell, HomeViewModel Home)> LoadedHome()
     {

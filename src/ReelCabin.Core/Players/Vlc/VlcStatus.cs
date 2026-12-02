@@ -104,6 +104,12 @@ public delegate Task<string> VlcStatusFetcher(int port, string password, Cancell
 /// <summary>Asks VLC's HTTP interface for its playlist. Throws <see cref="HttpRequestException"/> when VLC does not answer.</summary>
 public delegate Task<string> VlcPlaylistFetcher(int port, string password, CancellationToken ct);
 
+/// <summary>
+/// Sends VLC's HTTP interface a command, <paramref name="query"/> being the query of <c>/requests/status.json</c>
+/// (<c>command=pl_forcepause</c>). Throws <see cref="HttpRequestException"/> when VLC does not answer.
+/// </summary>
+public delegate Task VlcCommandSender(int port, string password, string query, CancellationToken ct);
+
 /// <summary>What VLC's <c>/requests/playlist.json</c> says about where a playlist item lives.</summary>
 public static class VlcPlaylist
 {
@@ -177,15 +183,21 @@ public sealed class VlcStatusClient
     /// the <c>--http-password</c>. The password goes only into the Authorization header, never into an error message.
     /// </summary>
     public Task<string> FetchAsync(int port, string password, CancellationToken ct) =>
-        GetAsync(port, password, "status", ct);
+        GetAsync(port, password, "status", null, ct);
 
     /// <summary>GET <c>/requests/playlist.json</c>, authenticated like <see cref="FetchAsync"/>.</summary>
     public Task<string> FetchPlaylistAsync(int port, string password, CancellationToken ct) =>
-        GetAsync(port, password, "playlist", ct);
+        GetAsync(port, password, "playlist", null, ct);
 
-    private async Task<string> GetAsync(int port, string password, string resource, CancellationToken ct)
+    /// <summary>GET <c>/requests/status.json?&lt;query&gt;</c>, which is how VLC takes a command; authenticated like <see cref="FetchAsync"/>.</summary>
+    public Task CommandAsync(int port, string password, string query, CancellationToken ct) =>
+        GetAsync(port, password, "status", query, ct);
+
+    private async Task<string> GetAsync(int port, string password, string resource, string? query, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port.ToString(CultureInfo.InvariantCulture)}/requests/{resource}.json");
+        var uri = $"http://127.0.0.1:{port.ToString(CultureInfo.InvariantCulture)}/requests/{resource}.json";
+        if (query is not null) uri += "?" + query;
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(":" + password)));
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         if (response.StatusCode != HttpStatusCode.OK)

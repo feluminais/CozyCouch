@@ -988,6 +988,98 @@ public sealed class PlaybackServiceTests : IDisposable
         Assert.Equal(("File missing", "Ask whoever has it"), (entry.Message, entry.Hint));
     }
 
+    [Fact]
+    public async Task PlayControlled_StartsAtTheGivenPosition_Paused()
+    {
+        var id = AddFile("Movie (2020).mkv");
+        _progress.Save(Owner, id, 600, Hour);
+        Assert.True(_service.CanControlChosenPlayer);
+
+        var player = await _service.PlayControlledAsync(id, TimeSpan.FromSeconds(1234), paused: true, CancellationToken.None);
+
+        Assert.Same(Session, player);
+        Assert.Equal((_library.PathOf("Movie (2020).mkv"), (TimeSpan?)TimeSpan.FromSeconds(1234), (bool?)true), Assert.Single(Session.Starts));
+
+        // Until the start position lands the player may still say 0, which isn't progress; after that it saves as usual.
+        Session.Raise(new PlaybackEvent.Loaded(TimeSpan.FromSeconds(Hour)));
+        Session.Raise(new PlaybackEvent.Position(TimeSpan.Zero));
+        AssertProgress(id, 600, Hour);
+        Session.Raise(new PlaybackEvent.Position(TimeSpan.FromSeconds(1240)));
+        AssertProgress(id, 1240, Hour);
+    }
+
+    [Fact]
+    public async Task PlayControlled_FromTheStart_SavesAtOnce()
+    {
+        var id = AddFile("Movie (2020).mkv");
+        _progress.Save(Owner, id, 600, Hour);
+
+        await _service.PlayControlledAsync(id, TimeSpan.Zero, paused: true, CancellationToken.None);
+        Session.Raise(new PlaybackEvent.Loaded(TimeSpan.FromSeconds(Hour)));
+        Session.Raise(new PlaybackEvent.Position(TimeSpan.FromSeconds(0.5)));
+
+        Assert.Equal((_library.PathOf("Movie (2020).mkv"), (TimeSpan?)null, (bool?)true), Assert.Single(Session.Starts));
+        AssertProgress(id, 0.5, Hour);
+    }
+
+    [Fact]
+    public async Task PlayControlled_CustomPlayer_IsNull_AndLeavesTheOldSessionPlaying()
+    {
+        var playing = await Play("Movie (2020).mkv");
+        var next = AddFile("Next (2021).mkv");
+        _settings.Save(new AppSettings { DefaultPlayerId = PlayerDetector.CustomId, CustomPlayerPath = @"C:\Tools\player.exe" });
+        Assert.False(_service.CanControlChosenPlayer);
+
+        Assert.Null(await _service.PlayControlledAsync(next, TimeSpan.Zero, paused: true, CancellationToken.None));
+
+        var session = Assert.Single(Sessions);
+        Assert.False(session.Disposed);
+        Assert.Equal("mpv", _service.CurrentPlayer);
+        session.Raise(new PlaybackEvent.Loaded(TimeSpan.FromSeconds(Hour)));
+        session.Raise(new PlaybackEvent.Position(TimeSpan.FromMinutes(5)));
+        AssertProgress(playing, 300, Hour);
+    }
+
+    [Fact]
+    public async Task PlayControlled_ThatDoesNotStart_IsNull()
+    {
+        var id = AddFile("Movie (2020).mkv");
+        var service = new PlaybackService(_source, _source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub,
+            _ => new FakePlayerSession { StartFailure = new IOException("boom") });
+
+        Assert.Null(await service.PlayControlledAsync(id, TimeSpan.Zero, paused: true, CancellationToken.None));
+        Assert.Contains(_hub.Recent, e => e.Message == "Couldn't start mpv");
+    }
+
+    [Fact]
+    public async Task NowPlayingChanged_FollowsFileChanges()
+    {
+        var heard = new List<int?>();
+        _service.NowPlayingChanged += heard.Add;
+        var first = await Play("First.mkv");
+        var second = AddFile("Second.mkv");
+
+        Session.Raise(new PlaybackEvent.FileChanged(_library.PathOf("Second.mkv")));
+        Session.Raise(new PlaybackEvent.FileChanged(@"D:\Elsewhere\Not In Library.mkv"));
+        Session.Raise(new PlaybackEvent.FileChanged(_library.PathOf("First.mkv")));
+        Session.Raise(new PlaybackEvent.Closed());
+
+        Assert.Equal([first, second, null, first, null], heard);
+    }
+
+    [Fact]
+    public async Task NowPlayingChanged_SaysWhenASessionEnds_AndAnotherStarts()
+    {
+        var heard = new List<int?>();
+        _service.NowPlayingChanged += heard.Add;
+        var first = await Play("First.mkv");
+
+        var second = await Play("Second.mkv");
+        await _service.StopAsync(closePlayer: false, CancellationToken.None);
+
+        Assert.Equal([first, null, second, null], heard);
+    }
+
     /// <summary>A source with no files: it throws <paramref name="refusal"/>, or knows no file when that is null.</summary>
     private sealed class RefusingSource(Exception? refusal) : IPlaybackSource
     {

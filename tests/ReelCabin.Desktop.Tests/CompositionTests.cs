@@ -2,6 +2,7 @@ using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Metadata.Tmdb;
+using ReelCabin.Core.Party;
 using ReelCabin.Core.Playback;
 using ReelCabin.Core.Settings;
 using ReelCabin.Desktop.ViewModels;
@@ -39,6 +40,22 @@ public sealed class CompositionTests : IDisposable
         // Building and resolving opens nothing: the database is created by AppHost.Start, in the background.
         Assert.False(File.Exists(Paths.Database));
     }
+
+    [Fact]
+    public async Task Composition_WatchTogether_GoesThroughThisPcsOwnRooms()
+    {
+        var services = Composition.Build(Paths);
+        await using var _ = services;
+
+        var parties = Assert.IsType<LocalPartyService>(services.GetRequiredService<IPartyService>());
+        Assert.False(parties.Available); // sharing is off
+        Assert.NotNull(services.GetRequiredService<PartySession>());
+        var bar = services.GetRequiredService<PartyBarViewModel>();
+        Assert.Same(bar, services.GetRequiredService<MainWindowViewModel>().Party);
+        Assert.Same(bar, services.GetRequiredService<TitleServices>().Party);
+        Assert.Same(services.GetRequiredService<PartyHub>(), services.GetRequiredService<PartyHub>());
+    }
+
     [Fact]
     public async Task TheSharedHttpClient_BuffersAReplyOfThirtyTwoMegabytesAtMost()
     {

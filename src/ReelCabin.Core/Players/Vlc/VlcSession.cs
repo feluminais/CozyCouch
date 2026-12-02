@@ -27,7 +27,7 @@ namespace ReelCabin.Core.Players.Vlc;
 /// the process lives, and asked again quickly until VLC answers the first time.
 /// </para>
 /// </remarks>
-public sealed class VlcSession : IPlayerSession, IAttachableSession
+public sealed class VlcSession : IPlayerSession, IAttachableSession, IControllablePlayer
 {
     private const string Name = "VLC";
     private const string PasswordAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -41,6 +41,7 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
     private readonly PlayerInfo _player;
     private readonly VlcStatusFetcher _fetch;
     private readonly VlcPlaylistFetcher? _fetchPlaylist;
+    private readonly VlcCommandSender? _sendCommand;
     private readonly Func<ProcessStartInfo, IPlayerProcess> _start;
     private readonly TimeProvider _time;
     private readonly TimeSpan _pollInterval;
@@ -60,8 +61,10 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
     private int _port;
     private string _password = "";
 
-    // Touched only by the poll loop.
+    // Written only by the poll loop, under the lock, and read by SnapshotAsync.
     private bool _loadedRaised;
+
+    // Touched only by the poll loop.
     private bool _sawPlaying;
     private bool _endedRaised;
     private VlcState? _lastState;
@@ -73,6 +76,7 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
     /// <param name="player">VLC as detected; <see cref="PlayerInfo.ExePath"/> is launched.</param>
     /// <param name="fetch">Asks VLC's HTTP interface for the status.</param>
     /// <param name="fetchPlaylist">Asks VLC's HTTP interface for the playlist, to learn which file it moved to; null to follow the launched file only.</param>
+    /// <param name="sendCommand">Sends VLC's HTTP interface play, pause and seek commands; null to leave them undone.</param>
     /// <param name="start">Starts the player process.</param>
     /// <param name="time">The clock for judging an early exit.</param>
     /// <param name="pollInterval">How often the status is asked for once VLC answers (default 5 s).</param>
@@ -85,6 +89,7 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
         TimeSpan? pollInterval = null,
         TimeSpan? closeTimeout = null,
         VlcPlaylistFetcher? fetchPlaylist = null,
+        VlcCommandSender? sendCommand = null,
         (int Port, string Password)? attachTo = null)
     {
         if (attachTo is { } target)
@@ -95,6 +100,7 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
         _player = player;
         _fetch = fetch;
         _fetchPlaylist = fetchPlaylist;
+        _sendCommand = sendCommand;
         _start = start;
         _time = time ?? TimeProvider.System;
         _pollInterval = pollInterval ?? DefaultPollInterval;
@@ -105,7 +111,7 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
 
     /// <summary>A session wired to a real process and VLC's HTTP interface.</summary>
     public static VlcSession Create(PlayerInfo player) =>
-        new(player, SharedClient.FetchAsync, PlayerProcess.Start, fetchPlaylist: SharedClient.FetchPlaylistAsync);
+        new(player, SharedClient.FetchAsync, PlayerProcess.Start, fetchPlaylist: SharedClient.FetchPlaylistAsync, sendCommand: SharedClient.CommandAsync);
 
     /// <summary>
     /// A session for a VLC the viewer started, with its web interface switched on at <paramref name="port"/> and
@@ -173,7 +179,11 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
         return true;
     }
 
-    public Task StartAsync(string filePath, TimeSpan? startAt, CancellationToken ct)
+    public Task StartAsync(string filePath, TimeSpan? startAt, CancellationToken ct) =>
+        StartAsync(filePath, startAt, paused: false, ct);
+
+    /// <summary>Launches VLC; with <paramref name="paused"/> it opens the file without playing (<c>--start-paused</c>).</summary>
+    public Task StartAsync(string filePath, TimeSpan? startAt, bool paused, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var stop = _stop.Token;
@@ -206,6 +216,7 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
         startInfo.ArgumentList.Add(port.ToString(CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add("--http-password");
         startInfo.ArgumentList.Add(password);
+        if (paused) startInfo.ArgumentList.Add("--start-paused");
         if (startAt > TimeSpan.Zero)
         {
             startInfo.ArgumentList.Add("--start-time=" + startAt.Value.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));
@@ -246,6 +257,37 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
 
         var status = await TryFetchAsync(port, password, ct).ConfigureAwait(false);
         return status is { State: not VlcState.Stopped } playing ? playing.Time : null;
+    }
+
+    /// <summary>
+    /// What VLC says right now, from one status request; null until Loaded, once VLC has gone, and when it does not
+    /// answer or has stopped.
+    /// </summary>
+    public async Task<PlayerSnapshot?> SnapshotAsync(CancellationToken ct)
+    {
+        int port;
+        string password;
+        lock (_gate)
+        {
+            if (!_loadedRaised || _pump.IsFinished) return null;
+            (port, password) = (_port, _password);
+        }
+
+        var status = await TryFetchAsync(port, password, ct).ConfigureAwait(false);
+        return status is { State: not VlcState.Stopped } open ? new PlayerSnapshot(open.State == VlcState.Playing, open.Time) : null;
+    }
+
+    /// <summary>Starts playback. Does nothing until VLC has answered.</summary>
+    public Task PlayAsync(CancellationToken ct) => CommandAsync("command=pl_forceresume", ct);
+
+    /// <summary>Pauses playback. Does nothing until VLC has answered.</summary>
+    public Task PauseAsync(CancellationToken ct) => CommandAsync("command=pl_forcepause", ct);
+
+    /// <summary>Jumps to a position, to the nearest whole second (all VLC takes). Does nothing until VLC has answered.</summary>
+    public Task SeekAsync(TimeSpan at, CancellationToken ct)
+    {
+        var seconds = Math.Round(at.TotalSeconds, MidpointRounding.AwayFromZero);
+        return CommandAsync("command=seek&val=" + seconds.ToString("0", CultureInfo.InvariantCulture), ct);
     }
 
     public void Detach() => _detached = true;
@@ -320,6 +362,28 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
         }
     }
 
+    /// <summary>Sends one command; a VLC that does not take it (gone or going) is traced, not thrown.</summary>
+    private async Task CommandAsync(string query, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        int port;
+        string password;
+        lock (_gate)
+        {
+            if (_sendCommand is null || !_answered || _pump.IsFinished || _disposed) return;
+            (port, password) = (_port, _password);
+        }
+
+        try
+        {
+            await _sendCommand(port, password, query, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Trace.TraceError($"{Name} session: sending a command failed: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
     /// <summary>The status, or null when VLC did not answer (it may still be starting) or said something unusable.</summary>
     private async Task<VlcStatus?> TryFetchAsync(int port, string password, CancellationToken ct)
     {
@@ -360,7 +424,8 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
         if (PlayerPaths.Same(path, _currentFile)) return;
 
         _currentFile = path;
-        (_loadedRaised, _sawPlaying, _endedRaised, _lastState) = (false, false, false, null);
+        (_sawPlaying, _endedRaised, _lastState) = (false, false, null);
+        lock (_gate) _loadedRaised = false;
         _pump.Raise(new PlaybackEvent.FileChanged(path));
     }
 
@@ -368,7 +433,7 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession
     {
         if (!_loadedRaised && status.State != VlcState.Stopped)
         {
-            _loadedRaised = true;
+            lock (_gate) _loadedRaised = true;
             _pump.Raise(new PlaybackEvent.Loaded(status.Length));
         }
 

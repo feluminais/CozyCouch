@@ -45,6 +45,29 @@ public interface IPlaybackService
     /// player running, and from then on nothing it does is saved.
     /// </summary>
     Task StopAsync(bool closePlayer, CancellationToken ct);
+
+    /// <summary>
+    /// Whether the chosen player is one the app can drive: MPC-HC, MPC-BE, mpv or VLC. Resolving it logs a missing player,
+    /// as Play does.
+    /// </summary>
+    bool CanControlChosenPlayer { get; }
+
+    /// <summary>
+    /// Plays a library file as <see cref="PlayAsync"/> does, in the chosen player, from <paramref name="startAt"/> in place
+    /// of the saved position and, with <paramref name="paused"/>, without starting to play. Progress saves as in any other
+    /// session.
+    /// </summary>
+    /// <returns>
+    /// The player, or null when the chosen one can't be driven (the current session then plays on) or didn't start.
+    /// </returns>
+    Task<IControllablePlayer?> PlayControlledAsync(int fileId, TimeSpan startAt, bool paused, CancellationToken ct);
+
+    /// <summary>
+    /// The library file the current session is on: raised when a session starts, when its player moves to another file,
+    /// and with null when the session ends or its player moves to a file outside the library. Raised only on a change, on
+    /// whichever thread made it; handlers must not wait on the service.
+    /// </summary>
+    event Action<int?>? NowPlayingChanged;
 }
 
 /// <summary>
@@ -80,6 +103,9 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
     private string? _lingering;
     private volatile bool _endedWithNews;
 
+    // The file NowPlayingChanged last named. Guarded by _stateGate.
+    private int? _nowPlaying;
+
     public PlaybackService(
         IPlaybackSource source,
         IProgressSink progress,
@@ -100,6 +126,10 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
 
     public event Action? ProgressChanged;
 
+    public event Action<int?>? NowPlayingChanged;
+
+    public bool CanControlChosenPlayer => _detector.Resolve(_settings.Load()) is { } player && PlayerSessionFactory.CanControl(player.Id);
+
     public string? CurrentPlayer
     {
         get
@@ -114,32 +144,11 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
     /// </summary>
     public bool EndedWithNews => _endedWithNews;
 
-    public async Task PlayAsync(int fileId, bool fromStart, CancellationToken ct, string? playerId = null)
-    {
-        await _playGate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await PlayCoreAsync(fileId, fromStart, playerId, ct).ConfigureAwait(false);
-        }
-        catch (ServerUnreachableException)
-        {
-            _hub.Log(ActivityLevel.Warning, "Can't reach the server", "Their PC may be off or asleep, or sharing is off");
-        }
-        catch (StreamUnavailableException)
-        {
-            _hub.Log(ActivityLevel.Warning, "Couldn't start the stream", "Try again");
-        }
-        catch (Exception e) when (e is ApiException or IdentityChangedException)
-        {
-            // Signed out and a new certificate each have their own panel. This is for whoever pressed Play.
-            Trace.TraceWarning($"Asking for a file failed: {e.GetType().Name}");
-            _hub.Log(ActivityLevel.Warning, "Couldn't open this file", (e as ApiException)?.Message);
-        }
-        finally
-        {
-            _playGate.Release();
-        }
-    }
+    public Task PlayAsync(int fileId, bool fromStart, CancellationToken ct, string? playerId = null) =>
+        PlayGatedAsync(fileId, fromStart, playerId, null, ct);
+
+    public Task<IControllablePlayer?> PlayControlledAsync(int fileId, TimeSpan startAt, bool paused, CancellationToken ct) =>
+        PlayGatedAsync(fileId, fromStart: false, playerId: null, new ControlledStart(startAt, paused), ct);
 
     /// <summary>
     /// Follows a player the viewer started without ReelCabin (see <see cref="IAttachableSession"/>): from then on the
@@ -284,6 +293,37 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         }
     }
 
+    /// <param name="controlled">How to start a player the app drives, or null to start as Play does.</param>
+    /// <returns>The player when <paramref name="controlled"/> is set and it started; otherwise null.</returns>
+    private async Task<IControllablePlayer?> PlayGatedAsync(int fileId, bool fromStart, string? playerId, ControlledStart? controlled, CancellationToken ct)
+    {
+        await _playGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await PlayCoreAsync(fileId, fromStart, playerId, controlled, ct).ConfigureAwait(false);
+        }
+        catch (ServerUnreachableException)
+        {
+            _hub.Log(ActivityLevel.Warning, "Can't reach the server", "Their PC may be off or asleep, or sharing is off");
+        }
+        catch (StreamUnavailableException)
+        {
+            _hub.Log(ActivityLevel.Warning, "Couldn't start the stream", "Try again");
+        }
+        catch (Exception e) when (e is ApiException or IdentityChangedException)
+        {
+            // Signed out and a new certificate each have their own panel. This is for whoever pressed Play.
+            Trace.TraceWarning($"Asking for a file failed: {e.GetType().Name}");
+            _hub.Log(ActivityLevel.Warning, "Couldn't open this file", (e as ApiException)?.Message);
+        }
+        finally
+        {
+            _playGate.Release();
+        }
+
+        return null;
+    }
+
     /// <param name="playing">The session.</param>
     /// <param name="fileId">The file it must be on, or null for whichever. With none, it isn't playing anything of ours.</param>
     /// <param name="reason">What to tell the viewer.</param>
@@ -305,19 +345,19 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         ProgressChanged?.Invoke();
     }
 
-    private async Task PlayCoreAsync(int fileId, bool fromStart, string? playerId, CancellationToken ct)
+    private async Task<IControllablePlayer?> PlayCoreAsync(int fileId, bool fromStart, string? playerId, ControlledStart? controlled, CancellationToken ct)
     {
         var target = await _source.ResolveAsync(fileId, ct).ConfigureAwait(false);
         if (target is null)
         {
             LogFileMissing(null);
-            return;
+            return null;
         }
 
         if (target.Missing)
         {
             LogFileMissing(Path.GetFileName(target.Locator));
-            return;
+            return null;
         }
 
         var settings = _settings.Load();
@@ -327,7 +367,13 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
             // Resolve logs its own reason; a player picked for this one start has only this.
             if (playerId is not null) _hub.Log(ActivityLevel.Warning, "Player not found", "Choose another player in Settings");
             _source.Released(target.Locator);
-            return;
+            return null;
+        }
+
+        if (controlled is not null && !PlayerSessionFactory.CanControl(player.Id))
+        {
+            _source.Released(target.Locator);
+            return null;
         }
 
         // The old session is closed only now: a file or player that cannot start leaves it playing.
@@ -349,20 +395,22 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
             if (target is null)
             {
                 LogFileMissing(null);
-                return;
+                return null;
             }
 
             if (target.Missing)
             {
                 LogFileMissing(Path.GetFileName(target.Locator));
-                return;
+                return null;
             }
         }
 
         var saved = target.Saved;
-        var startAt = !fromStart && saved is { Watched: false, PositionS: > 0 and <= ProgressEntry.MaxSeconds }
-            ? TimeSpan.FromSeconds(saved.PositionS)
-            : (TimeSpan?)null;
+        var startAt = controlled is { } given
+            ? given.StartAt > TimeSpan.Zero ? given.StartAt : (TimeSpan?)null
+            : !fromStart && saved is { Watched: false, PositionS: > 0 and <= ProgressEntry.MaxSeconds }
+                ? TimeSpan.FromSeconds(saved.PositionS)
+                : (TimeSpan?)null;
 
         IPlayerSession session;
         try
@@ -373,15 +421,24 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         {
             _source.Released(target.Locator);
             LogCouldNotStart(player);
-            return;
+            return null;
+        }
+
+        var controllable = session as IControllablePlayer;
+        if (controlled is not null && controllable is null)
+        {
+            await DisposeQuietlyAsync(session).ConfigureAwait(false);
+            _source.Released(target.Locator);
+            LogCouldNotStart(player);
+            return null;
         }
 
         var playing = new Playing(fileId, target.Title, player.Name, session, target.Locator, player.Id)
         {
             Duration = target.DurationS ?? saved?.DurationS ?? 0,
             Marked = saved?.Watched ?? false,
-            // With a saved position, the player's first positions may still be 0 (the resume seek has not landed).
-            CanSave = saved is null || saved.PositionS <= RealPositionS,
+            // With a saved or given position, the player's first positions may still be 0 (the start seek has not landed).
+            CanSave = controlled is null ? saved is null || saved.PositionS <= RealPositionS : controlled.Value.StartAt.TotalSeconds <= RealPositionS,
         };
         session.Event += e => OnEvent(playing, e);
 
@@ -391,11 +448,15 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
             _hub.SetPlayer(player.Name);
         }
 
+        TellNowPlaying(fileId);
         ReleaseLingering();
 
         try
         {
-            await session.StartAsync(target.Locator, startAt, ct).ConfigureAwait(false);
+            if (controlled is null)
+                await session.StartAsync(target.Locator, startAt, ct).ConfigureAwait(false);
+            else
+                await controllable!.StartAsync(target.Locator, startAt, controlled.Value.Paused, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -407,7 +468,10 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
             Trace.TraceWarning($"{player.Name} did not start: {ex}");
             LogCouldNotStart(player);
             await EndAsync(playing).ConfigureAwait(false);
+            return null;
         }
+
+        return controlled is null ? null : controllable;
     }
 
     private void OnEvent(Playing playing, PlaybackEvent e)
@@ -533,6 +597,7 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
     /// </summary>
     private void OnFileChanged(Playing playing, string? path)
     {
+        int? nowOn;
         lock (playing.Gate)
         {
             // Under the gate on the player's event thread: the source must answer without blocking.
@@ -551,8 +616,12 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
 
             Finish(playing);
             Rebind(playing, next);
+            nowOn = playing.FileId;
         }
 
+        bool current;
+        lock (_stateGate) current = ReferenceEquals(_current, playing);
+        if (current) TellNowPlaying(nowOn);
         ProgressChanged?.Invoke();
     }
 
@@ -675,6 +744,8 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
 
         if (playing is null) return null;
 
+        TellNowPlaying(null);
+
         var position = await FreshPositionAsync(playing, ct).ConfigureAwait(false);
         var saved = SaveAt(playing, position, final: true);
         lock (_stateGate) _stopping = null;
@@ -783,6 +854,19 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
             _current = null;
             _hub.SetPlayer(null);
         }
+
+        TellNowPlaying(null);
+    }
+
+    private void TellNowPlaying(int? fileId)
+    {
+        lock (_stateGate)
+        {
+            if (_nowPlaying == fileId) return;
+            _nowPlaying = fileId;
+        }
+
+        NowPlayingChanged?.Invoke(fileId);
     }
 
     private static async Task DisposeQuietlyAsync(IPlayerSession session)
@@ -804,6 +888,9 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         _hub.Log(ActivityLevel.Warning, $"Couldn't start {player.Name}", "Choose another player in Settings");
 
     private enum EndKind { None, Closed, Failed }
+
+    /// <summary>Where and how to start a player the app drives.</summary>
+    private readonly record struct ControlledStart(TimeSpan StartAt, bool Paused);
 
     private sealed class Playing(
         int? fileId, string title, string playerName, IPlayerSession session, string? locator = null, string? playerId = null)

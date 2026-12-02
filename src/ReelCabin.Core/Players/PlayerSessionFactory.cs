@@ -21,4 +21,7 @@ public static class PlayerSessionFactory
         PlayerDetector.CustomId => LaunchOnlySession.Create(player),
         _ => throw new ArgumentException($"Unknown player id: {player.Id}", nameof(player)),
     };
+
+    /// <summary>Whether <see cref="Create"/> gives this player an <see cref="IControllablePlayer"/>: MPC-HC, MPC-BE, mpv and VLC.</summary>
+    public static bool CanControl(string playerId) => playerId is "mpc-hc" or "mpc-be" or "mpv" or "vlc";
 }

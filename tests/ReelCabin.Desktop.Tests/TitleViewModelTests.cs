@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Party;
 using ReelCabin.Desktop.Controls;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
@@ -363,6 +364,89 @@ public class TitleViewModelTests
         await _t.Launcher.PlayAsync(10);
 
         Assert.Contains(_hub.Recent, e => e.Level == ActivityLevel.Error && e.Message == "Couldn't start playback: disk gone");
+    }
+
+    // ---- Watch together ----
+
+    private PartyWorld WithParty()
+    {
+        var world = new PartyWorld(_hub, _t.Playback);
+        _t.Party = world.Bar;
+        world.Parties.Room = PartyWorld.Room();
+        return world;
+    }
+
+    [AvaloniaFact]
+    public async Task WatchTogether_StartsASessionOnThePlayFile()
+    {
+        AddShow();
+        _library.Next[2] = 25;
+        var world = WithParty();
+        var page = await Loaded(2);
+        Assert.True(page.CanWatchTogether);
+
+        await page.WatchTogetherCommand.ExecuteAsync(null);
+
+        Assert.Contains("create 25", world.Parties.Calls);
+        await Ui.WaitUntil(() => world.Bar.IsVisible);
+        Assert.Empty(_t.Playback.Played); // the room's player, not a solo one
+    }
+
+    [AvaloniaFact]
+    public async Task WatchTogether_Refused_LogsTheReason()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
+        _library.Next[1] = 10;
+        var world = WithParty();
+        world.Parties.Available = false;
+        var page = await Loaded(1);
+
+        await page.WatchTogetherCommand.ExecuteAsync(null);
+
+        Assert.Contains(_hub.Recent, e => e.Level == ActivityLevel.Warning && e.Message == PartySession.TurnSharingOnReason);
+        Assert.DoesNotContain(world.Parties.Calls, c => c.StartsWith("create", StringComparison.Ordinal));
+    }
+
+    [AvaloniaFact]
+    public async Task WatchTogether_ShowsOnlyWithAFileToStart_AndARunThatHasRooms()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
+        _library.Next[1] = 10;
+        Assert.False((await Loaded(1)).CanWatchTogether); // no watch together in this run
+
+        WithParty();
+        Assert.True((await Loaded(1)).CanWatchTogether);
+
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", missing: true);
+        var missing = await Loaded(1);
+        Assert.False(missing.CanWatchTogether);
+        Assert.False(missing.WatchTogetherCommand.CanExecute(null));
+    }
+
+    [AvaloniaFact]
+    public async Task EpisodeMenu_WatchTogether_StartsThatEpisode()
+    {
+        AddShow();
+        _library.Next[2] = 25;
+        var world = WithParty();
+        var page = await Loaded(2);
+
+        var menu = page.Seasons[0].Episodes[0].PlaybackMenu(); // E04, file 24
+        var entry = Assert.Single(menu, e => e.Header == "Watch together");
+        Assert.Equal("Play", menu[0].Header);
+        await entry.Run!();
+
+        Assert.Contains("create 24", world.Parties.Calls);
+        Assert.DoesNotContain(page.Seasons[0].Episodes[3].PlaybackMenu(), e => e.Header == "Watch together"); // no file
+    }
+
+    [AvaloniaFact]
+    public async Task EpisodeMenu_HasNoWatchTogether_InARunWithoutRooms()
+    {
+        AddShow();
+        var page = await Loaded(2);
+
+        Assert.DoesNotContain(page.Seasons[0].Episodes[0].PlaybackMenu(), e => e.Header == "Watch together");
     }
 
     [AvaloniaFact]

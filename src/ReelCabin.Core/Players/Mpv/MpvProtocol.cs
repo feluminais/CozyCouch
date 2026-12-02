@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace ReelCabin.Core.Players.Mpv;
@@ -39,16 +40,41 @@ public static class MpvProtocol
     private const double MaxSeconds = 10_000_000;
 
     /// <summary>The command that asks mpv to report every change of <paramref name="property"/>.</summary>
-    public static string Observe(int id, string property)
+    public static string Observe(int id, string property) => Command(json =>
+    {
+        json.WriteStringValue("observe_property");
+        json.WriteNumberValue(id);
+        json.WriteStringValue(property);
+    });
+
+    /// <summary>The command that pauses mpv, or plays it when <paramref name="paused"/> is false.</summary>
+    public static string SetPause(bool paused) => Command(json =>
+    {
+        json.WriteStringValue("set_property");
+        json.WriteStringValue(PauseProperty);
+        json.WriteBooleanValue(paused);
+    });
+
+    /// <summary>The command that jumps to <paramref name="at"/> exactly, not to the nearest keyframe.</summary>
+    public static string SeekTo(TimeSpan at) => Command(json =>
+    {
+        json.WriteStringValue("seek");
+        json.WriteNumberValue(Math.Round(at.TotalSeconds, 3));
+        json.WriteStringValue("absolute+exact");
+    });
+
+    /// <summary>
+    /// <c>{"command":[...]}</c> with the arguments <paramref name="writeArguments"/> writes. The line goes to mpv only,
+    /// never into a web page, so characters such as <c>+</c> stay as they are.
+    /// </summary>
+    private static string Command(Action<Utf8JsonWriter> writeArguments)
     {
         using var buffer = new MemoryStream();
-        using (var json = new Utf8JsonWriter(buffer))
+        using (var json = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
             json.WriteStartObject();
             json.WriteStartArray("command");
-            json.WriteStringValue("observe_property");
-            json.WriteNumberValue(id);
-            json.WriteStringValue(property);
+            writeArguments(json);
             json.WriteEndArray();
             json.WriteEndObject();
         }

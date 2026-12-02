@@ -221,6 +221,14 @@ is enough), and both sides run ReelCabin. On your own network they join with a 6
 from elsewhere they paste a one-time invite. Each person sees the folders you choose, and their progress is their own. The
 setup, ports and safety notes are in [docs/sharing.md](docs/sharing.md).
 
+## Watch together
+
+You and the people who watch your [shared library](#sharing) can watch one file together, each in their own player.
+Press **Watch together** beside Play on a title's page, and the others press **Join** on their Home page. By default a
+play, pause or seek in one player moves the others. It works in MPC-HC, MPC-BE, mpv and VLC, and each person keeps
+their own progress. The details, and the upload speed it needs outside your home, are in
+[docs/sharing.md](docs/sharing.md#watch-together).
+
 ## Your data
 
 Everything is under `%LOCALAPPDATA%\ReelCabin`, or `%LOCALAPPDATA%\CozyCouch` on a PC that ran CozyCouch before: the

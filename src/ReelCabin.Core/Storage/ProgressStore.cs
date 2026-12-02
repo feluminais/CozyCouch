@@ -42,6 +42,9 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
             "last_played AS LastPlayed FROM progress WHERE user_id = @userId AND file_id = @fileId", new { userId, fileId })?.ToProgress();
     }
 
+    /// <summary>Where playing the file again starts for the account, in seconds: where it was left, or 0 once it is watched.</summary>
+    public double ResumeS(int userId, int fileId) => Get(userId, fileId) is { Watched: false } saved ? saved.PositionS : 0;
+
     /// <summary>
     /// Stores where the file was left and stamps it as just played. The watched flag is kept as it is. A duration
     /// of 0 means "unknown" and keeps the stored one.

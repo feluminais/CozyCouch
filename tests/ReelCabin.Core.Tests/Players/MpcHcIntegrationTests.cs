@@ -37,7 +37,7 @@ public class MpcHcIntegrationTests
         await session.StartAsync(video, null, Ct);
         await events.WaitFor<PlaybackEvent.Loaded>(Timeout);
 
-        session.Seek(TimeSpan.FromSeconds(10));
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
         await events.WaitFor<PlaybackEvent.Position>(Timeout, p => p.At >= TimeSpan.FromSeconds(10));
         var position = await session.GetPositionAsync(Ct);
         Assert.NotNull(position);
@@ -62,9 +62,9 @@ public class MpcHcIntegrationTests
             await first.WaitFor<PlaybackEvent.Loaded>(Timeout);
             await first.WaitFor<PlaybackEvent.Playing>(Timeout);
 
-            session.Seek(TimeSpan.FromSeconds(12));
+            await session.SeekAsync(TimeSpan.FromSeconds(12), Ct);
             await first.WaitFor<PlaybackEvent.Position>(Timeout, p => p.At >= TimeSpan.FromSeconds(12));
-            session.Pause();
+            await session.PauseAsync(Ct);
             await first.WaitFor<PlaybackEvent.Paused>(Timeout);
             saved = await session.GetPositionAsync(Ct) ?? throw new InvalidOperationException("no position while paused");
 

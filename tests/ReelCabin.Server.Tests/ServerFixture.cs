@@ -8,6 +8,7 @@ using ReelCabin.Core.Accounts;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Party;
 using ReelCabin.Core.Remote;
 using ReelCabin.Core.Scanning;
 using ReelCabin.Core.Storage;
@@ -70,10 +71,18 @@ public sealed class ServerFixture : IAsyncDisposable
             new ImageCache(http, Connectivity, ImagesDir, custom: posters));
         Streams = new StreamRegistry(time, new SleepRecorder(), logs?.CreateLogger("Streams"));
         Pairing = new PairingCodes(time);
-        Server = new SharingServer(Service, Accounts, Devices, shared, Streams, Log, Pairing, Invites, logs, time);
+        Parties = new PartyHub(
+            Access,
+            (viewer, fileId) => Owner.ForViewer(viewer).NextEpisodeFileAfter(fileId),
+            Progress.ResumeS,
+            time);
+        _disposables.Add(Parties);
+        Server = new SharingServer(Service, Accounts, Devices, shared, Streams, Log, Pairing, Invites, Parties, logs, time);
     }
 
     public PairingCodes Pairing { get; }
+
+    public PartyHub Parties { get; }
 
     /// <summary>Who the server says it is on TestHost, where there is no certificate or socket.</summary>
     public ServerIdentity Identity => new(ServerName, new string('a', 64), () => ["192.168.1.20:47880"], address => Nearby(address));

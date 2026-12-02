@@ -370,13 +370,162 @@ public class MpcHcSessionTests
     {
         await using var session = await StartConnectedAsync();
 
-        session.Seek(TimeSpan.FromSeconds(10));
-        session.Pause();
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+        await session.PauseAsync(Ct);
         session.Close();
 
         Assert.Equal(
             [(PlayerHwnd, MpcApi.CMD_SETPOSITION, "10"), (PlayerHwnd, MpcApi.CMD_PAUSE, ""), (PlayerHwnd, MpcApi.CMD_CLOSEAPP, "")],
             _transport.Sent);
+    }
+
+    [Fact]
+    public async Task Play_Pause_Seek_SendTheExactCommand()
+    {
+        await using var session = await StartConnectedAsync();
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(12.5), Ct);
+
+        Assert.Equal(
+            [(PlayerHwnd, MpcApi.CMD_PLAY, ""), (PlayerHwnd, MpcApi.CMD_PAUSE, ""), (PlayerHwnd, MpcApi.CMD_SETPOSITION, "12.5")],
+            _transport.Sent);
+    }
+
+    [Fact]
+    public async Task StartPaused_AddsTheFlag()
+    {
+        await using var session = Create();
+
+        await session.StartAsync(@"C:\Videos\test.mp4", null, paused: true, Ct);
+
+        Assert.NotNull(_startInfo);
+        Assert.Equal(["/slave", "4096", "/new", "/open", @"C:\Videos\test.mp4"], _startInfo.ArgumentList);
+    }
+
+    [Fact]
+    public async Task Snapshot_NullBeforeLoaded()
+    {
+        _transport.Reply = (cmd, _) => cmd == MpcApi.CMD_GETCURRENTPOSITION ? (MpcApi.CMD_CURRENTPOSITION, "42.000") : null;
+        await using var session = await StartConnectedAsync();
+        _transport.Receive(MpcApi.CMD_PLAYMODE, "0");
+        Assert.Null(await session.SnapshotAsync(Ct));
+
+        // The Loaded state alone is not Loaded: the now-playing duration has not come yet.
+        _transport.Receive(MpcApi.CMD_STATE, "2");
+        Assert.Null(await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Snapshot_NullUntilThePlayStateIsKnown()
+    {
+        _transport.Reply = (cmd, _) => cmd == MpcApi.CMD_GETCURRENTPOSITION ? (MpcApi.CMD_CURRENTPOSITION, "42.500") : null;
+        await using var session = await LoadedAsync();
+        Assert.Null(await session.SnapshotAsync(Ct)); // Loaded, but no CMD_PLAYMODE yet: not "paused"
+
+        _transport.Receive(MpcApi.CMD_PLAYMODE, "1");
+
+        Assert.Equal(new PlayerSnapshot(false, TimeSpan.FromSeconds(42.5)), await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Snapshot_ReportsStateAndPosition()
+    {
+        _transport.Reply = (cmd, _) => cmd == MpcApi.CMD_GETCURRENTPOSITION ? (MpcApi.CMD_CURRENTPOSITION, "42.500") : null;
+        await using var session = await LoadedAsync();
+
+        _transport.Receive(MpcApi.CMD_PLAYMODE, "0");
+        Assert.Equal(new PlayerSnapshot(true, TimeSpan.FromSeconds(42.5)), await session.SnapshotAsync(Ct));
+
+        _transport.Receive(MpcApi.CMD_PLAYMODE, "1");
+        Assert.Equal(new PlayerSnapshot(false, TimeSpan.FromSeconds(42.5)), await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Snapshot_NullAfterClosed()
+    {
+        _transport.Reply = (cmd, _) => cmd == MpcApi.CMD_GETCURRENTPOSITION ? (MpcApi.CMD_CURRENTPOSITION, "42.500") : null;
+        await using var session = await LoadedAsync();
+        _transport.Receive(MpcApi.CMD_PLAYMODE, "0");
+        Assert.NotNull(await session.SnapshotAsync(Ct));
+
+        _transport.Receive(MpcApi.CMD_DISCONNECT, "");
+
+        Assert.Null(await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Command_BeforeConnect_DoesNothing()
+    {
+        await using var session = Create();
+        await session.PlayAsync(Ct);
+        await session.StartAsync(@"C:\Videos\test.mp4", null, Ct);
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Empty(_transport.Sent);
+    }
+
+    [Fact]
+    public async Task Command_AfterPlayerExited_DoesNotThrow()
+    {
+        var session = await LoadedAsync();
+        _process.Exit();
+        await _events.WaitFor<PlaybackEvent.Closed>();
+        var sent = _transport.Sent.Count;
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+        await session.DisposeAsync();
+        await session.PlayAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Equal(sent, _transport.Sent.Count);
+        Assert.Null(await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Command_WhenTransportFails_DoesNotThrow()
+    {
+        await using var session = await LoadedAsync();
+        _transport.Receive(MpcApi.CMD_PLAYMODE, "0");
+        _transport.Reply = (_, _) => throw new Win32Exception(1400, "Invalid window handle.");
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Null(await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task SeekRightAfterLoad_IsRepeatedWhenDropped()
+    {
+        _transport.Reply = (cmd, _) => cmd == MpcApi.CMD_GETCURRENTPOSITION ? (MpcApi.CMD_CURRENTPOSITION, "0.000") : null;
+        await using var session = await LoadedAsync();
+
+        await session.SeekAsync(TimeSpan.FromSeconds(600), Ct);
+
+        await Waiting.Until(() => _transport.SentTo(PlayerHwnd, MpcApi.CMD_SETPOSITION).Count == 2);
+        Assert.Equal(["600", "600"], _transport.SentTo(PlayerHwnd, MpcApi.CMD_SETPOSITION));
+    }
+
+    [Fact]
+    public async Task SeekRightAfterLoad_ALaterSeekIsNotUndone()
+    {
+        _transport.Reply = (cmd, _) => cmd == MpcApi.CMD_GETCURRENTPOSITION ? (MpcApi.CMD_CURRENTPOSITION, "300.000") : null;
+        await using var session = await LoadedAsync();
+
+        await session.SeekAsync(TimeSpan.FromSeconds(600), Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(300), Ct);
+
+        await Waiting.Until(() => _transport.SentTo(PlayerHwnd, MpcApi.CMD_GETCURRENTPOSITION).Count == 2);
+        await Task.Delay(100, Ct);
+        Assert.Equal(["600", "300"], _transport.SentTo(PlayerHwnd, MpcApi.CMD_SETPOSITION));
     }
 
     [Fact]

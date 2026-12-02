@@ -1,6 +1,7 @@
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Party;
 using ReelCabin.Core.Playback;
 using ReelCabin.Core.Players;
 using ReelCabin.Core.Remote;
@@ -69,6 +70,7 @@ public static class RemoteComposition
             sp.GetRequiredService<ActivityHub>(),
             PlayerSessionFactory.Create));
         services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<PlaybackService>());
+        services.AddSingleton<IPartyService>(sp => new RemotePartyService(sp.GetRequiredService<ApiClient>(), sp.GetRequiredService<ConnectionMonitor>()));
 
         services.AddSingleton(sp => AppCapabilities.Remote(sp.GetRequiredService<ConnectionMonitor>()));
         services.AddSingleton(new ShellParts(() => Task.CompletedTask, RescanAll: null, Folders: null, Sharing: null));
