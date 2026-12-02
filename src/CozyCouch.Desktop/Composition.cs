@@ -585,6 +585,8 @@ public static class Composition
         })
         {
             Timeout = HttpTimeout,
+            // A reply read whole into memory (TMDB, OMDb) stops here; the default is 2 GB. Downloads are streamed.
+            MaxResponseContentBufferSize = 32 * 1024 * 1024,
         };
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("CozyCouch", "1.0"));
         return http;

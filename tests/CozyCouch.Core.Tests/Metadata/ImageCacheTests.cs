@@ -360,6 +360,75 @@ public sealed class ImageCacheTests : IDisposable
         Assert.Empty(FilesInCacheDir());
     }
 
+    [Fact]
+    public async Task APictureLargerThanAnyPoster_IsDropped_AndNotAskedForAgainAtOnce()
+    {
+        var calls = 0;
+        _http = new HttpClient(new StubHandler((_, _) =>
+        {
+            calls++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new EndlessStream()) };
+        }));
+        var cache = new ImageCache(_http, _connectivity, _dir, _clock, hub: _hub);
+
+        Assert.Null(await cache.GetAsync("/a.jpg", 342, Ct));
+        Assert.Null(await cache.GetAsync("/a.jpg", 342, Ct));
+
+        Assert.Equal(1, calls);
+        Assert.Empty(_hub.Recent);
+        Assert.Empty(FilesInCacheDir());
+    }
+
+    [Fact]
+    public async Task APictureThatStopsArriving_IsGivenUpOn()
+    {
+        _http = new HttpClient(new StubHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new EndlessStream(stallAfter: 1)) }));
+        var cache = new ImageCache(_http, _connectivity, _dir, _clock, hub: _hub, bodyTimeout: TimeSpan.FromMilliseconds(200));
+
+        Assert.Null(await cache.GetAsync("/a.jpg", 342, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct));
+
+        Assert.Empty(FilesInCacheDir());
+    }
+
+    // Hands out zeroes for ever, or stops answering after a number of reads.
+    private sealed class EndlessStream(int stallAfter = int.MaxValue) : Stream
+    {
+        private int _reads;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (++_reads > stallAfter) await Task.Delay(Timeout.Infinite, cancellationToken);
+            buffer.Span.Clear();
+            return buffer.Length;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     private sealed class BrokenStream : Stream
     {
         public override bool CanRead => true;

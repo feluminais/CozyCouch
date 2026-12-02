@@ -12,12 +12,23 @@ namespace CozyCouch.Core.Remote;
 /// <param name="imagesDir">The images folder (<c>AppPaths.ImagesDir</c>); the cache lives in a folder below it.</param>
 /// <param name="time">The clock, or null for the real one.</param>
 /// <param name="hub">Told while the folder can't be written to.</param>
-public sealed class RemoteImages(ApiClient client, string imagesDir, TimeProvider? time = null, ActivityHub? hub = null)
+/// <param name="maxFolderBytes">
+/// Past this the oldest files are deleted, down to four fifths of it. Every file here can be fetched again, and a large
+/// library seen at both poster sizes would otherwise stay on the viewer's disk for good.
+/// </param>
+public sealed class RemoteImages(
+    ApiClient client, string imagesDir, TimeProvider? time = null, ActivityHub? hub = null, long maxFolderBytes = 2L * 1024 * 1024 * 1024)
 {
     // The server answers 404 for "TMDB can't be reached right now" as well, so a miss is only remembered for a while.
     private static readonly TimeSpan MissMemory = TimeSpan.FromMinutes(5);
 
     private const int MaxBytes = 10 * 1024 * 1024;
+    private const int MaxRememberedMisses = 1_000;
+
+    // The folder is measured on the first new file, so a folder that was full already shrinks, and then this often.
+    private const int MeasureEvery = 200;
+
+    private int _newFiles = -1;
 
     private readonly string _dir = Path.GetFullPath(Path.Combine(imagesDir, "remote"));
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _downloads = new();
@@ -95,10 +106,12 @@ public sealed class RemoteImages(ApiClient client, string imagesDir, TimeProvide
             }
 
             _writes.Worked();
+            if (Interlocked.Increment(ref _newFiles) % MeasureEvery == 0) MakeRoom(keep: path);
             return path;
         }
         catch (ApiException e) when (e.Code == ApiErrorCode.NotFound)
         {
+            if (_failed.Count >= MaxRememberedMisses) _failed.Clear();
             _failed[name] = _time.GetTimestamp();
             return null;
         }
@@ -116,6 +129,39 @@ public sealed class RemoteImages(ApiClient client, string imagesDir, TimeProvide
             {
                 // A leftover temp file is harmless; nothing reads it.
             }
+        }
+    }
+
+    // A file a card is reading right now can't be deleted on Windows; it stays and goes on a later round.
+    private void MakeRoom(string keep)
+    {
+        try
+        {
+            var files = new DirectoryInfo(_dir).GetFiles("*", SearchOption.TopDirectoryOnly);
+            var size = files.Sum(f => f.Length);
+            if (size <= maxFolderBytes) return;
+
+            var target = maxFolderBytes / 5 * 4;
+            foreach (var file in files.OrderBy(f => f.LastWriteTimeUtc))
+            {
+                if (size <= target) break;
+                if (file.FullName.Equals(keep, StringComparison.OrdinalIgnoreCase)) continue;
+
+                try
+                {
+                    var length = file.Length;
+                    file.Delete();
+                    size -= length;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // In use, or gone already.
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The folder can't be listed now; the next round measures it again.
         }
     }
 

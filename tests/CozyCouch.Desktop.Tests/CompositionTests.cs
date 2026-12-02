@@ -39,6 +39,16 @@ public sealed class CompositionTests : IDisposable
         // Building and resolving opens nothing: the database is created by AppHost.Start, in the background.
         Assert.False(File.Exists(Paths.Database));
     }
+    [Fact]
+    public async Task TheSharedHttpClient_BuffersAReplyOfThirtyTwoMegabytesAtMost()
+    {
+        var services = Composition.Build(Paths);
+        await using var _ = services;
+
+        // A TMDB or OMDb reply is read whole into memory, and the default limit is 2 GB.
+        Assert.Equal(32 * 1024 * 1024, services.GetRequiredService<HttpClient>().MaxResponseContentBufferSize);
+    }
+
     // A settings file can turn corrupt while the app runs, and the next read would then quietly go on with defaults.
     [Fact]
     public async Task ASettingsFileThatTurnsCorrupt_IsSaidInTheActivityLog_WithWhereItIsKept()
