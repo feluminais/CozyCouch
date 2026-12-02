@@ -162,6 +162,7 @@ public sealed class PartySessionTests : IAsyncLifetime
         Player.Raise(new PlaybackEvent.Closed());
 
         await UntilAsync(() => _session.State is null);
+        await UntilLeftAsync();
         Assert.Contains("leave", _parties.Calls);
         Assert.Equal([HostSeat], _parties.Room!.Seats.Select(s => s.Id));
     }
@@ -222,6 +223,7 @@ public sealed class PartySessionTests : IAsyncLifetime
         Player.Raise(new PlaybackEvent.Closed());
 
         await UntilAsync(() => _session.State is null);
+        await UntilLeftAsync();
         Assert.Contains("leave", _parties.Calls);
         Assert.Equal(130, _progress.Get(Owner, file)!.PositionS, 3);
     }
@@ -235,6 +237,7 @@ public sealed class PartySessionTests : IAsyncLifetime
         Player.Raise(new PlaybackEvent.FileChanged(_library.PathOf("Other (2021).mkv")));
 
         await UntilAsync(() => _session.State is null);
+        await UntilLeftAsync();
         Assert.Contains("leave", _parties.Calls);
         Assert.False(Player.Disposed);
     }
@@ -364,6 +367,14 @@ public sealed class PartySessionTests : IAsyncLifetime
         }
     }
 
+    // The session ends and tells its listeners before it tells the room, so the call can come a moment later.
+    private async Task UntilLeftAsync()
+    {
+        var poll = TimeSpan.FromMilliseconds(10);
+        for (var waited = TimeSpan.Zero; !_parties.Calls.Contains("leave") && waited < Within; waited += poll)
+            await Task.Delay(poll, Ct);
+    }
+
     private int AddFile(string relPath)
     {
         _library.File(relPath);
@@ -398,7 +409,16 @@ public sealed class PartySessionTests : IAsyncLifetime
         /// <summary>Where a room this device creates starts, in seconds.</summary>
         public double StartS { get; set; }
 
-        public List<string> Calls { get; } = [];
+        private readonly List<string> _calls = [];
+
+        // A copy: the session calls from its own thread while a test reads.
+        public IReadOnlyList<string> Calls
+        {
+            get
+            {
+                lock (_calls) return [.. _calls];
+            }
+        }
 
         public List<PartyCommand> Commands { get; } = [];
 
@@ -460,7 +480,7 @@ public sealed class PartySessionTests : IAsyncLifetime
 
         private Task<PartyState?> Act(string call, Func<PartyRoom?> act)
         {
-            Calls.Add(call);
+            lock (_calls) _calls.Add(call);
             if (Unreachable) return Task.FromException<PartyState?>(new ServerUnreachableException());
 
             return Task.FromResult(act()?.State(Me, NowMs) is { You: Me } state ? state : null);
