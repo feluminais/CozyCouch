@@ -26,7 +26,8 @@ public abstract record PartyAction
 /// A change the player shows since the last step (playing or paused, or a position more than
 /// <see cref="PartyRules.DriftLimit"/> from where it should have run to) is the echo of this app's own move when one of
 /// that kind went out within <see cref="PartyRules.EchoWindow"/>, and a person's otherwise. A person's move goes to the
-/// room, or is undone when they may not make it. Anything else follows the room.
+/// room, or is undone when they may not make it. Anything else follows the room. A player that sits on this app's seek
+/// before it runs on, as MPC-HC can on a stream, is seeked that much further ahead next time the room is playing.
 /// </remarks>
 public sealed class PartyReconciler
 {
@@ -43,6 +44,10 @@ public sealed class PartyReconciler
     private long? _seekSentMs;
     private SeekGuard? _guard;
     private bool _ended;
+
+    // How long the player last sat on this app's seek before it ran on, capped at SeekGap. Kept across files: it belongs
+    // to the player and the stream it reads.
+    private double _seekDelayS;
 
     /// <summary>What the next status says.</summary>
     public MemberState Reported { get; private set; } = MemberState.Loading;
@@ -103,6 +108,8 @@ public sealed class PartyReconciler
 
     private IReadOnlyList<PartyAction> PersonMoved(PartyState state, PlayerSnapshot now, double nowS, bool flipped, bool jumped, long nowMs)
     {
+        // The player left this app's seek by a person's hand, so how long it would have sat there is unknown.
+        _guard = null;
         var mayControl = state.Control == PartyControl.Anyone || state.Members.Any(m => m.Id == state.You && m.IsHost);
         if (state.Started && mayControl)
         {
@@ -130,13 +137,14 @@ public sealed class PartyReconciler
     private List<PartyAction> Follow(PartyState state, PlayerSnapshot now, double nowS, long nowMs)
     {
         var actions = new List<PartyAction>();
-        if (_guard is { } guard && (guard.Room != AnchorOf(state) || Math.Abs(nowS - guard.TargetS) > PartyRules.PositionStep.TotalSeconds))
-            _guard = null;
+        if (_guard is { } guard)
+            _guard = Watch(guard, state, now, nowS, nowMs);
 
-        // A player still sitting where this app seeked it is on its way, however far the room has run since.
+        // A player still sitting where this app seeked it is on its way, however far the room has run since. A room that
+        // runs on while the player sits is met where it will be once the player moves.
         var drift = Math.Abs(nowS - ExpectedS(state, nowMs));
         if (drift > PartyRules.DriftLimit.TotalSeconds && _guard is null && !Recent(_seekSentMs, nowMs, PartyRules.SeekGap))
-            actions.Add(SeekTo(state, nowMs));
+            actions.Add(SeekTo(state, nowMs, RoomPlays(state) ? _seekDelayS : 0));
 
         var playing = RoomPlays(state);
         if (now.Playing != playing && !Recent(playing ? _playSentMs : _pauseSentMs, nowMs, PartyRules.EchoWindow))
@@ -144,12 +152,31 @@ public sealed class PartyReconciler
         return actions;
     }
 
-    private PartyAction.Seek SeekTo(PartyState state, long nowMs)
+    private PartyAction.Seek SeekTo(PartyState state, long nowMs, double leadS = 0)
     {
-        var targetS = ExpectedS(state, nowMs);
+        var targetS = ExpectedS(state, nowMs) + leadS;
         _seekSentMs = nowMs;
-        _guard = new SeekGuard(targetS, AnchorOf(state));
+        _guard = new SeekGuard(targetS, AnchorOf(state), nowMs, Landed: false);
         return new PartyAction.Seek(targetS);
+    }
+
+    /// <summary>
+    /// The guard while the player sits on the seek, or null once it moves on or the room does. A player that landed and
+    /// then ran on ahead, playing, in a playing room that stayed put, gives its seek delay: the time since the seek less
+    /// how far it has run, which whole-second positions only round.
+    /// </summary>
+    private SeekGuard? Watch(SeekGuard guard, PartyState state, PlayerSnapshot now, double nowS, long nowMs)
+    {
+        if (guard.Room != AnchorOf(state))
+            return null;
+
+        var ranS = nowS - guard.TargetS;
+        if (Math.Abs(ranS) <= PartyRules.PositionStep.TotalSeconds)
+            return guard with { Landed = true };
+
+        if (guard.Landed && ranS > 0 && now.Playing && RoomPlays(state))
+            _seekDelayS = Math.Clamp((nowMs - guard.SentMs) / 1000.0 - ranS, 0, PartyRules.SeekGap.TotalSeconds);
+        return null;
     }
 
     private PartyAction PlayOrPause(bool play, long nowMs)
@@ -202,5 +229,6 @@ public sealed class PartyReconciler
     private readonly record struct Anchor(bool Started, bool Playing, double PositionS, long AtMs);
 
     /// <summary>This app's last seek, until the player moves on from it or the room moves elsewhere.</summary>
-    private readonly record struct SeekGuard(double TargetS, Anchor Room);
+    /// <param name="Landed">The player has been seen on the target.</param>
+    private readonly record struct SeekGuard(double TargetS, Anchor Room, long SentMs, bool Landed);
 }

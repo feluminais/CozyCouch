@@ -75,8 +75,79 @@ public sealed class PartyReconcilerTests
         for (var t = Tick; t <= 7_000; t += Tick)
             Is(reconciler.Step(Room(), Player(true, 100), T0 + t));
 
-        // Once it moves on, it is judged again.
-        Is(reconciler.Step(Room(), Player(true, 101.5), T0 + 7_500), new PartyAction.Seek(107.5));
+        // Once it moves on, it is judged again: it sat 6 s, so the next seek aims SeekGap (the most it leads by) ahead.
+        Is(reconciler.Step(Room(), Player(true, 101.5), T0 + 7_500), new PartyAction.Seek(112.5));
+    }
+
+    [Fact]
+    public void FrozenAfterASeek_LongerThanDriftLimit_ConvergesOnTheSecondSeek()
+    {
+        var reconciler = new PartyReconciler();
+        var player = new FreezingPlayer(TimeSpan.FromSeconds(3), positionS: 0, T0);
+        var seeks = new List<(long AtMs, double PositionS)>();
+
+        for (var t = 0L; t <= 40_000; t += Tick)
+        {
+            foreach (var action in reconciler.Step(Room(), player.Snapshot(T0 + t), T0 + t))
+            {
+                var seek = Assert.IsType<PartyAction.Seek>(action);
+                seeks.Add((t, seek.PositionS));
+                player.SeekTo(seek.PositionS, T0 + t);
+            }
+
+            if (seeks.Count == 2 && t >= seeks[1].AtMs + 3_000)
+                Assert.InRange(Math.Abs(player.PositionAt(T0 + t) - (100 + t / 1000.0)), 0, PartyRules.DriftLimit.TotalSeconds);
+        }
+
+        // The first seek measures the 3 s the player sits; the second aims 3 s ahead, where the room is when it moves.
+        Assert.Equal([(0L, 100.0), (5_000L, 108.0)], seeks);
+    }
+
+    [Fact]
+    public void SeekDelay_IsNotAddedWhileTheRoomIsPaused()
+    {
+        var reconciler = new PartyReconciler();
+        var player = new FreezingPlayer(TimeSpan.FromSeconds(3), positionS: 0, T0);
+        Is(reconciler.Step(Room(), player.Snapshot(T0), T0), new PartyAction.Seek(100));
+        player.SeekTo(100, T0);
+        for (var t = Tick; t <= 4_500; t += Tick)
+            Is(reconciler.Step(Room(), player.Snapshot(T0 + t), T0 + t));
+
+        // 3 s measured. The room pauses at 300 s: a paused room doesn't run on while the player sits.
+        var paused = Room(playing: false, positionS: 300, atMs: T0 + 4_500, seq: Seq + 1);
+        Is(reconciler.Step(paused, player.Snapshot(T0 + 5_000), T0 + 5_000), new PartyAction.Seek(300), new PartyAction.Pause());
+    }
+
+    [Fact]
+    public void SeekDelay_IsCappedAtSeekGap()
+    {
+        var reconciler = new PartyReconciler();
+        var player = new FreezingPlayer(TimeSpan.FromSeconds(8), positionS: 0, T0);
+        Is(reconciler.Step(Room(), player.Snapshot(T0), T0), new PartyAction.Seek(100));
+        player.SeekTo(100, T0);
+        for (var t = Tick; t <= 9_000; t += Tick)
+            Is(reconciler.Step(Room(), player.Snapshot(T0 + t), T0 + t));
+
+        // It sat 8 s; the room is at 109.5 and the seek leads by SeekGap, not 8 s.
+        Is(reconciler.Step(Room(), player.Snapshot(T0 + 9_500), T0 + 9_500), new PartyAction.Seek(114.5));
+    }
+
+    // A pause while the player sits on the app's seek drops that measurement: the time paused is not the player's delay.
+    [Fact]
+    public void PauseWhileFrozen_MeasuresNoSeekDelay()
+    {
+        var room = Room(you: GuestId, control: PartyControl.HostOnly);
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(room, Player(true, 50), T0), new PartyAction.Seek(100));
+        for (var t = Tick; t <= 2_500; t += Tick)
+            Is(reconciler.Step(room, Player(true, 100), T0 + t));
+
+        // The guest pauses, which is undone; the player runs on from 100 s once it plays.
+        Is(reconciler.Step(room, Player(false, 100), T0 + 3_000), new PartyAction.Play(), new PartyAction.Notice(HostOnlyNotice));
+        for (var t = 3_500L; t < 5_000; t += Tick)
+            Is(reconciler.Step(room, Player(true, 100 + (t - 3_500) / 1000.0), T0 + t));
+
+        Is(reconciler.Step(room, Player(true, 101.5), T0 + 5_000), new PartyAction.Seek(105));
     }
 
     [Fact]
@@ -291,6 +362,23 @@ public sealed class PartyReconcilerTests
         Assert.InRange(anna.CommandsTaken, 1, 2);
     }
 
+    /// <summary>A playing player that sits where each seek put it for <paramref name="freeze"/> before it runs on.</summary>
+    private sealed class FreezingPlayer(TimeSpan freeze, double positionS, long startMs)
+    {
+        private double _positionS = positionS;
+        private long _runsFromMs = startMs;
+
+        public double PositionAt(long nowMs) => _positionS + Math.Max(0, nowMs - _runsFromMs) / 1000.0;
+
+        public PlayerSnapshot Snapshot(long nowMs) => new(true, TimeSpan.FromSeconds(PositionAt(nowMs)));
+
+        public void SeekTo(double positionS, long nowMs)
+        {
+            _positionS = positionS;
+            _runsFromMs = nowMs + Ms(freeze);
+        }
+    }
+
     /// <summary>A room on a server and its members' players, run on one simulated clock.</summary>
     private sealed class Simulation
     {
@@ -423,14 +511,17 @@ public sealed class PartyReconcilerTests
             }
         }
 
+        /// <summary>Sits where each seek put it for this long before it runs on, longer than DriftLimit, as MPC-HC can on a stream.</summary>
         public sealed class SimPlayer(long startMs)
         {
+            private const long SeekFreeze = 2_500;
+
             private double _positionS = 100;
             private long _atMs = startMs;
 
             public bool Playing { get; private set; } = true;
 
-            public double PositionAt(long nowMs) => Playing ? _positionS + (nowMs - _atMs) / 1000.0 : _positionS;
+            public double PositionAt(long nowMs) => Playing ? _positionS + Math.Max(0, nowMs - _atMs) / 1000.0 : _positionS;
 
             public PlayerSnapshot Snapshot(long nowMs) => new(Playing, TimeSpan.FromSeconds(PositionAt(nowMs)));
 
@@ -444,7 +535,7 @@ public sealed class PartyReconcilerTests
             public void SeekTo(double positionS, long nowMs)
             {
                 _positionS = positionS;
-                _atMs = nowMs;
+                _atMs = nowMs + SeekFreeze;
             }
         }
     }
