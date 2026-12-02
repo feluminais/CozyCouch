@@ -364,6 +364,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (oldValue is PageViewModel closed && !ReferenceEquals(oldValue, newValue)) closed.Closed();
         Connection?.Follow(newValue);
+
+        // Settings is where the player is chosen.
+        if (oldValue is SettingsViewModel) _ = _cards.RefreshPlayersAsync();
     }
 
     // Home reloads even while hidden, and its newest-first list is the whole library, so its being empty answers for every page.
@@ -406,6 +409,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (_capabilities.ManagesFolders) _ = _reviewCount.RunAsync(_library.NeedsReviewCount, count => ReviewCount = count);
         _ = _cards.RefreshCollectionsAsync();
+        _ = _cards.RefreshPlayersAsync();
         foreach (var page in _pages.Values)
         {
             if (page.RefreshesWhileHidden || ReferenceEquals(page, CurrentPage)) _ = page.RefreshAsync();

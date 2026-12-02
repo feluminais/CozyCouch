@@ -1041,6 +1041,26 @@ public class TitleViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task Episode_PlayIn_StartsItsFileInThePlayerPicked()
+    {
+        AddShow();
+        _t.Players.AddRange([new("mpc-hc", "MPC-HC", true), new("vlc", "VLC", false)]);
+        var page = await Loaded(2);
+        var episode = page.Seasons[0].Episodes[1]; // E05, file 25
+
+        Assert.Equal("Play in MPC-HC", episode.PlayText);
+        Assert.Equal(["Play", "Play in", "Mark watched"], episode.PlaybackMenu().Headers());
+        var players = episode.PlaybackMenu().Entry("Play in").Submenu!();
+        Assert.Equal(["VLC"], players.Headers());
+
+        await players.Choose("VLC");
+        await episode.PlaybackMenu().Choose("Play");
+
+        Assert.Equal([25, 25], _t.Playback.Played.Select(p => p.FileId));
+        Assert.Equal(["vlc", null], _t.Playback.Players);
+    }
+
+    [AvaloniaFact]
     public async Task Episode_ResetProgress_UnwatchesAWatchedEpisode()
     {
         AddShow();

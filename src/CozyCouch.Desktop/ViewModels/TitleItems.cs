@@ -234,7 +234,7 @@ public sealed partial class EpisodeItem : EditableItem
     private static readonly string[] Derived =
     [
         nameof(Label), nameof(Code), nameof(PositionS), nameof(FileId), nameof(IsWatched), nameof(Missing), nameof(Progress),
-        nameof(HasProgress), nameof(Meta), nameof(StatusText), nameof(HasStatus), nameof(HasLabel), nameof(CanPlay), nameof(CanMarkWatched), nameof(WatchedText),
+        nameof(HasProgress), nameof(Meta), nameof(StatusText), nameof(HasStatus), nameof(HasLabel), nameof(CanPlay), nameof(PlayText), nameof(CanMarkWatched), nameof(WatchedText),
     ];
 
     /// <summary>"E04"; null for a file with no episode.</summary>
@@ -299,6 +299,9 @@ public sealed partial class EpisodeItem : EditableItem
 
     public bool CanPlay => FileId is not null && !Missing;
 
+    /// <summary>"Play in MPC-HC": the row's Play button.</summary>
+    public string PlayText => _page.RowPlayText;
+
     public bool CanMarkWatched => FileId is not null;
 
     public string WatchedText => IsWatched ? "Mark unwatched" : "Mark watched";
@@ -311,8 +314,13 @@ public sealed partial class EpisodeItem : EditableItem
     {
         if (FileId is null) return [];
 
-        var entries = new List<MenuEntry>(3);
-        if (CanPlay) entries.Add(new("Play", PlayAsync));
+        var entries = new List<MenuEntry>(4);
+        if (CanPlay)
+        {
+            entries.Add(new("Play", PlayAsync));
+            entries.AddRange(PlayerChoice.Menu(_page.Players, "Play in", player => _page.PlayFileAsync(FileId.Value, player)));
+        }
+
         if (!IsWatched) entries.Add(new("Mark watched", ToggleWatchedAsync));
         if (IsWatched || PositionS > 0) entries.Add(new("Reset progress", ResetProgressAsync));
         return entries;

@@ -46,8 +46,34 @@ public sealed class PlaybackServiceTests : IDisposable
             {
                 var session = new FakePlayerSession(player.TracksProgress);
                 Sessions.Add(session);
+                StartedIn.Add(player.Id);
                 return session;
             });
+    }
+
+    /// <summary>The player of each session, in order.</summary>
+    private List<string> StartedIn { get; } = [];
+
+    [Fact]
+    public async Task Play_InAPlayerPickedForThisStart_UsesIt_AndTheChosenOneNextTime()
+    {
+        var id = AddFile("Movie (2020).mkv");
+
+        await _service.PlayAsync(id, fromStart: false, CancellationToken.None, "vlc");
+        await _service.PlayAsync(id, fromStart: false, CancellationToken.None);
+
+        Assert.Equal(["vlc", "mpv"], StartedIn);
+    }
+
+    [Fact]
+    public async Task Play_InAPlayerThatIsNotInstalled_StartsNothing_AndSaysSo()
+    {
+        var id = AddFile("Movie (2020).mkv");
+
+        await _service.PlayAsync(id, fromStart: false, CancellationToken.None, "winamp");
+
+        Assert.Empty(Sessions);
+        Assert.Contains(_hub.Recent, e => e.Message == "Player not found");
     }
 
     private List<FakePlayerSession> Sessions { get; } = [];

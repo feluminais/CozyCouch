@@ -33,9 +33,17 @@ internal sealed class FakePlayback : IPlaybackService
     /// <summary>Raised on the calling thread; the real service raises it on a player thread.</summary>
     public void RaiseAskFinished(int fileId, string title) => AskFinished?.Invoke(fileId, title);
 
-    public Task PlayAsync(int fileId, bool fromStart, CancellationToken ct)
+    /// <summary>The player each start asked for, in order; null for the chosen one.</summary>
+    public List<string?> Players { get; } = [];
+
+    public Task PlayAsync(int fileId, bool fromStart, CancellationToken ct, string? playerId = null)
     {
-        lock (_played) _played.Add((fileId, fromStart, Environment.CurrentManagedThreadId));
+        lock (_played)
+        {
+            _played.Add((fileId, fromStart, Environment.CurrentManagedThreadId));
+            Players.Add(playerId);
+        }
+
         return PlayGate ?? Task.CompletedTask;
     }
 
@@ -234,6 +242,9 @@ internal sealed class Titles
 
     public string? Player { get; set; } = "MPC-HC";
 
+    /// <summary>Every player "Play in" can offer; empty unless a test adds some.</summary>
+    public List<PlayerChoice> Players { get; } = [];
+
     public Func<DeletePreview, Task<bool>> ConfirmDelete { get; set; } = _ => Task.FromResult(true);
 
     public List<string> NotMediaAsked { get; } = [];
@@ -271,6 +282,7 @@ internal sealed class Titles
         () => { Identified++; return OnIdentify?.Invoke() ?? Task.CompletedTask; })
     {
         Time = Clock,
+        Players = () => Players.ToList(),
         Confirm = prompt => { Confirmations.Add(prompt); return Task.FromResult(ConfirmAnswer); },
     };
 

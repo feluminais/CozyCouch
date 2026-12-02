@@ -101,6 +101,41 @@ public class FocusAndScaleTests
     }
 
     [AvaloniaFact]
+    public async Task TitlePage_RowPlay_NamesThePlayer_WithItsIconOnTheTextsLine_AndKeepsTheColumns()
+    {
+        // E01 has a file that is missing: no Play on its row, and Mark watched stays where the other rows have it.
+        _library.Details[2] = FakeLibrary.Show(2, "Dark",
+            FakeLibrary.Season(2, 1,
+                FakeLibrary.Episode(201, 1, 1, "Gone", 21, missing: true),
+                FakeLibrary.Episode(202, 1, 2, "Here", 22),
+                FakeLibrary.Episode(203, 1, 3, "Here too", 23)));
+        _library.Next[2] = 22;
+        var (page, view, window) = await ShownTitle(2);
+        ScrollToList(window, view);
+
+        var rows = view.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("episodeRow")).ToList();
+        Button? In(Border row, System.Windows.Input.ICommand command) =>
+            row.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => ReferenceEquals(b.Command, command) && b.IsEffectivelyVisible);
+        double Left(Control c) => c.TranslatePoint(default, view)!.Value.X;
+        double Middle(Control c) => c.TranslatePoint(new Point(0, c.Bounds.Height / 2), view)!.Value.Y;
+
+        var episodes = page.Seasons[0].Episodes;
+        Assert.Null(In(rows[0], episodes[0].PlayCommand));
+        var play = In(rows[1], episodes[1].PlayCommand)!;
+        var text = play.GetVisualDescendants().OfType<TextBlock>().Single();
+        var icon = play.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single();
+        Assert.Equal("Play in MPC-HC", text.Text);
+        Assert.True(icon.Bounds.Width > 0 && Left(icon) < Left(text));
+        Assert.InRange(Middle(icon) - Middle(text), -0.5, 0.5);
+
+        var marks = rows.Select((row, i) => Left(In(row, episodes[i].ToggleWatchedCommand)!)).ToList();
+        Assert.Equal(marks[1], marks[0]);
+        Assert.Equal(marks[1], marks[2]);
+        Assert.Equal(Left(play), Left(In(rows[2], episodes[2].PlayCommand)!));
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task TitlePage_Refresh_KeepsTheFocusedRowButton()
     {
         LongShow(2, 10);

@@ -426,6 +426,12 @@ public static class Composition
                 sp.GetRequiredService<ShellParts>().IdentifyPending)
             {
                 Capabilities = sp.GetRequiredService<AppCapabilities>(),
+                Players = () =>
+                {
+                    var current = settings.Load();
+                    var chosen = detector.Resolve(current)?.Id;
+                    return detector.Installed(current).Select(p => new PlayerChoice(p.Id, p.Name, p.Id == chosen)).ToList();
+                },
                 Ratings = ratings,
                 EpisodeRatings = sp.GetService<EpisodeRatingStore>(),
                 LeadRating = () => ratings.Lead,

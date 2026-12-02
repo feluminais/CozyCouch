@@ -34,12 +34,14 @@ public sealed class CardMenu
     private readonly TitleServices _s;
     private readonly Action _openSettings;
     private readonly BackgroundQuery _query;
+    private readonly BackgroundQuery _playersQuery;
 
     public CardMenu(TitleServices services, Action openSettings)
     {
         _s = services;
         _openSettings = openSettings;
         _query = new BackgroundQuery(services.Hub, "the collections");
+        _playersQuery = new BackgroundQuery(services.Hub, "the players");
     }
 
     private bool CanEdit => _s.Capabilities.CanEditLibrary;
@@ -56,6 +58,12 @@ public sealed class CardMenu
             () => _s.Library.Collections(TitleSort.Name, includeHidden: true).Select(c => new CollectionName(c.Id, c.Name)).ToList(),
             found => Collections = found);
 
+    /// <summary>Every player a file can be opened in, for "Play in".</summary>
+    public IReadOnlyList<PlayerChoice> Players { get; private set; } = [];
+
+    /// <summary>Looks for the players again. Call on the UI thread.</summary>
+    public Task RefreshPlayersAsync() => _playersQuery.RunAsync(_s.Players, found => Players = found);
+
     /// <summary>The menu of one title card.</summary>
     public IReadOnlyList<MenuEntry> ForCard(PosterCardViewModel card, ICardPage page)
     {
@@ -68,7 +76,13 @@ public sealed class CardMenu
                 return Task.CompletedTask;
             }),
         };
-        if (card.State.CanPlay) entries.Add(new MenuEntry(card.State.Resumes ? "Resume" : "Play", () => PlayAsync(card)));
+        if (card.State.CanPlay)
+        {
+            var play = card.State.Resumes ? "Resume" : "Play";
+            entries.Add(new MenuEntry(play, () => PlayAsync(card)));
+            entries.AddRange(PlayerChoice.Menu(Players, play + " in", player => PlayAsync(card, player)));
+        }
+
         entries.AddRange(WatchedEntries(cards, page, one: true));
 
         if (CanEdit)
@@ -283,14 +297,15 @@ public sealed class CardMenu
         if (anyKept) await Dialogs.Message(string.Join(Environment.NewLine, lines));
     }
 
-    private async Task PlayAsync(PosterCardViewModel card)
+    /// <param name="playerId">The player for this one start; null for the chosen one.</param>
+    private async Task PlayAsync(PosterCardViewModel card, string? playerId = null)
     {
         try
         {
             // Finding the player and the next file can touch a slow drive.
-            var (player, file) = await Task.Run(() => (_s.PlayerName(), card.FileId ?? _s.Library.NextEpisodeFileId(card.TitleId)));
+            var (player, file) = await Task.Run(() => (playerId ?? _s.PlayerName(), card.FileId ?? _s.Library.NextEpisodeFileId(card.TitleId)));
             if (player is null) _openSettings();
-            else if (file is { } id) await _s.Launcher.PlayAsync(id);
+            else if (file is { } id) await _s.Launcher.PlayAsync(id, playerId);
             else await Dialogs.Message("Nothing to play");
         }
         catch (Exception e)
