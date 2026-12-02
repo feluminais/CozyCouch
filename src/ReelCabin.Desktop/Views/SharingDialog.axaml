@@ -43,9 +43,9 @@
                     </ItemsControl>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
-                    <Button Content="Cancel" MinWidth="88" IsCancel="True"
+                    <Button Content="Cancel" MinWidth="88" HorizontalContentAlignment="Center" IsCancel="True"
                             Command="{Binding $parent[Window].((vm:SharingPanel)DataContext).CloseCommand}" />
-                    <Button Content="{Binding AddLabel}" MinWidth="88" Classes="accent" IsDefault="True" Command="{Binding CreateCommand}" />
+                    <Button Content="{Binding AddLabel}" MinWidth="88" HorizontalContentAlignment="Center" Classes="accent" IsDefault="True" Command="{Binding CreateCommand}" />
                 </StackPanel>
             </StackPanel>
         </DataTemplate>
@@ -61,9 +61,9 @@
                 <TextBlock Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
                            Foreground="{DynamicResource ErrorTextBrush}" />
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
-                    <Button Content="Cancel" MinWidth="88" IsCancel="True"
+                    <Button Content="Cancel" MinWidth="88" HorizontalContentAlignment="Center" IsCancel="True"
                             Command="{Binding $parent[Window].((vm:SharingPanel)DataContext).CloseCommand}" />
-                    <Button Content="{Binding SaveLabel}" MinWidth="88" Classes="accent" IsDefault="True" Command="{Binding SaveCommand}" />
+                    <Button Content="{Binding SaveLabel}" MinWidth="88" HorizontalContentAlignment="Center" Classes="accent" IsDefault="True" Command="{Binding SaveCommand}" />
                 </StackPanel>
             </StackPanel>
         </DataTemplate>
@@ -79,9 +79,9 @@
                 <TextBlock Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
                            Foreground="{DynamicResource ErrorTextBrush}" />
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
-                    <Button Content="{Binding CopyLabel}" MinWidth="88" Classes="accent" Command="{Binding CopyCommand}" />
+                    <Button Content="{Binding CopyLabel}" MinWidth="88" HorizontalContentAlignment="Center" Classes="accent" Command="{Binding CopyCommand}" />
                     <Button Content="Add nearby device" IsVisible="{Binding HasNearby}" Command="{Binding NearbyCommand}" />
-                    <Button Content="{Binding DoneLabel}" MinWidth="88" IsCancel="True"
+                    <Button Content="{Binding DoneLabel}" MinWidth="88" HorizontalContentAlignment="Center" IsCancel="True"
                             Command="{Binding $parent[Window].((vm:SharingPanel)DataContext).CloseCommand}" />
                 </StackPanel>
             </StackPanel>
@@ -107,8 +107,8 @@
                     <TextBlock Classes="muted" Text="{Binding Detail}" TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
-                    <Button Content="New code" MinWidth="88" Classes="accent" IsVisible="{Binding CanRenew}" Command="{Binding RenewCommand}" />
-                    <Button Content="{Binding DoneLabel}" MinWidth="88" IsCancel="True"
+                    <Button Content="New code" MinWidth="88" HorizontalContentAlignment="Center" Classes="accent" IsVisible="{Binding CanRenew}" Command="{Binding RenewCommand}" />
+                    <Button Content="{Binding DoneLabel}" MinWidth="88" HorizontalContentAlignment="Center" IsCancel="True"
                             Command="{Binding $parent[Window].((vm:SharingPanel)DataContext).CloseCommand}" />
                 </StackPanel>
             </StackPanel>
@@ -135,7 +135,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
-                <Button Content="Close" MinWidth="88" HorizontalAlignment="Right" IsCancel="True"
+                <Button Content="Close" MinWidth="88" HorizontalContentAlignment="Center" HorizontalAlignment="Right" IsCancel="True"
                         Command="{Binding $parent[Window].((vm:SharingPanel)DataContext).CloseCommand}" />
             </StackPanel>
         </DataTemplate>

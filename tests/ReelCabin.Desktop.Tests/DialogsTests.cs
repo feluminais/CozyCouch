@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -103,4 +104,26 @@ public class DialogsTests
         owner.Close();
     }
 
+    [AvaloniaFact]
+    public async Task Confirm_CentersEachButtonLabel()
+    {
+        var owner = new Window();
+        owner.Show();
+        var dialogs = new Dialogs { Owner = owner };
+
+        var answer = dialogs.ConfirmAsync("Mark \"Heat\" as not a movie or show?", "Mark", detail: "It leaves the library.");
+        Ui.Flush();
+
+        var dialog = Assert.Single(owner.OwnedWindows);
+        foreach (var button in dialog.GetVisualDescendants().OfType<Button>().Where(b => b.Content is "Mark" or "Cancel"))
+        {
+            var label = button.GetVisualDescendants().OfType<TextBlock>().Single();
+            var at = label.TranslatePoint(default, button)!.Value;
+            var right = button.Bounds.Width - at.X - label.Bounds.Width;
+            Assert.InRange(at.X - right, -1, 1);
+        }
+        dialog.Close();
+        await answer;
+        owner.Close();
+    }
 }

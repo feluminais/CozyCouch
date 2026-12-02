@@ -694,7 +694,7 @@
                         <Grid DockPanel.Dock="Top" Height="40" ColumnDefinitions="*,Auto">
                             <Border Grid.ColumnSpan="2" Background="Transparent"
                                     chrome:WindowDecorationProperties.ElementRole="TitleBar" />
-                            <StackPanel Orientation="Horizontal" Spacing="10" Margin="16,0" VerticalAlignment="Center"
+                            <StackPanel Orientation="Horizontal" Spacing="10" Margin="22,0,16,0" VerticalAlignment="Center"
                                         IsHitTestVisible="False">
                                 <Viewbox Width="20" Height="20">
                                     <Canvas Width="160" Height="136">

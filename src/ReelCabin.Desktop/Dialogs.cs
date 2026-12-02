@@ -68,8 +68,8 @@ public sealed class Dialogs
             ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
-        var accept = new Button { Content = yes, Classes = { danger ? "danger" : "accent" }, MinWidth = 88 };
-        var cancel = new Button { Content = "Cancel", MinWidth = 88, IsCancel = true };
+        var accept = new Button { Content = yes, Classes = { danger ? "danger" : "accent" }, MinWidth = 88, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var cancel = new Button { Content = "Cancel", MinWidth = 88, HorizontalContentAlignment = HorizontalAlignment.Center, IsCancel = true };
         accept.Click += (_, _) => dialog.Close(true);
         cancel.Click += (_, _) => dialog.Close(false);
         dialog.Content = new StackPanel
@@ -115,8 +115,8 @@ public sealed class Dialogs
             ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
-        var leave = new Button { Content = "Leave it playing", Classes = { "accent" }, MinWidth = 88, IsDefault = true, IsCancel = true };
-        var close = new Button { Content = "Close it", MinWidth = 88 };
+        var leave = new Button { Content = "Leave it playing", Classes = { "accent" }, MinWidth = 88, HorizontalContentAlignment = HorizontalAlignment.Center, IsDefault = true, IsCancel = true };
+        var close = new Button { Content = "Close it", MinWidth = 88, HorizontalContentAlignment = HorizontalAlignment.Center };
         leave.Click += (_, _) => dialog.Close(false);
         close.Click += (_, _) => dialog.Close(true);
         dialog.Content = new StackPanel
@@ -218,7 +218,7 @@ public sealed class Dialogs
             ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
-        var close = new Button { Content = "OK", MinWidth = 88, Classes = { "accent" }, IsDefault = true, IsCancel = true };
+        var close = new Button { Content = "OK", MinWidth = 88, HorizontalContentAlignment = HorizontalAlignment.Center, Classes = { "accent" }, IsDefault = true, IsCancel = true };
         close.Click += (_, _) => dialog.Close();
         dialog.Content = new StackPanel
         {

@@ -11,7 +11,7 @@
         <TextBlock DockPanel.Dock="Top" Text="{Binding Name}" FontSize="{DynamicResource DialogTitleFontSize}" FontWeight="SemiBold"
                    TextTrimming="CharacterEllipsis" Margin="0,0,12,12" />
         <DockPanel DockPanel.Dock="Bottom" Margin="0,16,12,0">
-            <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="Cancel" MinWidth="88" IsCancel="True"
+            <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="Cancel" MinWidth="88" HorizontalContentAlignment="Center" IsCancel="True"
                     Command="{Binding CloseCommand}" VerticalAlignment="Bottom" Margin="8,0,0,0" />
             <WrapPanel>
                 <Button x:Name="FileButton" Content="Choose file" Command="{Binding ChooseFileCommand}" Margin="0,0,8,0" />
