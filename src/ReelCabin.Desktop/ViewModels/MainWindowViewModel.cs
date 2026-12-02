@@ -124,18 +124,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
             [SettingsPage] = settings,
         };
         var sidebar = new List<NavItem> { new(HomePage, "Home"), new(MoviesPage, "Movies"), new(ShowsPage, "Shows") };
-        if (_capabilities.CanEditLibrary && titles.Watchlist is { } watchlist)
-        {
-            _pages[WatchlistPage] = new WatchlistViewModel(watchlist, hub, posters, OpenTitle, OpenOnlineTitle, titles.Ratings, _cards);
-            sidebar.Add(new NavItem(WatchlistPage, "Watchlist"));
-        }
-
         // Collections are the owner's, like the watchlist.
         if (_capabilities.CanEditLibrary)
         {
             _pages[CollectionsPage] = new CollectionsViewModel(
                 library, titles.Watchlist, hub, posters, OpenTitle, OpenOnlineTitle, _cards, titles.Ratings);
             sidebar.Add(new NavItem(CollectionsPage, "Collections"));
+        }
+
+        if (_capabilities.CanEditLibrary && titles.Watchlist is { } watchlist)
+        {
+            _pages[WatchlistPage] = new WatchlistViewModel(watchlist, hub, posters, OpenTitle, OpenOnlineTitle, titles.Ratings, _cards);
+            sidebar.Add(new NavItem(WatchlistPage, "Watchlist"));
         }
 
         if (_capabilities.ManagesFolders && folders is not null)

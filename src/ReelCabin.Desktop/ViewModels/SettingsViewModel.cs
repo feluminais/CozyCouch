@@ -570,7 +570,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     public IReadOnlyList<ThemeOption> ThemeOptions { get; } =
     [
         new("default", "Default (system)"),
-        new(Appearance.HazeId, "Haze Purple Oled"),
+        new(Appearance.HazeId, "Haze Purple OLED"),
     ];
 
     [ObservableProperty]
@@ -623,8 +623,6 @@ public sealed partial class SettingsViewModel : PageViewModel
     public string PerformanceTitle => "Performance";
 
     public string LowSpecLabel => "Low-spec mode";
-
-    public string LowSpecHint => "For slow PCs.";
 
     public string StillMotionLabel => "No animations";
 

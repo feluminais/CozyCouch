@@ -254,11 +254,8 @@
 
                 <StackPanel Spacing="10">
                     <TextBlock Classes="rowTitle" Text="{Binding PerformanceTitle}" />
-                    <StackPanel Spacing="2">
-                        <ToggleSwitch x:Name="LowSpecSwitch" IsChecked="{Binding LowSpecOn}" OnContent="{Binding LowSpecLabel}"
-                                      OffContent="{Binding LowSpecLabel}" AutomationProperties.Name="{Binding LowSpecLabel}" />
-                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding LowSpecHint}" />
-                    </StackPanel>
+                    <ToggleSwitch x:Name="LowSpecSwitch" IsChecked="{Binding LowSpecOn}" OnContent="{Binding LowSpecLabel}"
+                                  OffContent="{Binding LowSpecLabel}" AutomationProperties.Name="{Binding LowSpecLabel}" />
                     <StackPanel Spacing="10" Margin="24,0,0,0" IsVisible="{Binding LowSpecOn}">
                         <StackPanel Spacing="2">
                             <CheckBox Content="{Binding StillMotionLabel}" IsChecked="{Binding StillMotion}" />
