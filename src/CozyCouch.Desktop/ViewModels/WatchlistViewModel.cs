@@ -19,6 +19,7 @@ public sealed class WatchlistViewModel : CardPageViewModel
     private readonly Action<int, TitleKind> _openOnline;
     private readonly BackgroundQuery _query;
     private readonly RatingSwitches? _ratings;
+    private readonly CardMenu? _menu;
     private readonly FilterBarViewModel _filter = new(showType: true, showDownloaded: true);
     private IReadOnlyList<PosterCardViewModel> _all = [];
     private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
@@ -26,10 +27,11 @@ public sealed class WatchlistViewModel : CardPageViewModel
 
     public WatchlistViewModel(
         IWatchlist watchlist, ActivityHub hub, PosterLoader posters, Action<int> openTitle, Action<int, TitleKind> openOnline,
-        RatingSwitches? ratings = null)
+        RatingSwitches? ratings = null, CardMenu? menu = null)
         : base("Watchlist", canSelect: true)
     {
         _ratings = ratings;
+        _menu = menu;
         _watchlist = watchlist;
         _hub = hub;
         _posters = posters;
@@ -81,6 +83,7 @@ public sealed class WatchlistViewModel : CardPageViewModel
 
     protected override IReadOnlyList<MenuEntry> SelectionEntries(IReadOnlyList<PosterCardViewModel> cards) =>
     [
+        .. _menu?.CollectionEntries(cards, this) ?? [],
         new MenuEntry(RemoveEntry, async () =>
         {
             foreach (var entry in cards.Select(c => (WatchlistEntry)c.Source).ToList()) await RemoveAsync(entry);
@@ -119,6 +122,7 @@ public sealed class WatchlistViewModel : CardPageViewModel
                     return Task.CompletedTask;
                 }),
                 MenuEntry.Separator,
+                .. _menu?.CollectionEntries([card], this) ?? [],
                 new MenuEntry(RemoveEntry, () => RemoveAsync(entry)),
             ];
         return card;

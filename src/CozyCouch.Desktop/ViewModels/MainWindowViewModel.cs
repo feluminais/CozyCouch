@@ -32,6 +32,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public const string MoviesPage = "Movies";
     public const string ShowsPage = "Shows";
     public const string WatchlistPage = "Watchlist";
+    public const string CollectionsPage = "Collections";
     public const string ReviewPage = "Review";
     public const string FoldersPage = "Folders";
     public const string SharingPage = "Sharing";
@@ -125,8 +126,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
         var sidebar = new List<NavItem> { new(HomePage, "Home"), new(MoviesPage, "Movies"), new(ShowsPage, "Shows") };
         if (_capabilities.CanEditLibrary && titles.Watchlist is { } watchlist)
         {
-            _pages[WatchlistPage] = new WatchlistViewModel(watchlist, hub, posters, OpenTitle, OpenOnlineTitle, titles.Ratings);
+            _pages[WatchlistPage] = new WatchlistViewModel(watchlist, hub, posters, OpenTitle, OpenOnlineTitle, titles.Ratings, _cards);
             sidebar.Add(new NavItem(WatchlistPage, "Watchlist"));
+        }
+
+        // Collections are the owner's, like the watchlist.
+        if (_capabilities.CanEditLibrary)
+        {
+            _pages[CollectionsPage] = new CollectionsViewModel(
+                library, titles.Watchlist, hub, posters, OpenTitle, OpenOnlineTitle, _cards, titles.Ratings);
+            sidebar.Add(new NavItem(CollectionsPage, "Collections"));
         }
 
         if (_capabilities.ManagesFolders && folders is not null)
@@ -215,7 +224,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (!_pages.TryGetValue(page, out var target)) return;
 
         _back.Clear();
-        (target as TitleGridViewModel)?.CloseCollection(); // the sidebar opens the page, not what was open inside it
+        (target as CollectionsViewModel)?.CloseCollection(); // the sidebar opens the page, not what was open inside it
         CurrentPage = target;
         foreach (var item in NavItems) item.IsSelected = item.Key == page;
         ReviewItem.IsSelected = ReviewItem.Key == page;

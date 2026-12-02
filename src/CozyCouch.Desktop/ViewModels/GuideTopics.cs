@@ -188,14 +188,20 @@ public static class GuideTopics
                     "Right-click a title, or a selection, and choose Add to collection.",
                     "Pick a collection, or choose New collection and name it.",
                 ], Numbered: true),
+                new("From the Collections page",
+                [
+                    "Open a collection and choose Add titles.",
+                    "Type a name, then click each title to add it. Click it again to take it out.",
+                    "Choose Done.",
+                ], Numbered: true),
                 new("Notes",
                 [
-                    "A collection shows as a folder at the top of Movies and Shows, on each page it has a title on.",
-                    "A title can be in one collection.",
+                    "A title can be in several collections, and stays on Movies or Shows.",
+                    "Titles on your watchlist can be added too. A collection lists them under On the watchlist until their files are in your library.",
                     "Deleting a collection keeps its titles.",
                 ]),
             ],
-            new("Open Movies", MainWindowViewModel.MoviesPage)),
+            new("Open Collections", MainWindowViewModel.CollectionsPage)),
 
         new(GuidePage.Watchlist, "Your library", "Watchlist",
             "Films and shows to get or watch later.",

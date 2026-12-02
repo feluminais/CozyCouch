@@ -153,10 +153,6 @@ internal sealed class LibrarySnapshot
     public string? PosterPath(TitleRow title) =>
         (_overrides.TryGetValue((TargetKind.Title, title.Id), out var row) ? row.PosterPath : null) ?? title.PosterPath;
 
-    /// <summary>The collection the title is in; null for none, and for a viewer, who is not told about collections.</summary>
-    public int? CollectionOf(int titleId) =>
-        SeesHidden && Library.CollectionByTitle.TryGetValue(titleId, out var id) ? id : null;
-
     /// <summary>Hidden itself, or every file of it is hidden (its folder is, or the file is).</summary>
     public bool IsTitleHidden(int titleId) =>
         IsHidden(TargetKind.Title, titleId) || FilesByTitle[titleId].All(f => f.Hidden);

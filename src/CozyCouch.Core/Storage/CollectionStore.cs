@@ -1,3 +1,4 @@
+using CozyCouch.Core.Metadata;
 using Dapper;
 using Microsoft.Data.Sqlite;
 
@@ -5,10 +6,16 @@ namespace CozyCouch.Core.Storage;
 
 public sealed record CollectionRow(int Id, string Name);
 
+/// <summary>A library title in a collection.</summary>
+public sealed record CollectionMember(int CollectionId, int TitleId);
+
+/// <summary>A watchlist title in a collection, by its TMDB id: it has no library title while its files are not here.</summary>
+public sealed record CollectionSavedMember(int CollectionId, int TmdbId, TitleKind Kind);
+
 /// <summary>
-/// Collections: named groups of titles that exist only in the database. A title is in at most one. Every change runs
-/// in one transaction, and a collection left with no title is removed with it. A title id that no longer exists is
-/// skipped.
+/// Collections: named groups of titles that exist only in the database. A title can be in several, and a collection
+/// can be empty. A collection holds library titles and watchlist titles; the two are kept apart because a watchlist
+/// title has no library row. A title id that no longer exists is skipped.
 /// </summary>
 public sealed class CollectionStore(LibraryDatabase db)
 {
@@ -20,26 +27,31 @@ public sealed class CollectionStore(LibraryDatabase db)
             .ToList();
     }
 
-    /// <summary>The collection of every title that is in one, by title id.</summary>
-    public IReadOnlyDictionary<int, int> Members()
+    public IReadOnlyList<CollectionMember> Members()
     {
         using var connection = db.Open();
-        return connection.Query<MemberRow>("SELECT title_id AS TitleId, collection_id AS CollectionId FROM collection_titles")
-            .ToDictionary(r => (int)r.TitleId, r => (int)r.CollectionId);
+        return connection.Query<MemberRow>("SELECT collection_id AS CollectionId, title_id AS TitleId FROM collection_titles")
+            .Select(r => new CollectionMember((int)r.CollectionId, (int)r.TitleId))
+            .ToList();
     }
 
-    /// <summary>Makes a collection holding the titles, which leave the collections they were in. Returns its id.</summary>
-    /// <exception cref="ArgumentException">The name is blank, or none of the titles exists.</exception>
+    public IReadOnlyList<CollectionSavedMember> Saved()
+    {
+        using var connection = db.Open();
+        return connection.Query<SavedRow>("SELECT collection_id AS CollectionId, kind, tmdb_id AS TmdbId FROM collection_saved")
+            .Select(r => new CollectionSavedMember((int)r.CollectionId, (int)r.TmdbId, r.Kind == "show" ? TitleKind.Show : TitleKind.Movie))
+            .ToList();
+    }
+
+    /// <summary>Makes a collection holding the titles; none makes an empty one. Returns its id.</summary>
+    /// <exception cref="ArgumentException">The name is blank.</exception>
     public int Create(string name, IReadOnlyCollection<int> titleIds)
     {
         var text = Clean(name);
         using var connection = db.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         var id = connection.ExecuteScalar<int>("INSERT INTO collections(name) VALUES (@text) RETURNING id", new { text }, transaction);
-        if (Put(connection, transaction, id, titleIds) == 0)
-            throw new ArgumentException("A collection needs a title that is in the library.", nameof(titleIds));
-
-        DeleteEmpty(connection, transaction);
+        Put(connection, transaction, id, titleIds);
         transaction.Commit();
         return id;
     }
@@ -59,35 +71,61 @@ public sealed class CollectionStore(LibraryDatabase db)
         connection.Execute("DELETE FROM collections WHERE id = @id", new { id });
     }
 
-    /// <summary>Moves the titles into the collection.</summary>
+    /// <summary>Adds the titles to the collection. They stay in the other collections they are in.</summary>
     /// <exception cref="ArgumentException">There is no such collection.</exception>
     public void Add(int id, IReadOnlyCollection<int> titleIds)
     {
         using var connection = db.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
-        if (connection.ExecuteScalar<int>("SELECT EXISTS (SELECT 1 FROM collections WHERE id = @id)", new { id }, transaction) == 0)
-            throw Unknown(id);
-
+        Require(connection, transaction, id);
         Put(connection, transaction, id, titleIds);
-        DeleteEmpty(connection, transaction);
         transaction.Commit();
     }
 
-    /// <summary>Takes the titles out of whichever collection each is in.</summary>
-    public void Remove(IReadOnlyCollection<int> titleIds)
+    /// <summary>Takes the titles out of the collection, also where one is in it as a watchlist title.</summary>
+    public void Remove(int id, IReadOnlyCollection<int> titleIds)
     {
         using var connection = db.Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         foreach (var titleId in titleIds)
-            connection.Execute("DELETE FROM collection_titles WHERE title_id = @titleId", new { titleId }, transaction);
+        {
+            connection.Execute(
+                """
+                DELETE FROM collection_titles WHERE collection_id = @id AND title_id = @titleId;
+                DELETE FROM collection_saved
+                WHERE collection_id = @id
+                  AND EXISTS (SELECT 1 FROM titles t WHERE t.id = @titleId AND t.kind = collection_saved.kind AND t.tmdb_id = collection_saved.tmdb_id);
+                """,
+                new { id, titleId }, transaction);
+        }
 
-        DeleteEmpty(connection, transaction);
         transaction.Commit();
+    }
+
+    /// <summary>Adds a watchlist title to the collection.</summary>
+    /// <exception cref="ArgumentException">There is no such collection.</exception>
+    public void AddSaved(int id, int tmdbId, TitleKind kind)
+    {
+        using var connection = db.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        Require(connection, transaction, id);
+        connection.Execute(
+            "INSERT OR IGNORE INTO collection_saved(collection_id, kind, tmdb_id) VALUES (@id, @kind, @tmdbId)",
+            new { id, kind = TitleStore.KindText(kind), tmdbId }, transaction);
+        transaction.Commit();
+    }
+
+    public void RemoveSaved(int id, int tmdbId, TitleKind kind)
+    {
+        using var connection = db.Open();
+        connection.Execute(
+            "DELETE FROM collection_saved WHERE collection_id = @id AND kind = @kind AND tmdb_id = @tmdbId",
+            new { id, kind = TitleStore.KindText(kind), tmdbId });
     }
 
     /// <summary>
     /// A title's files moved to another title (a fixed match, or a file named only after itself being identified).
-    /// When none is left on it, the other title takes its place in the collection, unless it is in one already.
+    /// When none is left on it, the other title takes its place in each collection it is not in already.
     /// </summary>
     internal static void Follow(SqliteConnection connection, SqliteTransaction transaction, int fromTitleId, int toTitleId) =>
         connection.Execute(
@@ -98,26 +136,21 @@ public sealed class CollectionStore(LibraryDatabase db)
             """,
             new { fromTitleId, toTitleId }, transaction);
 
-    private static int Put(SqliteConnection connection, SqliteTransaction transaction, int id, IReadOnlyCollection<int> titleIds)
+    private static void Put(SqliteConnection connection, SqliteTransaction transaction, int id, IReadOnlyCollection<int> titleIds)
     {
-        var put = 0;
         foreach (var titleId in titleIds)
         {
-            put += connection.Execute(
-                """
-                INSERT INTO collection_titles(title_id, collection_id)
-                SELECT id, @id FROM titles WHERE id = @titleId
-                ON CONFLICT(title_id) DO UPDATE SET collection_id = excluded.collection_id
-                """,
+            connection.Execute(
+                "INSERT OR IGNORE INTO collection_titles(collection_id, title_id) SELECT @id, id FROM titles WHERE id = @titleId",
                 new { id, titleId }, transaction);
         }
-
-        return put;
     }
 
-    private static void DeleteEmpty(SqliteConnection connection, SqliteTransaction transaction) => connection.Execute(
-        "DELETE FROM collections WHERE NOT EXISTS (SELECT 1 FROM collection_titles WHERE collection_id = collections.id)",
-        transaction: transaction);
+    private static void Require(SqliteConnection connection, SqliteTransaction transaction, int id)
+    {
+        if (connection.ExecuteScalar<int>("SELECT EXISTS (SELECT 1 FROM collections WHERE id = @id)", new { id }, transaction) == 0)
+            throw Unknown(id);
+    }
 
     private static string Clean(string name) => string.IsNullOrWhiteSpace(name)
         ? throw new ArgumentException("A collection needs a name.", nameof(name))
@@ -133,7 +166,14 @@ public sealed class CollectionStore(LibraryDatabase db)
 
     private sealed class MemberRow
     {
-        public long TitleId { get; set; }
         public long CollectionId { get; set; }
+        public long TitleId { get; set; }
+    }
+
+    private sealed class SavedRow
+    {
+        public long CollectionId { get; set; }
+        public string Kind { get; set; } = "";
+        public long TmdbId { get; set; }
     }
 }

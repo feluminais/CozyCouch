@@ -28,6 +28,9 @@
         <DataTemplate DataType="vm:WatchlistViewModel">
             <views:CardPageView />
         </DataTemplate>
+        <DataTemplate DataType="vm:CollectionsViewModel">
+            <views:CollectionsView />
+        </DataTemplate>
         <DataTemplate DataType="vm:BrowseViewModel">
             <views:CardPageView />
         </DataTemplate>
@@ -123,6 +126,9 @@
         </Style>
         <Style Selector="Path.icon[Tag=Watchlist]">
             <Setter Property="Data" Value="M6 3.8 H14 Q14.5 3.8 14.5 4.3 V16.2 L10 13.2 L5.5 16.2 V4.3 Q5.5 3.8 6 3.8 Z" />
+        </Style>
+        <Style Selector="Path.icon[Tag=Collections]">
+            <Setter Property="Data" Value="M4 7 H16 Q16.5 7 16.5 7.5 V15.5 Q16.5 16 16 16 H4 Q3.5 16 3.5 15.5 V7.5 Q3.5 7 4 7 Z M5.5 4.8 H14.5 M7 2.8 H13" />
         </Style>
         <Style Selector="Path.icon[Tag=Folders]">
             <Setter Property="Data" Value="M3.5 5.5 Q3.5 5 4 5 H8 L9.8 7 H16 Q16.5 7 16.5 7.5 V14.5 Q16.5 15 16 15 H4 Q3.5 15 3.5 14.5 Z" />

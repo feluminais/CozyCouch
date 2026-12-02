@@ -402,7 +402,9 @@ public sealed class RemoteLibraryTests
             "RenameCollection" => () => library.RenameCollection(1, "x"),
             "DeleteCollection" => () => library.DeleteCollection(1),
             "AddToCollection" => () => library.AddToCollection(1, [1]),
-            "RemoveFromCollection" => () => library.RemoveFromCollection([1]),
+            "RemoveFromCollection" => () => library.RemoveFromCollection(1, [1]),
+            "AddSavedToCollection" => () => library.AddSavedToCollection(1, 1, TitleKind.Movie),
+            "RemoveSavedFromCollection" => () => library.RemoveSavedFromCollection(1, 1, TitleKind.Movie),
             "Poster" => () => library.Poster(1),
             "SetPoster" => () => library.SetPoster(1, null),
             "SetPosterImage" => () => library.SetPosterImage(1, [1]),
@@ -428,7 +430,6 @@ public sealed class RemoteLibraryTests
         Assert.Equal(poster, heat.PosterPath);
         Assert.Equal(poster, world.Library.Title(world.Heat)!.PosterPath);
         Assert.True(heat.State!.CanPlay);
-        Assert.Null(heat.State.CollectionId);
         Assert.Empty(world.Library.Collections(TitleSort.Name, includeHidden: false));
         var images = new RemoteImages(world.Client, world.ImagesDir);
         var local = await images.GetAsync(poster, 342, Ct);

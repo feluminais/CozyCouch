@@ -145,13 +145,16 @@ A saved film's data stays as it was fetched; **Refresh** on its page fetches it 
 
 ## Collections
 
-Collections group titles that belong together, such as a film series and its spin-off show. Make one with
-**Add to collection** on a title or a selection. It appears as a folder at the top of **Movies** and **Shows**, wherever
-it holds a title of that kind, and its titles move inside it. A title is in one collection at most.
+Collections group titles that belong together, such as a film series and its spin-off show. They have their own page,
+**Collections**, where each one is a folder. Make one there with **New collection**, or with **Add to collection** on a
+title or a selection. A title can be in several collections and stays on **Movies** or **Shows**.
 
-Collections live in CozyCouch's database, so no file is moved or renamed, and deleting a collection puts its titles
-back on the page. The page's filter and `Ctrl+F` find titles inside collections. People watching your shared library
-don't see collections.
+Inside a collection, **Add titles** lists your library and your watchlist: type a name and click each title to add it,
+or click it again to take it out. Watchlist titles you don't have yet are listed under **On the watchlist**, and move up
+once their files are in your library.
+
+Collections live in CozyCouch's database, so no file is moved or renamed, and deleting a collection keeps its titles.
+People watching your shared library don't see collections.
 
 ## Ratings and fresh data
 

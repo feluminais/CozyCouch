@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 
@@ -37,8 +38,12 @@ internal sealed class PosterRepeater
 
     private void SyncViewport()
     {
-        var top = _scroller.Offset.Y - ViewportSlack;
-        var bottom = _scroller.Offset.Y + _scroller.Viewport.Height + ViewportSlack;
+        // A repeater under other content in the scroller starts lower than the scroller's own top.
+        var start = _scroller.Content is Visual content && !ReferenceEquals(content, _tiles)
+            ? _tiles.TranslatePoint(default, content)?.Y ?? 0
+            : 0;
+        var top = _scroller.Offset.Y - start - ViewportSlack;
+        var bottom = _scroller.Offset.Y - start + _scroller.Viewport.Height + ViewportSlack;
         foreach (var child in _tiles.Children)
         {
             if (child is PosterHost host) host.SetOffScreen(child.Bounds.Bottom < top || child.Bounds.Top > bottom);

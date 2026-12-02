@@ -17,7 +17,19 @@ public interface ICardPage
     event Action<string?, int>? FocusRequested;
 }
 
-public sealed record CollectionName(int Id, string Name);
+/// <summary>A collection and what is in it, for "Add to collection".</summary>
+public sealed record CollectionName(int Id, string Name)
+{
+    /// <summary>Its library titles, hidden ones too.</summary>
+    public IReadOnlySet<int> TitleIds { get; init; } = new HashSet<int>();
+
+    /// <summary>Its watchlist titles whose files are not in the library.</summary>
+    public IReadOnlySet<SavedRef> Saved { get; init; } = new HashSet<SavedRef>();
+
+    /// <summary>Whether the card's title is in the collection.</summary>
+    public bool Holds(PosterCardViewModel card) =>
+        CardMenu.SavedOf(card) is { } saved ? Saved.Contains(saved) : TitleIds.Contains(card.TitleId);
+}
 
 /// <summary>
 /// What the right-click menu of a card and the selection bar offer, and what each entry does. Only entries that apply
@@ -55,7 +67,13 @@ public sealed class CardMenu
     public Task RefreshCollectionsAsync() => !CanEdit
         ? Task.CompletedTask
         : _query.RunAsync(
-            () => _s.Library.Collections(TitleSort.Name, includeHidden: true).Select(c => new CollectionName(c.Id, c.Name)).ToList(),
+            () => _s.Library.Collections(TitleSort.Name, includeHidden: true)
+                .Select(c => new CollectionName(c.Id, c.Name)
+                {
+                    TitleIds = c.Titles.Select(t => t.TitleId).ToHashSet(),
+                    Saved = c.Saved.ToHashSet(),
+                })
+                .ToList(),
             found => Collections = found);
 
     /// <summary>Every player a file can be opened in, for "Play in".</summary>
@@ -190,28 +208,55 @@ public sealed class CardMenu
         return EditAsync("change the watched state", library => library.MarkWatched(titles, files, watched), cards, page);
     }
 
-    private IEnumerable<MenuEntry> CollectionEntries(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    /// <summary>"Add to collection" for library titles and watchlist titles; nothing for a viewer.</summary>
+    public IEnumerable<MenuEntry> CollectionEntries(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
     {
-        yield return new MenuEntry("Add to collection") { Submenu = () => AddEntries(cards, page) };
-        if (cards.Any(c => c.State.CollectionId is not null))
-            yield return new MenuEntry("Remove from collection", () => EditAsync(
-                "remove from the collection", library => library.RemoveFromCollection(IdsOf(cards)), cards, page));
+        if (CanEdit && cards.Count > 0) yield return new MenuEntry("Add to collection") { Submenu = () => AddEntries(cards, page) };
     }
 
-    // The collections the cards could go into, then a new one.
+    // Every collection, then a new one. A collection that holds all the cards is ticked, and choosing it takes them out.
     private IReadOnlyList<MenuEntry> AddEntries(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
     {
         var entries = Collections
-            .Where(c => cards.Any(card => card.State.CollectionId != c.Id))
-            .Select(c => new MenuEntry(Shorten(c.Name), () => EditAsync(
-                "add to the collection", library => library.AddToCollection(c.Id, IdsOf(cards)), cards, page)))
+            .Select(c =>
+            {
+                var holdsAll = cards.All(c.Holds);
+                return new MenuEntry(Shorten(c.Name), () => SetMembershipAsync(c.Id, cards, !holdsAll, page)) { IsChecked = holdsAll };
+            })
             .ToList();
         if (entries.Count > 0) entries.Add(MenuEntry.Separator);
         entries.Add(new MenuEntry("New collection", () => NewCollectionAsync(cards, page)));
         return entries;
     }
 
-    private async Task NewCollectionAsync(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    /// <summary>Puts the cards' titles into the collection, or takes them out, and lets the page catch up.</summary>
+    public Task SetMembershipAsync(int collectionId, IReadOnlyList<PosterCardViewModel> cards, bool member, ICardPage page) => EditAsync(
+        member ? "add to the collection" : "remove from the collection",
+        library => SetMembership(library, collectionId, cards, member), cards, page);
+
+    /// <summary>The edit itself: library titles by their id, watchlist titles by their TMDB id.</summary>
+    public static void SetMembership(ILibrary library, int collectionId, IReadOnlyList<PosterCardViewModel> cards, bool member)
+    {
+        var titles = cards.Where(c => SavedOf(c) is null).Select(c => c.TitleId).Distinct().ToList();
+        if (titles.Count > 0)
+        {
+            if (member) library.AddToCollection(collectionId, titles);
+            else library.RemoveFromCollection(collectionId, titles);
+        }
+
+        foreach (var saved in cards.Select(SavedOf).OfType<SavedRef>().Distinct())
+        {
+            if (member) library.AddSavedToCollection(collectionId, saved.TmdbId, saved.Kind);
+            else library.RemoveSavedFromCollection(collectionId, saved.TmdbId, saved.Kind);
+        }
+    }
+
+    /// <summary>The watchlist title a card stands for when its files are not in the library; null for a library title.</summary>
+    public static SavedRef? SavedOf(PosterCardViewModel card) =>
+        card.Source is WatchlistEntry { LibraryTitleId: null } entry ? new SavedRef(entry.TmdbId, entry.Kind) : null;
+
+    /// <summary>Asks for a name and makes a collection holding the cards' titles; no cards makes an empty one.</summary>
+    public async Task NewCollectionAsync(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
     {
         var name = await Dialogs.AskName(new NamePrompt("New collection", "", "Create")
         {
@@ -220,7 +265,8 @@ public sealed class CardMenu
         });
         if (string.IsNullOrWhiteSpace(name)) return;
 
-        await EditAsync("create the collection", library => library.CreateCollection(name, IdsOf(cards)), cards, page);
+        await EditAsync(
+            "create the collection", library => SetMembership(library, library.CreateCollection(name, []), cards, member: true), cards, page);
     }
 
     private bool IsNameUsed(string name, int? except) =>

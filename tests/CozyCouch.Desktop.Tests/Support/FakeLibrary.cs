@@ -43,7 +43,7 @@ internal sealed class FakeLibrary : ILibrary
     public static TitleCard Card(int id, string name, TitleKind kind = TitleKind.Movie, int? year = 2000, string? poster = null,
         DateTime? added = null, bool hidden = false, bool offline = false) =>
         new(id, kind, name, year, null, poster, null, offline, hidden, false, added ?? new DateTime(2026, 1, 1).AddMinutes(id),
-            State: new CardState(CanPlay: true, Resumes: false, AnyWatched: false, AllWatched: false, OnDisk: true, HiddenByEdit: hidden, null));
+            State: new CardState(CanPlay: true, Resumes: false, AnyWatched: false, AllWatched: false, OnDisk: true, HiddenByEdit: hidden));
 
     public static ContinueItem Resume(int titleId, string name, string? episode = null, string? poster = null, double position = 600, double duration = 6000) =>
         new(titleId, titleId * 10, TitleKind.Movie, name, episode, null, poster, position, duration, false, false, new DateTime(2026, 2, 1).AddMinutes(titleId));
@@ -346,6 +346,9 @@ internal sealed class FakeLibrary : ILibrary
     /// <summary>The collections, as the id, the name and the ids of the member titles in <see cref="TitleCards"/>.</summary>
     public List<(int Id, string Name, int[] TitleIds)> CollectionRows { get; } = [];
 
+    /// <summary>The watchlist titles of each collection, by collection id.</summary>
+    public Dictionary<int, List<SavedRef>> SavedRows { get; } = [];
+
     /// <summary>Thrown by the next edit that goes through <see cref="Log"/>.</summary>
     public Exception? EditFailure { get; set; }
 
@@ -360,8 +363,7 @@ internal sealed class FakeLibrary : ILibrary
             return CollectionRows
                 .Select(c => new CollectionView(c.Id, c.Name, TitleCards
                     .Where(t => c.TitleIds.Contains(t.TitleId) && (includeHidden || !t.Hidden))
-                    .OrderBy(t => t.Name, StringComparer.Ordinal).ToList()))
-                .Where(c => c.Titles.Count > 0)
+                    .OrderBy(t => t.Name, StringComparer.Ordinal).ToList(), SavedRows.GetValueOrDefault(c.Id)?.ToList()))
                 .OrderBy(c => c.Name, StringComparer.Ordinal)
                 .ToList();
         }
@@ -395,7 +397,7 @@ internal sealed class FakeLibrary : ILibrary
             CollectionRows.Add((id, name, []));
         }
 
-        Move(id, titleIds);
+        Put(id, titleIds, member: true);
         RaiseChanged();
         return id;
     }
@@ -415,22 +417,40 @@ internal sealed class FakeLibrary : ILibrary
     public void DeleteCollection(int collectionId)
     {
         Log($"deletecollection:{collectionId}");
-        var members = CollectionRows.Single(c => c.Id == collectionId).TitleIds;
-        Move(null, members);
+        lock (CollectionRows) CollectionRows.RemoveAll(c => c.Id == collectionId);
         RaiseChanged();
     }
 
     public void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds)
     {
         Log($"add:{collectionId}:{Ids(titleIds)}");
-        Move(collectionId, titleIds);
+        Put(collectionId, titleIds, member: true);
         RaiseChanged();
     }
 
-    public void RemoveFromCollection(IReadOnlyCollection<int> titleIds)
+    public void RemoveFromCollection(int collectionId, IReadOnlyCollection<int> titleIds)
     {
-        Log($"remove:{Ids(titleIds)}");
-        Move(null, titleIds);
+        Log($"remove:{collectionId}:{Ids(titleIds)}");
+        Put(collectionId, titleIds, member: false);
+        RaiseChanged();
+    }
+
+    public void AddSavedToCollection(int collectionId, int tmdbId, TitleKind kind)
+    {
+        Log($"addsaved:{collectionId}:{kind}:{tmdbId}");
+        lock (CollectionRows)
+        {
+            if (!SavedRows.TryGetValue(collectionId, out var saved)) SavedRows[collectionId] = saved = [];
+            if (!saved.Contains(new SavedRef(tmdbId, kind))) saved.Add(new SavedRef(tmdbId, kind));
+        }
+
+        RaiseChanged();
+    }
+
+    public void RemoveSavedFromCollection(int collectionId, int tmdbId, TitleKind kind)
+    {
+        Log($"removesaved:{collectionId}:{kind}:{tmdbId}");
+        lock (CollectionRows) SavedRows.GetValueOrDefault(collectionId)?.Remove(new SavedRef(tmdbId, kind));
         RaiseChanged();
     }
 
@@ -461,26 +481,18 @@ internal sealed class FakeLibrary : ILibrary
 
     private static string Ids(IEnumerable<int> ids) => string.Join(',', ids);
 
-    // Puts the titles in the collection (null for none), drops collections left empty and tells the cards.
-    private void Move(int? collectionId, IReadOnlyCollection<int> titleIds)
+    // Puts the titles in the collection, or takes them out. A title stays in its other collections.
+    private void Put(int collectionId, IReadOnlyCollection<int> titleIds, bool member)
     {
         lock (CollectionRows)
         {
-            for (var i = 0; i < CollectionRows.Count; i++)
-            {
-                var row = CollectionRows[i];
-                var members = row.TitleIds.Except(titleIds).ToList();
-                if (row.Id == collectionId) members.AddRange(titleIds);
-                CollectionRows[i] = row with { TitleIds = [.. members] };
-            }
+            var at = CollectionRows.FindIndex(c => c.Id == collectionId);
+            if (at < 0) return;
 
-            CollectionRows.RemoveAll(c => c.TitleIds.Length == 0);
-        }
-
-        foreach (var id in titleIds)
-        {
-            var at = TitleCards.FindIndex(c => c.TitleId == id);
-            if (at >= 0 && TitleCards[at].State is { } state) TitleCards[at] = TitleCards[at] with { State = state with { CollectionId = collectionId } };
+            var row = CollectionRows[at];
+            var members = row.TitleIds.Except(titleIds).ToList();
+            if (member) members.AddRange(titleIds);
+            CollectionRows[at] = row with { TitleIds = [.. members] };
         }
     }
 }

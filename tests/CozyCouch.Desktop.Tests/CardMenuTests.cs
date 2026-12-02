@@ -18,8 +18,8 @@ public class CardMenuTests
 
     private static CardState State(
         bool canPlay = true, bool resumes = false, bool any = false, bool all = false, bool onDisk = true, bool hidden = false,
-        int? collection = null, bool hiddenFiles = false, bool removable = false) =>
-        new(canPlay, resumes, any, all, onDisk, hidden, collection, HiddenFiles: hiddenFiles, CanRemoveMissing: removable);
+        bool hiddenFiles = false, bool removable = false) =>
+        new(canPlay, resumes, any, all, onDisk, hidden, HiddenFiles: hiddenFiles, CanRemoveMissing: removable);
 
     private async Task<(TitleGridViewModel Grid, PosterCardViewModel Card)> One(CardState state, bool hidden = false)
     {
@@ -46,13 +46,12 @@ public class CardMenuTests
     [AvaloniaFact]
     public async Task EntriesFollowTheTitlesState()
     {
-        var (_, started) = await One(State(resumes: true, any: true, collection: 4));
+        var (_, started) = await One(State(resumes: true, any: true));
         var headers = started.MenuEntries().Headers();
         Assert.Contains("Resume", headers);
         Assert.DoesNotContain("Play", headers);
         Assert.Contains("Mark watched", headers); // some left
         Assert.Contains("Mark unwatched", headers); // some done
-        Assert.Contains("Remove from collection", headers);
     }
 
     [AvaloniaFact]
@@ -192,8 +191,7 @@ public class CardMenuTests
         _world.AddCollection(1, "Mixed", 3);
         var grid = await _world.Grid();
 
-        grid.FilterText = "Film"; // lists the one inside a collection too
-        grid.Selection.SelectAll();
+        grid.Selection.SelectAll(); // the one in a collection is on the grid like the others
         await grid.Selection.Actions.Choose("Hide");
         Assert.Equal("titleshidden:1,2,3:True", Assert.Single(_world.Library.Edits));
 
@@ -201,8 +199,8 @@ public class CardMenuTests
         grid.ShowHidden = true;
         await Ui.WaitUntil(() => grid.Items.OfType<PosterCardViewModel>().Count() == 3);
         grid.Selection.SelectAll();
-        await grid.Selection.Actions.Choose("Remove from collection");
-        Assert.Equal("remove:1,2,3", Assert.Single(_world.Library.Edits));
+        await grid.Selection.Actions.Entry("Add to collection").Submenu!().Choose("Mixed");
+        Assert.Equal("add:1:1,2,3", Assert.Single(_world.Library.Edits));
     }
 
     [AvaloniaFact]
@@ -222,20 +220,40 @@ public class CardMenuTests
     // ---- Collections ----
 
     [AvaloniaFact]
-    public async Task AddToCollection_ListsTheOthers_ThenNewCollection()
+    public async Task AddToCollection_ListsEveryCollection_TickingTheOnesTheTitleIsIn()
     {
         _world.AddFilms(3);
         _world.AddCollection(1, "First", 1);
         _world.AddCollection(2, "Second", 2);
         var grid = await _world.Grid();
-        grid.OpenCollection(1);
 
-        var inFirst = grid.Card("Film 001").MenuEntries().Entry("Add to collection").Submenu!();
+        var entries = grid.Card("Film 001").MenuEntries().Entry("Add to collection").Submenu!();
 
-        Assert.Equal(["Second", "-", "New collection"], inFirst.Headers());
-        await inFirst.Choose("Second");
+        Assert.Equal(["First", "Second", "-", "New collection"], entries.Headers());
+        Assert.Equal([true, false], entries.Take(2).Select(e => e.IsChecked));
+
+        await entries.Choose("Second");
         Assert.Contains("add:2:1", _world.Library.Edits);
-        Assert.False(grid.IsInCollection); // it lost its last title
+        Assert.Contains(1, _world.Library.CollectionRows.Single(c => c.Id == 1).TitleIds); // it stays in the first
+
+        await entries.Choose("First"); // the ticked one takes it out
+        Assert.Contains("remove:1:1", _world.Library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task ACollectionThatHoldsOnlySomeOfASelection_IsNotTicked_AndTakesTheRest()
+    {
+        _world.AddFilms(3);
+        _world.AddCollection(1, "First", 1);
+        var grid = await _world.Grid();
+        grid.Selection.Toggle(grid.Card("Film 001"));
+        grid.Selection.Toggle(grid.Card("Film 002"));
+
+        var first = grid.Selection.Actions.Entry("Add to collection").Submenu!().Entry("First");
+
+        Assert.False(first.IsChecked);
+        await first.Run!();
+        Assert.Contains("add:1:1,2", _world.Library.Edits);
     }
 
     [AvaloniaFact]
@@ -261,27 +279,10 @@ public class CardMenuTests
         _world.NameAnswer = "Heists";
         await entries.Choose("New collection");
 
-        Assert.Contains("create:Heists:2,3", _world.Library.Edits);
-        Assert.Equal(["Crime", "Heists"], grid.Names());
+        Assert.Equal(["create:Heists:", "add:2:2,3"], _world.Library.Edits);
+        Assert.Equal(["Crime", "Heists"], _world.Menu.Collections.Select(c => c.Name));
         Assert.False(grid.Selection.IsActive);
     }
-
-    [AvaloniaFact]
-    public async Task RenamingACollection_MayKeepItsOwnName_InAnotherCase()
-    {
-        _world.AddFilms(2);
-        _world.AddCollection(1, "Crime", 1);
-        _world.AddCollection(2, "Heists", 2);
-        var grid = await _world.Grid();
-
-        await grid.Items[0].MenuEntries().Choose("Rename");
-
-        var prompt = _world.NamesAsked[0];
-        Assert.Null(prompt.Check("CRIME"));
-        Assert.Equal("Name already used", prompt.Check("heists"));
-    }
-
-    // ---- Rename, play, open, fix match ----
 
     [AvaloniaTheory]
     [InlineData("Mine", "rename:Title:1:Mine")]

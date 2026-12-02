@@ -109,8 +109,7 @@ public sealed class CollectionTests : IDisposable
         var collection = Assert.Single(Collections());
         Assert.Equal((id, "Favourites"), (collection.Id, collection.Name));
         Assert.Equal(["Alien", "Arcane", "Heat"], collection.Titles.Select(t => t.Name));
-        Assert.All(collection.Titles, t => Assert.Equal(id, t.State!.CollectionId));
-        Assert.Equal(id, Card(heat).State!.CollectionId);
+        Assert.Empty(collection.Saved);
         var byYear = Assert.Single(_library.Collections(TitleSort.Year, false));
         Assert.Equal("Arcane", byYear.Titles[0].Name); // 2010, the newest
     }
@@ -128,7 +127,7 @@ public sealed class CollectionTests : IDisposable
     }
 
     [Fact]
-    public async Task ATitle_IsInOneCollection_AndAnEmptiedOneGoes()
+    public async Task ATitle_CanBeInSeveralCollections()
     {
         var heat = await Movie("Heat", 1);
         var alien = await Movie("Alien", 2);
@@ -136,27 +135,92 @@ public sealed class CollectionTests : IDisposable
         var second = _library.CreateCollection("Second", [alien]);
 
         _library.AddToCollection(second, [heat]);
+        _library.AddToCollection(second, [heat]); // again changes nothing
 
-        var only = Assert.Single(Collections());
-        Assert.Equal(second, only.Id);
-        Assert.Equal(2, only.Titles.Count);
-        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM collections WHERE id = @first", new { first }));
+        var all = Collections();
+        Assert.Equal(["Heat"], all.Single(c => c.Id == first).Titles.Select(t => t.Name));
+        Assert.Equal(["Alien", "Heat"], all.Single(c => c.Id == second).Titles.Select(t => t.Name));
     }
 
     [Fact]
-    public async Task Remove_ReturnsTitles_AndRemovesTheCollectionWithItsLast()
+    public async Task Remove_TakesATitleOutOfThatCollectionOnly_AndAnEmptyCollectionStays()
     {
         var heat = await Movie("Heat", 1);
         var alien = await Movie("Alien", 2);
-        _library.CreateCollection("Both", [heat, alien]);
+        var both = _library.CreateCollection("Both", [heat, alien]);
+        var other = _library.CreateCollection("Other", [heat]);
 
-        _library.RemoveFromCollection([heat]);
-        Assert.Equal(["Alien"], Assert.Single(Collections()).Titles.Select(t => t.Name));
-        Assert.Null(Card(heat).State!.CollectionId);
+        _library.RemoveFromCollection(both, [heat]);
+        Assert.Equal(["Alien"], Collections().Single(c => c.Id == both).Titles.Select(t => t.Name));
+        Assert.Equal(["Heat"], Collections().Single(c => c.Id == other).Titles.Select(t => t.Name));
 
-        _library.RemoveFromCollection([alien]);
-        Assert.Empty(Collections());
-        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM collections"));
+        _library.RemoveFromCollection(both, [alien]);
+        Assert.Empty(Collections().Single(c => c.Id == both).Titles);
+        Assert.Equal(2, Scalar<int>("SELECT COUNT(*) FROM collections"));
+    }
+
+    [Fact]
+    public void ACollection_CanBeMadeEmpty()
+    {
+        var id = _library.CreateCollection("Later", []);
+
+        var collection = Assert.Single(Collections());
+        Assert.Equal((id, "Later", 0, 0), (collection.Id, collection.Name, collection.Titles.Count, collection.Saved.Count));
+    }
+
+    [Fact]
+    public async Task AWatchlistTitle_IsListedApart_UntilItsFilesAreInTheLibrary()
+    {
+        var id = _library.CreateCollection("Later", []);
+
+        _library.AddSavedToCollection(id, 77, TitleKind.Movie);
+        _library.AddSavedToCollection(id, 77, TitleKind.Movie); // again changes nothing
+
+        var waiting = Assert.Single(Collections());
+        Assert.Empty(waiting.Titles);
+        Assert.Equal([new SavedRef(77, TitleKind.Movie)], waiting.Saved);
+
+        var arrived = await Movie("Arrived", 77);
+
+        var here = Assert.Single(Collections());
+        Assert.Equal([arrived], here.Titles.Select(t => t.TitleId));
+        Assert.Empty(here.Saved);
+
+        _library.RemoveFromCollection(id, [arrived]); // out for good, not back to the watchlist's group
+        Assert.Equal((0, 0), (Collections()[0].Titles.Count, Collections()[0].Saved.Count));
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM collection_saved"));
+    }
+
+    [Fact]
+    public void RemoveSaved_TakesAWatchlistTitleOut()
+    {
+        var id = _library.CreateCollection("Later", []);
+        _library.AddSavedToCollection(id, 77, TitleKind.Movie);
+        _library.AddSavedToCollection(id, 77, TitleKind.Show);
+
+        _library.RemoveSavedFromCollection(id, 77, TitleKind.Movie);
+
+        Assert.Equal([new SavedRef(77, TitleKind.Show)], Assert.Single(Collections()).Saved);
+    }
+
+    [Fact]
+    public async Task ATitleTakenOffTheWatchlist_LeavesItsCollections_UnlessTheLibraryHasIt()
+    {
+        var owned = await Movie("Owned", 5);
+        var id = _library.CreateCollection("Later", []);
+        _library.AddSavedToCollection(id, 5, TitleKind.Movie);
+        _library.AddSavedToCollection(id, 77, TitleKind.Movie);
+        var watchlist = new WatchlistStore(_db, _clock);
+        watchlist.Add(5, TitleKind.Movie);
+        watchlist.Add(77, TitleKind.Movie);
+
+        watchlist.Remove(5, TitleKind.Movie);
+        watchlist.Remove(77, TitleKind.Movie);
+
+        var collection = Assert.Single(Collections());
+        Assert.Equal([owned], collection.Titles.Select(t => t.TitleId));
+        Assert.Empty(collection.Saved);
+        Assert.Equal(1, Scalar<int>("SELECT COUNT(*) FROM collection_saved"));
     }
 
     [Fact]
@@ -168,8 +232,10 @@ public sealed class CollectionTests : IDisposable
         _library.RenameCollection(id, " Heists ");
         Assert.Equal("Heists", Assert.Single(Collections()).Name);
 
+        _library.AddSavedToCollection(id, 77, TitleKind.Movie);
         _library.DeleteCollection(id);
         Assert.Empty(Collections());
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM collection_titles") + Scalar<int>("SELECT COUNT(*) FROM collection_saved"));
         Assert.NotNull(_library.Title(heat));
         Assert.True(System.IO.File.Exists(_lib.PathOf("Heat.mkv")));
         Assert.Empty(_recycled);
@@ -193,11 +259,12 @@ public sealed class CollectionTests : IDisposable
         Count(() => id = _library.CreateCollection("One", [heat]));
         Count(() => _library.AddToCollection(id, [alien]));
         Count(() => _library.RenameCollection(id, "Two"));
-        Count(() => _library.RemoveFromCollection([heat, alien]));
-        id = _library.CreateCollection("Three", [heat]);
+        Count(() => _library.RemoveFromCollection(id, [heat, alien]));
+        Count(() => _library.AddSavedToCollection(id, 77, TitleKind.Movie));
+        Count(() => _library.RemoveSavedFromCollection(id, 77, TitleKind.Movie));
         Count(() => _library.DeleteCollection(id));
 
-        Assert.Equal([1, 1, 1, 1, 1], changes);
+        Assert.Equal([1, 1, 1, 1, 1, 1, 1], changes);
     }
 
     [Fact]
@@ -206,8 +273,8 @@ public sealed class CollectionTests : IDisposable
         var heat = await Movie("Heat", 1);
 
         Assert.Throws<ArgumentException>(() => _library.CreateCollection("  ", [heat]));
-        Assert.Throws<ArgumentException>(() => _library.CreateCollection("Empty", [999]));
         Assert.Throws<ArgumentException>(() => _library.AddToCollection(999, [heat]));
+        Assert.Throws<ArgumentException>(() => _library.AddSavedToCollection(999, 77, TitleKind.Movie));
         Assert.Throws<ArgumentException>(() => _library.RenameCollection(999, "No"));
 
         Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM collections"));
@@ -215,7 +282,17 @@ public sealed class CollectionTests : IDisposable
     }
 
     [Fact]
-    public async Task HiddenTitles_LeaveACollectionUnlessAskedFor()
+    public void ATitleThatIsNotInTheLibrary_IsSkipped()
+    {
+        var id = _library.CreateCollection("Empty", [999]);
+        _library.AddToCollection(id, [998]);
+
+        Assert.Empty(Assert.Single(Collections()).Titles);
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM collection_titles"));
+    }
+
+    [Fact]
+    public async Task HiddenTitles_AreLeftOutOfACollectionUnlessAskedFor()
     {
         var heat = await Movie("Heat", 1);
         var alien = await Movie("Alien", 2);
@@ -226,8 +303,8 @@ public sealed class CollectionTests : IDisposable
         Assert.Equal(2, Assert.Single(Collections(includeHidden: true)).Titles.Count);
 
         _library.SetHidden(TargetKind.Title, alien, true);
-        Assert.Empty(Collections());
-        Assert.Single(Collections(includeHidden: true));
+        Assert.Empty(Assert.Single(Collections()).Titles);
+        Assert.Equal(2, Assert.Single(Collections(includeHidden: true)).Titles.Count);
     }
 
     [Fact]
@@ -238,9 +315,6 @@ public sealed class CollectionTests : IDisposable
         var viewer = _library.ForViewer(new Viewer(LibraryDatabase.OwnerId, null, OverNetwork: true));
 
         Assert.Empty(viewer.Collections(TitleSort.Name, true));
-        var card = Assert.Single(viewer.Titles(TitleKind.Movie, TitleSort.Name, true));
-        Assert.Null(card.State!.CollectionId);
-        Assert.Null(Assert.Single(viewer.RecentlyAdded(10)).State!.CollectionId);
     }
 
     [Fact]
@@ -263,7 +337,7 @@ public sealed class CollectionTests : IDisposable
 
         var inside = Assert.Single(Assert.Single(Collections()).Titles);
         Assert.Equal("Right", inside.Name);
-        Assert.Equal(collection, inside.State!.CollectionId);
+        Assert.Equal(collection, Scalar<int>("SELECT collection_id FROM collection_titles"));
     }
 
     [Fact]

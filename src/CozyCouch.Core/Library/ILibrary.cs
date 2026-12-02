@@ -28,7 +28,7 @@ public interface ILibrary
     IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden);
 
     /// <summary>
-    /// The collections that list at least one title, by name, each with its titles in <paramref name="sort"/> order.
+    /// Every collection, by name, each with its titles in <paramref name="sort"/> order. An empty one is listed too.
     /// Collections belong to this PC's owner: a viewer gets none.
     /// </summary>
     IReadOnlyList<CollectionView> Collections(TitleSort sort, bool includeHidden);
@@ -132,7 +132,7 @@ public interface ILibrary
 
     // ---- Collections ----
 
-    /// <summary>Makes a collection holding these titles, which leave the collections they were in. Returns its id.</summary>
+    /// <summary>Makes a collection holding these titles; none makes an empty one. Returns its id.</summary>
     int CreateCollection(string name, IReadOnlyCollection<int> titleIds);
 
     void RenameCollection(int collectionId, string name);
@@ -140,11 +140,16 @@ public interface ILibrary
     /// <summary>Removes the collection. Its titles stay in the library and no file is touched.</summary>
     void DeleteCollection(int collectionId);
 
-    /// <summary>Moves the titles into the collection. A collection left with no title is removed.</summary>
+    /// <summary>Adds the titles to the collection. They stay in the other collections they are in.</summary>
     void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds);
 
-    /// <summary>Takes the titles out of their collections. A collection left with no title is removed.</summary>
-    void RemoveFromCollection(IReadOnlyCollection<int> titleIds);
+    /// <summary>Takes the titles out of the collection. The collection stays, even when empty.</summary>
+    void RemoveFromCollection(int collectionId, IReadOnlyCollection<int> titleIds);
+
+    /// <summary>Adds a watchlist title, which has no library title yet, to the collection.</summary>
+    void AddSavedToCollection(int collectionId, int tmdbId, TitleKind kind);
+
+    void RemoveSavedFromCollection(int collectionId, int tmdbId, TitleKind kind);
 
     // ---- Posters ----
 

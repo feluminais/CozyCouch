@@ -35,7 +35,8 @@ public sealed partial class CardSelection : ObservableObject
         IsEnabled = enabled;
     }
 
-    public bool IsEnabled { get; }
+    /// <summary>A page switches it off while a click on a card means something else.</summary>
+    public bool IsEnabled { get; set; }
 
     /// <summary>Cards are selected: clicks toggle them and the selection bar shows.</summary>
     [ObservableProperty]
