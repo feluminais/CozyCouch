@@ -78,7 +78,10 @@ public sealed class PartyReconciler
             var predictedS = last.Position.TotalSeconds + (last.Playing ? (serverNowMs - _lastAtMs) / 1000.0 : 0);
             var moved = Math.Abs(nowS - predictedS) > PartyRules.DriftLimit.TotalSeconds;
             flipped = last.Playing != now.Playing && !Recent(now.Playing ? _playSentMs : _pauseSentMs, serverNowMs, PartyRules.EchoWindow);
-            jumped = moved && !Recent(_seekSentMs, serverNowMs, PartyRules.EchoWindow);
+
+            // A player can show this app's seek later than EchoWindow; arriving on its target, it is that seek landing.
+            var landing = _guard is { Landed: false } pending && OnTarget(pending, nowS);
+            jumped = moved && !landing && !Recent(_seekSentMs, serverNowMs, PartyRules.EchoWindow);
             if (moved)
                 _playingSince.Clear();
         }
@@ -161,23 +164,29 @@ public sealed class PartyReconciler
     }
 
     /// <summary>
-    /// The guard while the player sits on the seek, or null once it moves on or the room does. A player that landed and
-    /// then ran on ahead, playing, in a playing room that stayed put, gives its seek delay: the time since the seek less
-    /// how far it has run, which whole-second positions only round.
+    /// The guard until the player has shown the seek and moved on from it, the room moves elsewhere, or a seek that never
+    /// showed is <see cref="PartyRules.SeekGap"/> old. A player that landed and then ran on ahead, playing, in a playing
+    /// room that stayed put, gives its seek delay: the time since the seek less how far it has run, which whole-second
+    /// positions only round.
     /// </summary>
     private SeekGuard? Watch(SeekGuard guard, PartyState state, PlayerSnapshot now, double nowS, long nowMs)
     {
         if (guard.Room != AnchorOf(state))
             return null;
 
-        var ranS = nowS - guard.TargetS;
-        if (Math.Abs(ranS) <= PartyRules.PositionStep.TotalSeconds)
+        if (OnTarget(guard, nowS))
             return guard with { Landed = true };
 
-        if (guard.Landed && ranS > 0 && now.Playing && RoomPlays(state))
+        if (!guard.Landed)
+            return Recent(guard.SentMs, nowMs, PartyRules.SeekGap) ? guard : null;
+
+        var ranS = nowS - guard.TargetS;
+        if (ranS > 0 && now.Playing && RoomPlays(state))
             _seekDelayS = Math.Clamp((nowMs - guard.SentMs) / 1000.0 - ranS, 0, PartyRules.SeekGap.TotalSeconds);
         return null;
     }
+
+    private static bool OnTarget(SeekGuard guard, double nowS) => Math.Abs(nowS - guard.TargetS) <= PartyRules.PositionStep.TotalSeconds;
 
     private PartyAction PlayOrPause(bool play, long nowMs)
     {

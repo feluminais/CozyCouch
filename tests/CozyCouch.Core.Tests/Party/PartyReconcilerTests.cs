@@ -151,6 +151,68 @@ public sealed class PartyReconcilerTests
     }
 
     [Fact]
+    public void SeekShownLate_KeepsTheGuard_AndMeasuresTheDelay()
+    {
+        // Two ticks on the old position, then the target from 1.5 s, sitting there 3 s before it runs on.
+        var reconciler = new PartyReconciler();
+        var player = new FreezingPlayer(TimeSpan.FromSeconds(4.5), positionS: 0, T0, showAfter: TimeSpan.FromSeconds(1.5));
+        var seeks = new List<(long AtMs, double PositionS)>();
+
+        for (var t = 0L; t <= 40_000; t += Tick)
+        {
+            foreach (var action in reconciler.Step(Room(), player.Snapshot(T0 + t), T0 + t))
+            {
+                var seek = Assert.IsType<PartyAction.Seek>(action);
+                seeks.Add((t, seek.PositionS));
+                player.SeekTo(seek.PositionS, T0 + t);
+            }
+        }
+
+        // 4.5 s measured from the first seek; the second leads by it and lands in step, so there is no third.
+        Assert.Equal([(0L, 100.0), (6_000L, 110.5)], seeks);
+        Assert.InRange(Math.Abs(player.PositionAt(T0 + 40_000) - 140), 0, PartyRules.DriftLimit.TotalSeconds);
+    }
+
+    [Fact]
+    public void SeekShownAfterEchoWindow_IsNotSentAsAPersonsSeek()
+    {
+        var reconciler = new PartyReconciler();
+        var player = new FreezingPlayer(TimeSpan.FromSeconds(2), positionS: 50, T0, showAfter: TimeSpan.FromSeconds(2));
+        Is(reconciler.Step(Room(), player.Snapshot(T0), T0), new PartyAction.Seek(100));
+        player.SeekTo(100, T0);
+
+        for (var t = Tick; t <= 10_000; t += Tick)
+            Assert.DoesNotContain(reconciler.Step(Room(), player.Snapshot(T0 + t), T0 + t), a => a is PartyAction.Send);
+    }
+
+    [Fact]
+    public void SeekNeverShown_IsRetriedAfterSeekGap()
+    {
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(Room(), Player(true, 50), T0), new PartyAction.Seek(100));
+
+        // The player sits on its old position and never shows the seek.
+        for (var t = Tick; t < 5_000; t += Tick)
+            Is(reconciler.Step(Room(), Player(true, 50), T0 + t));
+
+        Is(reconciler.Step(Room(), Player(true, 50), T0 + 5_000), new PartyAction.Seek(105));
+    }
+
+    [Fact]
+    public void PersonSeekElsewhere_WhileAGuardIsPending_IsStillSent()
+    {
+        var reconciler = new PartyReconciler();
+        var player = new FreezingPlayer(TimeSpan.FromSeconds(4), positionS: 50, T0, showAfter: TimeSpan.FromSeconds(4));
+        Is(reconciler.Step(Room(), player.Snapshot(T0), T0), new PartyAction.Seek(100));
+        player.SeekTo(100, T0);
+        for (var t = Tick; t <= 1_500; t += Tick)
+            Is(reconciler.Step(Room(), player.Snapshot(T0 + t), T0 + t));
+
+        // Past EchoWindow and before the seek shows, the person seeks to 640.
+        Is(reconciler.Step(Room(), Player(true, 640), T0 + 2_000), Sent(PartyCommandKind.Seek, 640));
+    }
+
+    [Fact]
     public void OwnEcho_IsNotACommand()
     {
         var reconciler = new PartyReconciler();
@@ -362,20 +424,30 @@ public sealed class PartyReconcilerTests
         Assert.InRange(anna.CommandsTaken, 1, 2);
     }
 
-    /// <summary>A playing player that sits where each seek put it for <paramref name="freeze"/> before it runs on.</summary>
-    private sealed class FreezingPlayer(TimeSpan freeze, double positionS, long startMs)
+    /// <summary>
+    /// A playing player that runs on from each seek <paramref name="freeze"/> after it was asked. Until
+    /// <paramref name="showAfter"/> has passed it still reports where it was running before the seek; from then on it
+    /// reports the seek's target until it runs on.
+    /// </summary>
+    private sealed class FreezingPlayer(TimeSpan freeze, double positionS, long startMs, TimeSpan showAfter = default)
     {
-        private double _positionS = positionS;
-        private long _runsFromMs = startMs;
+        private (double PositionS, long RunsFromMs) _shown = (positionS, startMs);
+        private (double PositionS, long RunsFromMs) _before = (positionS, startMs);
+        private long _shownFromMs = startMs;
 
-        public double PositionAt(long nowMs) => _positionS + Math.Max(0, nowMs - _runsFromMs) / 1000.0;
+        public double PositionAt(long nowMs)
+        {
+            var (fromS, runsFromMs) = nowMs < _shownFromMs ? _before : _shown;
+            return fromS + Math.Max(0, nowMs - runsFromMs) / 1000.0;
+        }
 
         public PlayerSnapshot Snapshot(long nowMs) => new(true, TimeSpan.FromSeconds(PositionAt(nowMs)));
 
         public void SeekTo(double positionS, long nowMs)
         {
-            _positionS = positionS;
-            _runsFromMs = nowMs + Ms(freeze);
+            _before = (PositionAt(nowMs), nowMs);
+            _shown = (positionS, nowMs + Ms(freeze));
+            _shownFromMs = nowMs + Ms(showAfter);
         }
     }
 
