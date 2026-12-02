@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -24,6 +25,7 @@ public partial class EpisodeGraphView : UserControl
         RatingBands.Legend.Select(b => new LegendEntry(RatingBands.Name(b), RatingBands.Fill(b))).ToList();
 
     private ScrollViewer? _scroller;
+    private OverlayLayer? _cardLayer;
     private EpisodeGraphViewModel? _model;
     private double _progressWidth;
     private double _ratingsWidth;
@@ -33,6 +35,11 @@ public partial class EpisodeGraphView : UserControl
         InitializeComponent();
         Wire(Graph);
         Wire(ProgressPlot);
+        LayoutUpdated += (_, _) =>
+        {
+            // The card in the window layer does not inherit the page's visibility.
+            if (CardBox.IsVisible && !IsEffectivelyVisible) ClearHover();
+        };
         Plots.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged) return;
@@ -92,6 +99,12 @@ public partial class EpisodeGraphView : UserControl
         if (_scroller is not null) _scroller.ScrollChanged -= OnScrolled;
         _scroller = null;
         ClearHover();
+        if (_cardLayer is not null)
+        {
+            _cardLayer.Children.Remove(CardBox);
+            CardHome.Children.Add(CardBox);
+            _cardLayer = null;
+        }
         Observe(null);
     }
 
@@ -181,7 +194,17 @@ public partial class EpisodeGraphView : UserControl
 
         vm.Card.Show(e.Episode);
         if (e.Episode is not null && sender is EpisodeGraph graph && graph.TranslatePoint(e.Cell.Position, Plots) is { } origin)
+        {
+            // The title page draws its season header and episode rows beyond the graph's bounds.
+            // Host the card above that content so it can extend past the graph and stay visible.
+            if (_cardLayer is null && OverlayLayer.GetOverlayLayer(this) is { } layer)
+            {
+                CardHome.Children.Remove(CardBox);
+                layer.Children.Add(CardBox);
+                _cardLayer = layer;
+            }
             Place(new Rect(origin, e.Cell.Size));
+        }
     }
 
     // Each placement stays entirely on one side of the cell, even when the card must fit less space.
@@ -243,7 +266,10 @@ public partial class EpisodeGraphView : UserControl
 
     private void SetCardPosition(double x, double y)
     {
-        Canvas.SetLeft(CardBox, x);
-        Canvas.SetTop(CardBox, y);
+        var position = new Point(x, y);
+        if (_cardLayer is not null && Plots.TranslatePoint(position, _cardLayer) is { } translated)
+            position = translated;
+        Canvas.SetLeft(CardBox, position.X);
+        Canvas.SetTop(CardBox, position.Y);
     }
 }

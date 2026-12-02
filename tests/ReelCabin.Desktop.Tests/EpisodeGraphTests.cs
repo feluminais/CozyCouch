@@ -1,7 +1,11 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Metadata;
@@ -10,6 +14,7 @@ using ReelCabin.Desktop.Controls;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
 using ReelCabin.Desktop.Views;
+using SkiaSharp;
 
 namespace ReelCabin.Desktop.Tests;
 
@@ -614,6 +619,77 @@ public class EpisodeGraphTests
     }
 
     // ---- The view, on a show with over a thousand episodes ----
+
+    [AvaloniaFact]
+    public async Task HoverCard_DrawsOverTheContentBelowTheGraph()
+    {
+        var library = new FakeLibrary();
+        var titles = new Titles(library, _hub);
+        var episodes = Enumerable.Range(1, 16).Select(i => FakeLibrary.Episode(i, 1, i, $"Episode {i}", i)).ToArray();
+        library.Details[2] = FakeLibrary.Show(2, "Dark", FakeLibrary.Season(2, 1, episodes));
+        var season = Season(1, episodes.Length);
+        titles.Search.Seasons[(102, 1)] = season with
+        {
+            Episodes = season.Episodes.Select(e => e with
+            {
+                Overview = "Jimmy struggles to cope with Chuck's tragic death. Mike ponders his role at Madrigal. "
+                    + "Howard makes a startling confession. Kim tries to find time to help Jimmy while keeping up with her own work.",
+            }).ToList(),
+        };
+        var page = titles.Page(2);
+        await page.RefreshAsync();
+        await Ui.WaitUntil(() => page.Graph!.IsComplete);
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 800, Height = 640, Content = view };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var graphView = view.GetVisualDescendants().OfType<EpisodeGraphView>().Single();
+            var graph = graphView.FindControl<EpisodeGraph>("Graph")!;
+            var box = graphView.FindControl<Border>("CardBox")!;
+            var scroller = view.GetVisualDescendants().OfType<ScrollViewer>().First();
+            var row = view.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("episodeRow"));
+            row.Background = Brushes.Lime;
+            box.Background = Brushes.Magenta;
+            var column = graph.Layout.Columns[^1];
+            var cell = graph.Layout.CellRect(column, column.Count - 1);
+            scroller.Offset = new Vector(0, graph.TranslatePoint(cell.Center, window)!.Value.Y - 300);
+            Ui.Flush();
+            window.MouseMove(graph.TranslatePoint(cell.Center, window)!.Value);
+            window.UpdateLayout();
+
+            Assert.True(box.IsEffectivelyVisible);
+            var card = new Rect(box.TranslatePoint(default, window)!.Value, box.Bounds.Size);
+            var hovered = new Rect(graph.TranslatePoint(cell.Position, window)!.Value, cell.Size);
+            Assert.False(card.Intersects(hovered), "The card must leave the hovered episode visible.");
+            var rowTop = row.TranslatePoint(default, window)!.Value.Y;
+            var sample = new Point(card.Right - 8, rowTop + 8);
+            Assert.True(card.Contains(sample), "The card must extend over the episode list.");
+            using var frame = Assert.IsAssignableFrom<Bitmap>(window.CaptureRenderedFrame());
+            using var png = new MemoryStream();
+            frame.Save(png, PngBitmapEncoderOptions.Default);
+            png.Position = 0;
+            using var pixels = SKBitmap.Decode(png);
+            Assert.Equal(SKColors.Magenta, pixels.GetPixel((int)sample.X, (int)sample.Y));
+            Assert.Equal(SKColors.Magenta, pixels.GetPixel((int)sample.X, (int)(card.Bottom - 8)));
+            Assert.Contains(row, Assert.IsAssignableFrom<Visual>(window.InputHitTest(sample)).GetSelfAndVisualAncestors());
+
+            scroller.Offset += new Vector(0, 30);
+            Ui.Flush();
+            Assert.False(box.IsVisible);
+
+            window.MouseMove(graph.TranslatePoint(cell.Center, window)!.Value);
+            Assert.True(box.IsVisible);
+            view.IsVisible = false;
+            window.UpdateLayout();
+            Assert.False(box.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 
     [AvaloniaTheory]
     [InlineData(320, 140)]

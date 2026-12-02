@@ -104,9 +104,9 @@
                                    IsChoosable="{Binding IsLibrary}" IsCompact="{Binding IsLibrary}" />
             <controls:EpisodeGraph x:Name="ProgressPlot" Grid.Row="2" Seasons="{Binding Seasons}" Mode="Progress" SelectedSeason="{Binding SelectedSeason}"
                                    IsChoosable="True" IsCompact="True" IsVisible="False" />
-            <Canvas Grid.RowSpan="3" Grid.ColumnSpan="3" IsHitTestVisible="False" ZIndex="1">
+            <Canvas x:Name="CardHome" Grid.RowSpan="3" Grid.ColumnSpan="3" IsHitTestVisible="False" ZIndex="1">
                 <Border x:Name="CardBox" Classes="floating" Width="380" HorizontalAlignment="Left" VerticalAlignment="Top" ClipToBounds="True"
-                        IsHitTestVisible="False" ZIndex="1" DataContext="{Binding Card}" x:DataType="vm:EpisodeCardViewModel"
+                        IsHitTestVisible="False" DataContext="{Binding #Root.((vm:EpisodeGraphViewModel)DataContext).Card}" x:DataType="vm:EpisodeCardViewModel"
                         IsVisible="{Binding IsVisible}">
                     <StackPanel Spacing="8">
                         <Grid ColumnDefinitions="Auto,*">
