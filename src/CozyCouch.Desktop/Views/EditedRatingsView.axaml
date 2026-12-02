@@ -29,11 +29,11 @@
                                 <TextBlock Text="{Binding Show}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Classes="muted" Text="{Binding Episode}" TextTrimming="CharacterEllipsis" />
                                 <StackPanel Orientation="Horizontal" Spacing="16">
-                                    <TextBlock Text="{Binding ManualScore, StringFormat='Yours: {0}'}" />
+                                    <TextBlock Text="{Binding EditedScore}" />
                                     <TextBlock Text="{Binding ProviderScore}" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </StackPanel>
-                            <Button Grid.Column="1" Content="Use provider rating" VerticalAlignment="Center" CommandParameter="{Binding}"
+                            <Button Grid.Column="1" Content="{Binding UseLabel}" VerticalAlignment="Center" CommandParameter="{Binding}"
                                     IsVisible="{Binding HasProviderRating}" Click="OnUseProviderRating"
                                     Command="{Binding $parent[views:EditedRatingsView].((vm:EditedRatingsViewModel)DataContext).UseProviderRatingCommand}" />
                         </Grid>

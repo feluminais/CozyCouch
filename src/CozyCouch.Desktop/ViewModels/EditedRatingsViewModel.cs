@@ -14,7 +14,7 @@ namespace CozyCouch.Desktop.ViewModels;
 /// just sent stays on its row until the list is next read.
 /// </summary>
 /// <remarks>
-/// A row offers "Use provider rating" only with the score the episode will show once the edit is gone: the stored
+/// A row offers "Use IMDb" or "Use TMDB" only with the score the episode will show once the edit is gone: the stored
 /// one, read when the row was built and read again at the press, or the one the last check just received and
 /// stored. A season whose check failed offers none.
 /// </remarks>
@@ -214,7 +214,7 @@ public sealed partial class EditedRatingsViewModel(EpisodeRatingStore store, Met
     }
 }
 
-/// <param name="ProviderRating">The score "Use provider rating" would bring back; null when the row offers none.</param>
+/// <param name="ProviderRating">The score the row's "Use IMDb" or "Use TMDB" would bring back; null when the row offers none.</param>
 /// <param name="ProviderResult">What the row says after the provider's name: the score, or why there is none.</param>
 public sealed record EditedRatingRow(EditedEpisodeRating Edit, string Show, string? EpisodeTitle, double? ProviderRating, string ProviderResult)
 {
@@ -225,6 +225,12 @@ public sealed record EditedRatingRow(EditedEpisodeRating Edit, string Show, stri
     public string Provider => ProviderLinks.Name(Edit.Episode.Source);
 
     public string ManualScore => Format(Edit.Rating);
+
+    /// <summary>"Edited: 7.5".</summary>
+    public string EditedScore => $"Edited: {ManualScore}";
+
+    /// <summary>"Use IMDb", "Use TMDB": the provider whose score the row brings back.</summary>
+    public string UseLabel => $"Use {Provider}";
 
     /// <summary>"IMDb: 8.6 (last known)", "TMDB: no rating".</summary>
     public string ProviderScore => $"{Provider}: {ProviderResult}";
