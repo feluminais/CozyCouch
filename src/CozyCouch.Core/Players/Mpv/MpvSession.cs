@@ -148,10 +148,18 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
     }
 
     public Task StartAsync(string filePath, TimeSpan? startAt, CancellationToken ct) =>
-        StartAsync(filePath, startAt, paused: false, ct);
+        Start(filePath, startAt, controlled: false, paused: false, ct);
 
-    /// <summary>Launches mpv; with <paramref name="paused"/> it opens the file without playing (<c>--pause</c>).</summary>
-    public Task StartAsync(string filePath, TimeSpan? startAt, bool paused, CancellationToken ct)
+    /// <summary>
+    /// Launches mpv to be driven. It stays on the last frame, paused, at the end of the file (<c>--keep-open=yes</c>),
+    /// where a <see cref="StartAsync(string, TimeSpan?, CancellationToken)"/> closes; <c>eof-reached</c> raises
+    /// <see cref="PlaybackEvent.Ended"/> as before. With <paramref name="paused"/> it opens the file without playing
+    /// (<c>--pause</c>).
+    /// </summary>
+    public Task StartAsync(string filePath, TimeSpan? startAt, bool paused, CancellationToken ct) =>
+        Start(filePath, startAt, controlled: true, paused, ct);
+
+    private Task Start(string filePath, TimeSpan? startAt, bool controlled, bool paused, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var stop = _stop.Token;
@@ -166,6 +174,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
         var startInfo = new ProcessStartInfo(_player.ExePath) { UseShellExecute = false };
         startInfo.ArgumentList.Add("--input-ipc-server=" + PipeDirectory + pipeName);
         startInfo.ArgumentList.Add("--force-window=yes");
+        if (controlled) startInfo.ArgumentList.Add("--keep-open=yes");
         if (paused) startInfo.ArgumentList.Add("--pause");
         if (startAt > TimeSpan.Zero)
         {
@@ -435,7 +444,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
         _pump.Raise(new PlaybackEvent.Position(at));
     }
 
-    /// <summary>mpv says <c>eof-reached</c> and then <c>end-file</c>; the file ended once.</summary>
+    /// <summary>mpv says <c>eof-reached</c>, then <c>end-file</c> unless it keeps the file open; the file ended once.</summary>
     private void RaiseEnded()
     {
         if (_endedRaised) return;

@@ -142,12 +142,13 @@ public sealed class PartyReconcilerTests
         for (var t = Tick; t <= 2_500; t += Tick)
             Is(reconciler.Step(room, Player(true, 100), T0 + t));
 
-        // The guest pauses, which is undone; the player runs on from 100 s once it plays.
-        Is(reconciler.Step(room, Player(false, 100), T0 + 3_000), new PartyAction.Play(), new PartyAction.Notice(HostOnlyNotice));
-        for (var t = 3_500L; t < 5_000; t += Tick)
-            Is(reconciler.Step(room, Player(true, 100 + (t - 3_500) / 1000.0), T0 + t));
+        // The guest pauses, which is undone a step later; the player runs on from 100 s once it plays.
+        Is(reconciler.Step(room, Player(false, 100), T0 + 3_000));
+        Is(reconciler.Step(room, Player(false, 100), T0 + 3_500), new PartyAction.Play(), new PartyAction.Notice(HostOnlyNotice));
+        for (var t = 4_000L; t < 5_000; t += Tick)
+            Is(reconciler.Step(room, Player(true, 100 + (t - 4_000) / 1000.0), T0 + t));
 
-        Is(reconciler.Step(room, Player(true, 101.5), T0 + 5_000), new PartyAction.Seek(105));
+        Is(reconciler.Step(room, Player(true, 101), T0 + 5_000), new PartyAction.Seek(105));
     }
 
     [Fact]
@@ -236,7 +237,9 @@ public sealed class PartyReconcilerTests
         var reconciler = new PartyReconciler();
         Is(reconciler.Step(Room(), Player(true, 100), T0));
 
-        Is(reconciler.Step(Room(), Player(false, 100.4), T0 + Tick), Sent(PartyCommandKind.Pause));
+        // A pause waits a step, in case the player only reached the end of the file.
+        Is(reconciler.Step(Room(), Player(false, 100.4), T0 + Tick));
+        Is(reconciler.Step(Room(), Player(false, 100.4), T0 + 2 * Tick), Sent(PartyCommandKind.Pause));
     }
 
     [Fact]
@@ -255,11 +258,12 @@ public sealed class PartyReconcilerTests
         var reconciler = new PartyReconciler();
         Is(reconciler.Step(Room(), Player(true, 100), T0));
 
-        Is(reconciler.Step(Room(), Player(false, 640), T0 + Tick), Sent(PartyCommandKind.Seek, 640));
-        var seeked = Room(positionS: 640, atMs: T0 + Tick, seq: Seq + 1);
-        Is(reconciler.Step(seeked, Player(false, 640), T0 + 2 * Tick), new PartyAction.Send(new PartyCommand(PartyCommandKind.Pause, null, Seq + 1)));
-        var paused = Room(playing: false, positionS: 640.5, atMs: T0 + 2 * Tick, seq: Seq + 2);
-        Is(reconciler.Step(paused, Player(false, 640), T0 + 3 * Tick));
+        Is(reconciler.Step(Room(), Player(false, 640), T0 + Tick));
+        Is(reconciler.Step(Room(), Player(false, 640), T0 + 2 * Tick), Sent(PartyCommandKind.Seek, 640));
+        var seeked = Room(positionS: 640, atMs: T0 + 2 * Tick, seq: Seq + 1);
+        Is(reconciler.Step(seeked, Player(false, 640), T0 + 3 * Tick), new PartyAction.Send(new PartyCommand(PartyCommandKind.Pause, null, Seq + 1)));
+        var paused = Room(playing: false, positionS: 640.5, atMs: T0 + 3 * Tick, seq: Seq + 2);
+        Is(reconciler.Step(paused, Player(false, 640), T0 + 4 * Tick));
     }
 
     [Fact]
@@ -269,9 +273,10 @@ public sealed class PartyReconcilerTests
         var reconciler = new PartyReconciler();
         Is(reconciler.Step(room, Player(true, 100), T0));
 
-        Is(reconciler.Step(room, Player(false, 100.5), T0 + Tick), new PartyAction.Play(), new PartyAction.Notice(HostOnlyNotice));
-        Is(reconciler.Step(room, Player(true, 101), T0 + 2 * Tick));
-        Is(reconciler.Step(room, Player(true, 400), T0 + 3 * Tick), new PartyAction.Seek(101.5), new PartyAction.Notice(HostOnlyNotice));
+        Is(reconciler.Step(room, Player(false, 100.5), T0 + Tick));
+        Is(reconciler.Step(room, Player(false, 100.5), T0 + 2 * Tick), new PartyAction.Play(), new PartyAction.Notice(HostOnlyNotice));
+        Is(reconciler.Step(room, Player(true, 101), T0 + 3 * Tick));
+        Is(reconciler.Step(room, Player(true, 400), T0 + 4 * Tick), new PartyAction.Seek(102), new PartyAction.Notice(HostOnlyNotice));
     }
 
     [Fact]
@@ -281,7 +286,8 @@ public sealed class PartyReconcilerTests
         var reconciler = new PartyReconciler();
         Is(reconciler.Step(room, Player(true, 100), T0));
 
-        Is(reconciler.Step(room, Player(false, 100.5), T0 + Tick), Sent(PartyCommandKind.Pause));
+        Is(reconciler.Step(room, Player(false, 100.5), T0 + Tick));
+        Is(reconciler.Step(room, Player(false, 100.5), T0 + 2 * Tick), Sent(PartyCommandKind.Pause));
     }
 
     [Fact]
@@ -378,11 +384,56 @@ public sealed class PartyReconcilerTests
         reconciler.Step(Room(), Player(true, 100), T0);
 
         reconciler.PlayerEnded();
-        reconciler.Step(Room(), Player(false, 100.5), T0 + Tick);
+        Is(reconciler.Step(Room(), Player(false, 100.5), T0 + Tick));
         Assert.Equal(MemberState.Ended, reconciler.Reported);
 
         reconciler.Step(Room(started: false, playing: false, positionS: 0, fileId: 11, seq: Seq + 1), Player(false, 0), T0 + 2 * Tick);
         Assert.Equal(MemberState.Ready, reconciler.Reported);
+    }
+
+    // MPC-HC shows paused at the end of the file a moment before the session hears that it ended.
+    [Theory]
+    [InlineData(PartyControl.Anyone)]
+    [InlineData(PartyControl.HostOnly)]
+    public void PlayerReachingTheEnd_IsNotAPersonsPause(PartyControl control)
+    {
+        var room = Room(positionS: 7_190, you: GuestId, control: control);
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(room, Player(true, 7_190), T0));
+
+        Is(reconciler.Step(room, Player(false, 7_190.5), T0 + Tick));
+        reconciler.PlayerEnded();
+        for (var t = 2 * Tick; t <= 10 * Tick; t += Tick)
+            Is(reconciler.Step(room, Player(false, 7_190.5), T0 + t));
+
+        Assert.Equal(MemberState.Ended, reconciler.Reported);
+    }
+
+    // VLC says it stopped at the end, so it has no position to give.
+    [Fact]
+    public void PlayerEnded_WithNoSnapshot_ReportsEnded()
+    {
+        var reconciler = new PartyReconciler();
+        reconciler.Step(Room(), Player(true, 100), T0);
+
+        reconciler.PlayerEnded();
+        Is(reconciler.Step(Room(), null, T0 + Tick));
+
+        Assert.Equal(MemberState.Ended, reconciler.Reported);
+    }
+
+    [Fact]
+    public void EndedThenPlayingAgain_ReportsPlaying()
+    {
+        var reconciler = new PartyReconciler();
+        reconciler.Step(Room(), Player(true, 100), T0);
+
+        reconciler.PlayerEnded();
+        reconciler.Step(Room(), Player(true, 100.5), T0 + Tick);
+        Assert.Equal(MemberState.Ended, reconciler.Reported);
+
+        reconciler.Step(Room(), Player(true, 101), T0 + 2 * Tick);
+        Assert.Equal(MemberState.Playing, reconciler.Reported);
     }
 
     /// <summary>

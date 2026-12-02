@@ -28,6 +28,10 @@ public abstract record PartyAction
 /// that kind went out within <see cref="PartyRules.EchoWindow"/>, and a person's otherwise. A person's move goes to the
 /// room, or is undone when they may not make it. Anything else follows the room. A player that sits on this app's seek
 /// before it runs on, as MPC-HC can on a stream, is seeked that much further ahead next time the room is playing.
+/// <para>
+/// A flip to paused is acted on a step late: a player at the end of the file shows paused just before it says it ended.
+/// From <see cref="PlayerEnded"/> on, the player is left alone until it plays on or the room moves to another file.
+/// </para>
 /// </remarks>
 public sealed class PartyReconciler
 {
@@ -45,6 +49,12 @@ public sealed class PartyReconciler
     private SeekGuard? _guard;
     private bool _ended;
 
+    // PlayerEnded came since the last step, so the snapshot of this step may still be from before the end.
+    private bool _endedJustNow;
+
+    // The player flipped to paused at the last step and that flip waits for this one.
+    private bool _pauseHeld;
+
     // How long the player last sat on this app's seek before it ran on, capped at SeekGap. Kept across files: it belongs
     // to the player and the stream it reads.
     private double _seekDelayS;
@@ -61,12 +71,15 @@ public sealed class PartyReconciler
         if (state.FileId != _fileId)
             Forget(state.FileId);
 
+        var endedJustNow = _endedJustNow;
+        _endedJustNow = false;
         if (player is not { } now)
         {
             // What the player did while it couldn't say is nobody's move.
             _last = null;
+            _pauseHeld = false;
             _playingSince.Clear();
-            Reported = MemberState.Loading;
+            Reported = _ended ? MemberState.Ended : MemberState.Loading;
             return [];
         }
 
@@ -84,20 +97,44 @@ public sealed class PartyReconciler
             jumped = moved && !landing && !Recent(_seekSentMs, serverNowMs, PartyRules.EchoWindow);
             if (moved)
                 _playingSince.Clear();
+
+            // Playing on from where it was, the player never reached the end. The step that hears of the end may still
+            // see the player from just before it.
+            if (_ended && !endedJustNow && now.Playing && nowS > last.Position.TotalSeconds)
+                _ended = false;
         }
 
         Reported = Report(state, now, nowS, serverNowMs);
+
+        // At the end of the file a player shows paused just before it says it ended, so a flip to paused waits a step.
+        // Once it ended, nobody paused it.
+        var pausedFlip = flipped && !now.Playing;
+        if (pausedFlip && !_pauseHeld && !_ended && !state.Ended)
+        {
+            _pauseHeld = true;
+            return [];
+        }
+
+        if (!pausedFlip)
+            _pauseHeld = false;
         _last = now;
         _lastAtMs = serverNowMs;
 
-        if (state.Ended)
+        if (state.Ended || _ended)
             return [];
 
         return flipped || jumped ? PersonMoved(state, now, nowS, flipped, jumped, serverNowMs) : Follow(state, now, nowS, serverNowMs);
     }
 
-    /// <summary>The player reached the end of the file. Holds until the room moves to another file.</summary>
-    public void PlayerEnded() => _ended = true;
+    /// <summary>
+    /// The player reached the end of the file. Holds until the room moves to another file or the player plays on, and
+    /// meanwhile the player is left as it is.
+    /// </summary>
+    public void PlayerEnded()
+    {
+        _ended = true;
+        _endedJustNow = true;
+    }
 
     /// <summary>Where the room's playback is at <paramref name="nowMs"/>, in seconds.</summary>
     internal static double ExpectedS(PartyState state, long nowMs) =>
@@ -231,6 +268,8 @@ public sealed class PartyReconciler
         _seekSentMs = null;
         _guard = null;
         _ended = false;
+        _endedJustNow = false;
+        _pauseHeld = false;
         _playingSince.Clear();
     }
 

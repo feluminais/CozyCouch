@@ -631,7 +631,29 @@ public class MpvSessionTests
         await session.StartAsync(@"C:\Videos\test.mp4", null, paused: true, Ct);
 
         Assert.NotNull(_startInfo);
-        Assert.Equal(["--force-window=yes", "--pause", @"C:\Videos\test.mp4"], _startInfo.ArgumentList.Skip(1));
+        Assert.Equal(["--force-window=yes", "--keep-open=yes", "--pause", @"C:\Videos\test.mp4"], _startInfo.ArgumentList.Skip(1));
+    }
+
+    // A controlled mpv stays on the last frame, paused, so the room hears the end and the player is still there to follow.
+    [Fact]
+    public async Task StartControlled_KeepsTheFileOpenAtTheEnd()
+    {
+        await using var session = Create();
+        await session.StartAsync(@"C:\Videos\test.mp4", TimeSpan.FromSeconds(30), paused: false, Ct);
+        await _pipe.WaitUntilReading();
+
+        Assert.NotNull(_startInfo);
+        Assert.Equal(["--force-window=yes", "--keep-open=yes", "--start=30", @"C:\Videos\test.mp4"], _startInfo.ArgumentList.Skip(1));
+
+        // With keep-open mpv sends no end-file at the end: eof-reached and a pause are all it says.
+        await _pipe.FeedAsync("""{"event":"property-change","id":3,"name":"duration","data":1500}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":4,"name":"pause","data":false}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":2,"name":"time-pos","data":1499.9}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":5,"name":"eof-reached","data":true}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":4,"name":"pause","data":true}""");
+
+        Assert.Single(_events.OfType<PlaybackEvent.Ended>());
+        Assert.Equal(new PlayerSnapshot(false, TimeSpan.FromSeconds(1499.9)), await session.SnapshotAsync(Ct));
     }
 
     [Fact]
