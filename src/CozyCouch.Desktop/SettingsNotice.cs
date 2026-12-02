@@ -10,5 +10,5 @@ public static class SettingsNotice
     public static void LogReset(ActivityHub hub, string keptAs) => hub.Log(
         ActivityLevel.Warning,
         "Settings were reset",
-        $"The settings file couldn't be read, so CozyCouch runs on default settings. Enter your keys and choices again in Settings. The old file is kept as {Path.GetFileName(keptAs)} in {Path.GetDirectoryName(keptAs)}.");
+        $"Couldn't read the settings file. Default settings are in use. Enter your keys and choices again in Settings. The old file is kept as {Path.GetFileName(keptAs)} in {Path.GetDirectoryName(keptAs)}.");
 }

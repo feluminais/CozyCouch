@@ -457,7 +457,7 @@ public sealed class RemoteLibraryTests
 
             var entry = Assert.Single(hub.Recent);
             Assert.StartsWith("Couldn't save posters: ", entry.Message);
-            Assert.Equal($"Check that you can write to {folder} and that its disk has free space. CozyCouch tries again in a minute.", entry.Hint);
+            Assert.Equal($"Check that you can write to {folder} and that its disk has free space. The next try is in a minute.", entry.Hint);
 
             File.Delete(folder);
             Assert.Null(await images.GetAsync(poster, 780, Ct)); // still inside the pause

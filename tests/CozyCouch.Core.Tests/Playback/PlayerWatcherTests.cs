@@ -185,7 +185,7 @@ public sealed class PlayerWatcherTests : IDisposable
         var entry = Assert.Single(hub.Recent);
         Assert.Equal((ActivityLevel.Warning, "Couldn't look for players you opened: boom"), (entry.Level, entry.Message));
         Assert.Equal(
-            "Progress in a player you open yourself isn't saved until this works. CozyCouch tries again every few seconds.",
+            "Progress in a player you open yourself isn't saved until this works. The next try is in a few seconds.",
             entry.Hint);
 
         Volatile.Write(ref broken, false);

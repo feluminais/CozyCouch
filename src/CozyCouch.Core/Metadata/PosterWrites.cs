@@ -37,7 +37,7 @@ internal sealed class PosterWrites(ActivityHub? hub, string folder, TimeProvider
         hub?.Log(
             ActivityLevel.Warning,
             $"Couldn't save posters: {e.Message}",
-            $"Check that you can write to {folder} and that its disk has free space. CozyCouch tries again in a minute.",
+            $"Check that you can write to {folder} and that its disk has free space. The next try is in a minute.",
             Key);
     }
 

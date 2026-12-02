@@ -204,7 +204,7 @@ public sealed class AppHost(
             LibraryProblemKind.Damaged =>
                 $"The library file is damaged. To start a new library, {moveOut}. Folders and watched marks have to be set again.",
             LibraryProblemKind.BackupFailed =>
-                $"CozyCouch copies the library before it updates it, and the copy failed. Free some space on the disk with {folder}, check that you can write there, then restart CozyCouch.",
+                $"Couldn't copy the library before updating it. Free some space on the disk with {folder}, check that you can write there, then restart CozyCouch.",
             LibraryProblemKind.UpgradeFailed when backup is not null =>
                 $"This version couldn't update the library, and the file is unchanged. Restart CozyCouch to try again. If it fails again, install the version you had before. A copy from before the update is {backup} in {folder}.",
             LibraryProblemKind.UpgradeFailed =>
@@ -362,7 +362,7 @@ public sealed class AppHost(
             hub.Log(
                 ActivityLevel.Error,
                 $"Couldn't check the folders: {e.Message}",
-                "CozyCouch checks again by itself. To scan now, press Rescan library in the status bar.",
+                "The check repeats by itself. To scan now, press Rescan library in the status bar.",
                 RecheckKey);
         }
 

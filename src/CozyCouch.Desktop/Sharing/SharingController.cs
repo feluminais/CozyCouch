@@ -51,10 +51,10 @@ public sealed class SharingController(
     Func<IReadOnlyList<string>>? localAddresses = null,
     Func<IPAddress, bool?>? onPublicNetwork = null)
 {
-    private const string PublicNetworkWarning = "This PC's network is set to Public, so CozyCouch refuses connections on it. Change it to Private in Windows settings.";
+    private const string PublicNetworkWarning = "This PC's network is set to Public, so connections on it are refused. Change it to Private in Windows settings.";
     private const string PublicAllowedWarning = "This PC's network is set to Public. If the firewall lets them through, others on that network can try to sign in.";
     private const string RefusedWarning = "Refused a connection on a Public network. To accept it, set the network to Private in Windows or allow Public networks under Connection.";
-    private const string UncheckedWarning = "Couldn't check whether this network is Public, so CozyCouch isn't blocking Public networks.";
+    private const string UncheckedWarning = "Couldn't check whether this network is Public, so Public networks aren't blocked.";
     private const string CertificateProblem = "Can't open the sharing certificate. Replace it under Connection. Everyone will need a new invite.";
 
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
@@ -432,7 +432,7 @@ public sealed class SharingController(
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            hub.Log(ActivityLevel.Warning, "Couldn't save the sharing setting.", "CozyCouch may not remember it after a restart.");
+            hub.Log(ActivityLevel.Warning, "Couldn't save the sharing setting.", "It may be lost after a restart.");
         }
     }
 
