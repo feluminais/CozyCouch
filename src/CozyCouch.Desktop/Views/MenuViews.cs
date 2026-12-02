@@ -16,6 +16,12 @@ internal static class MenuViews
         // An underscore in a header marks an access key, and a name may hold one.
         var item = new MenuItem { Header = entry.Header.Replace("_", "__", StringComparison.Ordinal) };
         if (entry.IsDanger) item.Classes.Add("danger");
+        if (entry.IsChecked)
+        {
+            item.ToggleType = MenuItemToggleType.CheckBox;
+            item.IsChecked = true;
+        }
+
         if (entry.Submenu is { } submenu) item.ItemsSource = Items(submenu());
         else if (entry.Run is { } run) item.Command = new AsyncRelayCommand(run);
         return item;

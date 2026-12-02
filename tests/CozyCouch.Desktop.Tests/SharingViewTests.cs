@@ -446,7 +446,7 @@ public sealed class SharingViewTests
 
         var shell = Shell(world, page, world.Hub);
 
-        Assert.Equal(["Home", "Movies", "Shows", "Folders", "Sharing", "Settings"], shell.NavItems.Select(i => i.Key));
+        Assert.Equal(["Home", "Movies", "Shows", "Collections", "Folders", "Sharing", "Settings"], shell.NavItems.Select(i => i.Key));
         shell.NavigateCommand.Execute(MainWindowViewModel.SharingPage);
         Assert.Same(page, shell.CurrentPage);
         await Ui.WaitUntil(() => page.IsLoaded);

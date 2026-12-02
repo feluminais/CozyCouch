@@ -243,12 +243,21 @@ CREATE TABLE collections (
     name TEXT    NOT NULL
 );
 
--- title_id is the key, so a title is in at most one collection.
+-- A title can be in several collections.
 CREATE TABLE collection_titles (
-    title_id      INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
-    collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE
+    collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    title_id      INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+    PRIMARY KEY (collection_id, title_id)
 );
-CREATE INDEX ix_collection_titles_collection ON collection_titles(collection_id);
+CREATE INDEX ix_collection_titles_title ON collection_titles(title_id);
+
+-- Watchlist titles in a collection. They have no titles row while their files are not in the library.
+CREATE TABLE collection_saved (
+    collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    kind          TEXT    NOT NULL,
+    tmdb_id       INTEGER NOT NULL,
+    PRIMARY KEY (collection_id, kind, tmdb_id)
+);
 
 -- Titles saved for later, in the library or not. Their details are in the 'library' cache scope.
 CREATE TABLE watchlist (

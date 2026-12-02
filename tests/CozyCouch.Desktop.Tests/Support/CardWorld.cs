@@ -114,6 +114,19 @@ internal sealed class CardWorld
         return grid;
     }
 
+    public FakeWatchlist Watchlist { get; } = new();
+
+    public List<(int TmdbId, TitleKind Kind)> OpenedOnline { get; } = [];
+
+    public async Task<CollectionsViewModel> Collections()
+    {
+        await Menu.RefreshCollectionsAsync();
+        var page = new CollectionsViewModel(
+            Library, Watchlist, Hub, Posters.None(), Opened.Add, (id, kind) => OpenedOnline.Add((id, kind)), Menu);
+        await page.RefreshAsync();
+        return page;
+    }
+
     public async Task<ListViewModel> List(ListKind kind)
     {
         await Menu.RefreshCollectionsAsync();
@@ -137,15 +150,7 @@ internal sealed class CardWorld
     }
 
     /// <summary>Puts titles already added into a collection, as the library would report them.</summary>
-    public void AddCollection(int id, string name, params int[] titleIds)
-    {
-        Library.CollectionRows.Add((id, name, titleIds));
-        foreach (var titleId in titleIds)
-        {
-            var at = Library.TitleCards.FindIndex(c => c.TitleId == titleId);
-            Library.TitleCards[at] = Library.TitleCards[at] with { State = Library.TitleCards[at].State! with { CollectionId = id } };
-        }
-    }
+    public void AddCollection(int id, string name, params int[] titleIds) => Library.CollectionRows.Add((id, name, titleIds));
 }
 
 internal sealed class FakePosterSource : IPosterSource
@@ -177,4 +182,12 @@ internal static class Menus
         grid.Items.OfType<PosterCardViewModel>().Single(c => c.Name == name);
 
     public static string[] Names(this TitleGridViewModel grid) => grid.Items.Select(i => i.Name).ToArray();
+
+    /// <summary>A card of the open collection, from the library's group or the watchlist's.</summary>
+    public static PosterCardViewModel Card(this CollectionsViewModel page, string name) =>
+        page.Items.Concat(page.Saved).OfType<PosterCardViewModel>().Single(c => c.Name == name);
+
+    public static string[] Names(this CollectionsViewModel page) => page.Items.Select(i => i.Name).ToArray();
+
+    public static string[] SavedNames(this CollectionsViewModel page) => page.Saved.Select(i => i.Name).ToArray();
 }

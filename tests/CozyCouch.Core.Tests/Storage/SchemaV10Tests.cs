@@ -19,11 +19,15 @@ public sealed class SchemaV10Tests : IDisposable
     }
 
     /// <summary>Turns an open current-schema database into what a v9 file looked like: no show marked watched as a whole.</summary>
-    internal static void DowngradeToV9(SqliteConnection connection) => connection.Execute(
-        """
-        DROP TABLE IF EXISTS show_watched;
-        PRAGMA user_version = 9;
-        """);
+    internal static void DowngradeToV9(SqliteConnection connection)
+    {
+        SchemaV11Tests.DowngradeToV10(connection);
+        connection.Execute(
+            """
+            DROP TABLE IF EXISTS show_watched;
+            PRAGMA user_version = 9;
+            """);
+    }
 
     // A show with one episode file watched and a rating typed for it.
     private void MakeV9File()
@@ -53,7 +57,7 @@ public sealed class SchemaV10Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(10, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(11, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("Dark", connection.ExecuteScalar<string>("SELECT name FROM titles"));
         Assert.Equal((2600.0, 1L), connection.QuerySingle<(double, long)>("SELECT position_s, watched FROM progress"));
         Assert.Equal(9.5, connection.ExecuteScalar<double>("SELECT rating FROM episode_ratings"));

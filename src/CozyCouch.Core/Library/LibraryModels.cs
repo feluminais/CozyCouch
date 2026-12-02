@@ -41,7 +41,6 @@ public sealed record TitleCard(
 /// <param name="AllWatched">Every file of the title is watched.</param>
 /// <param name="OnDisk">A file of the title is on disk, so there is something to delete.</param>
 /// <param name="HiddenByEdit">The title itself was hidden. A title can also be out of sight because its folder or files are.</param>
-/// <param name="CollectionId">The collection the title is in, or null. Only this PC's owner is told.</param>
 /// <param name="ShowMarkedWatched">The show is marked watched as a whole (see <see cref="ILibrary.SetShowWatched"/>).</param>
 /// <param name="HiddenFiles">A file of the title was hidden on its own, which showing the title undoes.</param>
 /// <param name="CanRemoveMissing">Every file is missing from a folder the last scan could read, so <see cref="ILibrary.RemoveMissing"/> applies.</param>
@@ -52,13 +51,19 @@ public sealed record CardState(
     bool AllWatched,
     bool OnDisk,
     bool HiddenByEdit,
-    int? CollectionId,
     bool ShowMarkedWatched = false,
     bool HiddenFiles = false,
     bool CanRemoveMissing = false);
 
 /// <summary>A collection with the titles of it that the library lists, movies and shows together.</summary>
-public sealed record CollectionView(int Id, string Name, IReadOnlyList<TitleCard> Titles);
+/// <param name="Saved">Its watchlist titles whose files are not in the library.</param>
+public sealed record CollectionView(int Id, string Name, IReadOnlyList<TitleCard> Titles, IReadOnlyList<SavedRef>? Saved = null)
+{
+    public IReadOnlyList<SavedRef> Saved { get; init; } = Saved ?? [];
+}
+
+/// <summary>A watchlist title, by its TMDB id.</summary>
+public sealed record SavedRef(int TmdbId, TitleKind Kind);
 
 /// <summary>The poster of a title, for choosing another one.</summary>
 /// <param name="Path">The poster the title shows.</param>

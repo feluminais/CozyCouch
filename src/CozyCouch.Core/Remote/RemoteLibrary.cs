@@ -160,7 +160,11 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
 
     public void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
 
-    public void RemoveFromCollection(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
+    public void RemoveFromCollection(int collectionId, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
+
+    public void AddSavedToCollection(int collectionId, int tmdbId, TitleKind kind) => throw new NotSupportedException();
+
+    public void RemoveSavedFromCollection(int collectionId, int tmdbId, TitleKind kind) => throw new NotSupportedException();
 
     public PosterState? Poster(int titleId) => throw new NotSupportedException();
 

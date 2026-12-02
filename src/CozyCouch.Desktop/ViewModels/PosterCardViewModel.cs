@@ -54,7 +54,7 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
     public TitleKind Kind { get; private init; }
 
     /// <summary>What can be done with the title, for the menu.</summary>
-    public CardState State { get; private init; } = new(false, false, false, false, false, false, null);
+    public CardState State { get; private init; } = new(false, false, false, false, false, false);
 
     /// <summary>The title is listed only because hidden titles are shown.</summary>
     public bool IsHidden { get; private init; }
@@ -122,7 +122,7 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
             Kind = card.Kind,
             IsHidden = card.Hidden,
             Ratings = card.Offline ? [] : RatingProjection.Of(card.Rating, card.RatingFrom, card.TmdbRating, card.ImdbRating),
-            State = card.State ?? new CardState(!card.Missing, false, false, false, !card.Missing, false, null),
+            State = card.State ?? new CardState(!card.Missing, false, false, false, !card.Missing, false),
         };
 
     public static PosterCardViewModel For(
@@ -133,7 +133,7 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
         {
             Kind = item.Kind,
             Ratings = RatingProjection.Of(item.Rating, item.RatingFrom, item.TmdbRating, item.ImdbRating),
-            State = item.State ?? new CardState(!item.Missing, !item.IsNext, false, false, !item.Missing, false, null),
+            State = item.State ?? new CardState(!item.Missing, !item.IsNext, false, false, !item.Missing, false),
         };
 
     /// <summary>

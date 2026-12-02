@@ -46,7 +46,7 @@ public sealed class LibraryNewerException(long found, int supported)
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 10;
+    private const int CurrentVersion = 11;
     private const string SchemaResource = "Schema.sql";
 
     // SQLite's primary result codes that say whose problem a failed open is.
@@ -200,6 +200,7 @@ public sealed class LibraryDatabase
             if (version < 8) MigrateToV8(connection);
             if (version < 9) MigrateToV9(connection);
             if (version < 10) MigrateToV10(connection);
+            if (version < 11) MigrateToV11(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -458,6 +459,28 @@ public sealed class LibraryDatabase
             PRIMARY KEY (user_id, title_id)
         );
         CREATE INDEX ix_show_watched_title ON show_watched(title_id);
+        """);
+
+    // To v11: a title in several collections, and watchlist titles in collections. The key of collection_titles
+    // changes, so the table is rebuilt. Same text as Schema.sql.
+    private static void MigrateToV11(SqliteConnection connection) => Execute(connection,
+        """
+        CREATE TABLE collection_titles_v11 (
+            collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+            title_id      INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+            PRIMARY KEY (collection_id, title_id)
+        );
+        INSERT INTO collection_titles_v11(collection_id, title_id) SELECT collection_id, title_id FROM collection_titles;
+        DROP TABLE collection_titles;
+        ALTER TABLE collection_titles_v11 RENAME TO collection_titles;
+        CREATE INDEX ix_collection_titles_title ON collection_titles(title_id);
+
+        CREATE TABLE collection_saved (
+            collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+            kind          TEXT    NOT NULL,
+            tmdb_id       INTEGER NOT NULL,
+            PRIMARY KEY (collection_id, kind, tmdb_id)
+        );
         """);
 
     private static long ReadVersion(SqliteConnection connection)

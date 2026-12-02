@@ -103,12 +103,29 @@ public sealed partial class LocalLibrary
         if (!_viewer.SeesHidden || _collections.All().Count == 0) return [];
 
         var snapshot = Snapshot();
-        var members = Sorted(Cards(snapshot, includeHidden).Where(c => c.State!.CollectionId is not null), sort)
-            .ToLookup(c => c.State!.CollectionId!.Value);
+        var cards = Sorted(Cards(snapshot, includeHidden), sort).ToList();
+
+        // A watchlist title whose files have arrived is a library title from then on, the way the watchlist marks it.
+        var held = new Dictionary<(int, TitleKind), int>();
+        foreach (var (titleId, title) in snapshot.Titles)
+        {
+            if (title.TmdbId is { } tmdbId && !snapshot.FilesByTitle[titleId].All(f => f.Missing)) held[(tmdbId, title.Kind)] = titleId;
+        }
+
         return snapshot.Library.Collections
-            .Where(c => members.Contains(c.Id))
             .OrderBy(c => SortKey(c.Name), StringComparer.Ordinal).ThenBy(c => c.Id)
-            .Select(c => new CollectionView(c.Id, c.Name, members[c.Id].ToList()))
+            .Select(c =>
+            {
+                var ids = snapshot.Library.CollectionTitles[c.Id].ToHashSet();
+                var saved = new List<SavedRef>();
+                foreach (var member in snapshot.Library.CollectionSaved[c.Id])
+                {
+                    if (held.TryGetValue((member.TmdbId, member.Kind), out var titleId)) ids.Add(titleId);
+                    else saved.Add(new SavedRef(member.TmdbId, member.Kind));
+                }
+
+                return new CollectionView(c.Id, c.Name, cards.Where(card => ids.Contains(card.TitleId)).ToList(), saved);
+            })
             .ToList();
     }
 
@@ -290,7 +307,7 @@ public sealed partial class LocalLibrary
         var files = snapshot.FilesByTitle[title.Id];
         return new CardState(
             next is not null, resumes, files.Any(f => f.Watched), files.All(f => f.Watched), files.Any(f => !f.Missing),
-            snapshot.IsHidden(TargetKind.Title, title.Id), snapshot.CollectionOf(title.Id), snapshot.MarkedShows.ContainsKey(title.Id),
+            snapshot.IsHidden(TargetKind.Title, title.Id), snapshot.MarkedShows.ContainsKey(title.Id),
             files.Any(f => snapshot.IsHidden(TargetKind.File, f.Id)), CanRemove(files, unread));
     }
 

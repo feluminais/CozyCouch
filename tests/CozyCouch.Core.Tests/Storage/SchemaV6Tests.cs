@@ -58,7 +58,7 @@ public sealed class SchemaV6Tests : IDisposable
     {
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(10, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(11, connection.ExecuteScalar<int>("PRAGMA user_version"));
         var tables = TablesOf(connection);
         foreach (var table in CollectionTables) Assert.Contains(table, tables);
         Assert.Contains("poster_path", ColumnsOf(connection, "overrides"));
@@ -72,7 +72,7 @@ public sealed class SchemaV6Tests : IDisposable
         var db = new LibraryDatabase(DbPath);
         using var connection = db.Open();
 
-        Assert.Equal(10, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(11, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("Show", connection.ExecuteScalar<string>("SELECT name FROM titles"));
         var kept = Assert.Single(new OverrideStore(db).All());
         Assert.Equal(("Mine", true, null), (kept.DisplayName, kept.Hidden, kept.PosterPath));
@@ -118,12 +118,12 @@ public sealed class SchemaV6Tests : IDisposable
     }
 
     [Fact]
-    public void ATitle_IsInAtMostOneCollection_AndLeavesWithItsTitle()
+    public void ATitle_IsInACollectionOnce_AndLeavesWithItsTitle()
     {
         using var connection = new LibraryDatabase(DbPath).Open();
         connection.Execute("INSERT INTO titles(kind, name) VALUES ('movie', 'Heat')");
         connection.Execute("INSERT INTO collections(name) VALUES ('One'), ('Two')");
-        connection.Execute("INSERT INTO collection_titles(title_id, collection_id) VALUES (1, 1)");
+        connection.Execute("INSERT INTO collection_titles(title_id, collection_id) VALUES (1, 1), (1, 2)");
 
         Assert.Throws<SqliteException>(() => connection.Execute("INSERT INTO collection_titles(title_id, collection_id) VALUES (1, 2)"));
         connection.Execute("DELETE FROM titles");

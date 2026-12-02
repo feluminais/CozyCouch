@@ -405,80 +405,92 @@ public class CardGestureTests
     {
         _world.AddFilms(6);
         _world.AddCollection(1, "Favourites", 1, 2);
-        var grid = await _world.Grid();
-        var view = new GridView { DataContext = grid };
+        _world.Watchlist.Listed.Add(FakeWatchlist.Entry(77, "Wanted"));
+        _world.Library.SavedRows[1] = [new SavedRef(77, TitleKind.Movie)];
+        var page = await _world.Collections();
+        var view = new CollectionsView { DataContext = page };
         var window = Show(view);
         Assert.Single(view.GetVisualDescendants().OfType<CollectionTile>());
-        Assert.Equal(4, view.GetVisualDescendants().OfType<PosterCard>().Count(c => c.IsEffectivelyVisible));
+        Assert.DoesNotContain(view.GetVisualDescendants().OfType<PosterCard>(), c => c.IsEffectivelyVisible);
 
         var tile = Poster(view, "Favourites");
         tile.Focus();
         Press(window, PhysicalKey.Enter);
+        Settle(window);
 
-        Assert.True(grid.IsInCollection);
-        Assert.Equal(["Film 001", "Film 002"], grid.Names());
+        Assert.True(page.IsOpen);
+        Assert.Equal(["Film 001", "Film 002"], page.Names());
         Assert.Same(Poster(view, "Film 001"), Focused(window)); // the tile is gone: the first card has it
+        // The watchlist's group is under its own heading, below the library's.
+        var heading = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "On the watchlist");
+        Assert.True(heading.IsEffectivelyVisible);
+        Assert.True(Middle(Poster(view, "Wanted"), window).Y > Middle(heading, window).Y);
+        Assert.True(Middle(heading, window).Y > Middle(Poster(view, "Film 001"), window).Y);
 
         var back = view.FindControl<Button>("BackButton")!;
         Assert.True(back.IsEffectivelyVisible);
         Click(window, back);
+        Settle(window);
 
-        Assert.False(grid.IsInCollection);
+        Assert.False(page.IsOpen);
         Assert.Same(Poster(view, "Favourites"), Focused(window));
         window.Close();
     }
 
     [AvaloniaFact]
-    public async Task TilesAndCards_KeepTheirOwnViews_WhileScrolling()
+    public async Task AddTitles_PutsTheCaretInItsBox_AndAClickTicksACard()
     {
-        _world.AddFilms(400);
-        for (var i = 1; i <= 30; i++) _world.AddCollection(i, $"Set {i:00}", i * 2 - 1, i * 2);
-        var grid = await _world.Grid();
-        var view = new GridView { DataContext = grid };
+        _world.AddFilms(6);
+        _world.AddCollection(1, "Favourites", 1);
+        var page = await _world.Collections();
+        var view = new CollectionsView { DataContext = page };
         var window = Show(view);
-        var scroller = view.FindControl<ScrollViewer>("Scroller")!;
-        var repeater = view.FindControl<ItemsRepeater>("Cards")!;
+        page.OpenCollection(1);
+        Settle(window);
 
-        foreach (var offset in new[] { 900.0, 2500, 6000, 0, 1500, 0 })
-        {
-            scroller.Offset = new Vector(0, offset);
-            Settle(window);
-            var realized = Enumerable.Range(0, grid.Items.Count)
-                .Select(i => (Item: grid.Items[i], View: repeater.TryGetElement(i)))
-                .Where(pair => pair.View is not null)
-                .ToList();
-            Assert.NotEmpty(realized);
-            Assert.All(realized, pair =>
-            {
-                Assert.Same(pair.Item, pair.View!.DataContext);
-                Assert.IsType(pair.Item is CollectionTileViewModel ? typeof(CollectionTile) : typeof(PosterCard), pair.View);
-            });
-        }
+        page.StartAddingCommand.Execute(null);
+        Settle(window);
 
-        // Only a screenful or so is built, of either kind.
-        Assert.InRange(view.GetVisualDescendants().OfType<PosterHost>().Count(), 1, 150);
+        var box = view.FindControl<TextBox>("AddBox")!;
+        Assert.Same(box, Focused(window));
+        Assert.Equal(6, view.GetVisualDescendants().OfType<PosterCard>().Count(c => c.IsEffectivelyVisible));
+
+        Click(window, Poster(view, "Film 003"));
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("add:1:3"));
+        Assert.True(page.Card("Film 003").IsSelected);
+        Assert.Empty(_world.Opened);
+
+        Click(window, Poster(view, "Film 004"), RawInputModifiers.Control); // no selection starts while adding
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("add:1:4"));
+        Assert.False(page.Selection.IsActive);
+
+        box.Focus();
+        Press(window, PhysicalKey.Escape);
+        Settle(window);
+        Assert.False(page.IsAdding);
         window.Close();
     }
 
     [AvaloniaFact]
-    public async Task ACollection_OpensAtItsTop_AndBackLandsWhereTheGridWas()
+    public async Task ACollection_OpensAtItsTop_AndBackLandsWhereTheTilesWere()
     {
-        _world.AddFilms(600);
+        _world.AddFilms(200);
         _world.AddCollection(1, "Long", [.. Enumerable.Range(1, 200)]);
-        var grid = await _world.Grid();
-        var view = new GridView { DataContext = grid };
+        for (var id = 2; id <= 300; id++) _world.AddCollection(id, $"Set {id:000}");
+        var page = await _world.Collections();
+        var view = new CollectionsView { DataContext = page };
         var window = Show(view);
         var scroller = view.FindControl<ScrollViewer>("Scroller")!;
         scroller.Offset = new Vector(0, 3000);
         Settle(window);
 
-        grid.OpenCollection(1);
+        page.OpenCollection(1);
         Settle(window);
         Assert.Equal(0, scroller.Offset.Y);
         scroller.Offset = new Vector(0, 900);
         Settle(window);
 
-        grid.CloseCollection();
+        page.CloseCollection();
         Settle(window);
 
         Assert.True(Math.Abs(scroller.Offset.Y - 3000) < 1, $"at {scroller.Offset.Y}");
@@ -491,14 +503,14 @@ public class CardGestureTests
         for (var i = 1; i <= 6; i++) _world.Library.TitleCards.Add(FakeLibrary.Card(i, $"Film {i}", poster: $"/p{i}.jpg"));
         _world.AddCollection(1, "Set", 1, 2, 3, 4, 5, 6);
         var asked = new List<string>();
-        var grid = new TitleGridViewModel(
-            TitleKind.Movie, _world.Library, _world.Hub, Posters.Local(asked), _world.Actions, _world.Capabilities, _world.Menu);
-        await grid.RefreshAsync();
-        var view = new GridView { DataContext = grid };
+        var page = new CollectionsViewModel(
+            _world.Library, _world.Watchlist, _world.Hub, Posters.Local(asked), _world.Opened.Add, (_, _) => { }, _world.Menu);
+        await page.RefreshAsync();
+        var view = new CollectionsView { DataContext = page };
 
         var window = Show(view);
 
-        var tile = Assert.IsType<CollectionTileViewModel>(grid.Items.Single());
+        var tile = Assert.IsType<CollectionTileViewModel>(page.Items.Single());
         await Ui.WaitUntil(() => tile.Previews.All(p => p.PosterLocalPath is not null));
         Assert.Equal(["/p1.jpg", "/p2.jpg", "/p3.jpg", "/p4.jpg"], asked.Distinct().Order(StringComparer.Ordinal)); // never a fifth
         Assert.Equal(4, view.GetVisualDescendants().OfType<PosterImage>().Count());
@@ -541,7 +553,7 @@ public class CardGestureTests
         _world.AddFilms(4);
         _world.Library.TitleCards[0] = _world.Library.TitleCards[0] with
         {
-            State = new CardState(true, false, true, false, true, true, 1),
+            State = new CardState(true, false, true, false, true, true),
         };
         _world.Library.CollectionRows.Add((1, "Set", [1]));
         var grid = await _world.Grid();
@@ -554,7 +566,7 @@ public class CardGestureTests
 
         var bar = view.GetVisualDescendants().OfType<SelectionBar>().Single();
         var buttons = BarButtons(bar);
-        Assert.Equal(8, buttons.Length);
+        Assert.Equal(7, buttons.Length);
         Assert.All(buttons, b =>
         {
             var left = b.TranslatePoint(new Point(0, 0), bar)!.Value.X;
@@ -655,16 +667,12 @@ public class CardGestureTests
     public async Task AtTheSmallestWindow_TheHeadingKeepsItsRoom_AboveTheControls()
     {
         _world.AddFilms(4);
-        _world.AddCollection(1, "A collection with a rather long name", 1);
         var grid = await _world.Grid();
         var view = new GridView { DataContext = grid };
         var window = Show(view, 436, 480);
-        grid.OpenCollection(1);
-        Settle(window);
         var heading = view.FindControl<TextBlock>("HeadingText")!;
         var controls = view.FindControl<WrapPanel>("HeaderControls")!;
 
-        Assert.True(heading.Bounds.Width > 300, $"the heading has {heading.Bounds.Width}");
         Assert.True(controls.Bounds.Top >= heading.Bounds.Bottom);
         Assert.All(controls.Children, c => Assert.True(c.Bounds.Right <= controls.Bounds.Width + 0.5));
 

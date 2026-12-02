@@ -23,22 +23,20 @@ public class FilterAndBrowseTests
     }
 
     [AvaloniaFact]
-    public async Task APanelFilter_LooksInsideCollections_AndHidesTheirTiles()
+    public async Task APanelFilter_NarrowsTheGrid_AndClearingBringsItBack()
     {
         _library.TitleCards.Add(FakeLibrary.Card(1, "Heat") with { Facts = Crime });
         _library.TitleCards.Add(FakeLibrary.Card(2, "Ronin") with { Facts = Crime });
         _library.TitleCards.Add(FakeLibrary.Card(3, "Coco") with { Facts = Family });
-        _library.CollectionRows.Add((1, "Crime night", [2]));
-        _library.TitleCards[1] = _library.TitleCards[1] with { State = _library.TitleCards[1].State! with { CollectionId = 1 } };
         var grid = await Grid();
-        Assert.Equal(["Crime night", "Coco", "Heat"], grid.Items.Select(i => i.Name));
+        Assert.Equal(["Coco", "Heat", "Ronin"], grid.Items.Select(i => i.Name));
 
         grid.Filter.SelectedGenre = grid.Filter.Genres.Single(g => g.Label == "Crime");
 
         Assert.Equal(["Heat", "Ronin"], grid.Items.Select(i => i.Name).Order());
 
         grid.Filter.ClearCommand.Execute(null);
-        Assert.Equal(["Crime night", "Coco", "Heat"], grid.Items.Select(i => i.Name));
+        Assert.Equal(["Coco", "Heat", "Ronin"], grid.Items.Select(i => i.Name));
     }
 
     [AvaloniaFact]

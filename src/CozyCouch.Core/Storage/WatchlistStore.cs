@@ -38,10 +38,17 @@ public sealed class WatchlistStore(LibraryDatabase db, TimeProvider? timeProvide
             new { kind = TitleStore.KindText(kind), tmdbId, at = FileStore.FormatTime(_time.GetUtcNow()) });
     }
 
+    /// <summary>A title that is not in the library leaves its collections too: they knew it only as a watchlist title.</summary>
     public void Remove(int tmdbId, TitleKind kind)
     {
         using var connection = db.Open();
-        connection.Execute("DELETE FROM watchlist WHERE kind = @kind AND tmdb_id = @tmdbId",
+        connection.Execute(
+            """
+            DELETE FROM watchlist WHERE kind = @kind AND tmdb_id = @tmdbId;
+            DELETE FROM collection_saved
+            WHERE kind = @kind AND tmdb_id = @tmdbId
+              AND NOT EXISTS (SELECT 1 FROM titles WHERE kind = @kind AND tmdb_id = @tmdbId);
+            """,
             new { kind = TitleStore.KindText(kind), tmdbId });
     }
 }

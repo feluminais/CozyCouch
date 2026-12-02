@@ -2,7 +2,7 @@ using CozyCouch.Core.Library;
 
 namespace CozyCouch.Desktop.ViewModels;
 
-/// <summary>A collection on a poster grid: a folder tile with its name, how many titles it holds and some of their posters.</summary>
+/// <summary>A collection on the Collections page: a folder tile with its name, how many titles it holds and some of their posters.</summary>
 public sealed class CollectionTileViewModel : PosterItemViewModel
 {
     private const int PreviewCount = 4;
@@ -29,16 +29,22 @@ public sealed class CollectionTileViewModel : PosterItemViewModel
 
     public override bool IsLookingForPoster => Previews.Any(p => p.IsLookingForPoster);
 
+    /// <param name="saved">Its watchlist titles, which count and lend their posters after the library's.</param>
     /// <param name="previous">The tile this collection had before, or null: an unchanged one is kept.</param>
     public static CollectionTileViewModel For(
-        CollectionView collection, PosterLoader loader, Action<CollectionTileViewModel> open, CollectionTileViewModel? previous = null)
+        CollectionView collection, PosterLoader loader, Action<CollectionTileViewModel> open,
+        IReadOnlyList<WatchlistEntry>? saved = null, CollectionTileViewModel? previous = null)
     {
-        var shown = collection.Titles.Where(t => t.PosterPath is not null).Take(PreviewCount).ToList();
+        saved ??= [];
+        var shown = collection.Titles.Where(t => t.PosterPath is not null)
+            .Select(t => PosterCardViewModel.For(t, loader, _ => { }))
+            .Concat(saved.Where(e => e.PosterPath is not null).Select(e => PosterCardViewModel.For(e, loader, _ => { }, _ => { })))
+            .Take(PreviewCount).ToList();
         var source = new TileSource(
-            collection.Id, collection.Name, collection.Titles.Count, string.Join('|', shown.Select(t => t.PosterPath)));
+            collection.Id, collection.Name, collection.Titles.Count + saved.Count, string.Join('|', shown.Select(c => c.PosterPath)));
         if (previous is not null && previous.Source.Equals(source)) return previous;
 
-        var previews = shown.Select(t => PosterCardViewModel.For(t, loader, _ => { })).ToList();
+        var previews = shown;
         foreach (var card in previews)
         {
             if (previous?.Previews.FirstOrDefault(p => p.PosterPath == card.PosterPath) is { } old) card.Inherit(old);

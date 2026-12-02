@@ -328,9 +328,21 @@ public sealed partial class LocalLibrary : ILibrary
         RaiseChanged();
     }
 
-    public void RemoveFromCollection(IReadOnlyCollection<int> titleIds)
+    public void RemoveFromCollection(int collectionId, IReadOnlyCollection<int> titleIds)
     {
-        _collections.Remove(titleIds);
+        _collections.Remove(collectionId, titleIds);
+        RaiseChanged();
+    }
+
+    public void AddSavedToCollection(int collectionId, int tmdbId, TitleKind kind)
+    {
+        _collections.AddSaved(collectionId, tmdbId, kind);
+        RaiseChanged();
+    }
+
+    public void RemoveSavedFromCollection(int collectionId, int tmdbId, TitleKind kind)
+    {
+        _collections.RemoveSaved(collectionId, tmdbId, kind);
         RaiseChanged();
     }
 
