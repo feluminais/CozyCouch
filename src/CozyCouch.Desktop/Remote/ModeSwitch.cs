@@ -65,9 +65,9 @@ public sealed class ModeSwitch(
 
     private string? StoppingQuestion() => (hub.Current.Sharing, hub.Current.PlayerName) switch
     {
-        (not null, not null) => "Connect to a server? Sharing stops and the player closes.",
-        (not null, null) => "Connect to a server? Sharing stops.",
-        (null, not null) => "Connect to a server? The player closes.",
+        (not null, not null) => "Join a shared library? Sharing stops and the player closes.",
+        (not null, null) => "Join a shared library? Sharing stops.",
+        (null, not null) => "Join a shared library? The player closes.",
         _ => null,
     };
 

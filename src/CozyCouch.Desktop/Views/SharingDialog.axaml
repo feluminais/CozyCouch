@@ -93,7 +93,7 @@
                 <StackPanel Spacing="12" IsVisible="{Binding IsWaiting}">
                     <StackPanel Spacing="2">
                         <TextBlock Text="On the other PC:" TextWrapping="Wrap" />
-                        <TextBlock Text="1. Choose Connect to a server." TextWrapping="Wrap" Margin="4,0,0,0" />
+                        <TextBlock Text="1. In Settings, under Join a shared library, choose Connect." TextWrapping="Wrap" Margin="4,0,0,0" />
                         <TextBlock Text="2. Choose Find on this network." TextWrapping="Wrap" Margin="4,0,0,0" />
                         <TextBlock Text="3. Pick this library and enter the code." TextWrapping="Wrap" Margin="4,0,0,0" />
                     </StackPanel>

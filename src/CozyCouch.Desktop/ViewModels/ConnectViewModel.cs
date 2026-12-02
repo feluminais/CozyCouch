@@ -173,7 +173,7 @@ public sealed partial class ConnectViewModel : ObservableObject, IDisposable
         ConnectStep.SignIn => "Sign in",
         ConnectStep.Find => "Find on this network",
         ConnectStep.Code => "Enter the code",
-        _ => "Connect to a server",
+        _ => "Join a shared library",
     };
 
     public string Note => Step switch

@@ -234,8 +234,10 @@
                 <Border Classes="rule" />
 
                 <StackPanel Spacing="10" IsVisible="{Binding CanConnectToServer}">
-                    <TextBlock Classes="rowTitle" Text="Someone else's library" />
-                    <Button Content="Connect to a server" Command="{Binding ConnectToServerCommand}" />
+                    <TextBlock Classes="rowTitle" Text="Join a shared library" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Watch a library someone shares with you. You need their invite or code." />
+                    <Button Content="Connect" Command="{Binding ConnectToServerCommand}" />
                     <TextBlock Text="{Binding ConnectMessage}" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}"
                                IsVisible="{Binding HasConnectMessage}" />
                 </StackPanel>
