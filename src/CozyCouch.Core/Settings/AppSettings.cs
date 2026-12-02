@@ -110,6 +110,9 @@ public sealed record AppSettings
     /// <summary>Text too long for its card scrolls; off, or with Windows animation effects off, it is cut short.</summary>
     public bool ScrollLongText { get; init; } = true;
 
+    /// <summary>Draw less, for a slow PC.</summary>
+    public LowSpecSettings LowSpec { get; init; } = new();
+
     public SharingSettings Sharing { get; init; } = new();
 
     /// <summary>Whose library this PC shows. Unset until someone chooses; a PC that already has a library then stays local.</summary>
@@ -117,6 +120,29 @@ public sealed record AppSettings
 
     /// <summary>The server this PC connects to as a viewer, or null if it has never joined one.</summary>
     public StoredConnection? Connection { get; init; }
+}
+
+/// <summary>
+/// Low-spec mode and what it turns down. The parts keep their choice while the mode is off, so switching it back on
+/// brings the same ones back.
+/// </summary>
+public sealed record LowSpecSettings
+{
+    public bool On { get; init; }
+
+    /// <summary>Controls change at once, busy bars stand still, long text is cut short and surfaces cast no shadow.</summary>
+    public bool StillMotion { get; init; } = true;
+
+    /// <summary>Posters are decoded at their size before Windows' display scaling, and fewer stay in memory.</summary>
+    public bool LightPosters { get; init; } = true;
+
+    /// <summary><see cref="StillMotion"/> applies.</summary>
+    [JsonIgnore]
+    public bool NoMotion => On && StillMotion;
+
+    /// <summary><see cref="LightPosters"/> applies.</summary>
+    [JsonIgnore]
+    public bool Light => On && LightPosters;
 }
 
 public sealed record SharingSettings

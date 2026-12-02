@@ -1,12 +1,17 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using CozyCouch.Core.Settings;
+using CozyCouch.Desktop.Controls;
 
 namespace CozyCouch.Desktop.Sizing;
 
 /// <summary>
-/// Keeps the size resources in step with the Display settings, the main window's width and its display scaling. It
-/// writes them only when a size actually changes, so dragging the window edge rewrites nothing between steps.
+/// Keeps the size resources in step with the Display settings, the main window's width and its display scaling, and
+/// low-spec mode in force: still motion (Sizing/StillMotion) while nothing should move, and a smaller poster cache with
+/// lighter posters. It writes only when something actually changes, so dragging the window edge rewrites
+/// nothing between steps.
 /// </summary>
 public sealed class UiSizeController
 {
@@ -42,7 +47,17 @@ public sealed class UiSizeController
         if (sizes == _applied && scaling == _appliedScaling) return;
 
         sizes.Apply(_resources, scaling);
+        ApplyMotion(sizes.Motion);
+        PosterImage.SharedCacheCapacity = sizes.LightPosters ? PosterImage.LightCacheCapacity : PosterImage.CacheCapacity;
         _applied = sizes;
         _appliedScaling = scaling;
+    }
+
+    private void ApplyMotion(bool motion)
+    {
+        IEnumerable<Visual> windows = Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
+            ? desktop.Windows
+            : [_window];
+        StillMotion.Set(!motion, windows);
     }
 }

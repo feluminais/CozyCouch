@@ -8,6 +8,7 @@ public sealed class LeaseCache<T>(int capacity)
     where T : class, IDisposable
 {
     private readonly Dictionary<string, Entry> _entries = [];
+    private int _capacity = capacity;
     private readonly LinkedList<Entry> _order = []; // newest first
 
     /// <summary>A cached value and who holds it. <see cref="Value"/> is null for a picture that could not be decoded.</summary>
@@ -30,7 +31,16 @@ public sealed class LeaseCache<T>(int capacity)
         internal LinkedListNode<Entry>? Node { get; set; }
     }
 
-    public int Capacity => capacity;
+    /// <summary>How many values it keeps. Lowering it lets go of the oldest at once.</summary>
+    public int Capacity
+    {
+        get => _capacity;
+        set
+        {
+            _capacity = Math.Max(1, value);
+            Trim();
+        }
+    }
 
     public int Count => _entries.Count;
 
@@ -60,7 +70,7 @@ public sealed class LeaseCache<T>(int capacity)
         var entry = new Entry(key, value) { Holders = 1 };
         entry.Node = _order.AddFirst(entry);
         _entries[key] = entry;
-        while (_entries.Count > capacity) Evict(_order.Last!.Value);
+        Trim();
         return entry;
     }
 
@@ -68,6 +78,11 @@ public sealed class LeaseCache<T>(int capacity)
     {
         entry.Holders--;
         if (entry.Evicted && entry.Holders == 0) entry.Value?.Dispose();
+    }
+
+    private void Trim()
+    {
+        while (_entries.Count > _capacity) Evict(_order.Last!.Value);
     }
 
     private void Evict(Entry entry)

@@ -228,7 +228,29 @@
                     <CheckBox Content="{Binding GrowLabel}" IsChecked="{Binding GrowWithWindow}" />
                     <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding GrowHint}" />
                     <ToggleSwitch x:Name="ScrollTextSwitch" IsChecked="{Binding ScrollLongText}" OnContent="{Binding ScrollLabel}"
-                                  OffContent="{Binding ScrollLabel}" AutomationProperties.Name="{Binding ScrollLabel}" />
+                                  OffContent="{Binding ScrollLabel}" AutomationProperties.Name="{Binding ScrollLabel}"
+                                  IsEnabled="{Binding CanScrollLongText}" />
+                </StackPanel>
+
+                <Border Classes="rule" />
+
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="rowTitle" Text="{Binding PerformanceTitle}" />
+                    <StackPanel Spacing="2">
+                        <ToggleSwitch x:Name="LowSpecSwitch" IsChecked="{Binding LowSpecOn}" OnContent="{Binding LowSpecLabel}"
+                                      OffContent="{Binding LowSpecLabel}" AutomationProperties.Name="{Binding LowSpecLabel}" />
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding LowSpecHint}" />
+                    </StackPanel>
+                    <StackPanel Spacing="10" Margin="24,0,0,0" IsVisible="{Binding LowSpecOn}">
+                        <StackPanel Spacing="2">
+                            <CheckBox Content="{Binding StillMotionLabel}" IsChecked="{Binding StillMotion}" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding StillMotionHint}" />
+                        </StackPanel>
+                        <StackPanel Spacing="2">
+                            <CheckBox Content="{Binding LightPostersLabel}" IsChecked="{Binding LightPosters}" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding LightPostersHint}" />
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
 
                 <Border Classes="rule" />

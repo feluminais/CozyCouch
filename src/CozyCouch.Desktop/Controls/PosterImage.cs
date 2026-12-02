@@ -17,8 +17,15 @@ public sealed class PosterImage : Control
     /// <summary>How many decoded posters the app keeps in memory.</summary>
     public const int CacheCapacity = 300;
 
+    /// <summary>How many it keeps with low-spec mode's lighter posters.</summary>
+    public const int LightCacheCapacity = 150;
+
     /// <summary>The capacity of the cache every PosterImage in the app shares.</summary>
-    public static int SharedCacheCapacity => Shared.Capacity;
+    public static int SharedCacheCapacity
+    {
+        get => Shared.Capacity;
+        set => Shared.Capacity = value;
+    }
 
     public static readonly StyledProperty<string?> LocalPathProperty =
         AvaloniaProperty.Register<PosterImage, string?>(nameof(LocalPath));
