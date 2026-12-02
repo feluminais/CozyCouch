@@ -1,9 +1,9 @@
 # Players
 
-CozyCouch detects MPC-HC, MPC-BE, mpv and VLC, lets you pick a default or browse to any `.exe`, and resumes from where you
+ReelCabin detects MPC-HC, MPC-BE, mpv and VLC, lets you pick a default or browse to any `.exe`, and resumes from where you
 stopped.
 
-| Player | Started from CozyCouch | Opened by you |
+| Player | Started from ReelCabin | Opened by you |
 | --- | --- | --- |
 | MPC-HC | Live, in slave mode through its remote-control messages. Default settings work. | Live, with its web interface on |
 | MPC-BE | Live, the same way as MPC-HC, which it is a fork of | Live, with its web interface on |
@@ -21,19 +21,21 @@ Position is saved every few seconds, on pause, at the end of the stream and when
 watched at 90% of its duration. A file stopped before that point stays in progress.
 
 A player that opens the file and never reports back has no position to save. When it closes, the activity panel says
-that it reported no progress, and CozyCouch asks whether you finished.
+that it reported no progress, and ReelCabin asks whether you finished.
 
 ## Following a player you opened yourself
 
-Start mpv, VLC or MPC-HC the way you always do, and CozyCouch notices, attaches and records progress for any library file
-you play. With **Follow players I open myself** on (the default), it looks every few seconds for a player started outside CozyCouch.
+Start mpv, VLC or MPC-HC the way you always do, and ReelCabin notices, attaches and records progress for any library file
+you play. With **Follow players I open myself** on (the default), it looks every few seconds for a player started outside ReelCabin.
 The player has to be set up to listen:
 
 - **mpv:** add this line to `mpv.conf` and restart mpv.
 
   ```
-  input-ipc-server=\\.\pipe\cozycouch-mpv
+  input-ipc-server=\\.\pipe\reelcabin-mpv
   ```
+
+  An `mpv.conf` with the older `cozycouch-mpv` pipe name still works.
 
 - **MPC-HC and MPC-BE:** turn on the web interface under *Options › Player* and enter its port in Settings (default 13579).
 - **VLC:** turn on *Web* under *Interface › Main interfaces* (show all settings), set its Lua password, and enter the port

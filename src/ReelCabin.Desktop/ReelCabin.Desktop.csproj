@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <Product>ReelCabin</Product>
+    <Title>ReelCabin</Title>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- RecycleBin's SHFILEOPSTRUCTW layout in Core is x64-only. -->
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\app.ico" />
+    <AvaloniaResource Include="Assets\app-haze.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Controls.ItemsRepeater" Version="12.0.0" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.14" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ReelCabin.Core\ReelCabin.Core.csproj" />
+    <ProjectReference Include="..\ReelCabin.Server\ReelCabin.Server.csproj" />
+  </ItemGroup>
+  <!-- A ReelCabin shortcut on the desktop follows the latest build (Debug or Release). Skipped on CI, in a linked
+       git worktree (where .git is a file), or when ReelCabinNoShortcut=true; a failure never fails the build. -->
+  <Target Name="UpdateDesktopShortcut" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT' And '$(CI)' == '' And '$(ReelCabinNoShortcut)' != 'true' And !$([System.IO.File]::Exists('$(MSBuildProjectDirectory)\..\..\.git'))">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\Update-DesktopShortcut.ps1&quot; -Target &quot;$(TargetDir)$(TargetName).exe&quot; -Icon &quot;$(MSBuildProjectDirectory)\Assets\app.ico&quot;" IgnoreExitCode="true" StandardOutputImportance="low" />
+  </Target>
+</Project>

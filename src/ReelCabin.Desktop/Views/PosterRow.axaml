@@ -1,0 +1,45 @@
+<views:PosterHost xmlns="https://github.com/avaloniaui"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:vm="using:ReelCabin.Desktop.ViewModels"
+                  xmlns:views="using:ReelCabin.Desktop.Views"
+                  xmlns:controls="using:ReelCabin.Desktop.Controls"
+                  x:Class="ReelCabin.Desktop.Views.PosterRow"
+                  x:DataType="vm:PosterCardViewModel">
+    <!-- Two hit areas, as on PosterCard: the poster runs OpenCommand, the text opens the title page. The row is
+         transparent until it is selected (App.axaml), and hit-testable, so a right-click anywhere on it opens the menu. -->
+    <DockPanel Classes="row" Classes.dimmed="{Binding IsDimmed}" Classes.selected="{Binding IsSelected}" Margin="0,4">
+        <Button Classes="card" DockPanel.Dock="Left" Margin="0,0,16,0" VerticalAlignment="Center" Command="{Binding OpenCommand}"
+                AutomationProperties.Name="{Binding Name}">
+            <Panel Width="48" Height="72">
+                <Border CornerRadius="6" ClipToBounds="True">
+                    <controls:PosterImage LocalPath="{Binding PosterLocalPath}" DecodeWidth="96" />
+                </Border>
+                <Border Classes="tint" CornerRadius="6" IsHitTestVisible="False" />
+                <Border Classes="frame" CornerRadius="6" IsHitTestVisible="False" />
+                <Border Classes="pick" Margin="4" IsHitTestVisible="False">
+                    <Path Data="M3.5,9.5 L7.5,13 L14,5.5" />
+                </Border>
+            </Panel>
+        </Button>
+        <Button Classes="card cardText" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Center"
+                Command="{Binding OpenTitleCommand}" IsTabStop="{Binding CanPlay}">
+            <StackPanel Spacing="2">
+                <controls:Marquee Tip="{Binding Name}">
+                    <TextBlock Classes="cardTitle" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                </controls:Marquee>
+                <controls:Marquee IsVisible="{Binding HasSubtitle}">
+                    <TextBlock Classes="muted" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" />
+                </controls:Marquee>
+                <controls:Marquee IsVisible="{Binding HasRatings}">
+                    <controls:RatingLine Ratings="{Binding Ratings}"
+                                         TextElement.Foreground="{DynamicResource MutedTextBrush}"
+                                         TextElement.FontSize="{DynamicResource SmallFontSize}" />
+                </controls:Marquee>
+                <TextBlock Classes="muted" Text="{Binding Detail}" FontSize="{DynamicResource SmallFontSize}" TextTrimming="CharacterEllipsis"
+                           IsVisible="{Binding HasDetail}" />
+                <ProgressBar Height="4" MinHeight="0" Minimum="0" Maximum="1" MaxWidth="240" HorizontalAlignment="Left"
+                             Value="{Binding Progress}" IsVisible="{Binding HasProgress}" Margin="0,4,0,0" />
+            </StackPanel>
+        </Button>
+    </DockPanel>
+</views:PosterHost>

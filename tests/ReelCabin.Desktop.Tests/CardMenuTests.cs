@@ -1,0 +1,744 @@
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using ReelCabin.Core.Activity;
+using ReelCabin.Core.Library;
+using ReelCabin.Core.Metadata;
+using ReelCabin.Desktop.Tests.Support;
+using ReelCabin.Desktop.ViewModels;
+
+namespace ReelCabin.Desktop.Tests;
+
+/// <summary>The right-click menu and the selection bar: what they offer and what each entry does.</summary>
+public class CardMenuTests
+{
+    private readonly CardWorld _world = new();
+
+    private static TitleCard Card(int id, string name, CardState state, TitleKind kind = TitleKind.Movie, bool hidden = false) =>
+        FakeLibrary.Card(id, name, kind, hidden: hidden) with { State = state };
+
+    private static CardState State(
+        bool canPlay = true, bool resumes = false, bool any = false, bool all = false, bool onDisk = true, bool hidden = false,
+        bool hiddenFiles = false, bool removable = false) =>
+        new(canPlay, resumes, any, all, onDisk, hidden, HiddenFiles: hiddenFiles, CanRemoveMissing: removable);
+
+    private async Task<(TitleGridViewModel Grid, PosterCardViewModel Card)> One(CardState state, bool hidden = false)
+    {
+        _world.Library.TitleCards.Add(Card(1, "Heat", state, hidden: hidden));
+        var grid = await _world.Grid();
+        grid.ShowHidden = hidden;
+        await grid.RefreshAsync();
+        return (grid, grid.Card("Heat"));
+    }
+
+    // ---- What is offered ----
+
+    [AvaloniaFact]
+    public async Task ATitleCard_OffersEverythingThatApplies()
+    {
+        var (_, card) = await One(State());
+
+        Assert.Equal(
+            ["Open", "Play", "Mark watched", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Delete from disk"],
+            card.MenuEntries().Headers());
+        Assert.True(card.MenuEntries().Entry("Delete from disk").IsDanger);
+    }
+
+    [AvaloniaFact]
+    public async Task EntriesFollowTheTitlesState()
+    {
+        var (_, started) = await One(State(resumes: true, any: true));
+        var headers = started.MenuEntries().Headers();
+        Assert.Contains("Resume", headers);
+        Assert.DoesNotContain("Play", headers);
+        Assert.Contains("Mark watched", headers); // some left
+        Assert.Contains("Mark unwatched", headers); // some done
+    }
+
+    [AvaloniaFact]
+    public async Task AWatchedTitleWithNoFileOnDisk_OffersNeitherPlayNorDelete()
+    {
+        var (_, card) = await One(State(canPlay: false, any: true, all: true, onDisk: false));
+
+        var headers = card.MenuEntries().Headers();
+
+        Assert.Equal(["Open", "Mark unwatched", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide"], headers);
+    }
+
+    private async Task<PosterCardViewModel> OneShow(CardState state)
+    {
+        _world.Library.TitleCards.Add(Card(1, "Dark", state, TitleKind.Show));
+        var grid = await _world.Grid(TitleKind.Show);
+        return grid.Card("Dark");
+    }
+
+    private static string[] WatchedEntries(PosterCardViewModel card) =>
+        card.MenuEntries().Headers().Where(h => h.StartsWith("Mark ", StringComparison.Ordinal)).ToArray();
+
+    [AvaloniaFact]
+    public async Task AShowCard_MarksTheShowItself_SoItOffersUnwatchedOnlyOnceTheShowIsMarked()
+    {
+        var started = await OneShow(State(any: true)); // some episodes watched, the show itself not marked
+
+        Assert.Equal(["Mark watched"], WatchedEntries(started));
+
+        await started.MenuEntries().Choose("Mark watched");
+
+        Assert.Contains("markwatched:1::True", _world.Library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task AMarkedShowCard_OffersMarkUnwatched_WhateverItsEpisodesSay()
+    {
+        var marked = await OneShow(State(any: true) with { ShowMarkedWatched = true });
+
+        Assert.Equal(["Mark unwatched"], WatchedEntries(marked));
+
+        await marked.MenuEntries().Choose("Mark unwatched");
+
+        Assert.Contains("markwatched:1::False", _world.Library.Edits);
+        Assert.Empty(_world.Confirmations); // the episodes are not touched, so there is nothing to confirm
+    }
+
+    [AvaloniaFact]
+    public async Task AShowCardWithEveryEpisodeWatched_HasNothingToMark()
+    {
+        var finished = await OneShow(State(any: true, all: true));
+
+        Assert.Empty(WatchedEntries(finished));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, "Show")] // the title was hidden: showing it brings it back
+    [InlineData(false, null)] // only its folder is hidden: neither would change anything
+    public async Task AHiddenCard_OffersShowOnlyWhenTheTitleWasHidden(bool byEdit, string? offered)
+    {
+        var (_, card) = await One(State(hidden: byEdit), hidden: true);
+
+        var headers = card.MenuEntries().Headers();
+
+        Assert.DoesNotContain("Hide", headers);
+        Assert.Equal(offered is not null, headers.Contains("Show"));
+    }
+
+    [AvaloniaFact]
+    public async Task AViewer_GetsNoEntryThatEdits()
+    {
+        _world.Capabilities = AppCapabilities.Local with { CanEditLibrary = false };
+        _world.Library.Continue.Add(FakeLibrary.Resume(2, "Klaus"));
+        var (_, card) = await One(State(any: true));
+        var home = await _world.Home();
+
+        Assert.Equal(["Open", "Play", "Mark watched", "Mark unwatched"], card.MenuEntries().Headers());
+        Assert.Equal(["Open", "Resume", "Mark watched", "-", "Remove from list"], home.ContinueWatching[0].MenuEntries().Headers());
+        Assert.Empty(_world.Menu.ForSelection([card], await _world.Grid()));
+    }
+
+    [AvaloniaFact]
+    public async Task AContinueCard_KeepsRemoveFromList_AndMarksItsOwnEpisode()
+    {
+        _world.Library.Continue.Add(FakeLibrary.Resume(1, "Dark", "S01E04") with
+        {
+            Kind = TitleKind.Show, State = State(resumes: true, any: true),
+        });
+        var home = await _world.Home();
+        var card = home.ContinueWatching[0];
+
+        Assert.Equal(
+            ["Open", "Resume", "Mark episode watched", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Remove from list", "Delete from disk"],
+            card.MenuEntries().Headers());
+
+        await card.MenuEntries().Choose("Mark episode watched");
+
+        Assert.Contains("markwatched::10:True", _world.Library.Edits); // the file, not the show
+    }
+
+    [AvaloniaFact]
+    public async Task InsideASelection_TheMenuActsOnAllOfIt()
+    {
+        _world.AddFilms(3);
+        var grid = await _world.Grid();
+        grid.Selection.Click(grid.Card("Film 001"), KeyModifiers.Control);
+        grid.Selection.Click(grid.Card("Film 002"), KeyModifiers.None);
+
+        var inside = grid.Card("Film 002").MenuEntries();
+        var outside = grid.Card("Film 003").MenuEntries();
+
+        Assert.Equal(["Add to collection", "Mark watched", "Hide", "Delete from disk"], inside.Headers());
+        Assert.Equal(inside.Headers(), grid.Selection.Actions.Headers());
+        Assert.Contains("Rename", outside.Headers()); // a card outside the selection speaks for itself
+        Assert.Equal(2, grid.Selection.Count); // and leaves the selection as it was
+
+        await inside.Choose("Mark watched");
+
+        Assert.Contains("markwatched:1,2::True", _world.Library.Edits);
+        Assert.False(grid.Selection.IsActive);
+    }
+
+    [AvaloniaFact]
+    public async Task ASelectionOfOne_KeepsTheCardsFullMenu()
+    {
+        _world.AddFilms(2);
+        var grid = await _world.Grid();
+        grid.Selection.Toggle(grid.Card("Film 001"));
+
+        Assert.Contains("Rename", grid.Card("Film 001").MenuEntries().Headers());
+    }
+
+    [AvaloniaFact]
+    public async Task BulkEdits_AreOneCallEach()
+    {
+        _world.AddFilms(3);
+        _world.AddCollection(1, "Mixed", 3);
+        var grid = await _world.Grid();
+
+        grid.Selection.SelectAll(); // the one in a collection is on the grid like the others
+        await grid.Selection.Actions.Choose("Hide");
+        Assert.Equal("titleshidden:1,2,3:True", Assert.Single(_world.Library.Edits));
+
+        _world.Library.Edits.Clear();
+        grid.ShowHidden = true;
+        await Ui.WaitUntil(() => grid.Items.OfType<PosterCardViewModel>().Count() == 3);
+        grid.Selection.SelectAll();
+        await grid.Selection.Actions.Entry("Add to collection").Submenu!().Choose("Mixed");
+        Assert.Equal("add:1:1,2,3", Assert.Single(_world.Library.Edits));
+    }
+
+    [AvaloniaFact]
+    public async Task AFailedEdit_IsLogged_AndTheSelectionStays()
+    {
+        _world.AddFilms(2);
+        var grid = await _world.Grid();
+        grid.Selection.SelectAll();
+        _world.Library.EditFailure = new InvalidOperationException("The disk is full.");
+
+        await grid.Selection.Actions.Choose("Hide");
+
+        Assert.Contains(_world.Hub.Recent, e => e.Level == ActivityLevel.Error && e.Message == "Couldn't hide: The disk is full.");
+        Assert.Equal(2, grid.Selection.Count);
+    }
+
+    // ---- Collections ----
+
+    [AvaloniaFact]
+    public async Task AddToCollection_ListsEveryCollection_TickingTheOnesTheTitleIsIn()
+    {
+        _world.AddFilms(3);
+        _world.AddCollection(1, "First", 1);
+        _world.AddCollection(2, "Second", 2);
+        var grid = await _world.Grid();
+
+        var entries = grid.Card("Film 001").MenuEntries().Entry("Add to collection").Submenu!();
+
+        Assert.Equal(["First", "Second", "-", "New collection"], entries.Headers());
+        Assert.Equal([true, false], entries.Take(2).Select(e => e.IsChecked));
+
+        await entries.Choose("Second");
+        Assert.Contains("add:2:1", _world.Library.Edits);
+        Assert.Contains(1, _world.Library.CollectionRows.Single(c => c.Id == 1).TitleIds); // it stays in the first
+
+        await entries.Choose("First"); // the ticked one takes it out
+        Assert.Contains("remove:1:1", _world.Library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task ACollectionThatHoldsOnlySomeOfASelection_IsNotTicked_AndTakesTheRest()
+    {
+        _world.AddFilms(3);
+        _world.AddCollection(1, "First", 1);
+        var grid = await _world.Grid();
+        grid.Selection.Toggle(grid.Card("Film 001"));
+        grid.Selection.Toggle(grid.Card("Film 002"));
+
+        var first = grid.Selection.Actions.Entry("Add to collection").Submenu!().Entry("First");
+
+        Assert.False(first.IsChecked);
+        await first.Run!();
+        Assert.Contains("add:1:1,2", _world.Library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task NewCollection_AsksForAName_ThatIsNotUsed()
+    {
+        _world.AddFilms(3);
+        _world.AddCollection(1, "Crime", 1);
+        var grid = await _world.Grid();
+        grid.Selection.Toggle(grid.Card("Film 002"));
+        grid.Selection.Toggle(grid.Card("Film 003"));
+        var entries = grid.Selection.Actions.Entry("Add to collection").Submenu!();
+
+        _world.NameAnswer = null;
+        await entries.Choose("New collection");
+        Assert.Empty(_world.Library.Edits);
+        Assert.Equal(2, grid.Selection.Count); // cancelled: nothing changed
+
+        var prompt = _world.NamesAsked[0];
+        Assert.Equal(("New collection", "Create"), (prompt.Heading, prompt.Confirm));
+        Assert.Equal("Name already used", prompt.Check("crime"));
+        Assert.Null(prompt.Check("Heists"));
+
+        _world.NameAnswer = "Heists";
+        await entries.Choose("New collection");
+
+        Assert.Equal(["create:Heists:", "add:2:2,3"], _world.Library.Edits);
+        Assert.Equal(["Crime", "Heists"], _world.Menu.Collections.Select(c => c.Name));
+        Assert.False(grid.Selection.IsActive);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Mine", "rename:Title:1:Mine")]
+    [InlineData("", "rename:Title:1:")] // back to the original name
+    [InlineData("Heat", null)] // unchanged
+    [InlineData(null, null)] // cancelled
+    public async Task Rename_SetsTheDisplayName(string? answer, string? edit)
+    {
+        var (_, card) = await One(State());
+        _world.NameAnswer = answer;
+
+        await card.MenuEntries().Choose("Rename");
+
+        Assert.Equal(edit is null ? [] : [edit], _world.Library.Edits);
+        var prompt = Assert.Single(_world.NamesAsked);
+        Assert.Equal(("Heat", true), (prompt.Name, prompt.AllowEmpty));
+    }
+
+    [AvaloniaFact]
+    public async Task Play_StartsTheNextFile_OrOpensSettingsWithoutAPlayer()
+    {
+        _world.Library.Next[1] = 42;
+        var (_, card) = await One(State());
+
+        await card.MenuEntries().Choose("Play");
+        Assert.Equal(42, Assert.Single(_world.Titles.Playback.Played).FileId);
+
+        _world.Titles.Player = null;
+        await card.MenuEntries().Choose("Play");
+        Assert.Equal(1, _world.SettingsOpened);
+        Assert.Single(_world.Titles.Playback.Played);
+    }
+
+    [AvaloniaFact]
+    public async Task PlayIn_OffersTheOtherPlayers_AndStartsTheFileInTheOnePicked()
+    {
+        _world.Library.Next[1] = 42;
+        var (_, card) = await One(State());
+        Assert.DoesNotContain("Play in", card.MenuEntries().Headers()); // Play's own player is the only one
+
+        _world.Titles.Players.AddRange([new("mpc-hc", "MPC-HC", true), new("vlc", "VLC", false), new("mpv", "mpv", false)]);
+        await _world.Menu.RefreshPlayersAsync();
+
+        var entries = card.MenuEntries();
+        Assert.Equal(["Open", "Play", "Play in"], entries.Headers()[..3]);
+        var players = entries.Entry("Play in").Submenu!();
+        Assert.Equal(["VLC", "mpv"], players.Headers());
+
+        await players.Choose("VLC");
+
+        Assert.Equal(42, Assert.Single(_world.Titles.Playback.Played).FileId);
+        Assert.Equal(["vlc"], _world.Titles.Playback.Players);
+    }
+
+    [AvaloniaFact]
+    public async Task Open_OpensTheTitlePage_FromAContinueCardToo()
+    {
+        _world.Library.Continue.Add(FakeLibrary.Resume(7, "Klaus"));
+        var home = await _world.Home();
+
+        await home.ContinueWatching[0].MenuEntries().Choose("Open");
+
+        Assert.Equal([7], _world.Opened);
+        Assert.Empty(_world.Played);
+    }
+
+    [AvaloniaFact]
+    public async Task FixMatch_MovesTheTitlesFiles_ToThePick()
+    {
+        _world.Library.Details[1] = FakeLibrary.Movie(1, "Heat");
+        var (_, card) = await One(State());
+
+        await card.MenuEntries().Choose("Fix match"); // closed without a pick
+        Assert.Equal(("Heat", TitleKind.Movie, false), Assert.Single(_world.MatchesAsked));
+        Assert.Empty(_world.Library.Edits);
+
+        _world.MatchAnswer = new MatchAnswer(new SearchCandidate(603, TitleKind.Movie, "The Matrix", null, 1999, 1, null, null, null));
+        await card.MenuEntries().Choose("Fix match");
+
+        Assert.Equal(["fix:10:603:Movie"], _world.Library.Edits);
+        await Ui.WaitUntil(() => _world.Titles.Identified == 1);
+        Assert.Empty(_world.Messages);
+    }
+
+    [AvaloniaFact]
+    public async Task FixMatch_Offline_SaysWhy_WithoutOpeningTheSearch()
+    {
+        var (_, card) = await One(State());
+        _world.Hub.SetOnline(false);
+
+        await card.MenuEntries().Choose("Fix match");
+
+        Assert.Equal("Connect to the internet to fix this match", Assert.Single(_world.Messages));
+        Assert.Empty(_world.MatchesAsked);
+    }
+
+    [AvaloniaFact]
+    public async Task FixMatch_MatchAutomatically_TakesBackThePick_AndIdentifies()
+    {
+        _world.Library.Details[1] = FakeLibrary.Movie(1, "Heat") with { PickedByHand = true };
+        var (_, card) = await One(State());
+        _world.MatchAnswer = MatchAnswer.Automatic;
+
+        await card.MenuEntries().Choose("Fix match");
+
+        Assert.True(Assert.Single(_world.MatchesAsked).OfferAutomatic);
+        Assert.Equal(["forget:1"], _world.Library.Edits);
+        await Ui.WaitUntil(() => _world.Titles.Identified == 1);
+        Assert.Empty(_world.Messages);
+    }
+
+    // ---- Delete from disk ----
+
+    private static DeletePreview Preview(int count) => new(0, $"{count} titles",
+        Enumerable.Range(1, count).Select(i => new DeleteFile(i, $@"D:\Films\{i}.mkv", 1024)).ToList());
+
+    [AvaloniaFact]
+    public async Task Delete_NeverRunsWithoutTheConfirmation()
+    {
+        _world.AddFilms(3);
+        var grid = await _world.Grid();
+        grid.Selection.SelectAll();
+        _world.Library.Preview = Preview(3);
+        _world.DeleteAnswer = false;
+
+        await grid.Selection.Actions.Choose("Delete from disk");
+
+        Assert.Equal(3, Assert.Single(_world.DeletesAsked).Files.Count); // one confirmation for all of them
+        Assert.Equal(["preview:1,2,3"], _world.Library.Edits);
+        Assert.Equal(3, grid.Selection.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task Delete_Confirmed_DeletesOnce_AndSaysWhatStayed()
+    {
+        _world.AddFilms(2);
+        var grid = await _world.Grid();
+        grid.Selection.SelectAll();
+        _world.Library.Preview = Preview(2);
+        _world.Library.DeleteResult = new DeleteResult([@"D:\Films\1.mkv"], [new DeleteFailure(@"D:\Films\2.mkv", "In use.")]);
+
+        await grid.Selection.Actions.Choose("Delete from disk");
+
+        Assert.Equal(1, _world.Library.Edits.Count(e => e == "delete"));
+        Assert.Equal(["Deleted 1 file.", "Kept 2.mkv: In use."], Assert.Single(_world.Messages).Split(Environment.NewLine));
+        Assert.Contains(_world.Hub.Recent, e => e.Message == "Deleted 1 file of 2 titles.");
+        Assert.False(grid.Selection.IsActive);
+    }
+
+    [AvaloniaFact]
+    public async Task Delete_WithNothingOnDisk_SaysSo_AndAsksNothing()
+    {
+        var (_, card) = await One(State());
+
+        await card.MenuEntries().Choose("Delete from disk");
+
+        Assert.Equal("No files on disk to delete.", Assert.Single(_world.Messages));
+        Assert.Empty(_world.DeletesAsked);
+        Assert.DoesNotContain("delete", _world.Library.Edits);
+    }
+
+    [Fact]
+    public void TheDeleteConfirmation_ForSeveralTitles_CountsThePermanentOnes()
+    {
+        var several = new ConfirmDeleteViewModel(new DeletePreview(0, "2 titles",
+        [
+            new DeleteFile(1, @"D:\a.mkv", 1024), new DeleteFile(2, @"\\nas\b.mkv", 1024, true), new DeleteFile(3, @"\\nas\c.mkv", 1024, true),
+        ]));
+
+        Assert.Equal("Delete 3 files of 2 titles?", several.Heading);
+        Assert.Equal("3.0 KB", several.SizeText);
+        Assert.Equal("2 files may be deleted permanently", several.PermanentText);
+        Assert.Equal(2, several.Paths.Count(p => p.Note == "May be deleted permanently"));
+
+        var one = new ConfirmDeleteViewModel(new DeletePreview(5, "Heat", [new DeleteFile(1, @"\\nas\a.mkv", 1, true)]));
+        Assert.Null(one.PermanentText); // the path says it
+    }
+
+    // ---- Change poster ----
+
+    private PosterPickerViewModel Picker(PosterState state) =>
+        new("Heat", state, _world.Library, _world.PosterSource, Posters.None(), _world.Hub, () => _world.PickImage());
+
+    private static PosterState Chosen(string path = "/chosen.jpg") => new(1, TitleKind.Movie, 949, path, "/default.jpg");
+
+    [AvaloniaFact]
+    public async Task ThePicker_ListsCurrent_Default_ThenTheRest()
+    {
+        _world.PosterSource.Posters.AddRange(["/other.jpg", "/default.jpg", "/more.jpg"]);
+        var picker = Picker(Chosen());
+        Assert.Equal(["/chosen.jpg", "/default.jpg"], picker.Choices.Select(c => c.PosterPath)); // known at once
+
+        await picker.LoadAsync();
+
+        Assert.Equal(["/chosen.jpg", "/default.jpg", "/other.jpg", "/more.jpg"], picker.Choices.Select(c => c.PosterPath));
+        Assert.Equal(["Current", "Default", "", ""], picker.Choices.Select(c => c.Name));
+        Assert.Equal([true, false, false, false], picker.Choices.Select(c => c.IsSelected));
+        Assert.Equal((949, TitleKind.Movie), Assert.Single(_world.PosterSource.Asked));
+        Assert.Null(picker.Message);
+        Assert.True(picker.CanReset);
+    }
+
+    [AvaloniaFact]
+    public async Task ChoosingAPoster_SetsIt_AndCloses()
+    {
+        _world.PosterSource.Posters.Add("/other.jpg");
+        var picker = Picker(Chosen());
+        var closed = 0;
+        picker.CloseRequested += () => closed++;
+        await picker.LoadAsync();
+
+        picker.Choices[2].OpenCommand.Execute(null);
+
+        await Ui.WaitUntil(() => closed == 1);
+        Assert.Equal(["poster:1:/other.jpg"], _world.Library.Edits);
+        Assert.True(picker.Changed);
+    }
+
+    [AvaloniaFact]
+    public async Task ChoosingTheCurrentPoster_ChangesNothing()
+    {
+        var picker = Picker(Chosen());
+        var closed = 0;
+        picker.CloseRequested += () => closed++;
+
+        picker.Choices[0].OpenCommand.Execute(null);
+
+        await Ui.WaitUntil(() => closed == 1);
+        Assert.Empty(_world.Library.Edits);
+        Assert.False(picker.Changed);
+    }
+
+    [AvaloniaFact]
+    public async Task UseDefault_ClearsTheChoice()
+    {
+        var picker = Picker(Chosen());
+
+        await picker.ResetCommand.ExecuteAsync(null);
+
+        Assert.Equal(["poster:1:"], _world.Library.Edits);
+        Assert.True(picker.Changed);
+        Assert.False(Picker(Chosen("/default.jpg")).ResetCommand.CanExecute(null));
+    }
+
+    [AvaloniaFact]
+    public async Task ChooseFile_KeepsThePicture_OrSaysWhyNot()
+    {
+        var picker = Picker(Chosen());
+
+        await picker.ChooseFileCommand.ExecuteAsync(null); // cancelled
+        Assert.Empty(_world.Library.Edits);
+
+        _world.PickImage = () => Task.FromException<byte[]?>(new InvalidDataException("That file isn't a picture."));
+        await picker.ChooseFileCommand.ExecuteAsync(null);
+        Assert.Equal("That file isn't a picture.", picker.Message);
+        Assert.False(picker.Changed);
+
+        _world.PickImage = () => Task.FromResult<byte[]?>([1, 2, 3]);
+        await picker.ChooseFileCommand.ExecuteAsync(null);
+        Assert.Equal(["posterimage:1:3"], _world.Library.Edits);
+        Assert.True(picker.Changed);
+    }
+
+    [AvaloniaFact]
+    public async Task AFailedChange_StaysInTheDialog()
+    {
+        var picker = Picker(Chosen());
+        var closed = 0;
+        picker.CloseRequested += () => closed++;
+        _world.Library.EditFailure = new IOException("No room.");
+
+        await picker.ResetCommand.ExecuteAsync(null);
+
+        Assert.Equal("Couldn't change the poster: No room.", picker.Message);
+        Assert.Equal(0, closed);
+        Assert.False(picker.Changed);
+        Assert.False(picker.IsBusy);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(UnavailableReason.Offline, "Connect to the internet to see more posters")]
+    [InlineData(UnavailableReason.NoKey, "Add a TMDB or OMDb key in Settings")]
+    [InlineData(UnavailableReason.ServerError, "TMDB isn't answering. Try again later.")]
+    [InlineData(UnavailableReason.RateLimited, "TMDB request limit reached. Try again later.")]
+    [InlineData(UnavailableReason.KeyRejected, "TMDB rejected the key. Check it in Settings.")]
+    public async Task ThePicker_SaysWhyThereAreNoMorePosters(UnavailableReason reason, string message)
+    {
+        // The other posters come from TMDB; a missing key names no service when neither has one.
+        _world.PosterSource.Failure = new MetadataUnavailableException(
+            reason, "x", service: reason == UnavailableReason.NoKey ? null : ApiService.Tmdb);
+        var picker = Picker(Chosen());
+
+        await picker.LoadAsync();
+
+        Assert.Equal(message, picker.Message);
+        Assert.Equal(2, picker.Choices.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task ThePicker_ForAnUnidentifiedTitle_OffersOnlyAFile()
+    {
+        var picker = Picker(new PosterState(1, TitleKind.Movie, null, null, null));
+
+        await picker.LoadAsync();
+
+        Assert.Empty(picker.Choices);
+        Assert.Equal("Not identified, so no TMDB posters", picker.Message);
+        Assert.Empty(_world.PosterSource.Asked);
+        Assert.True(picker.ChooseFileCommand.CanExecute(null));
+    }
+
+    [AvaloniaFact]
+    public async Task ThePicker_SaysWhenTmdbHasNoOthers()
+    {
+        _world.PosterSource.Posters.Add("/default.jpg");
+        var picker = Picker(Chosen("/default.jpg"));
+
+        await picker.LoadAsync();
+
+        Assert.Equal("TMDB has no other posters", picker.Message);
+    }
+
+    [AvaloniaFact]
+    public async Task ChangePoster_FromACard_RefreshesAfterAChange()
+    {
+        _world.Library.Posters[1] = Chosen();
+        var (grid, card) = await One(State());
+        var queries = 0;
+        _world.Library.OnQuery = name => queries += name == nameof(ILibrary.Titles) ? 1 : 0;
+        _world.OnChoosePoster = picker => picker.ResetCommand.ExecuteAsync(null);
+
+        await card.MenuEntries().Choose("Change poster");
+
+        Assert.Equal(["poster:1:"], _world.Library.Edits);
+        Assert.True(queries > 0);
+        Assert.NotNull(grid);
+    }
+
+    [Fact]
+    public void TheNamePrompt_RefusesAnEmptyOrTakenName()
+    {
+        var prompt = new NamePromptViewModel(new NamePrompt("New collection", "", "Create")
+        {
+            Check = name => name == "Taken" ? "Name already used" : null,
+        });
+        Assert.False(prompt.CanConfirm);
+        Assert.False(prompt.HasError);
+
+        prompt.Text = "  Taken ";
+        Assert.False(prompt.CanConfirm);
+        Assert.Equal("Name already used", prompt.Error);
+
+        prompt.Text = " Free ";
+        Assert.True(prompt.CanConfirm);
+        Assert.Equal("Free", prompt.Answer);
+
+        var title = new NamePromptViewModel(new NamePrompt("Rename", "Heat", "Save") { AllowEmpty = true });
+        title.Text = " ";
+        Assert.True(title.CanConfirm);
+        Assert.Equal("", title.Answer);
+    }
+
+    // ---- A hide that came with the files ----
+
+    [AvaloniaFact]
+    public async Task ACardHiddenThroughItsFiles_OffersShow_WhichShowsTheTitle()
+    {
+        var (_, card) = await One(State(hiddenFiles: true), hidden: true);
+
+        var headers = card.MenuEntries().Headers();
+        Assert.Contains("Show", headers);
+        Assert.DoesNotContain("Hide", headers);
+
+        await card.MenuEntries().Choose("Show");
+
+        Assert.Contains("titleshidden:1:False", _world.Library.Edits);
+    }
+
+    [AvaloniaFact]
+    public async Task AVisibleCardWithOneHiddenFile_StillOffersHide_AndNoShow()
+    {
+        var (_, card) = await One(State(hiddenFiles: true));
+
+        var headers = card.MenuEntries().Headers();
+
+        Assert.Contains("Hide", headers);
+        Assert.DoesNotContain("Show", headers);
+    }
+
+    // ---- Fix match takes every file ----
+
+    [AvaloniaFact]
+    public async Task FixMatch_MovesTheFilesTheTitlePageDoesNotList_Too()
+    {
+        _world.Library.Details[1] = FakeLibrary.Movie(1, "Heat");
+        _world.Library.UnlistedFiles[1] = [11, 12]; // a second version, and a missing duplicate
+        var (_, card) = await One(State());
+        _world.MatchAnswer = new MatchAnswer(new SearchCandidate(603, TitleKind.Movie, "The Matrix", null, 1999, 1, null, null, null));
+
+        await card.MenuEntries().Choose("Fix match");
+
+        Assert.Equal(["fix:10:603:Movie", "fix:11:603:Movie", "fix:12:603:Movie"], _world.Library.Edits);
+    }
+
+    // ---- Remove from library ----
+
+    [AvaloniaFact]
+    public async Task ACardWhoseFilesAreGone_OffersRemoveFromLibrary_BehindAQuestion()
+    {
+        var (_, card) = await One(State(canPlay: false, onDisk: false, removable: true));
+        Assert.Equal("Remove from library", card.MenuEntries().Headers()[^1]);
+        Assert.True(card.MenuEntries().Entry("Remove from library").IsDanger);
+
+        _world.Titles.ConfirmAnswer = false;
+        await card.MenuEntries().Choose("Remove from library");
+        Assert.Empty(_world.Library.Edits);
+
+        _world.Titles.ConfirmAnswer = true;
+        await card.MenuEntries().Choose("Remove from library");
+
+        Assert.Equal(["removemissing:Title:1"], _world.Library.Edits);
+        var asked = _world.Titles.Confirmations[^1];
+        Assert.Equal("Remove \"Heat\" from the library?", asked.Question);
+        Assert.Equal("Its watch progress is deleted too.", asked.Detail);
+        Assert.Empty(_world.Messages);
+    }
+
+    [AvaloniaFact]
+    public async Task RemoveFromLibrary_IsNotOffered_WhileTheFolderIsUnavailableOrAFileIsOnDisk()
+    {
+        var (_, card) = await One(State(canPlay: false, onDisk: false)); // missing, on a drive that is not connected
+
+        Assert.DoesNotContain("Remove from library", card.MenuEntries().Headers());
+    }
+
+    [AvaloniaFact]
+    public async Task RemoveFromLibrary_ThatRemovedNothing_SaysSo()
+    {
+        var (_, card) = await One(State(canPlay: false, onDisk: false, removable: true));
+        _world.Library.RemoveMissingResult = 0;
+
+        await card.MenuEntries().Choose("Remove from library");
+
+        Assert.Equal(["Nothing was removed. The files are back on disk, or their folder can't be read right now."], _world.Messages);
+    }
+
+    [AvaloniaFact]
+    public async Task AViewer_IsNotOfferedRemoveFromLibraryOrShow()
+    {
+        _world.Capabilities = AppCapabilities.Local with { CanEditLibrary = false };
+        var (grid, card) = await One(State(canPlay: false, onDisk: false, hiddenFiles: true, removable: true), hidden: true);
+
+        var headers = card.MenuEntries().Headers();
+
+        Assert.DoesNotContain("Remove from library", headers);
+        Assert.DoesNotContain("Show", headers);
+        Assert.Empty(_world.Menu.ForSelection([card], grid));
+    }
+}

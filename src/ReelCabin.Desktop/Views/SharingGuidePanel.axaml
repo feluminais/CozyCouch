@@ -1,0 +1,95 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:ReelCabin.Desktop.Views"
+             x:Class="ReelCabin.Desktop.Views.SharingGuidePanel">
+    <UserControl.Styles>
+        <Style Selector="StackPanel.points > StackPanel">
+            <Setter Property="Spacing" Value="2" />
+        </Style>
+        <Style Selector="StackPanel.points TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="StackPanel.points TextBlock.name">
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Grid.advice > TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </UserControl.Styles>
+
+    <StackPanel Spacing="24">
+        <StackPanel Spacing="6">
+            <TextBlock Classes="emptyTitle" Text="How sharing works" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Your PC holds the library. Others watch it from their own PCs, on your network or over the internet." />
+        </StackPanel>
+
+        <views:SharingDiagram x:Name="Diagram" />
+
+        <StackPanel Classes="points" Spacing="12">
+            <TextBlock Classes="rowTitle" Text="What protects you" />
+            <StackPanel>
+                <TextBlock Classes="name" Text="Encrypted connection" />
+                <TextBlock Classes="muted" Text="A PC that joins remembers your PC's certificate and connects only to it, so nobody in between can read the traffic or pose as your PC." />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Classes="name" Text="Joining needs you" />
+                <TextBlock Classes="muted" Text="An invite works once and lasts 24 hours. A 6-digit code lasts 10 minutes, allows 3 tries and works only on your own network." />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Classes="name" Text="Password limits" />
+                <TextBlock Classes="muted" Text="A password has at least 10 characters, and easy ones are refused. 5 wrong tries lock a name for 15 minutes, and 20 lock an address for an hour." />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Classes="name" Text="Private networks only" />
+                <TextBlock Classes="muted" Text="Connections over a network Windows calls Public are refused, unless you allow them under Connection." />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Classes="name" Text="Only what you pick" />
+                <TextBlock Classes="muted" Text="People see the folders you choose and can't change or delete your files. Folder paths and your API keys stay on your PC." />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Classes="name" Text="Access you can end" />
+                <TextBlock Classes="muted" Text="Sign out a device, disable or remove a person, or turn sharing off at any time. A device unused for 90 days is signed out." />
+            </StackPanel>
+        </StackPanel>
+
+        <StackPanel Classes="points" Spacing="12">
+            <TextBlock Classes="rowTitle" Text="What can still happen" />
+            <StackPanel>
+                <TextBlock Classes="name" Text="Someone else uses an invite first" />
+                <TextBlock Classes="muted" Text="For a new person, whoever opens the invite chooses the password. Activity shows who joined." />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Classes="name" Text="A stranger gets in the way" />
+                <TextBlock Classes="muted" Text="Someone who can reach your PC can lock a name's sign-in, or use several addresses to fill every connection for a while. A locked name's signed-in devices keep working." />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Classes="name" Text="An old version stays installed" />
+                <TextBlock Classes="muted" Text="A new version may fix a security problem. ReelCabin announces it, and installing it is up to you." />
+            </StackPanel>
+        </StackPanel>
+
+        <StackPanel Spacing="10">
+            <TextBlock Classes="rowTitle" Text="How to stay safe" />
+            <Grid Classes="advice" ColumnDefinitions="20,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
+                <TextBlock Classes="muted" Text="•" />
+                <TextBlock Grid.Column="1" Text="When Windows asks about the firewall, allow Private networks only." />
+                <TextBlock Grid.Row="1" Classes="muted" Text="•" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="Share only with people you know." />
+                <TextBlock Grid.Row="2" Classes="muted" Text="•" />
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="Send each invite in a private chat, and cancel the ones nobody used." />
+                <TextBlock Grid.Row="3" Classes="muted" Text="•" />
+                <TextBlock Grid.Row="3" Grid.Column="1" Text="Use long passwords that you use nowhere else." />
+                <TextBlock Grid.Row="4" Classes="muted" Text="•" />
+                <TextBlock x:Name="ForwardAdvice" Grid.Row="4" Grid.Column="1" />
+                <TextBlock Grid.Row="5" Classes="muted" Text="•" />
+                <TextBlock Grid.Row="5" Grid.Column="1" Text="Look through Activity and each person's devices now and then." />
+                <TextBlock Grid.Row="6" Classes="muted" Text="•" />
+                <TextBlock Grid.Row="6" Grid.Column="1" Text="Install a new version when the status bar announces one." />
+                <TextBlock Grid.Row="7" Classes="muted" Text="•" />
+                <TextBlock Grid.Row="7" Grid.Column="1" Text="Turn sharing off when nobody needs it." />
+            </Grid>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

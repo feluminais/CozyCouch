@@ -1,7 +1,7 @@
 # Sharing
 
 You can let family watch your library from their own PC. Sharing is off until you turn it on in the **Sharing** page, and
-the app must stay running, in the tray at least, for people to connect. It works through CozyCouch on both sides.
+the app must stay running, in the tray at least, for people to connect. It works through ReelCabin on both sides.
 
 <p align="center">
   <img src="screenshots/sharing-network.png" alt="Your PC and a family PC connect through the router inside your home network. A friend's PC connects through the internet and TCP port 47880, forwarded on the router. Every connection is encrypted." width="600">
@@ -15,7 +15,7 @@ the app must stay running, in the tray at least, for people to connect. It works
    what arrives over a network Windows calls Public. The first time, Windows asks about the firewall: allow Private
    networks only.
 2. Choose **Add person** and pick the folders they may see.
-3. They install CozyCouch from the [latest release](https://github.com/feluminais/CozyCouch/releases). Windows
+3. They install ReelCabin from the [latest release](https://github.com/feluminais/ReelCabin/releases). Windows
    SmartScreen warns once, because the installer is unsigned.
 
 Then connect their PC in one of two ways.
@@ -93,7 +93,7 @@ Watch together works when the player picked in **Settings** is MPC-HC, MPC-BE, m
 With sharing off it says "Turn sharing on to watch together."
 
 If the connection to the sharing PC drops, the player keeps playing and the bar says "Out of sync. Reconnecting."
-CozyCouch rejoins the session when the connection returns. After 15 seconds without contact the others go on without
+ReelCabin rejoins the session when the connection returns. After 15 seconds without contact the others go on without
 you, and if you were the host, the role passes on as if you had left.
 
 Away from your home network, your upload speed is the limit. Each person outside it streams the file from this PC on
@@ -110,8 +110,8 @@ their own, so a 36 GB remux of a 2 h 20 min film needs about 34 Mbit/s of upload
 | Devices | Each has its own token, which you can sign out. A device unused for 90 days is signed out, and changing a password signs out the other devices. |
 | Your files | People see the folders you choose and can't change or delete files. Folder paths and your API keys stay on your PC. Hidden titles and files behind links that lead outside a folder are left out. |
 | Discovery | Answers only your own network, and gives the library's name only while a code is showing. |
-| Public networks | Connections and discovery over a network Windows calls Public are refused, unless **Connection > Allow connections on Public networks** is on. If Windows won't say what a network is, CozyCouch accepts the connection and the Sharing page says so. |
-| New versions | Once a day CozyCouch asks GitHub for the latest release and announces a newer one on the status bar. |
+| Public networks | Connections and discovery over a network Windows calls Public are refused, unless **Connection > Allow connections on Public networks** is on. If Windows won't say what a network is, ReelCabin accepts the connection and the Sharing page says so. |
+| New versions | Once a day ReelCabin asks GitHub for the latest release and announces a newer one on the status bar. |
 
 ## What can still happen
 
@@ -119,7 +119,7 @@ their own, so a 36 GB remux of a 2 h 20 min film needs about 34 Mbit/s of upload
 | --- | --- |
 | Someone else uses an invite first | For a new person, whoever opens the invite chooses the password. **Activity** shows who joined. |
 | A stranger gets in the way | Someone who can reach your PC can lock a name's sign-in, or use several addresses to fill every connection for a while. A locked name's signed-in devices keep working. |
-| An old version stays installed | A new version may fix a security problem. CozyCouch installs nothing by itself. |
+| An old version stays installed | A new version may fix a security problem. ReelCabin installs nothing by itself. |
 | A library you don't trust | A viewer's player opens the files the server sends. Connect only to someone you trust. |
 
 ## Staying safe
@@ -128,7 +128,7 @@ their own, so a 36 GB remux of a 2 h 20 min film needs about 34 Mbit/s of upload
 - Share only with people you know.
 - Send each invite in a private chat, and cancel the ones nobody used.
 - Use long passwords that you use nowhere else.
-- Forward TCP port `47880` only if someone outside your home needs it. Never forward anything else for CozyCouch.
+- Forward TCP port `47880` only if someone outside your home needs it. Never forward anything else for ReelCabin.
 - Look through **Activity** and each person's devices now and then.
 - Install a new version when the status bar announces one.
 - Turn sharing off when nobody needs it.

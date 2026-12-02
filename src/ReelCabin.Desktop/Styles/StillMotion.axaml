@@ -1,0 +1,19 @@
+<!-- Low-spec mode's "No animations", also on while Windows' animation effects are off: a window with the stillMotion
+     class (Sizing/StillMotion sets it) keeps its busy bars still and its surfaces flat. Transitions go through
+     Sizing/StillMotion, and scrolling text through the ScrollLongText resource. -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- A busy bar with no end in sight stands still: the whole track in a faint accent. -->
+    <Style Selector=":is(TopLevel).stillMotion ProgressBar:indeterminate /template/ Border#IndeterminateProgressBarIndicator, :is(TopLevel).stillMotion ProgressBar:indeterminate /template/ Border#IndeterminateProgressBarIndicator2">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(TopLevel).stillMotion ProgressBar:indeterminate /template/ Border#ProgressBarRoot">
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Opacity" Value="0.5" />
+    </Style>
+
+    <!-- Floating surfaces lie flat. -->
+    <Style Selector=":is(TopLevel).stillMotion Border.floating">
+        <Setter Property="BoxShadow" Value="none" />
+    </Style>
+</Styles>
