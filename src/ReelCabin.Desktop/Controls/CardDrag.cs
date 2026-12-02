@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ReelCabin.Desktop.ViewModels;
@@ -20,8 +21,9 @@ public sealed record DropPlace(Rect Mark, bool Outline, Action Drop);
 
 /// <summary>
 /// Dragging poster cards and collection tiles with the mouse or a pen: a press on one, then a move, carries it. A
-/// label follows the pointer, a mark shows where it would land, and letting go drops it there. Escape, or letting go
-/// where there is no place, leaves everything as it was. Near the top or bottom of the scroller the page scrolls.
+/// picture of the card follows the pointer and its place stays empty; with several, a badge counts them. A mark shows
+/// where they would land, and letting go drops them there. Escape, or letting go where there is no place, leaves
+/// everything as it was. Near the top or bottom of the scroller the page scrolls.
 /// <para>The view says what a press carries and where a point lands; this class owns the gesture and what is drawn.</para>
 /// </summary>
 public sealed class CardDrag
@@ -37,13 +39,16 @@ public sealed class CardDrag
     private readonly ScrollViewer? _scroller;
     private readonly DispatcherTimer _scroll;
     private PosterItemViewModel? _pressed;
+    private PosterHost? _pressedHost;
     private Point _pressedAt;
+    // Where on the card the press was: the picture keeps that point under the pointer.
+    private Point _grab;
     private Point _at;
     private IPointer? _pointer;
     private IReadOnlyList<PosterItemViewModel>? _carrying;
     private DropPlace? _place;
     private Border? _mark;
-    private Border? _label;
+    private Border? _picture;
 
     /// <param name="view">The page's view.</param>
     /// <param name="carried">What a drag that starts on this item carries; nothing when it can't be dragged now.</param>
@@ -112,12 +117,15 @@ public sealed class CardDrag
     {
         End();
         _pressed = null;
+        _pressedHost = null;
         if (e.Pointer.Type == PointerType.Touch || e.KeyModifiers != KeyModifiers.None) return; // a finger scrolls the page
         if (!e.GetCurrentPoint(_view).Properties.IsLeftButtonPressed) return;
-        if ((e.Source as Visual)?.FindAncestorOfType<PosterHost>(includeSelf: true)?.DataContext is not PosterItemViewModel item) return;
+        if ((e.Source as Visual)?.FindAncestorOfType<PosterHost>(includeSelf: true) is not { DataContext: PosterItemViewModel item } host) return;
 
         _pressed = item;
+        _pressedHost = host;
         _pressedAt = e.GetPosition(_view);
+        _grab = e.GetPosition(host);
     }
 
     private void OnMoved(object? sender, PointerEventArgs e)
@@ -153,31 +161,66 @@ public sealed class CardDrag
         if (OverlayLayer.GetOverlayLayer(_view) is { } layer)
         {
             _mark = new Border { IsHitTestVisible = false, IsVisible = false, CornerRadius = new CornerRadius(2) };
-            _label = new Border
-            {
-                IsHitTestVisible = false,
-                Padding = new Thickness(10, 5),
-                CornerRadius = new CornerRadius(6),
-                BorderThickness = new Thickness(1),
-                Child = new TextBlock
-                {
-                    Text = carried.Count == 1 ? carried[0].Name : Plural.Of(carried.Count, "title"),
-                    MaxWidth = 260,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    VerticalAlignment = VerticalAlignment.Center,
-                },
-            };
-            _label[!Border.BackgroundProperty] = _view.GetResourceObservable("PanelBrush").ToBinding();
-            _label[!Border.BorderBrushProperty] = _view.GetResourceObservable("AccentBrush").ToBinding();
             layer.Children.Add(_mark);
-            layer.Children.Add(_label);
+            // Taken before the card is hidden.
+            if (Picture(carried.Count) is { } picture)
+            {
+                _picture = picture;
+                layer.Children.Add(picture);
+            }
         }
 
+        foreach (var item in carried) item.IsCarried = true;
         _scroll.Start();
         Started?.Invoke(carried);
     }
 
-    // The label by the pointer, and the mark where the items would land.
+    // A picture of the pressed card, as it looks now, lifted off the page on a panel, with a badge that counts the
+    // cards when there are several.
+    private Border? Picture(int count)
+    {
+        if (_pressedHost is not { } host || host.Bounds.Width < 1 || host.Bounds.Height < 1) return null;
+
+        var size = host.Bounds.Size;
+        var scale = TopLevel.GetTopLevel(host)?.RenderScaling ?? 1;
+        var snapshot = new RenderTargetBitmap(
+            new PixelSize((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale)), new Vector(96 * scale, 96 * scale));
+        // Over the panel colour: text smoothed onto clear pixels gets dark edges.
+        var panel = _view.TryFindResource("PanelBrush", _view.ActualThemeVariant, out var found) ? found as IBrush : null;
+        host.Background = panel;
+        snapshot.Render(host);
+        host.ClearValue(TemplatedControl.BackgroundProperty);
+
+        var content = new Panel { Width = size.Width, Height = size.Height };
+        content.Children.Add(new Image { Source = snapshot, Stretch = Stretch.Fill });
+        if (count > 1)
+        {
+            var badge = new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 8, 8, 0),
+                Padding = new Thickness(8, 3),
+                CornerRadius = new CornerRadius(10),
+                Child = new TextBlock { Text = Plural.Of(count, "title"), FontWeight = FontWeight.SemiBold },
+            };
+            badge[!Border.BackgroundProperty] = _view.GetResourceObservable("AccentBrush").ToBinding();
+            badge.Child[!TextBlock.ForegroundProperty] = _view.GetResourceObservable("OnAccentBrush").ToBinding();
+            content.Children.Add(badge);
+        }
+
+        return new Border
+        {
+            IsHitTestVisible = false,
+            ClipToBounds = true,
+            CornerRadius = new CornerRadius(8),
+            Background = panel,
+            BoxShadow = BoxShadows.Parse("0 8 24 0 #66000000"),
+            Child = content,
+        };
+    }
+
+    // The picture under the pointer, and the mark where the items would land.
     private void Follow()
     {
         if (_carrying is not { } carrying) return;
@@ -185,10 +228,10 @@ public sealed class CardDrag
         _place = _placeAt(_at, carrying);
         if (OverlayLayer.GetOverlayLayer(_view) is not { } layer) return;
 
-        if (_label is not null && _view.TranslatePoint(_at, layer) is { } at)
+        if (_picture is not null && _view.TranslatePoint(_at, layer) is { } at)
         {
-            Canvas.SetLeft(_label, at.X + 14);
-            Canvas.SetTop(_label, at.Y + 14);
+            Canvas.SetLeft(_picture, at.X - _grab.X);
+            Canvas.SetTop(_picture, at.Y - _grab.Y);
         }
 
         if (_mark is null) return;
@@ -253,8 +296,10 @@ public sealed class CardDrag
     private void End()
     {
         _pressed = null;
-        if (_carrying is null) return;
+        _pressedHost = null;
+        if (_carrying is not { } carried) return;
 
+        foreach (var item in carried) item.IsCarried = false;
         _carrying = null;
         _place = null;
         _scroll.Stop();
@@ -262,11 +307,12 @@ public sealed class CardDrag
         if (OverlayLayer.GetOverlayLayer(_view) is { } layer)
         {
             if (_mark is not null) layer.Children.Remove(_mark);
-            if (_label is not null) layer.Children.Remove(_label);
+            if (_picture is not null) layer.Children.Remove(_picture);
         }
 
+        ((_picture?.Child as Panel)?.Children.OfType<Image>().FirstOrDefault()?.Source as IDisposable)?.Dispose();
         _mark = null;
-        _label = null;
+        _picture = null;
         var pointer = _pointer;
         _pointer = null;
         if (ReferenceEquals(pointer?.Captured, _view)) pointer!.Capture(null);

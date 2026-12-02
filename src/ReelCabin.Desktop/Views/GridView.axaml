@@ -22,8 +22,16 @@
                 </ComboBox>
                 <CheckBox Content="Show hidden" IsChecked="{Binding ShowHidden}" IsVisible="{Binding CanShowHidden}" />
             </WrapPanel>
-            <TextBlock x:Name="HeadingText" Classes="pageTitle" Text="{Binding Title}" VerticalAlignment="Center" Margin="0,0,16,0"
-                       TextTrimming="CharacterEllipsis" />
+            <DockPanel>
+                <TextBlock x:Name="HeadingText" DockPanel.Dock="Left" Classes="pageTitle" Text="{Binding Title}"
+                           VerticalAlignment="Center" Margin="0,0,16,0" TextTrimming="CharacterEllipsis" />
+                <!-- While a card is dragged in another sort: dropping among the cards moves it only in the custom one. -->
+                <Border x:Name="SortHint" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="10,5"
+                        CornerRadius="6" BorderThickness="1" Background="{DynamicResource PanelBrush}"
+                        BorderBrush="{DynamicResource AccentBrush}">
+                    <TextBlock Text="Choose Custom sorting to rearrange titles" TextTrimming="CharacterEllipsis" />
+                </Border>
+            </DockPanel>
         </DockPanel>
 
         <views:SelectionBar DockPanel.Dock="Bottom" DataContext="{Binding Selection}" />

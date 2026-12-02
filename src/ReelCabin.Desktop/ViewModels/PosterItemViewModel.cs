@@ -27,6 +27,10 @@ public abstract partial class PosterItemViewModel : ObservableObject
     /// <summary>Drawn faded.</summary>
     public virtual bool IsDimmed => false;
 
+    /// <summary>Being dragged: a picture of the card follows the pointer and its place stays empty.</summary>
+    [ObservableProperty]
+    public partial bool IsCarried { get; set; }
+
     /// <summary>A poster lookup is queued or running.</summary>
     public abstract bool IsLookingForPoster { get; }
 

@@ -5,7 +5,8 @@
                   xmlns:controls="using:ReelCabin.Desktop.Controls"
                   x:Class="ReelCabin.Desktop.Views.PosterCard"
                   x:DataType="vm:PosterCardViewModel"
-                  Width="{DynamicResource PosterWidth}">
+                  Width="{DynamicResource PosterWidth}"
+                  Classes.carried="{Binding IsCarried}">
     <!-- Top-aligned: cards in a row stretch to the tallest one, and a card without a subtitle would otherwise sit centred in that height.
          Two hit areas: the poster runs OpenCommand (plays the file on a Continue watching card) and the text opens the title page. -->
     <StackPanel Spacing="6" VerticalAlignment="Top" Classes.dimmed="{Binding IsDimmed}" Classes.selected="{Binding IsSelected}">

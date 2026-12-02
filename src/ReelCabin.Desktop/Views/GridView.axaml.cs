@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
+using ReelCabin.Core.Library;
 using ReelCabin.Desktop.Controls;
 using ReelCabin.Desktop.ViewModels;
 
@@ -22,11 +23,13 @@ public partial class GridView : UserControl
         var drag = new CardDrag(this, item => (DataContext as TitleGridViewModel)?.Carried(item) ?? [], PlaceAt, Scroller);
         drag.Started += _ =>
         {
-            DropTargets.ItemsSource = (DataContext as TitleGridViewModel)?.DropTargets();
+            var page = DataContext as TitleGridViewModel;
+            DropTargets.ItemsSource = page?.DropTargets();
             DropStrip.IsVisible = true;
+            SortHint.IsVisible = page is { CanReorder: false } && page.SortOptions.Any(o => o.Sort == TitleSort.Custom);
             UpdateLayout();
         };
-        drag.Ended += () => DropStrip.IsVisible = false;
+        drag.Ended += () => DropStrip.IsVisible = SortHint.IsVisible = false;
         Header.SizeChanged += (_, e) => PlaceHeaderControls(e.NewSize.Width);
     }
 
