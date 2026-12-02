@@ -1,0 +1,193 @@
+using System.Text.Json.Serialization;
+using ReelCabin.Core.Remote;
+
+namespace ReelCabin.Core.Settings;
+
+public sealed record AppSettings
+{
+    public string? TmdbKey { get; init; }
+
+    /// <summary>Which rating is shown first when both sources are at hand. With one, that one's rating is (<see cref="LeadRating"/>).</summary>
+    public RatingSource RatingSource { get; init; } = RatingSource.Tmdb;
+
+    /// <summary>
+    /// The OMDb API key. With a TMDB key as well it adds IMDb ratings; on its own, titles, posters and episodes come
+    /// from OMDb too.
+    /// </summary>
+    public string? OmdbKey { get; init; }
+
+    [JsonIgnore]
+    public bool HasTmdbKey => !string.IsNullOrWhiteSpace(TmdbKey);
+
+    [JsonIgnore]
+    public bool HasOmdbKey => !string.IsNullOrWhiteSpace(OmdbKey);
+
+    /// <summary>
+    /// IMDb's ratings file is loaded on this PC (<see cref="Metadata.Imdb.ImdbDataset"/>), so IMDb ratings come without
+    /// an OMDb key and without requests.
+    /// </summary>
+    public bool ImdbData { get; init; }
+
+    /// <summary>IMDb ratings can be had: through an OMDb key, from the loaded file, or both.</summary>
+    [JsonIgnore]
+    public bool HasImdbRatings => HasOmdbKey || ImdbData;
+
+    /// <summary>The key titles are found with: TMDB's when it is set, else OMDb's; null when neither is.</summary>
+    [JsonIgnore]
+    public string? TitleKey => HasTmdbKey ? TmdbKey!.Trim() : HasOmdbKey ? OmdbKey!.Trim() : null;
+
+    /// <summary>Which ratings are shown. <see cref="VisibleRatings"/> is what applies.</summary>
+    public RatingVisibility Ratings { get; init; } = new();
+
+    /// <summary>
+    /// The switches that apply: a source can be switched off only with both sources at hand (a TMDB key, and IMDb
+    /// ratings by key or file), where there is another to show, and not on a viewer's PC, which shows what the owner's
+    /// keys bring. With one source, only its icon can be off.
+    /// </summary>
+    [JsonIgnore]
+    public RatingVisibility VisibleRatings
+    {
+        get
+        {
+            var viewer = Mode == AppMode.Server;
+            if (!viewer && HasTmdbKey && HasImdbRatings) return Ratings;
+
+            var sourcesOn = Ratings with { Tmdb = true, Imdb = true };
+            if (viewer || HasTmdbKey == HasImdbRatings) return sourcesOn;
+
+            return HasTmdbKey ? sourcesOn with { ImdbIcon = true } : sourcesOn with { TmdbIcon = true };
+        }
+    }
+
+    /// <summary>
+    /// The rating shown first: with both sources the only one switched on, else the chosen one; IMDb's with only an OMDb
+    /// key, TMDB's otherwise.
+    /// </summary>
+    [JsonIgnore]
+    public RatingSource LeadRating => HasTmdbKey && HasImdbRatings
+            ? Ratings.Tmdb == Ratings.Imdb ? RatingSource : Ratings.Imdb ? RatingSource.Imdb : RatingSource.Tmdb
+        : HasOmdbKey ? RatingSource.Imdb
+        : RatingSource.Tmdb;
+
+    /// <summary>The key guide was told not to open by itself again.</summary>
+    public bool KeyReminderOff { get; init; }
+
+
+    /// <summary>Ask GitHub once a day whether a newer release exists.</summary>
+    public bool CheckForUpdates { get; init; } = true;
+
+    public string? DefaultPlayerId { get; init; }
+
+    public string? CustomPlayerPath { get; init; }
+
+    /// <summary>
+    /// Follow an mpv, VLC or MPC-HC the viewer started without ReelCabin, when it was set up to listen (mpv's
+    /// <c>input-ipc-server</c>, the web interface of the others), and record the progress of the library files it plays.
+    /// </summary>
+    public bool FollowOtherPlayers { get; init; } = true;
+
+    /// <summary>The port of the web interface of the viewer's own MPC-HC or MPC-BE (their default).</summary>
+    public int MpcWebPort { get; init; } = 13579;
+
+    /// <summary>The port of the web interface of the viewer's own VLC.</summary>
+    public int VlcWebPort { get; init; } = 8080;
+
+    /// <summary>The password of the web interface of the viewer's own VLC; VLC asks for one, and without it VLC is not followed.</summary>
+    public string? VlcWebPassword { get; init; }
+
+    /// <summary>Full path to ffprobe.exe; null looks "ffprobe" up on PATH.</summary>
+    public string? FfprobePath { get; init; }
+
+    public string ThemeId { get; init; } = "default";
+
+    /// <summary>The size of text and controls, in percent of the default, on top of Windows' own display scaling.</summary>
+    public int UiSizePercent { get; init; } = 100;
+
+    /// <summary>The size of the poster cards in the grids and Home rows.</summary>
+    public PosterSize PosterSize { get; init; } = PosterSize.Medium;
+
+    /// <summary>Text and posters step up in a wide window (UiSizes in the desktop app); off keeps the chosen sizes at every width.</summary>
+    public bool GrowWithWindow { get; init; } = true;
+
+    /// <summary>Text too long for its card scrolls; off, or with Windows animation effects off, it is cut short.</summary>
+    public bool ScrollLongText { get; init; } = true;
+
+    /// <summary>Draw less, for a slow PC.</summary>
+    public LowSpecSettings LowSpec { get; init; } = new();
+
+    public SharingSettings Sharing { get; init; } = new();
+
+    /// <summary>Whose library this PC shows. Unset until someone chooses; a PC that already has a library then stays local.</summary>
+    public AppMode Mode { get; init; }
+
+    /// <summary>The server this PC connects to as a viewer, or null if it has never joined one.</summary>
+    public StoredConnection? Connection { get; init; }
+}
+
+/// <summary>
+/// Low-spec mode and what it turns down. The parts keep their choice while the mode is off, so switching it back on
+/// brings the same ones back.
+/// </summary>
+public sealed record LowSpecSettings
+{
+    public bool On { get; init; }
+
+    /// <summary>Controls change at once, busy bars stand still, long text is cut short and surfaces cast no shadow.</summary>
+    public bool StillMotion { get; init; } = true;
+
+    /// <summary>Posters are decoded at their size before Windows' display scaling, and fewer stay in memory.</summary>
+    public bool LightPosters { get; init; } = true;
+
+    /// <summary><see cref="StillMotion"/> applies.</summary>
+    [JsonIgnore]
+    public bool NoMotion => On && StillMotion;
+
+    /// <summary><see cref="LightPosters"/> applies.</summary>
+    [JsonIgnore]
+    public bool Light => On && LightPosters;
+}
+
+public sealed record SharingSettings
+{
+    /// <summary>Sharing came up the last time it was asked to, so startup brings it back.</summary>
+    public bool On { get; init; }
+
+    public int Port { get; init; } = 47880;
+
+    /// <summary>The name people see; null is "&lt;Windows user&gt;'s library".</summary>
+    public string? ServerName { get; init; }
+
+    /// <summary>What reaches this PC from the internet: a host name or address, with a port if the router forwards a different one.</summary>
+    public string? PublicAddress { get; init; }
+
+    /// <summary>What reaches this PC from the home network, in the same form. Invites try it first.</summary>
+    public string? HomeAddress { get; init; }
+
+    public bool StartWithWindows { get; init; }
+
+    /// <summary>Accept connections that arrive over a network Windows calls Public.</summary>
+    public bool AllowPublicNetworks { get; init; }
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<AppMode>))]
+public enum AppMode
+{
+    Unset,
+    ThisPc,
+    Server,
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<RatingSource>))]
+public enum RatingSource
+{
+    Tmdb,
+    Imdb,
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<PosterSize>))]
+public enum PosterSize
+{
+    Small,
+    Medium,
+    Large,
+}

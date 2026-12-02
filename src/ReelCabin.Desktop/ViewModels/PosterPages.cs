@@ -1,0 +1,399 @@
+using System.Diagnostics.CodeAnalysis;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using ReelCabin.Core.Activity;
+using ReelCabin.Core.Library;
+using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Settings;
+
+namespace ReelCabin.Desktop.ViewModels;
+
+/// <summary>The full lists the Home rows open.</summary>
+public enum ListKind { ContinueWatching, RecentlyAdded }
+
+/// <summary>
+/// The list behind a Home row's arrow: every in-progress item, or the whole library newest first. Rows are virtualized,
+/// so a library of thousands costs one screenful of controls.
+/// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "Closed disposes the feed.")]
+public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPage, ISelectionPage
+{
+    private readonly ListKind _kind;
+    private readonly ILibrary _library;
+    private readonly PosterLoader _posters;
+    private readonly PageActions _actions;
+    private readonly BackgroundQuery _query;
+    private readonly ActivityHub _hub;
+    private readonly CardMenu? _menu;
+    private readonly RatingSwitches? _ratings;
+    private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
+    private StatusFeed? _feed;
+
+    public ListViewModel(
+        ListKind kind, ILibrary library, ActivityHub hub, PosterLoader posters, PageActions actions,
+        AppCapabilities? capabilities = null, CardMenu? menu = null, RatingSwitches? ratings = null)
+        : base(kind == ListKind.ContinueWatching ? "Continue watching" : "Recently added")
+    {
+        _kind = kind;
+        _library = library;
+        _posters = posters;
+        _actions = actions;
+        _hub = hub;
+        _menu = menu;
+        _ratings = ratings;
+        _query = new BackgroundQuery(hub, Title, NoteLoadFailed, capabilities);
+        Selection = new CardSelection(
+            () => Items, (capabilities ?? AppCapabilities.Local).CanEditLibrary, cards => _menu?.ForSelection(cards, this) ?? []);
+    }
+
+    public ListKind Kind => _kind;
+
+    public CardSelection Selection { get; }
+
+    public event Action<string?, int>? FocusRequested;
+
+    public string EmptyText => _kind == ListKind.ContinueWatching ? "Nothing in progress" : BusyTitle ?? "Nothing added yet";
+
+    /// <summary>"Titles appear as they're found." under <see cref="EmptyText"/> while the library is filling; empty otherwise.</summary>
+    public string EmptyHint => BusyTitle is null ? "" : LibraryBusy.Line;
+
+    public bool HasEmptyHint => EmptyHint.Length > 0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EmptyText), nameof(EmptyHint), nameof(HasEmptyHint))]
+    private partial string? BusyTitle { get; set; }
+
+    /// <summary>The rows. A refresh that adds or removes a few changes the list row by row, so the focused row stays.</summary>
+    public BulkObservableCollection<PosterCardViewModel> Items { get; } = new();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEmpty))]
+    public partial bool IsLoaded { get; private set; }
+
+    public bool ShowEmpty => IsLoaded && Items.Count == 0;
+
+    // The shell opens a list (and brings one back from the back stack) through RefreshAsync.
+    public override Task RefreshAsync()
+    {
+        FollowScans();
+        var known = _known;
+        return _query.RunAsync(() => Load(known), cards =>
+        {
+            if (!PosterCards.SameCards(Items, cards))
+            {
+                CollectionUpdate.Apply(Items, cards);
+                Selection.Sync();
+                OnPropertyChanged(nameof(ShowEmpty));
+            }
+
+            _known = PosterCards.Index(cards);
+            IsLoaded = true;
+        });
+    }
+
+    public async Task AfterEditAsync(IReadOnlyList<PosterItemViewModel> items)
+    {
+        var from = items.Count > 0 ? items[0] : null;
+        var place = from is PosterCardViewModel card ? Items.IndexOf(card) : 0;
+        Selection.Clear();
+        await RefreshAsync();
+        FocusRequested?.Invoke(from?.Key, place);
+    }
+
+    // A new list is made for each visit, and the hub lives as long as the app: leaving lets go of it.
+    public override void Closed()
+    {
+        Selection.Clear();
+        _feed?.Dispose();
+        _feed = null;
+    }
+
+    // A scan only ever adds to the newest-first list; nothing it finds is in progress yet.
+    private void FollowScans()
+    {
+        if (_kind != ListKind.RecentlyAdded || _feed is not null) return;
+        BusyTitle = LibraryBusy.Title(_hub.Current);
+        _feed = new StatusFeed(_hub, status => BusyTitle = LibraryBusy.Title(status));
+    }
+
+    // Thread pool. int.MaxValue asks for everything.
+    private IReadOnlyList<PosterCardViewModel> Load(IReadOnlyDictionary<string, PosterCardViewModel> known)
+    {
+        var visible = _ratings?.Current ?? RatingVisibility.All;
+        return _kind == ListKind.ContinueWatching
+            ? PosterCards.Build(_library.ContinueWatching(int.MaxValue), known,
+                item => WithMenu(PosterCardViewModel.For(item, _posters, card => _actions.PlayFile(card.FileId!.Value),
+                        card => PosterCards.Dismiss(_library, _hub, card.TitleId), card => _actions.OpenTitle(card.TitleId))
+                    .Limit(visible, RatingPlace.ContinueWatching)))
+            : PosterCards.Build(_library.RecentlyAdded(int.MaxValue), known,
+                card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId), withDate: true,
+                        waiting: _hub.Current.IdentificationPause)
+                    .Limit(visible, RatingPlace.RecentlyAdded)));
+    }
+
+    // Inside a selection of several, the menu acts on all of them.
+    private PosterCardViewModel WithMenu(PosterCardViewModel card)
+    {
+        if (_menu is { } menu)
+        {
+            card.Menu = () => Selection.Count > 1 && Selection.Contains(card)
+                ? menu.ForSelection(Selection.Selected(), this)
+                : menu.ForCard(card, this);
+        }
+
+        return card;
+    }
+}
+
+/// <summary>Where dragged cards can be dropped: a collection, or a new one when <paramref name="Id"/> is null.</summary>
+public sealed record DropTarget(int? Id, string Name);
+
+/// <summary>A sort the grid offers.</summary>
+public sealed record SortOption(TitleSort Sort, string Label);
+
+/// <summary>
+/// The Movies or Shows page: a poster grid of every title of its kind, with a sort, a text filter and a "Show hidden"
+/// switch. The library sorts and hides; the text filter runs in memory on the loaded titles, so typing never queries
+/// the database. In the custom sort, dragging a title moves it, and the library stores the order.
+/// </summary>
+public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICardPage, ISelectionPage
+{
+    private static readonly SortOption[] Sorts =
+    [
+        new SortOption(TitleSort.Name, "Name"),
+        new SortOption(TitleSort.Year, "Year"),
+        new SortOption(TitleSort.DateAdded, "Date added"),
+    ];
+
+    // A viewer can't store an order.
+    private static readonly SortOption[] OwnerSorts = [.. Sorts, new SortOption(TitleSort.Custom, "Custom")];
+
+    private readonly TitleKind _kind;
+    private readonly ILibrary _library;
+    private readonly ActivityHub _hub;
+    private readonly PosterLoader _posters;
+    private readonly PageActions _actions;
+    private readonly BackgroundQuery _query;
+    private readonly AppCapabilities _capabilities;
+    private readonly CardMenu? _menu;
+    private readonly RatingSwitches? _ratings;
+    private IReadOnlyList<PosterCardViewModel> _all = [];
+    private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
+
+    public TitleGridViewModel(
+        TitleKind kind, ILibrary library, ActivityHub hub, PosterLoader posters, PageActions actions,
+        AppCapabilities? capabilities = null, CardMenu? menu = null, RatingSwitches? ratings = null)
+        : base(kind == TitleKind.Movie ? "Movies" : "Shows")
+    {
+        _kind = kind;
+        _library = library;
+        _hub = hub;
+        _posters = posters;
+        _actions = actions;
+        _capabilities = capabilities ?? AppCapabilities.Local;
+        _menu = menu;
+        _ratings = ratings;
+        Filter.Changed += ApplyFilter;
+        Selection = new CardSelection(
+            () => Items.OfType<PosterCardViewModel>(), _capabilities.CanEditLibrary, cards => _menu?.ForSelection(cards, this) ?? []);
+        _query = new BackgroundQuery(hub, Title, NoteLoadFailed, _capabilities);
+        BusyTitle = LibraryBusy.Title(hub.Current);
+        _ = new StatusFeed(hub, status => BusyTitle = LibraryBusy.Title(status));
+    }
+
+    public IReadOnlyList<SortOption> SortOptions => _capabilities.CanEditLibrary ? OwnerSorts : Sorts;
+
+    /// <summary>Dragging a title moves it: in the custom sort, once the titles are loaded.</summary>
+    public bool CanReorder => IsLoaded && _capabilities.CanEditLibrary && SelectedSort.Sort == TitleSort.Custom;
+
+    /// <summary>
+    /// What a drag that starts on this card carries to a collection or to another place: the card, or every selected
+    /// card when it is one of several. Nothing where the library can't be edited.
+    /// </summary>
+    public IReadOnlyList<PosterItemViewModel> Carried(PosterItemViewModel item)
+    {
+        if ((_menu is null && !CanReorder) || !_capabilities.CanEditLibrary || item is not PosterCardViewModel card) return [];
+
+        // In the order of the page, whatever order they were selected in.
+        return Selection.Count > 1 && Selection.Contains(card) ? Items.Where(i => i is PosterCardViewModel c && Selection.Contains(c)).ToList() : [card];
+    }
+
+    /// <summary>
+    /// Moves the cards, in the order they have, to before the card now at <paramref name="index"/> of the page; the
+    /// page's count is its end. A filter hides some titles: the cards land right before that card among all of them,
+    /// or right after the last one shown. The page shows the new order at once and the library stores it.
+    /// </summary>
+    public void Move(IReadOnlyList<PosterItemViewModel> carried, int index)
+    {
+        if (carried.Count == 0 || !CanReorder) return;
+
+        var moving = carried.OfType<PosterCardViewModel>().ToHashSet();
+        var shown = Items.OfType<PosterCardViewModel>().ToList();
+        var rest = _all.Where(c => !moving.Contains(c)).ToList();
+        var before = shown.Skip(Math.Clamp(index, 0, shown.Count)).FirstOrDefault(c => !moving.Contains(c));
+        var lastShown = shown.LastOrDefault(c => !moving.Contains(c));
+        var at = before is not null ? rest.IndexOf(before) : lastShown is not null ? rest.IndexOf(lastShown) + 1 : rest.Count;
+        rest.InsertRange(at, _all.Where(moving.Contains));
+        if (rest.SequenceEqual(_all)) return;
+
+        _all = rest;
+        ApplyFilter();
+        var titleIds = rest.Select(c => c.TitleId).ToList();
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                _library.ReorderTitles(titleIds);
+            }
+            catch (Exception e)
+            {
+                _hub.Log(ActivityLevel.Error, $"Couldn't store the new order: {e.Message}");
+            }
+        });
+    }
+
+    /// <summary>What dragged cards can be dropped on: a new collection, then every collection by name.</summary>
+    public IReadOnlyList<DropTarget> DropTargets() =>
+        [new DropTarget(null, "New collection"), .. (_menu?.Collections ?? []).Select(c => new DropTarget(c.Id, c.Name))];
+
+    /// <summary>Adds the dropped cards' titles to the collection; a new one asks for its name first.</summary>
+    public Task DropOnAsync(DropTarget target, IReadOnlyList<PosterItemViewModel> items)
+    {
+        var cards = items.OfType<PosterCardViewModel>().ToList();
+        if (_menu is null || cards.Count == 0) return Task.CompletedTask;
+
+        return target.Id is { } id ? _menu.SetMembershipAsync(id, cards, member: true, this) : _menu.NewCollectionAsync(cards, this);
+    }
+
+    /// <summary>Hidden titles never leave the owner's PC, so a viewer has nothing to switch on.</summary>
+    public bool CanShowHidden => _capabilities.CanEditLibrary;
+
+    public CardSelection Selection { get; }
+
+    [ObservableProperty]
+    public partial SortOption SelectedSort { get; set; } = Sorts[0];
+
+    /// <summary>The filter box and the Filters panel.</summary>
+    public FilterBarViewModel Filter { get; } = new(showUnwatched: true);
+
+    /// <summary>What the filter box holds.</summary>
+    public string FilterText
+    {
+        get => Filter.Text ?? "";
+        set => Filter.Text = value;
+    }
+
+    /// <summary>Also list the titles the user hid; they are drawn faded.</summary>
+    [ObservableProperty]
+    public partial bool ShowHidden { get; set; }
+
+    /// <summary>
+    /// The title cards that match the filter. A refresh that adds or removes a few changes the list item by item, so
+    /// the focused one stays; another sort or a typed filter replaces it in one change.
+    /// </summary>
+    public BulkObservableCollection<PosterItemViewModel> Items { get; } = new();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEmpty), nameof(EmptyTitle), nameof(EmptyHint), nameof(HasEmptyHint), nameof(CanReorder))]
+    public partial bool IsLoaded { get; private set; }
+
+    public bool ShowEmpty => IsLoaded && Items.Count == 0;
+
+    // Something is there, so an empty grid means the filter matched none of it.
+    private bool HasContent => _all.Count > 0;
+
+    public string EmptyTitle => HasContent ? "Nothing matches"
+        : BusyTitle ?? (_kind == TitleKind.Movie ? "No movies yet" : "No shows yet");
+
+    public string EmptyHint => HasContent ? ""
+        : BusyTitle is not null ? LibraryBusy.Line
+        : !_capabilities.ManagesFolders ? ""
+        : _kind == TitleKind.Movie ? "Add a folder that has movies." : "Add a folder that has shows.";
+
+    public bool HasEmptyHint => EmptyHint.Length > 0;
+
+    /// <summary>"Scanning folders…" or "Identifying 3 files…" while the library is filling; null otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EmptyTitle), nameof(EmptyHint), nameof(HasEmptyHint))]
+    private partial string? BusyTitle { get; set; }
+
+    public override bool RefreshesWhileHidden => false;
+
+    public event Action<string?, int>? FocusRequested;
+
+    public override void Opened() => _ = RefreshAsync();
+
+    public override void Closed() => Selection.Clear();
+
+    public override Task RefreshAsync()
+    {
+        var sort = SelectedSort.Sort;
+        var includeHidden = ShowHidden;
+        var known = _known;
+        return _query.RunAsync(() => Load(sort, includeHidden, known), titles =>
+        {
+            _known = PosterCards.Index(titles);
+            Filter.Offer(FilterOptions.From(titles.Select(c => c.Subject!)));
+            if (!IsLoaded || !PosterCards.SameCards(_all, titles))
+            {
+                _all = titles;
+                ApplyFilter();
+            }
+
+            IsLoaded = true;
+        });
+    }
+
+    public async Task AfterEditAsync(IReadOnlyList<PosterItemViewModel> items)
+    {
+        var from = items.Count > 0 ? items[0] : null;
+        var place = from is null ? 0 : Items.IndexOf(from);
+        Selection.Clear();
+        await RefreshAsync();
+        FocusRequested?.Invoke(from?.Key, place);
+    }
+
+    partial void OnSelectedSortChanged(SortOption value)
+    {
+        OnPropertyChanged(nameof(CanReorder));
+        _ = RefreshAsync();
+    }
+
+    partial void OnShowHiddenChanged(bool value) => _ = RefreshAsync();
+
+    // Thread pool.
+    private List<PosterCardViewModel> Load(
+        TitleSort sort, bool includeHidden, IReadOnlyDictionary<string, PosterCardViewModel> known) =>
+        PosterCards.Build(_library.Titles(_kind, sort, includeHidden), known, Card);
+
+    private PosterCardViewModel Card(TitleCard title)
+    {
+        var card = PosterCardViewModel.For(title, _posters, c => _actions.OpenTitle(c.TitleId), waiting: _hub.Current.IdentificationPause)
+            .Limit(_ratings?.Current ?? RatingVisibility.All, _kind == TitleKind.Movie ? RatingPlace.Movies : RatingPlace.Shows);
+        if (_menu is { } menu)
+        {
+            // Inside a selection of several, the menu acts on all of them.
+            card.Menu = () => Selection.Count > 1 && Selection.Contains(card)
+                ? menu.ForSelection(Selection.Selected(), this)
+                : menu.ForCard(card, this);
+        }
+
+        return card;
+    }
+
+    private void ApplyFilter()
+    {
+        var filter = Filter.Current;
+        var items = _all.Where(c => filter.Matches(c.Subject!)).ToList();
+        if (!PosterCards.SameCards(Items, items))
+        {
+            CollectionUpdate.Apply(Items, items);
+            Selection.Sync();
+        }
+
+        OnPropertyChanged(nameof(ShowEmpty));
+        OnPropertyChanged(nameof(EmptyTitle)); // the titles may have changed without Items changing
+        OnPropertyChanged(nameof(EmptyHint));
+        OnPropertyChanged(nameof(HasEmptyHint));
+    }
+}

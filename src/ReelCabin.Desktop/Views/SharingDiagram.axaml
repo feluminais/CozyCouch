@@ -1,0 +1,118 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ReelCabin.Desktop.Views.SharingDiagram"
+             AutomationProperties.Name="Family PCs reach your PC through your home network. A friend's PC reaches it through the internet and a port forwarded on your router. Every connection is encrypted.">
+    <!-- Drawn once at 560 x 316 and scaled to the width there is. docs/screenshots/sharing-network.png is a render of it. -->
+    <UserControl.Styles>
+        <Style Selector="Border.node">
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource PanelRadius}" />
+            <Setter Property="Padding" Value="8,6" />
+        </Style>
+        <Style Selector="Border.node.yours">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
+        <Style Selector="Border.node TextBlock">
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style Selector="Border.node TextBlock.name">
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Border.node TextBlock.muted">
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+        <Style Selector="Border.node Path.icon">
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Line.link">
+            <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="StrokeThickness" Value="2" />
+        </Style>
+        <!-- A padlock on a line: the connection is encrypted. -->
+        <Style Selector="Border.lock">
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Border.lock Path">
+            <Setter Property="Data" Value="M6.5 9.5 H13.5 V15 H6.5 Z M8 9.5 V8 A2 2 0 0 1 12 8 V9.5" />
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="Stretch" Value="None" />
+            <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="StrokeThickness" Value="1.2" />
+            <Setter Property="StrokeJoin" Value="Round" />
+        </Style>
+    </UserControl.Styles>
+
+    <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
+        <Canvas Width="560" Height="316">
+            <!-- The home network. -->
+            <Rectangle Canvas.Left="1" Canvas.Top="1" Width="558" Height="168" RadiusX="12" RadiusY="12"
+                       Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1" StrokeDashArray="4,4" />
+            <TextBlock Canvas.Left="16" Canvas.Top="12" Classes="muted" FontSize="12" FontWeight="SemiBold" Text="Your home network" />
+
+            <Line Classes="link" StartPoint="166,92" EndPoint="222,92" />
+            <Line Classes="link" StartPoint="338,92" EndPoint="394,92" />
+            <Line Classes="link" StartPoint="280,128" EndPoint="280,214" />
+            <Line Classes="link" StartPoint="338,246" EndPoint="394,246" />
+
+            <Border Canvas.Left="16" Canvas.Top="40" Width="150" Height="104" Classes="node yours">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <Path Classes="icon" Stroke="{DynamicResource AccentBrush}"
+                          Data="M4 4.5 H16 Q16.5 4.5 16.5 5 V12.5 Q16.5 13 16 13 H4 Q3.5 13 3.5 12.5 V5 Q3.5 4.5 4 4.5 Z M10 13 V15.5 M7 15.5 H13" />
+                    <TextBlock Classes="name" Text="Your PC" />
+                    <TextBlock Classes="muted" Text="Holds the library" />
+                </StackPanel>
+            </Border>
+
+            <Border Canvas.Left="222" Canvas.Top="56" Width="116" Height="72" Classes="node">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <Path Classes="icon" Data="M3.5 11 H16.5 V15.5 H3.5 Z M6 13.2 H6.1 M9 13.2 H9.1 M10 11 V7.5 M7 6 Q10 3 13 6" />
+                    <TextBlock Classes="name" Text="Router" />
+                </StackPanel>
+            </Border>
+
+            <Border Canvas.Left="394" Canvas.Top="40" Width="150" Height="104" Classes="node">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <Path Classes="icon" Data="M5 5 H15 V12.5 H5 Z M2.5 15 H17.5" />
+                    <TextBlock Classes="name" Text="Family PC" />
+                    <TextBlock Classes="muted" Text="Joins with a 6-digit code or an invite" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="PortLabel" Canvas.Left="294" Canvas.Top="178" Classes="muted" FontSize="12" />
+
+            <Border Canvas.Left="222" Canvas.Top="214" Width="116" Height="64" Classes="node">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <Path Classes="icon" Data="M6 15 H14.5 A3 3 0 0 0 14.8 9 A4.5 4.5 0 0 0 6.2 8.4 A3.4 3.4 0 0 0 6 15 Z" />
+                    <TextBlock Classes="name" Text="Internet" />
+                </StackPanel>
+            </Border>
+
+            <Border Canvas.Left="394" Canvas.Top="204" Width="150" Height="84" Classes="node">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <Path Classes="icon" Data="M5 5 H15 V12.5 H5 Z M2.5 15 H17.5" />
+                    <TextBlock Classes="name" Text="Friend's PC" />
+                    <TextBlock Classes="muted" Text="Joins with an invite" />
+                </StackPanel>
+            </Border>
+
+            <Border Canvas.Left="183" Canvas.Top="81" Classes="lock"><Path /></Border>
+            <Border Canvas.Left="355" Canvas.Top="81" Classes="lock"><Path /></Border>
+            <Border Canvas.Left="269" Canvas.Top="176" Classes="lock"><Path /></Border>
+            <Border Canvas.Left="355" Canvas.Top="235" Classes="lock"><Path /></Border>
+
+            <Border Canvas.Left="16" Canvas.Top="286" Classes="lock"><Path /></Border>
+            <TextBlock Canvas.Left="46" Canvas.Top="289" Classes="muted" FontSize="12" Text="Encrypted between each PC and yours" />
+        </Canvas>
+    </Viewbox>
+</UserControl>
