@@ -553,7 +553,14 @@ public class CardGestureTests
 
         StartDrag(window, Poster(view, "Film 003"));
         Assert.Equal(2, DragMarks(window)); // the bar and the label
-        DropAt(window, Middle(first, window) - new Vector(first.Bounds.Width / 4, 0));
+        var at = Middle(first, window) - new Vector(first.Bounds.Width / 4, 0);
+        window.MouseMove(at, RawInputModifiers.LeftMouseButton);
+        Settle(window);
+        var bar = Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!.Children.OfType<Border>().First();
+        Assert.True(bar.IsVisible);
+        Assert.NotNull(bar.Background); // drawn in the accent colour
+        Assert.True(bar.Bounds.Height > 100);
+        DropAt(window, at);
 
         Assert.Equal(["Film 003", "Film 001", "Film 002"], page.Names());
         Assert.Equal(0, DragMarks(window));

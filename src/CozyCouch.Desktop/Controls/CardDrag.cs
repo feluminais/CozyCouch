@@ -83,25 +83,28 @@ public sealed class CardDrag
     /// </summary>
     public static (int Index, Rect Mark)? InsertionAt(ItemsRepeater repeater, Control view, Point at)
     {
-        (int Index, Rect Bounds)? best = null;
+        (int Index, Rect Bounds, Thickness Margin)? best = null;
         var bestDistance = double.MaxValue;
         foreach (var child in repeater.Children)
         {
             var index = repeater.GetElementIndex(child);
             if (index < 0 || !child.IsVisible || child.TranslatePoint(default, view) is not { } origin) continue;
 
-            var bounds = new Rect(origin, child.Bounds.Size);
+            // The card without the space kept around it.
+            var bounds = new Rect(origin, child.Bounds.Size).Deflate(child.Margin);
             // The row first: a card in another row is never nearer than one in the pointer's row.
             var dx = Math.Max(0, Math.Max(bounds.Left - at.X, at.X - bounds.Right));
             var dy = Math.Max(0, Math.Max(bounds.Top - at.Y, at.Y - bounds.Bottom));
             var distance = (dy * 10_000) + dx;
-            if (distance < bestDistance) (best, bestDistance) = ((index, bounds), distance);
+            if (distance < bestDistance) (best, bestDistance) = ((index, bounds, child.Margin), distance);
         }
 
-        if (best is not var (found, rect)) return null;
+        if (best is not var (found, rect, margin)) return null;
 
+        // The bar goes in the middle of the gap between two cards.
         var before = at.X < rect.Center.X;
-        var x = before ? rect.Left : rect.Right;
+        var gap = (margin.Left + margin.Right) / 2;
+        var x = before ? rect.Left - gap : rect.Right + gap;
         return (before ? found : found + 1, new Rect(x - 2, rect.Top, 4, rect.Height));
     }
 
@@ -199,7 +202,8 @@ public sealed class CardDrag
         _mark.Height = place.Mark.Height;
         _mark.BorderThickness = new Thickness(place.Outline ? 2 : 0);
         _mark.CornerRadius = new CornerRadius(place.Outline ? 6 : 2);
-        var accent = _view.FindResource("AccentBrush") as IBrush;
+        // The brushes are per theme, so the lookup names the view's.
+        var accent = _view.TryFindResource("AccentBrush", _view.ActualThemeVariant, out var found) ? found as IBrush : null;
         _mark.BorderBrush = accent;
         _mark.Background = place.Outline ? null : accent;
     }
