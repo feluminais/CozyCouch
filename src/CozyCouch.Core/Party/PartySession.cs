@@ -1,0 +1,482 @@
+using System.Diagnostics;
+using CozyCouch.Core.Playback;
+using CozyCouch.Core.Players;
+using CozyCouch.Core.Remote;
+
+namespace CozyCouch.Core.Party;
+
+/// <summary>
+/// This app's seat in one watch-together room at a time: it opens the room's file in the chosen player, keeps that player
+/// in step every <see cref="PartyRules.TickEvery"/> through a <see cref="PartyReconciler"/>, and sends the room a status
+/// every <see cref="PartyRules.StatusEvery"/>. Leaving, or the room going, leaves the player playing on its own.
+/// </summary>
+/// <remarks>
+/// The tick, the fetch after <see cref="IPartyService.Changed"/> and the calls below take turns under one gate; a tick
+/// that finds it taken is skipped. Nothing the player or the server does throws out of a tick. A server that can't be
+/// reached makes the session <see cref="OutOfSync"/>: the player is left alone and each tick asks to rejoin.
+/// </remarks>
+public sealed class PartySession : IAsyncDisposable
+{
+    public const string ChoosePlayerReason = "Choose MPC-HC, mpv or VLC to watch together.";
+    public const string TurnSharingOnReason = "Turn sharing on to watch together.";
+
+    private readonly IPartyService _service;
+    private readonly IPlaybackService _playback;
+    private readonly TimeProvider _time;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CancellationTokenSource _disposing = new();
+
+    // Guarded by _gate.
+    private string? _id;
+    private ServerClock _clock;
+    private PartyReconciler _reconciler = new();
+    private IControllablePlayer? _player;
+    private Action<PlaybackEvent>? _onPlayerEvent;
+    private int? _playerFileId;
+    private ITimer? _ticker;
+    private MemberState? _reported;
+    private long _reportedStamp;
+    private PartyControl _noticeControl;
+
+    private volatile PartyState? _state;
+    private volatile string? _notice;
+    private volatile bool _outOfSync;
+    private volatile bool _opening;
+    private int _playerEnded;
+
+    public PartySession(IPartyService service, IPlaybackService playback, TimeProvider time)
+    {
+        _service = service;
+        _playback = playback;
+        _time = time;
+        _clock = new ServerClock(time);
+        service.Changed += OnServiceChanged;
+        playback.NowPlayingChanged += OnNowPlayingChanged;
+    }
+
+    /// <summary><see cref="State"/>, <see cref="Notice"/> or <see cref="OutOfSync"/> changed. On a background thread.</summary>
+    public event Action? Changed;
+
+    /// <summary>The room as last heard, or null outside one.</summary>
+    public PartyState? State => _state;
+
+    /// <summary>The last thing to tell the person, until the room's control changes or the session ends.</summary>
+    public string? Notice => _notice;
+
+    /// <summary>The server can't be reached: the player plays on its own until the room answers again.</summary>
+    public bool OutOfSync => _outOfSync;
+
+    /// <summary>Opens a room on the file with this device as host and plays it, paused until Start.</summary>
+    /// <returns>Null, or why it couldn't start. A room or player that couldn't open leaves no session; the reason a
+    /// player didn't start is in the activity log.</returns>
+    public Task<string?> StartAsync(int fileId, CancellationToken ct) => EnterAsync(c => _service.CreateAsync(fileId, c), ct);
+
+    /// <summary>Seats this device in the room and plays its file from where the room is.</summary>
+    /// <returns><inheritdoc cref="StartAsync"/></returns>
+    public Task<string?> JoinAsync(string id, CancellationToken ct) => EnterAsync(c => _service.JoinAsync(id, c), ct);
+
+    /// <summary>Sends the host's Start, Continue or Next.</summary>
+    public Task SendAsync(PartyCommandKind kind)
+    {
+        if (kind is not (PartyCommandKind.Start or PartyCommandKind.Continue or PartyCommandKind.Next))
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Play, pause and seek come from the player.");
+
+        return UnderGateAsync(async () =>
+        {
+            if (_id is { } id && _state is { } state && !_outOfSync)
+                await AskAsync(ct => _service.CommandAsync(id, new PartyCommand(kind, null, state.Seq), ct));
+        });
+    }
+
+    public Task SetControlAsync(PartyControl control) => UnderGateAsync(async () =>
+    {
+        if (_id is { } id && !_outOfSync)
+            await AskAsync(ct => _service.SetControlAsync(id, control, ct));
+    });
+
+    /// <summary>Leaves the room; the player plays on.</summary>
+    public Task LeaveAsync() => UnderGateAsync(LeaveCoreAsync);
+
+    /// <summary>Stops following without telling the room, which lets the member go after <see cref="PartyRules.SilentAfter"/>.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        _service.Changed -= OnServiceChanged;
+        _playback.NowPlayingChanged -= OnNowPlayingChanged;
+        await _disposing.CancelAsync();
+        await _gate.WaitAsync();
+        try
+        {
+            End();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<string?> EnterAsync(Func<CancellationToken, Task<PartyState?>> enter, CancellationToken ct)
+    {
+        if (!_playback.CanControlChosenPlayer)
+            return ChoosePlayerReason;
+        if (!_service.Available)
+            return TurnSharingOnReason;
+
+        await _gate.WaitAsync(ct);
+        try
+        {
+            await LeaveCoreAsync();
+
+            var clock = new ServerClock(_time);
+            var sent = _time.GetTimestamp();
+            PartyState? state;
+            try
+            {
+                state = await enter(ct);
+            }
+            catch (Exception e) when (e is ServerUnreachableException or ApiException or IdentityChangedException)
+            {
+                return e.Message;
+            }
+
+            if (state is null)
+                return null;
+
+            clock.Sample(sent, _time.GetTimestamp(), state.NowMs);
+            _clock = clock;
+            _id = state.Id;
+            _reconciler = new PartyReconciler();
+            _reported = null;
+            _state = state;
+            var startS = Math.Max(0, PartyReconciler.ExpectedS(state, clock.NowMs));
+            if (!await OpenAsync(state.FileId, TimeSpan.FromSeconds(startS), paused: !state.Playing))
+            {
+                await LeaveCoreAsync();
+                return null;
+            }
+
+            _ticker = _time.CreateTimer(_ => _ = TickAsync(), null, PartyRules.TickEvery, PartyRules.TickEvery);
+            RaiseChanged();
+            return null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task TickAsync()
+    {
+        if (!_gate.Wait(0))
+            return;
+
+        try
+        {
+            if (_id is not { } id || _state is not { } state)
+                return;
+
+            if (_outOfSync)
+            {
+                await RejoinAsync(id);
+                return;
+            }
+
+            if (_playerFileId != state.FileId && !await OpenAsync(state.FileId, TimeSpan.Zero, paused: true))
+            {
+                await LeaveCoreAsync();
+                return;
+            }
+
+            var snapshot = await SnapshotAsync();
+            if (Interlocked.Exchange(ref _playerEnded, 0) == 1)
+                _reconciler.PlayerEnded();
+
+            foreach (var action in _reconciler.Step(state, snapshot, _clock.NowMs))
+            {
+                if (!await RunAsync(id, action))
+                    return;
+            }
+
+            await ReportAsync(id, _reconciler.Reported, snapshot?.Position.TotalSeconds);
+        }
+        catch (OperationCanceledException) when (_disposing.IsCancellationRequested)
+        {
+            // Disposed mid-tick.
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"A party tick failed: {e}");
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    // Called with _gate held. The reconciler starts afresh: whatever the player did meanwhile was nobody's command.
+    private async Task RejoinAsync(string id)
+    {
+        if (!await AskAsync(ct => _service.JoinAsync(id, ct)))
+            return;
+
+        _outOfSync = false;
+        _reconciler = new PartyReconciler();
+        _reported = null;
+        RaiseChanged();
+    }
+
+    // Called with _gate held. False when the session ended or lost the server.
+    private async Task<bool> RunAsync(string id, PartyAction action)
+    {
+        switch (action)
+        {
+            case PartyAction.Play:
+                await ToPlayerAsync((player, ct) => player.PlayAsync(ct));
+                return true;
+
+            case PartyAction.Pause:
+                await ToPlayerAsync((player, ct) => player.PauseAsync(ct));
+                return true;
+
+            case PartyAction.Seek seek:
+                await ToPlayerAsync((player, ct) => player.SeekAsync(TimeSpan.FromSeconds(seek.PositionS), ct));
+                return true;
+
+            case PartyAction.Send send:
+                return await AskAsync(ct => _service.CommandAsync(id, send.Command, ct));
+
+            case PartyAction.Notice notice:
+                _notice = notice.Text;
+                _noticeControl = _state?.Control ?? default;
+                RaiseChanged();
+                return true;
+
+            default:
+                return true;
+        }
+    }
+
+    // Called with _gate held.
+    private async Task ReportAsync(string id, MemberState state, double? positionS)
+    {
+        if (state == _reported && _time.GetElapsedTime(_reportedStamp) < PartyRules.StatusEvery)
+            return;
+
+        _reported = state;
+        _reportedStamp = _time.GetTimestamp();
+        await AskAsync(ct => _service.ReportAsync(id, new PartyStatus(state, positionS), ct));
+    }
+
+    /// <summary>
+    /// Called with _gate held. Takes a reply in: the clock learns from it and it becomes <see cref="State"/> unless it is
+    /// older. A room that is gone, or that this device is no longer in, ends the session; a server that can't be reached
+    /// makes it out of sync.
+    /// </summary>
+    /// <returns>Whether the session goes on in step.</returns>
+    private async Task<bool> AskAsync(Func<CancellationToken, Task<PartyState?>> call)
+    {
+        var sent = _time.GetTimestamp();
+        PartyState? reply;
+        try
+        {
+            reply = await call(_disposing.Token);
+        }
+        catch (ServerUnreachableException)
+        {
+            if (!_outOfSync)
+            {
+                _outOfSync = true;
+                RaiseChanged();
+            }
+
+            return false;
+        }
+        catch (Exception e) when (e is ApiException or IdentityChangedException)
+        {
+            Trace.TraceWarning($"A party request was refused: {e.Message}");
+            End();
+            return false;
+        }
+
+        if (reply is null || reply.You < 0)
+        {
+            End();
+            return false;
+        }
+
+        _clock.Sample(sent, _time.GetTimestamp(), reply.NowMs);
+        var current = _state;
+        if (current is not null && reply.Seq < current.Seq)
+            return true;
+
+        if (_notice is not null && reply.Control != _noticeControl)
+            _notice = null;
+        _state = reply;
+        if (current?.Seq != reply.Seq)
+            RaiseChanged();
+        return true;
+    }
+
+    // Called with _gate held.
+    private async Task<bool> OpenAsync(int fileId, TimeSpan startAt, bool paused)
+    {
+        DropPlayer();
+        IControllablePlayer? player;
+        _opening = true;
+        try
+        {
+            player = await _playback.PlayControlledAsync(fileId, startAt, paused, _disposing.Token);
+        }
+        finally
+        {
+            _opening = false;
+        }
+
+        if (player is null)
+            return false;
+
+        _player = player;
+        _playerFileId = fileId;
+        _onPlayerEvent = e =>
+        {
+            if (e is PlaybackEvent.Ended && ReferenceEquals(Volatile.Read(ref _player), player))
+                Interlocked.Exchange(ref _playerEnded, 1);
+        };
+        player.Event += _onPlayerEvent;
+        return true;
+    }
+
+    // Called with _gate held. Stops listening to the player and leaves it as it is.
+    private void DropPlayer()
+    {
+        if (_player is { } player && _onPlayerEvent is { } handler)
+            player.Event -= handler;
+
+        _player = null;
+        _onPlayerEvent = null;
+        _playerFileId = null;
+        Interlocked.Exchange(ref _playerEnded, 0);
+    }
+
+    // Called with _gate held. Null when there is no player, it can't say, or it is gone.
+    private async Task<PlayerSnapshot?> SnapshotAsync()
+    {
+        if (_player is not { } player)
+            return null;
+
+        try
+        {
+            return await player.SnapshotAsync(_disposing.Token);
+        }
+        catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
+        {
+            Trace.TraceWarning($"Asking the player where it is failed: {e.Message}");
+            return null;
+        }
+    }
+
+    // Called with _gate held. A player that is gone, or going, does nothing; the session hears that it closed on its own.
+    private async Task ToPlayerAsync(Func<IControllablePlayer, CancellationToken, Task> command)
+    {
+        if (_player is not { } player)
+            return;
+
+        try
+        {
+            await command(player, _disposing.Token);
+        }
+        catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
+        {
+            Trace.TraceWarning($"A command to the player failed: {e.Message}");
+        }
+    }
+
+    // Called with _gate held.
+    private async Task LeaveCoreAsync()
+    {
+        if (_id is not { } id)
+            return;
+
+        End();
+        try
+        {
+            await _service.LeaveAsync(id, _disposing.Token);
+        }
+        catch (Exception e) when (e is ServerUnreachableException or ApiException or IdentityChangedException)
+        {
+            // The room lets a silent member go by itself.
+            Trace.TraceInformation($"Leaving a party failed: {e.Message}");
+        }
+    }
+
+    // Called with _gate held. Ends the session here and leaves the player playing.
+    private void End()
+    {
+        _ticker?.Dispose();
+        _ticker = null;
+        DropPlayer();
+        var had = _id is not null;
+        _id = null;
+        _state = null;
+        _notice = null;
+        _outOfSync = false;
+        if (had)
+            RaiseChanged();
+    }
+
+    private async Task UnderGateAsync(Func<Task> act)
+    {
+        try
+        {
+            await _gate.WaitAsync(_disposing.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        try
+        {
+            await act();
+        }
+        catch (OperationCanceledException) when (_disposing.IsCancellationRequested)
+        {
+            // Disposed mid-call.
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    // On whichever thread the service raised it, which must not wait here.
+    private void OnServiceChanged()
+    {
+        if (_state is not null)
+            _ = Task.Run(RefreshAsync);
+    }
+
+    private Task RefreshAsync() => UnderGateAsync(async () =>
+    {
+        if (_id is { } id && !_outOfSync)
+            await AskAsync(ct => _service.GetAsync(id, ct));
+    });
+
+    // The player closed, or moved to a file other than the room's. A move this session makes itself is expected.
+    private void OnNowPlayingChanged(int? fileId)
+    {
+        if (!_opening && _state is { } state && fileId != state.FileId)
+            _ = Task.Run(LeaveAsync);
+    }
+
+    private void RaiseChanged()
+    {
+        try
+        {
+            Changed?.Invoke();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Trace.TraceWarning($"A party session listener failed: {e}");
+        }
+    }
+}

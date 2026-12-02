@@ -509,6 +509,44 @@ public sealed class PartyHubTests : IDisposable
     }
 
     /// <summary>A clock that moves only when told to. Its timers record how they were made and never fire.</summary>
+    [Fact]
+    public async Task LocalService_SitsInSeatZero_AsTheOwner_AndLeavesOnlyItsOwnRoom()
+    {
+        using var hub = NewHub();
+        var film = await OpenFilm();
+        using var local = new LocalPartyService(hub, () => true, () => "Living room");
+
+        var mine = await local.CreateAsync(film, Ct);
+        var sams = hub.Create(_sam, film)!;
+
+        Assert.Equal((0, "Living room"), (mine!.You, Assert.Single(mine.Members).Name));
+        await local.LeaveAsync(sams.Id, Ct);
+        Assert.Equal([0], MemberIds(hub.Get(_host, mine.Id)));
+        await local.LeaveAsync(mine.Id, Ct);
+        Assert.Null(hub.Get(_host, mine.Id));
+    }
+
+    // The hub raises Changed on its timer thread or a request's; neither may wait for whoever listens.
+    [Fact]
+    public async Task LocalService_RaisesChanged_WithoutHoldingUpTheHub()
+    {
+        using var hub = NewHub();
+        var film = await OpenFilm();
+        using var local = new LocalPartyService(hub, () => true, () => "Living room");
+        using var release = new ManualResetEventSlim();
+        var heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        local.Changed += () =>
+        {
+            release.Wait(Ct);
+            heard.TrySetResult();
+        };
+
+        Assert.NotNull(await Task.Run(() => hub.Create(_sam, film), Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct));
+        release.Set();
+
+        await heard.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
+
     private sealed class Clock : TimeProvider
     {
         private DateTimeOffset _now = new(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
