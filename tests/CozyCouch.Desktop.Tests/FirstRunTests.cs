@@ -315,7 +315,7 @@ public sealed class FirstRunTests : IDisposable
         var path = window.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.IsEffectivelyVisible);
 
         Assert.Equal(SettingsPath, path.Text);
-        Assert.Equal(["Quit", "Try again"], ShownButtons(window).Where(b => b is "Quit" or "Try again"));
+        Assert.Equal(["Quit", "Retry"], ShownButtons(window).Where(b => b is "Quit" or "Retry"));
     }
 
     [AvaloniaFact]
@@ -341,7 +341,7 @@ public sealed class FirstRunTests : IDisposable
         Assert.True(model.IsSettingsReset);
         Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Settings were reset");
         Assert.Equal(kept, window.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.IsEffectivelyVisible).Text);
-        Assert.Equal(["Continue"], ShownButtons(window).Where(b => b is "Continue" or "Quit" or "Try again"));
+        Assert.Equal(["Continue"], ShownButtons(window).Where(b => b is "Continue" or "Quit" or "Retry"));
         Assert.Equal("Continue", (Focused(window) as Button)?.Content);
 
         model.ContinueCommand.Execute(null);
