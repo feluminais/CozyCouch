@@ -369,11 +369,17 @@ public static class Composition
 
     /// <summary>
     /// The shell and its pages. Each composition supplies <see cref="ILibrary"/>, <see cref="ISearchService"/>,
-    /// <see cref="IPlaybackService"/>, <see cref="PosterLoader"/>, <see cref="AppCapabilities"/> and <see cref="ShellParts"/>.
+    /// <see cref="IPlaybackService"/>, <see cref="IPartyService"/>, <see cref="PosterLoader"/>, <see cref="AppCapabilities"/>
+    /// and <see cref="ShellParts"/>.
     /// </summary>
     internal static void AddViewModels(IServiceCollection services)
     {
         services.AddSingleton<Dialogs>();
+        services.AddSingleton(sp => new PartySession(
+            sp.GetRequiredService<IPartyService>(), sp.GetRequiredService<IPlaybackService>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new PartyBarViewModel(
+            sp.GetRequiredService<PartySession>(), sp.GetRequiredService<IPartyService>(),
+            sp.GetRequiredService<ILibrary>(), sp.GetRequiredService<ActivityHub>()));
         services.AddSingleton(sp =>
         {
             var dialogs = sp.GetRequiredService<Dialogs>();
@@ -438,6 +444,7 @@ public static class Composition
                 LeadRating = () => ratings.Lead,
                 Watchlist = sp.GetService<IWatchlist>(), // only this PC's own library has one
                 PosterSource = sp.GetService<IPosterSource>(),
+                Party = sp.GetRequiredService<PartyBarViewModel>(),
                 Confirm = prompt => dialogs.ConfirmAsync(prompt.Question, prompt.Yes, danger: true, detail: prompt.Detail),
                 Dialogs = new CardDialogs(
                     dialogs.AskNameAsync,
@@ -578,6 +585,16 @@ public static class Composition
             sp.GetRequiredService<ViewerSearches>(),
             sp.GetRequiredService<SharingServer>));
         services.AddSingleton<ITrayReason>(sp => new SharingTrayReason(sp.GetRequiredService<SharingController>()));
+        // The owner watches together through this PC's own rooms, which the server's guests share while sharing is on.
+        services.AddSingleton<IPartyService>(sp =>
+        {
+            var sharing = sp.GetRequiredService<SharingController>();
+            var accounts = sp.GetRequiredService<AccountStore>();
+            return new LocalPartyService(
+                sp.GetRequiredService<PartyHub>(),
+                () => sharing.Status == SharingStatus.On,
+                () => accounts.Get(LibraryDatabase.OwnerId)?.Name ?? Environment.UserName);
+        });
 
         services.AddSingleton<IRunKey, RegistryRunKey>();
         services.AddSingleton(sp => new StartWithWindows(

@@ -99,7 +99,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             },
             _capabilities,
             _cards,
-            titles.Ratings);
+            titles.Ratings,
+            titles.Party);
         _reviewCount = new BackgroundQuery(hub, "the review count");
         StatusBar = statusBar;
         Activity = activity;
@@ -173,6 +174,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     public StatusBarViewModel StatusBar { get; }
+
+    /// <summary>The watch-together bar above every page; null for a run without watch together.</summary>
+    public PartyBarViewModel? Party => _titles.Party;
 
     public ActivityPanelViewModel Activity { get; }
 

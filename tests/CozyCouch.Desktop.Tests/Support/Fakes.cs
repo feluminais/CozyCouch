@@ -84,10 +84,16 @@ internal sealed class FakePlayback : IPlaybackService
     /// <summary>What PlayControlledAsync answers; null by default, as for a player that didn't start.</summary>
     public IControllablePlayer? ControlledPlayer { get; set; }
 
-    public Task<IControllablePlayer?> PlayControlledAsync(int fileId, TimeSpan startAt, bool paused, CancellationToken ct)
+    /// <summary>When set, PlayControlledAsync answers what it completes with: a test can keep a start "in progress".</summary>
+    public Task<IControllablePlayer?>? ControlledGate { get; set; }
+
+    /// <summary>Like the real service, a player that starts is first said to play the file.</summary>
+    public async Task<IControllablePlayer?> PlayControlledAsync(int fileId, TimeSpan startAt, bool paused, CancellationToken ct)
     {
         lock (ControlledPlays) ControlledPlays.Add((fileId, startAt, paused));
-        return Task.FromResult(ControlledPlayer);
+        var player = ControlledGate is { } gate ? await gate : ControlledPlayer;
+        if (player is not null) NowPlayingChanged?.Invoke(fileId);
+        return player;
     }
 
     public event Action<int?>? NowPlayingChanged;
@@ -296,6 +302,9 @@ internal sealed class Titles
     /// <summary>The page's clock: the "Updated 5 min ago" text moves only when a test advances it.</summary>
     public ManualClock Clock { get; } = new();
 
+    /// <summary>The session bar the pages start and join rooms through; null for a run without watch together.</summary>
+    public PartyBarViewModel? Party { get; set; }
+
     public TitleServices Services() => new(
         Library, Search, Hub, Posters, Launcher, () => Player, preview => ConfirmDelete(preview),
         name => { NotMediaAsked.Add(name); return Task.FromResult(ConfirmNotMedia); },
@@ -304,6 +313,7 @@ internal sealed class Titles
         Time = Clock,
         Players = () => Players.ToList(),
         Confirm = prompt => { Confirmations.Add(prompt); return Task.FromResult(ConfirmAnswer); },
+        Party = Party,
     };
 
     public TitleNavigation Navigation() => new(() => WentBack++, () => SettingsOpened++, Replaced.Add);

@@ -319,6 +319,7 @@ public sealed partial class EpisodeItem : EditableItem
         {
             entries.Add(new("Play", PlayAsync));
             entries.AddRange(PlayerChoice.Menu(_page.Players, "Play in", player => _page.PlayFileAsync(FileId.Value, player)));
+            if (_page.CanStartRooms) entries.Add(new("Watch together", () => _page.StartRoomAsync(FileId.Value)));
         }
 
         if (!IsWatched) entries.Add(new("Mark watched", ToggleWatchedAsync));

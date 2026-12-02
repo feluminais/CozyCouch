@@ -406,6 +406,9 @@
                     </Grid>
                 </Border>
 
+                <!-- The watch-together room, on every page while this app is in one. -->
+                <views:PartyBar x:Name="PartyBar" DockPanel.Dock="Top" DataContext="{Binding Party}" />
+
                 <Panel>
                     <ContentControl x:Name="PageHost" Content="{Binding CurrentPage}" Margin="{DynamicResource PageMargin}"
                                     IsVisible="{Binding !IsPageCovered}" ClipToBounds="False" />

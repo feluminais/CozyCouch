@@ -2,6 +2,7 @@ using Avalonia.Headless.XUnit;
 using CozyCouch.Core.Accounts;
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
+using CozyCouch.Core.Party;
 using CozyCouch.Core.Playback;
 using CozyCouch.Core.Players;
 using CozyCouch.Core.Remote;
@@ -194,6 +195,20 @@ public sealed class RemoteCompositionTests
 
         Assert.NotNull(viewer.Services.GetRequiredService<ISearchService>());
         Assert.IsType<RemoteLibrary>(viewer.Services.GetRequiredService<ILibrary>());
+    }
+
+    [Fact]
+    public async Task RemoteComposition_WatchTogether_GoesThroughTheServer()
+    {
+        await using var world = new SharingWorld();
+        await using var viewer = await Viewer.JoinAsync(world);
+
+        Assert.IsType<RemotePartyService>(viewer.Services.GetRequiredService<IPartyService>());
+        Assert.NotNull(viewer.Services.GetRequiredService<PartySession>());
+        var bar = viewer.Services.GetRequiredService<PartyBarViewModel>();
+        Assert.Same(bar, viewer.Services.GetRequiredService<MainWindowViewModel>().Party);
+        Assert.Same(bar, viewer.Services.GetRequiredService<TitleServices>().Party);
+        Assert.Null(viewer.Services.GetService<PartyHub>());
     }
 
     [AvaloniaFact]

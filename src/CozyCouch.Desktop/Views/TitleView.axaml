@@ -146,9 +146,11 @@
 
                                 <!-- Play and the edits: library titles only -->
                                 <StackPanel Spacing="12" IsVisible="{Binding ShowActions}">
-                                    <!-- Play, the watched mark and a menu with the rest, on one line -->
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <!-- Play, watch together, the watched mark and a menu with the rest; a narrow page wraps them. -->
+                                    <WrapPanel ItemSpacing="8" LineSpacing="8">
                                         <Button Classes="accent" Content="{Binding PlayText}" Command="{Binding PlayCommand}" Padding="18,8" />
+                                        <Button Content="Watch together" Command="{Binding WatchTogetherCommand}"
+                                                IsVisible="{Binding CanWatchTogether}" />
                                         <Button Content="{Binding WatchedText}" Command="{Binding ToggleWatchedCommand}"
                                                 IsEnabled="{Binding CanMarkWatched}" />
                                         <Button x:Name="MoreButton" Width="44" Padding="0" HorizontalContentAlignment="Center"
@@ -175,7 +177,7 @@
                                                 </MenuFlyout>
                                             </Button.Flyout>
                                         </Button>
-                                    </StackPanel>
+                                    </WrapPanel>
                                     <TextBlock Text="{Binding PlayReason}" Classes="muted" TextWrapping="Wrap"
                                                IsVisible="{Binding HasPlayReason}" />
                                     <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}"

@@ -2,6 +2,7 @@ using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Metadata.Tmdb;
+using CozyCouch.Core.Party;
 using CozyCouch.Core.Playback;
 using CozyCouch.Core.Settings;
 using CozyCouch.Desktop.ViewModels;
@@ -38,6 +39,21 @@ public sealed class CompositionTests : IDisposable
 
         // Building and resolving opens nothing: the database is created by AppHost.Start, in the background.
         Assert.False(File.Exists(Paths.Database));
+    }
+
+    [Fact]
+    public async Task Composition_WatchTogether_GoesThroughThisPcsOwnRooms()
+    {
+        var services = Composition.Build(Paths);
+        await using var _ = services;
+
+        var parties = Assert.IsType<LocalPartyService>(services.GetRequiredService<IPartyService>());
+        Assert.False(parties.Available); // sharing is off
+        Assert.NotNull(services.GetRequiredService<PartySession>());
+        var bar = services.GetRequiredService<PartyBarViewModel>();
+        Assert.Same(bar, services.GetRequiredService<MainWindowViewModel>().Party);
+        Assert.Same(bar, services.GetRequiredService<TitleServices>().Party);
+        Assert.Same(services.GetRequiredService<PartyHub>(), services.GetRequiredService<PartyHub>());
     }
     // A settings file can turn corrupt while the app runs, and the next read would then quietly go on with defaults.
     [Fact]

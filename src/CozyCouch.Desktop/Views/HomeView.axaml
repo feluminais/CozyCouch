@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:CozyCouch.Desktop.ViewModels"
              xmlns:views="using:CozyCouch.Desktop.Views"
+             xmlns:controls="using:CozyCouch.Desktop.Controls"
              x:Class="CozyCouch.Desktop.Views.HomeView"
              x:DataType="vm:HomeViewModel">
     <UserControl.DataTemplates>
@@ -28,6 +29,26 @@
 
         <ScrollViewer x:Name="Page" Classes="page" IsVisible="{Binding ShowRows}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="32" Margin="0,0,0,16">
+                <!-- Rooms this device can join; with none the list takes no space. -->
+                <ItemsControl ItemsSource="{Binding Parties}" IsVisible="{Binding HasParties}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="8" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PartyRow">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Classes="small" Content="Join" Margin="16,0,0,0"
+                                        VerticalAlignment="Center" Command="{Binding JoinCommand}" />
+                                <controls:Marquee Tip="{Binding Text}" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                </controls:Marquee>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
                 <StackPanel Spacing="8">
                     <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"
                             Command="{Binding OpenContinueAllCommand}">

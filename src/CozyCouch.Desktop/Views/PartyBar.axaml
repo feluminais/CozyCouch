@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CozyCouch.Desktop.ViewModels"
+             xmlns:controls="using:CozyCouch.Desktop.Controls"
+             x:Class="CozyCouch.Desktop.Views.PartyBar"
+             x:DataType="vm:PartyBarViewModel">
+    <!-- The watch-together room above every page: the title, who is in it and what each player is doing, and the room's
+         buttons. Outside a room it takes no space. One hairline faces the page. -->
+    <Border Margin="{DynamicResource PageMargin}" Padding="0,0,0,10"
+            BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1"
+            IsVisible="{Binding IsVisible, FallbackValue=False}">
+        <DockPanel>
+            <!-- Under the whole bar, so a long name wraps across its width and not in the column beside the buttons. -->
+            <TextBlock DockPanel.Dock="Bottom" Margin="0,2,0,0" Text="{Binding StatusText}" IsVisible="{Binding HasStatus}"
+                       TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}" />
+            <!-- The host's one action at a time is the boxed button; the rest are plain. A guest reads the control. -->
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" Margin="16,0,0,0" VerticalAlignment="Center">
+                <Button Classes="small accent" Content="Start" Command="{Binding StartCommand}" IsVisible="{Binding ShowStart}" />
+                <Button Classes="small accent" Content="Continue" Command="{Binding ContinueCommand}" IsVisible="{Binding ShowContinue}" />
+                <Button Classes="small accent" Content="Next episode" Command="{Binding NextEpisodeCommand}" IsVisible="{Binding ShowNextEpisode}" />
+                <Button Classes="small plain" Content="{Binding ControlText}" Command="{Binding ToggleControlCommand}"
+                        IsVisible="{Binding CanChangeControl}" />
+                <TextBlock Classes="muted" Text="{Binding ControlText}" VerticalAlignment="Center"
+                           IsVisible="{Binding !CanChangeControl}" />
+                <Button Classes="small plain" Content="Leave" Command="{Binding LeaveCommand}" />
+            </StackPanel>
+
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+                <controls:Marquee Tip="{Binding Title}">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                </controls:Marquee>
+                <!-- Everyone on one line; a line that doesn't fit scrolls, and its tip lists them one per line. -->
+                <controls:Marquee Tip="{Binding PeopleTip}">
+                    <ItemsControl ItemsSource="{Binding People}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" Spacing="16" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PartyPerson">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Text="{Binding Name}" />
+                                    <TextBlock Classes="muted" Text="{Binding StateText}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </controls:Marquee>
+            </StackPanel>
+        </DockPanel>
+    </Border>
+</UserControl>

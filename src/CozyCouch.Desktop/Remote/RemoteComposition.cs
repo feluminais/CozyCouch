@@ -1,6 +1,7 @@
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Party;
 using CozyCouch.Core.Playback;
 using CozyCouch.Core.Players;
 using CozyCouch.Core.Remote;
@@ -69,6 +70,7 @@ public static class RemoteComposition
             sp.GetRequiredService<ActivityHub>(),
             PlayerSessionFactory.Create));
         services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<PlaybackService>());
+        services.AddSingleton<IPartyService>(sp => new RemotePartyService(sp.GetRequiredService<ApiClient>(), sp.GetRequiredService<ConnectionMonitor>()));
 
         services.AddSingleton(sp => AppCapabilities.Remote(sp.GetRequiredService<ConnectionMonitor>()));
         services.AddSingleton(new ShellParts(() => Task.CompletedTask, RescanAll: null, Folders: null, Sharing: null));

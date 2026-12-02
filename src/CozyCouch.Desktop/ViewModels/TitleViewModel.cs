@@ -444,6 +444,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             Rows.Clear();
             ListHeight = 0;
             CanPlay = false;
+            RaiseWatchTogetherChanged();
             PlayReason = null;
             ShowRemoveMissing = false;
             _showMarked = false;
@@ -631,6 +632,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             : next is null && !d.Missing ? "Nothing to play"
             : FailureText.FileMissing;
         CanPlay = _playerName is null || _playFileId is not null;
+        RaiseWatchTogetherChanged();
     }
 
     private void ApplyOnline(OnlineAnswer<TitleDetails> answer)
@@ -908,6 +910,25 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         }
 
         return _s.Launcher.PlayAsync(fileId, playerId);
+    }
+
+    /// <summary>"Watch together" shows: this run has rooms, and Play has a file to start.</summary>
+    public bool CanWatchTogether => CanStartRooms && _playFileId is not null;
+
+    /// <summary>A file's "Watch together" can open a room in this run.</summary>
+    internal bool CanStartRooms => _s.Party is not null;
+
+    /// <summary>Opens a room on the file Play would start, with this device as host.</summary>
+    [RelayCommand(CanExecute = nameof(CanWatchTogether))]
+    private Task WatchTogetherAsync() => _playFileId is { } file ? StartRoomAsync(file) : Task.CompletedTask;
+
+    /// <summary>Opens a room on the file with this device as host; why it couldn't goes to the activity log.</summary>
+    internal Task StartRoomAsync(int fileId) => _s.Party?.StartRoomAsync(fileId) ?? Task.CompletedTask;
+
+    private void RaiseWatchTogetherChanged()
+    {
+        OnPropertyChanged(nameof(CanWatchTogether));
+        WatchTogetherCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
