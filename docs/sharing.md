@@ -75,12 +75,14 @@ By default anyone's play, pause or seek moves every player. The host can change 
 shows **Anyone** or **Host only** and switches to the other when pressed. The others see the setting as plain text.
 Under **Host only**, a guest's play, pause or seek is undone and their bar says "Only the host can control playback".
 
-If someone's player stalls for 3 seconds, every player pauses and the bar says "Waiting for Anna". Playback goes on when
-Anna catches up or leaves, after 30 seconds, or when the host presses **Continue**. In the last two cases the others
-play on while Anna's player follows, and she pauses them again only after she has caught up.
+If someone's player stalls for 3 seconds, every player pauses and the bar says "Waiting for Anna". Playback goes on once
+Anna's player has been back where the others stopped for 3 seconds, when she leaves, after 30 seconds, or when the host
+presses **Continue**. After that, the others wait for Anna again only once she has played in step with them for 30
+seconds. If she stalls before then, they play on while her player follows.
 
-When an episode of a show ends, the host gets **Next episode**. It opens the next episode for everyone, paused at its
-start, and the host presses **Start** again. Anyone whose folders don't hold that episode leaves the session.
+When an episode of a show ends and the next episode is there to play, the host gets **Next episode**. It opens the
+next episode for everyone, paused at its start, and the host presses **Start** again. Anyone whose folders don't hold
+that episode leaves the session.
 
 To leave, press **Leave** in the bar, close the player or play another file. After **Leave** the player stays open and
 stops following the others. If the host leaves, the person who has been in the session longest becomes host. Turning

@@ -216,8 +216,8 @@ setup, ports and safety notes are in [docs/sharing.md](docs/sharing.md).
 
 You and the people who watch your [shared library](#sharing) can watch one file together, each in their own player.
 Press **Watch together** beside Play on a title's page, and the others press **Join** on their Home page. By default a
-pause or seek in one player moves the others. It works in MPC-HC, MPC-BE, mpv and VLC, and each person keeps their own
-progress. The details, and the upload speed it needs outside your home, are in
+play, pause or seek in one player moves the others. It works in MPC-HC, MPC-BE, mpv and VLC, and each person keeps
+their own progress. The details, and the upload speed it needs outside your home, are in
 [docs/sharing.md](docs/sharing.md#watch-together).
 
 ## Your data
