@@ -257,25 +257,80 @@ public sealed class LibraryDatabase
         File.Move(temp, backup);
     }
 
+    /// <summary>How old the weekly copy gets before <see cref="BackUpIfDue"/> replaces it.</summary>
+    public static readonly TimeSpan BackupEvery = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Copies the library to library.weekly.bak when the copy there is a week old or missing, and keeps the copy before
+    /// it as library.weekly.old.bak. Watched marks, edits and collections exist nowhere else, and the copy made before
+    /// an upgrade can be months old. A library that fails SQLite's own check is not copied, so damage never replaces a
+    /// good copy. The two copies take twice the library's size on disk.
+    /// </summary>
+    /// <returns>Whether a copy was made.</returns>
+    /// <exception cref="SqliteException">The library failed its check; <see cref="Describe"/> sorts it as damaged.</exception>
+    public bool BackUpIfDue(TimeProvider time)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var weekly = WeeklyBackupPath;
+        if (File.Exists(weekly) && now - File.GetLastWriteTimeUtc(weekly) < BackupEvery) return false;
+
+        using var connection = Open();
+        using (var check = connection.CreateCommand())
+        {
+            check.CommandText = "PRAGMA quick_check(1)";
+            if (check.ExecuteScalar() as string != "ok")
+                throw new SqliteException("The library file failed its check.", SqliteCorrupt);
+        }
+
+        var temp = weekly + ".tmp";
+        try
+        {
+            File.Delete(temp);
+            using (var destination = new SqliteConnection(
+                       new SqliteConnectionStringBuilder { DataSource = temp, Pooling = false }.ToString()))
+            {
+                destination.Open();
+                connection.BackupDatabase(destination);
+            }
+
+            // The file's own time is what says when the next copy is due, so it comes from the same clock.
+            File.SetLastWriteTimeUtc(temp, now);
+            if (File.Exists(weekly)) File.Move(weekly, WeeklyBeforePath, overwrite: true);
+            File.Move(temp, weekly);
+            return true;
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
     private string BackupFolder => Path.GetDirectoryName(Path.GetFullPath(FilePath))!;
+
+    private string WeeklyBackupPath => Path.Combine(BackupFolder, "library.weekly.bak");
+
+    private string WeeklyBeforePath => Path.Combine(BackupFolder, "library.weekly.old.bak");
 
     private string BackupPath(long version) =>
         Path.Combine(BackupFolder, string.Create(CultureInfo.InvariantCulture, $"library.v{Math.Max(version, 3)}.bak"));
 
     private string? ExistingBackup(long version) => version >= 1 && File.Exists(BackupPath(version)) ? BackupPath(version) : null;
 
-    // The backup of the highest version: the one closest to what the library held last.
+    // The copy written last: a weekly one, or the one made before the latest upgrade when that came after it.
     private string? NewestBackup()
     {
         try
         {
-            return Directory.EnumerateFiles(BackupFolder, "library.v*.bak")
+            var beforeUpgrade = Directory.EnumerateFiles(BackupFolder, "library.v*.bak")
                 .Select(path => (Path: path, Name: Path.GetFileName(path)))
                 .Select(file => (file.Path, Version: int.TryParse(file.Name.AsSpan("library.v".Length, file.Name.Length - "library.v.bak".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var version) ? version : -1))
                 .Where(file => file.Version > 0)
                 .OrderByDescending(file => file.Version)
                 .Select(file => file.Path)
                 .FirstOrDefault();
+            return new[] { beforeUpgrade, WeeklyBackupPath, WeeklyBeforePath }
+                .Where(path => path is not null && File.Exists(path))
+                .MaxBy(path => File.GetLastWriteTimeUtc(path!));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
