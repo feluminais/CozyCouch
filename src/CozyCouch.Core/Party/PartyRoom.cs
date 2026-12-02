@@ -27,9 +27,17 @@ public enum CommandOutcome
 /// </summary>
 /// <remarks>
 /// While the room plays, a member who reports buffering for <see cref="PartyRules.StallAfter"/> holds it: playback stops
-/// for everyone until they catch up or leave, <see cref="PartyRules.HoldLimit"/> passes, or the host continues. After the
-/// last two the member, and anyone else stalled as long, is left behind, and so is anyone who joins a started room: they
-/// hold no one until a report says they are ready or playing within <see cref="PartyRules.DriftLimit"/> of the room.
+/// for everyone until they catch up or leave, <see cref="PartyRules.HoldLimit"/> passes, or the host continues. Catching
+/// up is reporting ready or playing within <see cref="PartyRules.DriftLimit"/> of where the room stopped, without
+/// buffering, for <see cref="PartyRules.StallAfter"/>. After <see cref="PartyRules.HoldLimit"/> or Continue the member,
+/// and anyone else stalled as long, is left behind, and so is anyone who joins a started room.
+/// <para>
+/// A member left behind holds no one, and a member whose hold ended by catching up who stalls again is left behind
+/// without a hold, until they have reported playing within <see cref="PartyRules.DriftLimit"/> of the room, without
+/// buffering, for <see cref="PartyRules.SteadyAfter"/> while it plays. Time the room doesn't play neither counts nor
+/// starts that over; buffering or drifting further does. So each member holds the room at most once per
+/// <see cref="PartyRules.SteadyAfter"/> of steady play.
+/// </para>
 /// </remarks>
 public sealed class PartyRoom
 {
@@ -143,13 +151,9 @@ public sealed class PartyRoom
         member.HeardMs = nowMs;
         member.State = state;
         member.BufferingSinceMs = state == MemberState.Buffering ? member.BufferingSinceMs ?? nowMs : null;
-
-        if (CaughtUp(state, status.PositionS, nowMs))
-        {
-            member.LeftBehind = false;
-            if (member == _holdFor)
-                Resume(nowMs, leaveBehind: false);
-        }
+        Judge(member, state, status.PositionS, nowMs);
+        if (member == _holdFor)
+            EndHoldIfCaughtUp(nowMs);
 
         if (state == MemberState.Ended && _started && !_ended && NearTheEnd(nowMs))
         {
@@ -170,6 +174,7 @@ public sealed class PartyRoom
         foreach (var member in _members.Where(m => Past(m.HeardMs, nowMs, PartyRules.SilentAfter)).ToList())
             Remove(member, nowMs);
 
+        EndHoldIfCaughtUp(nowMs);
         if (_holdFor is not null && Past(_holdSinceMs, nowMs, PartyRules.HoldLimit))
             Resume(nowMs, leaveBehind: true);
 
@@ -196,7 +201,11 @@ public sealed class PartyRoom
         {
             member.State = MemberState.Loading;
             member.BufferingSinceMs = null;
+            member.InPlaceSinceMs = null;
             member.LeftBehind = false;
+            member.WaitedLately = false;
+            member.Steady = false;
+            member.SteadyMs = 0;
         }
 
         return Moved(before);
@@ -207,6 +216,7 @@ public sealed class PartyRoom
         if (member != _host || _started)
             return CommandOutcome.Refused;
 
+        Accrue(nowMs);
         _started = true;
         _playing = true;
         _atMs = nowMs;
@@ -251,6 +261,10 @@ public sealed class PartyRoom
                 _positionS = positionS;
                 _atMs = nowMs;
                 _ended = false;
+
+                // Where the room stands moved, so no one is in place there yet.
+                foreach (var each in _members)
+                    each.InPlaceSinceMs = null;
                 return CommandOutcome.Applied;
         }
     }
@@ -269,6 +283,10 @@ public sealed class PartyRoom
         if (!_playing)
             return;
 
+        // A member the room waited for lately plays on behind instead of holding it again.
+        foreach (var member in _members.Where(m => !m.LeftBehind && m.WaitedLately && Stalled(m, nowMs)))
+            LeaveBehind(member);
+
         var stalled = _members.Find(m => !m.LeftBehind && Stalled(m, nowMs));
         if (stalled is null)
             return;
@@ -276,6 +294,18 @@ public sealed class PartyRoom
         Freeze(nowMs);
         _holdFor = stalled;
         _holdSinceMs = nowMs;
+        stalled.InPlaceSinceMs = null;
+    }
+
+    private void EndHoldIfCaughtUp(long nowMs)
+    {
+        if (_holdFor is not { InPlaceSinceMs: { } since } member || !Past(since, nowMs, PartyRules.StallAfter))
+            return;
+
+        member.WaitedLately = true;
+        member.Steady = false;
+        member.SteadyMs = 0;
+        Resume(nowMs, leaveBehind: false);
     }
 
     /// <param name="leaveBehind">True when the room stops waiting without the member catching up: after
@@ -286,9 +316,10 @@ public sealed class PartyRoom
         if (leaveBehind)
         {
             foreach (var member in _members.Where(m => m == _holdFor || Stalled(m, nowMs)))
-                member.LeftBehind = true;
+                LeaveBehind(member);
         }
 
+        Accrue(nowMs);
         _holdFor = null;
         _playing = true;
         _atMs = nowMs;
@@ -297,6 +328,7 @@ public sealed class PartyRoom
     // Pins the expected position to nowMs and stops there; Play starts again from it.
     private void Freeze(long nowMs)
     {
+        Accrue(nowMs);
         _positionS = Expected(nowMs);
         _atMs = nowMs;
         _playing = false;
@@ -304,11 +336,55 @@ public sealed class PartyRoom
 
     private double Expected(long nowMs) => _playing ? _positionS + (nowMs - _atMs) / 1000.0 : _positionS;
 
-    // Loading doesn't count: a player still opening the file would stall the moment it starts.
-    private bool CaughtUp(MemberState state, double? positionS, long nowMs) =>
-        state is MemberState.Ready or MemberState.Playing
-        && positionS is { } at
-        && Math.Abs(at - Expected(nowMs)) <= PartyRules.DriftLimit.TotalSeconds;
+    /// <summary>
+    /// Takes in what a report says of where the member is: whether they are in place where the room is (Loading
+    /// doesn't count, as a player still opening the file would stall the moment it starts), and how long they have played
+    /// in step since they were last waited for or left behind.
+    /// </summary>
+    private void Judge(Member member, MemberState state, double? positionS, long nowMs)
+    {
+        var near = positionS is { } at && Math.Abs(at - Expected(nowMs)) <= PartyRules.DriftLimit.TotalSeconds;
+        member.InPlaceSinceMs = state is MemberState.Ready or MemberState.Playing && near ? member.InPlaceSinceMs ?? nowMs : null;
+
+        Accrue(member, nowMs);
+        if (state == MemberState.Buffering || (positionS is not null && !near))
+        {
+            member.Steady = false;
+            member.SteadyMs = 0;
+        }
+        else
+        {
+            member.Steady = state == MemberState.Playing && near && _playing;
+        }
+
+        if (member.SteadyMs >= PartyRules.SteadyAfter.TotalMilliseconds)
+        {
+            member.LeftBehind = false;
+            member.WaitedLately = false;
+        }
+    }
+
+    // Adds the play in step since each member's last report or the last change of whether the room plays: called before
+    // the room starts or stops, so time it doesn't play isn't counted.
+    private void Accrue(long nowMs)
+    {
+        foreach (var member in _members)
+            Accrue(member, nowMs);
+    }
+
+    private void Accrue(Member member, long nowMs)
+    {
+        if (member.Steady && _playing)
+            member.SteadyMs += Math.Max(0, nowMs - member.SteadyAtMs);
+        member.SteadyAtMs = nowMs;
+    }
+
+    private static void LeaveBehind(Member member)
+    {
+        member.LeftBehind = true;
+        member.Steady = false;
+        member.SteadyMs = 0;
+    }
 
     private bool NearTheEnd(long nowMs) =>
         File.DurationS is not { } durationS || durationS <= 0 || durationS - Expected(nowMs) <= PartyRules.EndMargin.TotalSeconds;
@@ -348,5 +424,19 @@ public sealed class PartyRoom
         public long? BufferingSinceMs { get; set; }
 
         public bool LeftBehind { get; set; } = leftBehind;
+
+        /// <summary>A hold for the member ended by their catching up, and they haven't played steadily since.</summary>
+        public bool WaitedLately { get; set; }
+
+        /// <summary>Since when the member's reports have put them ready or playing where the room is, or null.</summary>
+        public long? InPlaceSinceMs { get; set; }
+
+        /// <summary>The last report had the member playing in step with the playing room.</summary>
+        public bool Steady { get; set; }
+
+        /// <summary>How long the member has played in step, in milliseconds, counted up to <see cref="SteadyAtMs"/>.</summary>
+        public long SteadyMs { get; set; }
+
+        public long SteadyAtMs { get; set; } = nowMs;
     }
 }

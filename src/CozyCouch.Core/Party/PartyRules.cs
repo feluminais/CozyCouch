@@ -15,6 +15,12 @@ public static class PartyRules
     /// <summary>How long the room waits for a stalled member before it plays on without them.</summary>
     public static TimeSpan HoldLimit { get; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// How long a member who was waited for, or left behind, plays in step with the room before a stall of theirs holds it
+    /// again. Time the room doesn't play doesn't count.
+    /// </summary>
+    public static TimeSpan SteadyAfter { get; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How long a member may send no status before they count as gone.</summary>
     public static TimeSpan SilentAfter { get; } = TimeSpan.FromSeconds(15);
 

@@ -192,11 +192,11 @@ public sealed class PartyReconcilerTests
         var reconciler = new PartyReconciler();
         Is(reconciler.Step(Room(), Player(true, 50), T0), new PartyAction.Seek(100));
 
-        // The player sits on its old position and never shows the seek.
+        // The player plays on from its old position and never shows the seek.
         for (var t = Tick; t < 5_000; t += Tick)
-            Is(reconciler.Step(Room(), Player(true, 50), T0 + t));
+            Is(reconciler.Step(Room(), Player(true, 50 + t / 1000.0), T0 + t));
 
-        Is(reconciler.Step(Room(), Player(true, 50), T0 + 5_000), new PartyAction.Seek(105));
+        Is(reconciler.Step(Room(), Player(true, 55), T0 + 5_000), new PartyAction.Seek(105));
     }
 
     [Fact]
@@ -358,6 +358,33 @@ public sealed class PartyReconcilerTests
         Assert.Equal(MemberState.Playing, reconciler.Reported);
     }
 
+    // The room waits for a player that stalls; a seek would only start its buffering over.
+    [Fact]
+    public void StalledPlayer_IsNotDriftSeeked_BeforeTheHold()
+    {
+        var reconciler = new PartyReconciler();
+
+        for (var t = 0L; t <= Ms(PartyRules.StallAfter) + 2_000; t += Tick)
+            Is(reconciler.Step(Room(), Player(true, 100), T0 + t));
+
+        Assert.Equal(MemberState.Buffering, reconciler.Reported);
+    }
+
+    [Fact]
+    public void PausedPlayer_InAStartedRoom_ReportsReady()
+    {
+        var reconciler = new PartyReconciler();
+
+        reconciler.Step(Room(playing: false), Player(false, 100), T0);
+        Assert.Equal(MemberState.Ready, reconciler.Reported);
+
+        reconciler.Step(Room(playing: false), Player(false, 100), T0 + Tick);
+        Assert.Equal(MemberState.Ready, reconciler.Reported);
+
+        reconciler.Step(Room(atMs: T0 + Tick, seq: Seq + 1), Player(true, 100), T0 + 2 * Tick);
+        Assert.Equal(MemberState.Playing, reconciler.Reported);
+    }
+
     [Fact]
     public void NoSnapshot_IsLoading_AndTouchesNothing()
     {
@@ -438,8 +465,9 @@ public sealed class PartyReconcilerTests
 
     /// <summary>
     /// Sam (host) and Anna each follow one room through a reconciler. Every message takes 200 ms each way and every player
-    /// takes 300 ms to do what the app asks. Sam pauses; Anna seeks a second later; Sam plays; then both pause in the same
-    /// tick. Nobody may end up fighting: the room takes one command per human action at most, and everything settles.
+    /// takes 300 ms to do what the app asks. Sam pauses; Anna seeks a second later; Sam plays; Sam seeks while it plays;
+    /// then both pause in the same tick. Nobody may end up fighting: the room takes one command per human action at most,
+    /// and everything settles.
     /// </summary>
     [Fact]
     public void TwoClients_WithDelay_NeverLoop()
@@ -457,21 +485,24 @@ public sealed class PartyReconcilerTests
         anna.Player.SeekTo(400, sim.NowMs);
         sim.RunTo(T0 + 8_100);
         sam.Player.SetPlaying(true, sim.NowMs);
-        sim.RunTo(T0 + 14_100);
+        sim.RunTo(T0 + 11_100);
+        sam.Player.SeekTo(900, sim.NowMs);
+        sim.RunTo(T0 + 17_100);
         sam.Player.SetPlaying(false, sim.NowMs);
         anna.Player.SetPlaying(false, sim.NowMs);
-        sim.RunTo(T0 + 30_000);
+        sim.RunTo(T0 + 33_000);
 
         var final = room.State(-1, sim.NowMs);
+        Assert.InRange(final.PositionS, 900, 910);
         var expectedS = final.Playing ? final.PositionS + (sim.NowMs - final.AtMs) / 1000.0 : final.PositionS;
         foreach (var client in new[] { sam, anna })
         {
             Assert.Equal(final.Playing, client.Player.Playing);
             Assert.InRange(Math.Abs(client.Player.PositionAt(sim.NowMs) - expectedS), 0, PartyRules.DriftLimit.TotalSeconds);
-            Assert.DoesNotContain(client.Actions, a => a.AtMs > T0 + 20_000);
+            Assert.DoesNotContain(client.Actions, a => a.AtMs > T0 + 23_000);
         }
 
-        Assert.InRange(sam.CommandsTaken, 1, 3);
+        Assert.InRange(sam.CommandsTaken, 1, 4);
         Assert.InRange(anna.CommandsTaken, 1, 2);
     }
 

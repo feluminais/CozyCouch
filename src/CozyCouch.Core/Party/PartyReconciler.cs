@@ -181,9 +181,11 @@ public sealed class PartyReconciler
             _guard = Watch(guard, state, now, nowS, nowMs);
 
         // A player still sitting where this app seeked it is on its way, however far the room has run since. A room that
-        // runs on while the player sits is met where it will be once the player moves.
+        // runs on while the player sits is met where it will be once the player moves. A stalled player is the room's to
+        // wait for: a seek would start its buffering, and the time until the room holds, over.
         var drift = Math.Abs(nowS - ExpectedS(state, nowMs));
-        if (drift > PartyRules.DriftLimit.TotalSeconds && _guard is null && !Recent(_seekSentMs, nowMs, PartyRules.SeekGap))
+        var stalled = Reported == MemberState.Buffering && RoomPlays(state);
+        if (drift > PartyRules.DriftLimit.TotalSeconds && _guard is null && !stalled && !Recent(_seekSentMs, nowMs, PartyRules.SeekGap))
             actions.Add(SeekTo(state, nowMs, RoomPlays(state) ? _seekDelayS : 0));
 
         var playing = RoomPlays(state);
@@ -251,12 +253,12 @@ public sealed class PartyReconciler
 
         if (_ended)
             return MemberState.Ended;
-        if (!state.Started)
+        if (!state.Started || !now.Playing)
             return MemberState.Ready;
 
         var stalled = _playingSince.TryPeek(out var then) && nowMs - then.AtMs >= windowMs
             && nowS - then.PositionS < PartyRules.StallProgress.TotalSeconds;
-        return RoomPlays(state) && now.Playing && stalled ? MemberState.Buffering : MemberState.Playing;
+        return RoomPlays(state) && stalled ? MemberState.Buffering : MemberState.Playing;
     }
 
     private void Forget(int fileId)

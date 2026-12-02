@@ -57,6 +57,42 @@ public sealed class PartyRoomTests
         }
     }
 
+    // From fromMs through toMs: every member reports each StatusEvery where the room is, playing while it plays and ready
+    // while it doesn't, and the room ticks each TickEvery.
+    private static void InStep(PartyRoom room, long fromMs, long toMs)
+    {
+        for (var t = fromMs; t <= toMs; t += Ms(PartyRules.TickEvery))
+        {
+            if ((t - fromMs) % Ms(PartyRules.StatusEvery) == 0)
+            {
+                var state = Look(room, t);
+                foreach (var seat in room.Seats)
+                    room.Report(seat.Id, new PartyStatus(state.Playing ? MemberState.Playing : MemberState.Ready, Expected(state)), t);
+            }
+
+            room.Tick(t);
+        }
+    }
+
+    // Anna reports buffering where the room is at atMs, and the host reports in step; the room ticks StallAfter later.
+    private static void StallGuest(PartyRoom room, long atMs)
+    {
+        room.Report(GuestId, new PartyStatus(MemberState.Buffering, Expected(Look(room, atMs))), atMs);
+        var heldAtMs = atMs + Ms(PartyRules.StallAfter);
+        room.Report(HostId, new PartyStatus(MemberState.Playing, Expected(Look(room, heldAtMs))), heldAtMs);
+        room.Tick(heldAtMs);
+    }
+
+    // Anna, held for, sits ready on the frozen position from heldAtMs + 1 s; the hold ends StallAfter after that.
+    private static long CatchUp(PartyRoom room, long heldAtMs)
+    {
+        room.Report(GuestId, new PartyStatus(MemberState.Ready, Look(room, heldAtMs).PositionS), heldAtMs + 1_000);
+        var resumedAtMs = heldAtMs + 1_000 + Ms(PartyRules.StallAfter);
+        Assert.True(room.Tick(resumedAtMs));
+        Assert.Null(Look(room, resumedAtMs).WaitingFor);
+        return resumedAtMs;
+    }
+
     private static CommandOutcome Send(PartyRoom room, int seatId, PartyCommandKind kind, long nowMs, double? positionS = null) =>
         room.Command(seatId, new PartyCommand(kind, positionS, room.Seq), nowMs);
 
@@ -265,7 +301,7 @@ public sealed class PartyRoomTests
     }
 
     [Fact]
-    public void Hold_EndsWhenTheyCatchUp()
+    public void Hold_EndsOnCatchUp_OnlyAfterSittingInPlaceForStallAfter()
     {
         var room = HeldForGuest(out var heldAt);
         var frozen = Look(room, heldAt).PositionS;
@@ -273,19 +309,55 @@ public sealed class PartyRoomTests
         // Out of the buffer, but too far from the frozen position.
         room.Report(GuestId, new PartyStatus(MemberState.Ready, frozen - 10), heldAt + 2_000);
         Assert.Equal("Anna", Look(room, heldAt + 2_000).WaitingFor);
-        Assert.False(Look(room, heldAt + 2_000).Playing);
 
-        Assert.True(room.Report(GuestId, new PartyStatus(MemberState.Ready, frozen - 1.5), heldAt + 4_000));
-        var state = Look(room, heldAt + 4_000);
+        // In place, then buffering again before StallAfter has passed: the wait starts over.
+        room.Report(GuestId, new PartyStatus(MemberState.Ready, frozen - 1.5), heldAt + 4_000);
+        room.Report(GuestId, new PartyStatus(MemberState.Buffering, frozen - 1.5), heldAt + 6_000);
+        room.Tick(heldAt + 7_000);
+        Assert.Equal("Anna", Look(room, heldAt + 7_000).WaitingFor);
+
+        var inPlaceAt = heldAt + 8_000;
+        room.Report(GuestId, new PartyStatus(MemberState.Ready, frozen - 1.5), inPlaceAt);
+        Assert.False(room.Tick(inPlaceAt + Ms(PartyRules.StallAfter) - 1));
+        Assert.Equal("Anna", Look(room, inPlaceAt + Ms(PartyRules.StallAfter) - 1).WaitingFor);
+
+        var resumedAt = inPlaceAt + Ms(PartyRules.StallAfter);
+        Assert.True(room.Tick(resumedAt));
+        var state = Look(room, resumedAt);
         Assert.True(state.Playing);
         Assert.Null(state.WaitingFor);
         Assert.Equal(frozen, state.PositionS);
-        Assert.Equal(heldAt + 4_000, state.AtMs);
+        Assert.Equal(resumedAt, state.AtMs);
+    }
 
-        // Not left behind: a new stall holds again.
-        room.Report(GuestId, new PartyStatus(MemberState.Buffering, frozen), heldAt + 5_000);
-        Assert.True(room.Tick(heldAt + 5_000 + Ms(PartyRules.StallAfter)));
-        Assert.Equal("Anna", Look(room, heldAt + 9_000).WaitingFor);
+    [Fact]
+    public void StallAgainSoonAfterAHold_IsLeftBehind_WithoutAnotherHold()
+    {
+        var room = HeldForGuest(out var heldAt);
+        var resumedAt = CatchUp(room, heldAt);
+        InStep(room, resumedAt, resumedAt + 10_000);
+
+        StallGuest(room, resumedAt + 10_000);
+        Assert.True(Look(room, resumedAt + 14_000).Playing);
+        Assert.Null(Look(room, resumedAt + 14_000).WaitingFor);
+
+        // Left behind: a short run in step doesn't let the next stall hold either.
+        InStep(room, resumedAt + 14_000, resumedAt + 24_000);
+        StallGuest(room, resumedAt + 24_000);
+        Assert.Null(Look(room, resumedAt + 28_000).WaitingFor);
+    }
+
+    [Fact]
+    public void StallAfterSteadyPlay_HoldsAgain()
+    {
+        var room = HeldForGuest(out var heldAt);
+        var resumedAt = CatchUp(room, heldAt);
+        InStep(room, resumedAt, resumedAt + Ms(PartyRules.SteadyAfter));
+
+        var stallAt = resumedAt + Ms(PartyRules.SteadyAfter) + 1_000;
+        StallGuest(room, stallAt);
+
+        Assert.Equal("Anna", Look(room, stallAt + Ms(PartyRules.StallAfter)).WaitingFor);
     }
 
     [Fact]
@@ -455,14 +527,54 @@ public sealed class PartyRoomTests
         room.Tick(now + 500 + Ms(PartyRules.StallAfter));
         Assert.True(Look(room, now).Playing);
 
-        // Within DriftLimit of the expected position: caught up, and the next stall holds.
+        // Playing within DriftLimit of the expected position for SteadyAfter: caught up, and the next stall holds.
         now += 6_000;
-        room.Report(HostId, new PartyStatus(MemberState.Playing, 100), now);
-        expected = Expected(Look(room, now));
-        room.Report(GuestId, new PartyStatus(MemberState.Playing, expected + 1.5), now);
-        room.Report(GuestId, new PartyStatus(MemberState.Buffering, expected), now + 500);
-        Assert.True(room.Tick(now + 500 + Ms(PartyRules.StallAfter)));
-        Assert.Equal("Anna", Look(room, now).WaitingFor);
+        InStep(room, now, now + Ms(PartyRules.SteadyAfter));
+        StallGuest(room, now + Ms(PartyRules.SteadyAfter) + 1_000);
+        Assert.Equal("Anna", Look(room, now + Ms(PartyRules.SteadyAfter) + 1_000 + Ms(PartyRules.StallAfter)).WaitingFor);
+    }
+
+    [Fact]
+    public void LeftBehind_StallingAgainSoonAfterCatchingUp_DoesNotHoldAgain()
+    {
+        var room = HeldForGuest(out var heldAt);
+        Assert.Equal(CommandOutcome.Applied, room.Command(HostId, new PartyCommand(PartyCommandKind.Continue, null, null), heldAt + 1_000));
+
+        // Anna catches up and plays in step for ten seconds, then stalls.
+        InStep(room, heldAt + 1_000, heldAt + 11_000);
+        StallGuest(room, heldAt + 12_000);
+
+        var state = Look(room, heldAt + 12_000 + Ms(PartyRules.StallAfter));
+        Assert.True(state.Playing);
+        Assert.Null(state.WaitingFor);
+    }
+
+    [Fact]
+    public void LeftBehind_ClearsAfterSteadyPlay()
+    {
+        var room = HeldForGuest(out var heldAt);
+        Assert.Equal(CommandOutcome.Applied, room.Command(HostId, new PartyCommand(PartyCommandKind.Continue, null, null), heldAt + 1_000));
+        var t = heldAt + 1_000;
+
+        // 20 s in step, a minute paused, 4 s in step: the time paused doesn't count, so a stall still doesn't hold.
+        InStep(room, t, t + 20_000);
+        Assert.Equal(CommandOutcome.Applied, Send(room, HostId, PartyCommandKind.Pause, t + 20_000));
+        InStep(room, t + 20_000, t + 80_000);
+        Assert.Equal(CommandOutcome.Applied, Send(room, HostId, PartyCommandKind.Play, t + 80_000));
+        InStep(room, t + 80_000, t + 84_000);
+        StallGuest(room, t + 85_000);
+        Assert.Null(Look(room, t + 88_000).WaitingFor);
+
+        // That stall started the count over. 20 s in step, a minute paused, 10 s in step: the pause didn't start it over
+        // again, so the next stall holds.
+        t += 90_000;
+        InStep(room, t, t + 20_000);
+        Assert.Equal(CommandOutcome.Applied, Send(room, HostId, PartyCommandKind.Pause, t + 20_000));
+        InStep(room, t + 20_000, t + 80_000);
+        Assert.Equal(CommandOutcome.Applied, Send(room, HostId, PartyCommandKind.Play, t + 80_000));
+        InStep(room, t + 80_000, t + 90_000);
+        StallGuest(room, t + 91_000);
+        Assert.Equal("Anna", Look(room, t + 94_000).WaitingFor);
     }
 
     [Fact]
@@ -499,8 +611,10 @@ public sealed class PartyRoomTests
         Assert.False(state.Playing);
         Assert.Equal(900, state.PositionS);
 
-        Assert.True(room.Report(GuestId, new PartyStatus(MemberState.Ready, 899), heldAt + 2_000));
-        Assert.True(Look(room, heldAt + 2_000).Playing);
+        room.Report(GuestId, new PartyStatus(MemberState.Ready, 899), heldAt + 2_000);
+        Assert.Equal("Anna", Look(room, heldAt + 2_000).WaitingFor);
+        Assert.True(room.Tick(heldAt + 2_000 + Ms(PartyRules.StallAfter)));
+        Assert.True(Look(room, heldAt + 2_000 + Ms(PartyRules.StallAfter)).Playing);
     }
 
     [Fact]
