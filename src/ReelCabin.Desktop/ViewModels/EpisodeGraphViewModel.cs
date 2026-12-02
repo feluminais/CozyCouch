@@ -681,7 +681,7 @@ public sealed record GridSourceOption(GridRatings Value, bool IsAvailable, bool 
 
     public string? Tip => (Value, IsAvailable) switch
     {
-        (GridRatings.Auto, _) => "The first source, with gaps filled from the other",
+        (GridRatings.Auto, _) => "The source set first in Settings, with gaps filled from the other",
         (GridRatings.Tmdb, true) => null,
         (GridRatings.Tmdb, false) => "Add a TMDB key in Settings",
         (GridRatings.Imdb, true) => "IMDb ratings from OMDb",
