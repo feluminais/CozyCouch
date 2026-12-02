@@ -26,8 +26,11 @@ public sealed class UiSizeController
         _window = window;
         _resources = resources;
         _settings = store.Load();
+        if (Application.Current is { } current) current.RequestedThemeVariant = Appearance.Resolve(_settings.ThemeId);
         store.Changed += saved => Dispatcher.UIThread.Post(() =>
         {
+            if (_settings.ThemeId != saved.ThemeId && Application.Current is { } app)
+                app.RequestedThemeVariant = Appearance.Resolve(saved.ThemeId);
             _settings = saved;
             Refresh();
         });

@@ -98,6 +98,8 @@ public sealed record AppSettings
     /// <summary>Full path to ffprobe.exe; null looks "ffprobe" up on PATH.</summary>
     public string? FfprobePath { get; init; }
 
+    public string ThemeId { get; init; } = "default";
+
     /// <summary>The size of text and controls, in percent of the default, on top of Windows' own display scaling.</summary>
     public int UiSizePercent { get; init; } = 100;
 

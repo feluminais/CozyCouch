@@ -356,6 +356,18 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
+    public void ThemeChoiceSurvivesReload_AndUnknownIdsUseDefault()
+    {
+        var store = Store;
+        store.Save(new AppSettings { ThemeId = "unknown", UiSizePercent = 115 });
+        var vm = Create(store);
+        Assert.Equal("default", vm.SelectedTheme?.Id);
+        vm.SelectedTheme = vm.ThemeOptions.Single(o => o.Id == Appearance.HazeId);
+        Assert.Equal(Appearance.HazeId, Create(store).SelectedTheme?.Id);
+        Assert.Equal(115, store.Load().UiSizePercent);
+    }
+
+    [Fact]
     public void EachDisplayChoiceAndToggle_IsSaved()
     {
         var vm = Create();

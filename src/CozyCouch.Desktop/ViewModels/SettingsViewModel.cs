@@ -95,6 +95,7 @@ public sealed partial class SettingsViewModel : PageViewModel
             VlcPassword = saved.VlcWebPassword ?? "";
             SelectedUiSize = UiSizeOptions.FirstOrDefault(o => o.Percent == saved.UiSizePercent)
                 ?? UiSizeOptions.First(o => o.Percent == 100);
+            SelectedTheme = ThemeOptions.FirstOrDefault(o => o.Id == saved.ThemeId) ?? ThemeOptions[0];
             SelectedPosterSize = PosterSizeOptions.First(o => o.Size == saved.PosterSize);
             GrowWithWindow = saved.GrowWithWindow;
             ScrollLongText = saved.ScrollLongText;
@@ -566,6 +567,20 @@ public sealed partial class SettingsViewModel : PageViewModel
     public IReadOnlyList<UiSizeOption> UiSizeOptions { get; } =
         Sizing.UiSizes.UiSizeChoices.Select(p => new UiSizeOption(p, $"{p}%")).ToList();
 
+    public IReadOnlyList<ThemeOption> ThemeOptions { get; } =
+    [
+        new("default", "Default (system)"),
+        new(Appearance.HazeId, "Haze Purple Oled"),
+    ];
+
+    [ObservableProperty]
+    public partial ThemeOption? SelectedTheme { get; set; }
+
+    partial void OnSelectedThemeChanged(ThemeOption? oldValue, ThemeOption? newValue)
+    {
+        if (newValue is not null) SaveChoice(s => s with { ThemeId = newValue.Id }, v => SelectedTheme = v, newValue, oldValue);
+    }
+
     public IReadOnlyList<PosterSizeOption> PosterSizeOptions { get; } =
     [
         new(PosterSize.Small, "Small"),
@@ -749,5 +764,7 @@ public sealed record FollowChecks(
 }
 
 public sealed record UiSizeOption(int Percent, string Label);
+
+public sealed record ThemeOption(string Id, string Label);
 
 public sealed record PosterSizeOption(PosterSize Size, string Label);

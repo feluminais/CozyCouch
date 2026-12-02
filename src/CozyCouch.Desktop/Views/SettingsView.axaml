@@ -214,7 +214,7 @@
 
                 <StackPanel Spacing="10">
                     <TextBlock Classes="rowTitle" Text="{Binding DisplayTitle}" />
-                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="8">
+                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="8">
                         <TextBlock Text="UI size" VerticalAlignment="Center" />
                         <ComboBox Grid.Column="1" MinWidth="140" ItemsSource="{Binding UiSizeOptions}"
                                   SelectedItem="{Binding SelectedUiSize}" AutomationProperties.Name="UI size">
@@ -229,6 +229,15 @@
                                   SelectedItem="{Binding SelectedPosterSize}" AutomationProperties.Name="Poster size">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="vm:PosterSizeOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Grid.Row="2" Text="Theme" VerticalAlignment="Center" />
+                        <ComboBox Grid.Row="2" Grid.Column="1" MinWidth="140" ItemsSource="{Binding ThemeOptions}"
+                                  SelectedItem="{Binding SelectedTheme}" AutomationProperties.Name="Theme">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ThemeOption">
                                     <TextBlock Text="{Binding Label}" />
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>

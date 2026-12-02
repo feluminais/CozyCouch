@@ -30,6 +30,15 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        // Fluent caches its stock control accents against Dark even for variants derived from Dark.
+        var dark = Styles.OfType<Avalonia.Themes.Fluent.FluentTheme>().Single().Palettes[Avalonia.Styling.ThemeVariant.Dark];
+        var defaultAccent = dark.Accent;
+        ActualThemeVariantChanged += (_, _) =>
+        {
+            dark.Accent = ActualThemeVariant == Appearance.Haze &&
+                Resources.TryGetResource("AccentBrush", Appearance.Haze, out var brush) &&
+                brush is Avalonia.Media.ISolidColorBrush accent ? accent.Color : defaultAccent;
+        };
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -52,6 +61,7 @@ public partial class App : Application
         var paths = DataPaths.Default;
         var settings = new SettingsStore(paths.Settings);
         var read = settings.TryLoad();
+        RequestedThemeVariant = Appearance.Resolve((read as SettingsReadResult.Ok)?.Settings.ThemeId);
         var saved = (read as SettingsReadResult.Ok)?.Settings.Connection;
         switch (ModeGate.Decide(read, File.Exists(paths.Database)))
         {

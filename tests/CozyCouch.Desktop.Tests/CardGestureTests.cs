@@ -327,6 +327,45 @@ public class CardGestureTests
         menu.Items.Cast<object>().Select(i => i is MenuItem item ? (string)item.Header! : "-").ToArray();
 
     [AvaloniaFact]
+    public async Task OpenPosterMenu_FollowsThemeChanges()
+    {
+        var (_, view, window) = await ShownGrid();
+        var app = Application.Current!;
+        var original = app.RequestedThemeVariant;
+        try
+        {
+            var at = Middle(Poster(view, "Film 002"), window);
+            window.MouseDown(at, MouseButton.Right);
+            window.MouseUp(at, MouseButton.Right);
+            Settle(window);
+            var menu = OpenMenu(Host<PosterCard>(view, "Film 002"));
+            var add = menu.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Add to collection");
+            add.IsSelected = true;
+            add.IsSubMenuOpen = true;
+            foreach (var (variant, page, panel) in new[]
+            {
+                (Avalonia.Styling.ThemeVariant.Dark, "#171A20", "#252A32"),
+                (Appearance.Haze, "#000000", "#0E0818"),
+                (Avalonia.Styling.ThemeVariant.Light, "#F7F8FA", "#FFFFFF"),
+            })
+            {
+                app.RequestedThemeVariant = variant;
+                Settle(window);
+                Assert.Equal(Avalonia.Media.Color.Parse(page), ((Avalonia.Media.ISolidColorBrush)window.Background!).Color);
+                Assert.True(add.IsSubMenuOpen);
+                Assert.Contains(menu.GetVisualDescendants().OfType<Border>(), b =>
+                    b.Background is Avalonia.Media.ISolidColorBrush brush && brush.Color == Avalonia.Media.Color.Parse(panel));
+            }
+            menu.Close();
+        }
+        finally
+        {
+            window.Close();
+            app.RequestedThemeVariant = original;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task ARightClick_OpensTheCardsMenu_AndSelectsNothing()
     {
         var (grid, view, window) = await ShownGrid();
