@@ -36,11 +36,11 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
     }
 
     /// <summary>Opens a room with <paramref name="who"/> as its host, after taking them out of any other room.</summary>
-    /// <returns>Null for a file the caller can't reach or that doesn't exist.</returns>
+    /// <returns>Null for a file the caller can't reach, that doesn't exist or that is gone from disk.</returns>
     public PartyState? Create(PartyGuest who, int fileId)
     {
         ArgumentNullException.ThrowIfNull(who);
-        if (access.File(who.Viewer, fileId) is not { } file)
+        if (access.File(who.Viewer, fileId) is not { Missing: false } file)
             return null;
 
         // The room doesn't check where it starts, and a saved position comes from another PC.
@@ -91,7 +91,7 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
 
     /// <summary>
     /// Applies a command. Next moves the room to <c>nextFile</c> of the current one, for the host only, and first lets go
-    /// of every member who can't reach that file.
+    /// of every member who can't reach that file. A next file that is gone from disk refuses it.
     /// </summary>
     /// <returns>Null unless the caller is a member; otherwise the state, whether or not the command took.</returns>
     public PartyState? Command(PartyGuest who, string id, PartyCommand command)
@@ -251,7 +251,7 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
             return;
         if (nextFile(who.Viewer, party.File.FileId) is not { } nextId || nextId == party.File.FileId)
             return;
-        if (access.File(who.Viewer, nextId) is not { } next)
+        if (access.File(who.Viewer, nextId) is not { Missing: false } next)
             return;
 
         foreach (var seat in party.Seats.Where(s => s.Id != who.Seat.Id && !CanReach(room.Viewers[s.Id], nextId)))

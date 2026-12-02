@@ -73,7 +73,7 @@ public sealed class ServerFixture : IAsyncDisposable
         Pairing = new PairingCodes(time);
         Parties = new PartyHub(
             Access,
-            (viewer, fileId) => Access.File(viewer, fileId) is { } file ? Owner.ForViewer(viewer).NextEpisodeFileId(file.TitleId) : null,
+            (viewer, fileId) => Owner.ForViewer(viewer).NextEpisodeFileAfter(fileId),
             Progress.ResumeS,
             time);
         _disposables.Add(Parties);

@@ -123,6 +123,29 @@ public sealed class PartyEndpointTests
     }
 
     [Fact]
+    public async Task Next_MovesEveryoneToTheFollowingEpisode()
+    {
+        await using var world = await World.StartAsync();
+        var fixture = world.Fixture;
+        var show = fixture.Show("Skippy", 201, 3);
+        var e1 = await fixture.AddFileAsync(world.Open, "Skippy.S01E01.mkv", show, (1, 1));
+        var e2 = await fixture.AddFileAsync(world.Open, "Skippy.S01E02.mkv", show, (1, 2));
+        var e3 = await fixture.AddFileAsync(world.Open, "Skippy.S01E03.mkv", show, (1, 3));
+        // Sam's own progress points elsewhere in the show, and the next episode is already watched.
+        var sam = world.Sams.Device.UserId;
+        fixture.Progress.Save(sam, e3, 600, 2700);
+        fixture.Progress.SetWatched(sam, e2, true);
+        var room = await world.CreateAsync(world.Sams, e1);
+        var joined = await world.StateAsync("POST", $"parties/{room.Id}/join", world.Annas);
+
+        var moved = await world.CommandAsync(world.Sams, room.Id, PartyCommandKind.Next, joined.Seq);
+
+        Assert.Equal((e2, false, 0d), (moved.FileId, moved.Started, moved.PositionS));
+        Assert.Equal(["Sam", "Anna"], moved.Members.Select(m => m.Name));
+        Assert.Equal(e2, (await world.StateAsync("GET", $"parties/{room.Id}", world.Annas)).FileId);
+    }
+
+    [Fact]
     public async Task StaleCommand_AnswersTheCurrentState()
     {
         await using var world = await World.StartAsync();

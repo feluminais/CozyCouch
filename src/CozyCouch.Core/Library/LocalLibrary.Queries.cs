@@ -289,6 +289,20 @@ public sealed partial class LocalLibrary
         return NextToPlay(title, snapshot.FilesByTitle[titleId])?.Id;
     }
 
+    /// <summary>
+    /// The file of the episode after this file's in the show's play order, watched or not, passing over hidden files.
+    /// A missing file is the answer as it is, so a caller that can't play it stops there. Null after the last episode,
+    /// for a film, and for a file this viewer can't reach.
+    /// </summary>
+    public int? NextEpisodeFileAfter(int fileId)
+    {
+        var snapshot = Snapshot();
+        if (!snapshot.FilesById.TryGetValue(fileId, out var file) || file.TitleId is not { } titleId) return null;
+        if (!snapshot.Titles.TryGetValue(titleId, out var title) || title.Kind != TitleKind.Show) return null;
+
+        return InPlayOrder(snapshot.FilesByTitle[titleId].Where(f => !f.Hidden)).FirstOrDefault(f => ComesAfter(f, file, []))?.Id;
+    }
+
     private static FileEntry? NextToPlay(TitleRow title, List<FileEntry> all)
     {
         if (ResumePoint(title, all) is { File.Missing: false } point) return point.File;
@@ -332,26 +346,22 @@ public sealed partial class LocalLibrary
     }
 
     /// <summary>The first file after the last episode of <paramref name="played"/> that is present and not watched.</summary>
-    private static FileEntry? NextAfter(List<FileEntry> files, HashSet<int> watchedEpisodes, FileEntry played)
+    private static FileEntry? NextAfter(List<FileEntry> files, HashSet<int> watchedEpisodes, FileEntry played) =>
+        InPlayOrder(files).FirstOrDefault(candidate =>
+            !candidate.Missing && !candidate.Hidden && !IsWatched(candidate, watchedEpisodes) && ComesAfter(candidate, played, watchedEpisodes));
+
+    /// <param name="passedOver">Episodes that don't count toward <paramref name="candidate"/> coming after.</param>
+    private static bool ComesAfter(FileEntry candidate, FileEntry played, HashSet<int> passedOver)
     {
-        foreach (var candidate in InPlayOrder(files))
-        {
-            if (candidate == played || candidate.Missing || candidate.Hidden || IsWatched(candidate, watchedEpisodes)) continue;
+        if (candidate == played) return false;
 
-            if (played.Episodes.Count == 0)
-            {
-                // Files nobody placed in an episode follow the order of their names.
-                if (candidate.Episodes.Count == 0 && string.Compare(candidate.RelPath, played.RelPath, StringComparison.OrdinalIgnoreCase) > 0)
-                    return candidate;
-                continue;
-            }
+        // Files nobody placed in an episode follow the order of their names.
+        if (played.Episodes.Count == 0)
+            return candidate.Episodes.Count == 0 && string.Compare(candidate.RelPath, played.RelPath, StringComparison.OrdinalIgnoreCase) > 0;
 
-            // Specials are not "next" after a regular episode.
-            if (candidate.OnlySpecials && !played.OnlySpecials) continue;
-            if (candidate.Episodes.Any(e => e.Key > played.LastKey && !watchedEpisodes.Contains(e.EpisodeId))) return candidate;
-        }
-
-        return null;
+        // Specials are not "next" after a regular episode.
+        if (candidate.OnlySpecials && !played.OnlySpecials) return false;
+        return candidate.Episodes.Any(e => e.Key > played.LastKey && !passedOver.Contains(e.EpisodeId));
     }
 
     private static IEnumerable<FileEntry> InPlayOrder(IEnumerable<FileEntry> files) =>

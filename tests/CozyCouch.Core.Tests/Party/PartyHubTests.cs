@@ -31,7 +31,6 @@ public sealed class PartyHubTests : IDisposable
     private readonly LibraryFolder _folderB;
     private readonly LocalLibrary _owner;
     private readonly ViewerAccess _access;
-    private readonly Dictionary<int, int> _next = [];
     private readonly PartyGuest _host;
     private readonly PartyGuest _sam;
     private readonly PartyGuest _kim;
@@ -72,9 +71,11 @@ public sealed class PartyHubTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private PartyHub NewHub(Func<int, int, double>? savedPositionS = null)
+    // The lookups default to the ones the app wires in.
+    private PartyHub NewHub(Func<int, int, double>? savedPositionS = null, Func<Viewer, int, int?>? nextFile = null)
     {
-        var hub = new PartyHub(_access, (_, fileId) => _next.TryGetValue(fileId, out var next) ? next : null, savedPositionS ?? _progress.ResumeS, _clock);
+        var hub = new PartyHub(
+            _access, nextFile ?? ((viewer, fileId) => _owner.ForViewer(viewer).NextEpisodeFileAfter(fileId)), savedPositionS ?? _progress.ResumeS, _clock);
         hub.Changed += () => _changes++;
         return hub;
     }
@@ -97,6 +98,13 @@ public sealed class PartyHubTests : IDisposable
         var file = new FileStore(_db).ByFolder(folder.Id).Single(r => r.RelPath == relPath);
         Assert.True(_matches.SetMatch(file.Id, titleId, _titles.EpisodeIds(titleId, episodes), 1.0, "auto"));
         return file.Id;
+    }
+
+    // Deleted, and the next scan marks it missing.
+    private async Task GoneFromDisk(LibraryFolder folder, TempLibrary root, string relPath)
+    {
+        File.Delete(root.PathOf(relPath));
+        await _scanner.ScanAsync(folder, Ct);
     }
 
     private Task<int> OpenFilm(string name = "Heat") => FileIn(_folderA, _rootA, $"{name} (1995).mkv", Movie(name));
@@ -256,7 +264,6 @@ public sealed class PartyHubTests : IDisposable
         var show = Show("Skippy", 2);
         var first = await FileIn(_folderA, _rootA, "Skippy.S01E01.mkv", show, (1, 1));
         var second = await FileIn(_folderB, _rootB, "Skippy.S01E02.mkv", show, (1, 2));
-        _next[first] = second;
         var room = hub.Create(_host, first)!;
         hub.Join(_sam, room.Id);
         var joined = hub.Join(_kim, room.Id)!;
@@ -281,17 +288,58 @@ public sealed class PartyHubTests : IDisposable
     {
         using var hub = NewHub();
         var show = Show("Skippy", 2);
-        var first = await FileIn(_folderA, _rootA, "Skippy.S01E01.mkv", show, (1, 1));
-        var room = hub.Create(_host, first)!;
+        var last = hub.Create(_host, await FileIn(_folderA, _rootA, "Skippy.S01E01.mkv", show, (1, 1)))!;
+        var film = hub.Create(_kim, await OpenFilm())!;
         var changes = _changes;
 
-        var none = hub.Command(_host, room.Id, Send(PartyCommandKind.Next, room))!;
-        _next[first] = first;
+        var afterLast = hub.Command(_host, last.Id, Send(PartyCommandKind.Next, last))!;
+        var afterFilm = hub.Command(_kim, film.Id, Send(PartyCommandKind.Next, film))!;
+
+        Assert.Equal((last.FileId, last.Seq), (afterLast.FileId, afterLast.Seq));
+        Assert.Equal((film.FileId, film.Seq), (afterFilm.FileId, afterFilm.Seq));
+        Assert.Equal(changes, _changes);
+    }
+
+    [Fact]
+    public async Task Next_ToTheSameFile_ChangesNothing()
+    {
+        using var hub = NewHub(nextFile: (_, fileId) => fileId);
+        var room = hub.Create(_host, await OpenFilm())!;
+        var changes = _changes;
+
         var same = hub.Command(_host, room.Id, Send(PartyCommandKind.Next, room))!;
 
-        Assert.Equal((room.FileId, room.Seq), (none.FileId, none.Seq));
         Assert.Equal((room.FileId, room.Seq), (same.FileId, same.Seq));
         Assert.Equal(changes, _changes);
+    }
+
+    [Fact]
+    public async Task Next_ToAFileGoneFromDisk_ChangesNothing()
+    {
+        using var hub = NewHub();
+        var show = Show("Skippy", 3);
+        var first = await FileIn(_folderA, _rootA, "Skippy.S01E01.mkv", show, (1, 1));
+        await FileIn(_folderA, _rootA, "Skippy.S01E02.mkv", show, (1, 2));
+        await FileIn(_folderA, _rootA, "Skippy.S01E03.mkv", show, (1, 3));
+        await GoneFromDisk(_folderA, _rootA, "Skippy.S01E02.mkv");
+        var room = hub.Create(_host, first)!;
+
+        // The room moves on by one, so the episode after the missing one is no answer either.
+        var next = hub.Command(_host, room.Id, Send(PartyCommandKind.Next, room))!;
+
+        Assert.Equal((first, room.Seq), (next.FileId, next.Seq));
+    }
+
+    [Fact]
+    public async Task Create_MissingFile_IsNull()
+    {
+        using var hub = NewHub();
+        var film = await OpenFilm();
+        await GoneFromDisk(_folderA, _rootA, "Heat (1995).mkv");
+
+        Assert.NotNull(_access.File(Viewer.Owner, film));
+        Assert.Null(hub.Create(_host, film));
+        Assert.Equal(0, _changes);
     }
 
     [Fact]

@@ -551,12 +551,10 @@ public static class Composition
                 sp.GetRequiredService<TimeProvider>())));
         services.AddSingleton(sp =>
         {
-            var access = sp.GetRequiredService<ViewerAccess>();
             var owner = sp.GetRequiredService<LocalLibrary>();
             return new PartyHub(
-                access,
-                // The same lookup as titles/{id}/next, for the title of the file that plays.
-                (viewer, fileId) => access.File(viewer, fileId) is { } file ? owner.ForViewer(viewer).NextEpisodeFileId(file.TitleId) : null,
+                sp.GetRequiredService<ViewerAccess>(),
+                (viewer, fileId) => owner.ForViewer(viewer).NextEpisodeFileAfter(fileId),
                 sp.GetRequiredService<ProgressStore>().ResumeS,
                 sp.GetRequiredService<TimeProvider>());
         });
