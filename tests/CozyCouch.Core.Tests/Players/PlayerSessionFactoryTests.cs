@@ -53,6 +53,20 @@ public class PlayerSessionFactoryTests
         Assert.Equal(tracksProgress, session.TracksProgress);
     }
 
+    [Theory]
+    [InlineData("mpc-hc", true)]
+    [InlineData("mpc-be", true)]
+    [InlineData("mpv", true)]
+    [InlineData("vlc", true)]
+    [InlineData("custom", false)]
+    public async Task CanControl_TrueForTheFourPlayers_FalseForCustom(string id, bool expected)
+    {
+        await using var session = PlayerSessionFactory.Create(new PlayerInfo(id, id, @"C:\Tools\" + id + ".exe", TracksProgress: true));
+
+        Assert.Equal(expected, PlayerSessionFactory.CanControl(id));
+        Assert.Equal(expected, session is IControllablePlayer);
+    }
+
     [Fact]
     public void Factory_UnknownId_Throws()
     {

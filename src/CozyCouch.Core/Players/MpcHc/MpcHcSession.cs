@@ -22,7 +22,7 @@ namespace CozyCouch.Core.Players.MpcHc;
 /// and what is reported after it belongs to the new file (none, when the file was closed). It ends when MPC-HC does.
 /// </para>
 /// </remarks>
-public sealed class MpcHcSession : IPlayerSession
+public sealed class MpcHcSession : IControllablePlayer
 {
     private const string Name = "MPC-HC";
     private const string OpenFailedMessage = "MPC-HC could not open the file";
@@ -31,9 +31,11 @@ public sealed class MpcHcSession : IPlayerSession
     private static readonly TimeSpan PositionReplyTimeout = TimeSpan.FromSeconds(2);
 
     // MPC-HC seeks to its own remembered position while opening, before it reports Loaded, so the app's seek
-    // after Loaded should win. In case it does not, the position is checked once more shortly after.
+    // after Loaded should win. In case it does not, the position is checked once more shortly after: for the resume,
+    // and for a seek sent within LoadSeekWindow of Loaded.
     private static readonly TimeSpan ResumeCheckDelay = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan ResumeTolerance = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan LoadSeekWindow = TimeSpan.FromSeconds(2);
 
     private readonly PlayerInfo _player;
     private readonly Func<IMpcTransport> _transportFactory;
@@ -56,6 +58,8 @@ public sealed class MpcHcSession : IPlayerSession
     private bool _fileLoaded;
     private NowPlaying? _nowPlaying;
     private bool _loadedRaised;
+    private TimeSpan _loadedAt;
+    private int _seeks;
     private MpcPlayState? _playState;
     private Timer? _pollTimer;
     private int _polling;
@@ -89,7 +93,11 @@ public sealed class MpcHcSession : IPlayerSession
 
     public event Action<PlaybackEvent>? Event;
 
-    public Task StartAsync(string filePath, TimeSpan? startAt, CancellationToken ct)
+    public Task StartAsync(string filePath, TimeSpan? startAt, CancellationToken ct) =>
+        StartAsync(filePath, startAt, paused: false, ct);
+
+    /// <summary>Launches MPC-HC; with <paramref name="paused"/> it opens the file without playing (<c>/open</c>).</summary>
+    public Task StartAsync(string filePath, TimeSpan? startAt, bool paused, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         lock (_gate)
@@ -121,6 +129,7 @@ public sealed class MpcHcSession : IPlayerSession
         // A new instance even when MPC-HC is set to reuse a running one: a file handed over to another
         // instance would leave this session talking to a process that has already exited.
         startInfo.ArgumentList.Add("/new");
+        if (paused) startInfo.ArgumentList.Add("/open");
         startInfo.ArgumentList.Add(filePath);
 
         _sinceStart.Start();
@@ -145,18 +154,19 @@ public sealed class MpcHcSession : IPlayerSession
             reply = _positionReply ??= new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        SendToPlayer(MpcApi.CMD_GETCURRENTPOSITION, "");
+        if (!SendToPlayer(MpcApi.CMD_GETCURRENTPOSITION, ""))
+        {
+            ForgetPositionReply(reply);
+            return null;
+        }
+
         try
         {
             return await reply.Task.WaitAsync(PositionReplyTimeout, ct);
         }
         catch (TimeoutException)
         {
-            lock (_gate)
-            {
-                if (_positionReply == reply) _positionReply = null;
-            }
-
+            ForgetPositionReply(reply);
             return null;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -165,11 +175,42 @@ public sealed class MpcHcSession : IPlayerSession
         }
     }
 
-    /// <summary>Jumps to a position. Does nothing until MPC-HC has connected.</summary>
-    public void Seek(TimeSpan at) => SendToPlayer(MpcApi.CMD_SETPOSITION, MpcApi.FormatSeconds(at));
+    /// <summary>The play state MPC-HC last reported and its position asked for now; null until Loaded and once it has gone.</summary>
+    public async Task<PlayerSnapshot?> SnapshotAsync(CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            if (!_loadedRaised) return null;
+        }
+
+        if (await GetPositionAsync(ct) is not { } at) return null;
+        lock (_gate) return _loadedRaised && !_pump.IsFinished ? new PlayerSnapshot(_playState == MpcPlayState.Play, at) : null;
+    }
+
+    /// <summary>Starts playback. Does nothing until MPC-HC has connected.</summary>
+    public Task PlayAsync(CancellationToken ct) => CommandAsync(MpcApi.CMD_PLAY, "", ct);
 
     /// <summary>Pauses playback. Does nothing until MPC-HC has connected.</summary>
-    public void Pause() => SendToPlayer(MpcApi.CMD_PAUSE, "");
+    public Task PauseAsync(CancellationToken ct) => CommandAsync(MpcApi.CMD_PAUSE, "", ct);
+
+    /// <summary>
+    /// Jumps to a position. Does nothing until MPC-HC has connected. A seek sent just after Loaded is checked shortly
+    /// after and sent once more if MPC-HC's own resume overrode it.
+    /// </summary>
+    public Task SeekAsync(TimeSpan at, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        int seeks;
+        bool justLoaded;
+        lock (_gate)
+        {
+            seeks = ++_seeks;
+            justLoaded = _loadedRaised && _sinceStart.Elapsed - _loadedAt <= LoadSeekWindow;
+        }
+
+        if (SendToPlayer(MpcApi.CMD_SETPOSITION, MpcApi.FormatSeconds(at)) && justLoaded) _ = CheckSeekAsync(at, seeks);
+        return Task.CompletedTask;
+    }
 
     /// <summary>Asks MPC-HC to close; <see cref="PlaybackEvent.Closed"/> follows. Does nothing until it has connected.</summary>
     public void Close() => SendToPlayer(MpcApi.CMD_CLOSEAPP, "");
@@ -321,25 +362,37 @@ public sealed class MpcHcSession : IPlayerSession
     {
         TimeSpan duration;
         TimeSpan? startAt;
+        int seeks;
         lock (_gate)
         {
             if (_loadedRaised || !_fileLoaded || _nowPlaying is null) return;
             _loadedRaised = true;
+            _loadedAt = _sinceStart.Elapsed;
             duration = _nowPlaying.Duration;
             (startAt, _startAt) = (_startAt, null); // only the launched file is resumed
+            seeks = _seeks;
         }
 
         Raise(new PlaybackEvent.Loaded(duration));
-        if (startAt is { } at) _ = CheckResumeAsync(at);
+        if (startAt is { } at) _ = CheckSeekAsync(at, seeks);
     }
 
-    private async Task CheckResumeAsync(TimeSpan startAt)
+    /// <summary>
+    /// Sends the seek to <paramref name="target"/> once more if MPC-HC is not there shortly after, unless a newer seek
+    /// went out meanwhile (<paramref name="seeks"/> is the count of seeks this one followed).
+    /// </summary>
+    private async Task CheckSeekAsync(TimeSpan target, int seeks)
     {
         await Task.Delay(ResumeCheckDelay).ConfigureAwait(false);
         var at = await GetPositionAsync(CancellationToken.None).ConfigureAwait(false);
-        if (at is not null && (at.Value - startAt).Duration() > ResumeTolerance)
+        lock (_gate)
         {
-            SendToPlayer(MpcApi.CMD_SETPOSITION, MpcApi.FormatSeconds(startAt));
+            if (_seeks != seeks) return;
+        }
+
+        if (at is not null && (at.Value - target).Duration() > ResumeTolerance)
+        {
+            SendToPlayer(MpcApi.CMD_SETPOSITION, MpcApi.FormatSeconds(target));
         }
     }
 
@@ -426,19 +479,46 @@ public sealed class MpcHcSession : IPlayerSession
         lock (_gate) _pollTimer?.Change(Timeout.Infinite, Timeout.Infinite);
     }
 
-    /// <summary>Sends outside the lock: MPC-HC may answer with a message of its own before Send returns.</summary>
-    private void SendToPlayer(uint cmd, string payload)
+    private Task CommandAsync(uint cmd, string payload, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        SendToPlayer(cmd, payload);
+        return Task.CompletedTask;
+    }
+
+    private void ForgetPositionReply(TaskCompletionSource<TimeSpan> reply)
+    {
+        lock (_gate)
+        {
+            if (_positionReply == reply) _positionReply = null;
+        }
+    }
+
+    /// <summary>
+    /// Sends outside the lock: MPC-HC may answer with a message of its own before Send returns. False when there was
+    /// no one to send to or the send failed, which is traced.
+    /// </summary>
+    private bool SendToPlayer(uint cmd, string payload)
     {
         IMpcTransport? transport;
         nint target;
         lock (_gate)
         {
-            if (_pump.IsFinished || _disposed) return;
+            if (_pump.IsFinished || _disposed) return false;
             (transport, target) = (_transport, _playerWindow);
         }
 
-        if (transport is null || target == 0) return;
-        transport.Send(target, cmd, payload);
+        if (transport is null || target == 0) return false;
+        try
+        {
+            transport.Send(target, cmd, payload);
+            return true;
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError($"{Name} session: sending a command failed: {e.GetType().Name}: {e.Message}");
+            return false;
+        }
     }
 
     private void Raise(PlaybackEvent e) => _pump.Raise(e);

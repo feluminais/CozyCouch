@@ -21,7 +21,7 @@ namespace CozyCouch.Core.Players.Mpv;
 /// latest position mpv reported, unthrottled.
 /// </para>
 /// </remarks>
-public sealed class MpvSession : IPlayerSession, IAttachableSession
+public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllablePlayer
 {
     private const string Name = "mpv";
     private const string PipeDirectory = @"\\.\pipe\";
@@ -44,6 +44,9 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession
     private readonly EventPump _pump;
     private readonly CancellationTokenSource _stop = new();
 
+    // One line at a time on the pipe: the read loop's observe commands and the app's commands share it.
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
+
     private IPlayerProcess? _process;
     private IMpvPipe? _pipe;
     private Task _run = Task.CompletedTask;
@@ -54,9 +57,11 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession
     private bool _answered;
     private TimeSpan? _lastTimePos;
 
-    // Touched only by the read loop.
+    // Written only by the read loop, under the lock, and read by SnapshotAsync.
     private bool _loadedRaised;
     private bool? _paused;
+
+    // Touched only by the read loop.
     private bool _endedRaised;
     private long? _lastPositionStamp;
     private string? _currentFile;
@@ -142,7 +147,11 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession
         return true;
     }
 
-    public Task StartAsync(string filePath, TimeSpan? startAt, CancellationToken ct)
+    public Task StartAsync(string filePath, TimeSpan? startAt, CancellationToken ct) =>
+        StartAsync(filePath, startAt, paused: false, ct);
+
+    /// <summary>Launches mpv; with <paramref name="paused"/> it opens the file without playing (<c>--pause</c>).</summary>
+    public Task StartAsync(string filePath, TimeSpan? startAt, bool paused, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var stop = _stop.Token;
@@ -157,6 +166,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession
         var startInfo = new ProcessStartInfo(_player.ExePath) { UseShellExecute = false };
         startInfo.ArgumentList.Add("--input-ipc-server=" + PipeDirectory + pipeName);
         startInfo.ArgumentList.Add("--force-window=yes");
+        if (paused) startInfo.ArgumentList.Add("--pause");
         if (startAt > TimeSpan.Zero)
         {
             startInfo.ArgumentList.Add("--start=" + startAt.Value.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));
@@ -188,6 +198,26 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession
     {
         lock (_gate) return Task.FromResult(_pump.IsFinished ? null : _lastTimePos);
     }
+
+    /// <summary>The <c>pause</c> and <c>time-pos</c> mpv last reported; null until Loaded and once mpv has gone.</summary>
+    public Task<PlayerSnapshot?> SnapshotAsync(CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult<PlayerSnapshot?>(_loadedRaised && !_pump.IsFinished
+                ? new PlayerSnapshot(_paused == false, _lastTimePos ?? TimeSpan.Zero)
+                : null);
+        }
+    }
+
+    /// <summary>Starts playback. Does nothing until mpv has connected.</summary>
+    public Task PlayAsync(CancellationToken ct) => SendAsync(MpvProtocol.SetPause(false), ct);
+
+    /// <summary>Pauses playback. Does nothing until mpv has connected.</summary>
+    public Task PauseAsync(CancellationToken ct) => SendAsync(MpvProtocol.SetPause(true), ct);
+
+    /// <summary>Jumps to a position. Does nothing until mpv has connected.</summary>
+    public Task SeekAsync(TimeSpan at, CancellationToken ct) => SendAsync(MpvProtocol.SeekTo(at), ct);
 
     public void Detach() => _detached = true;
 
@@ -255,12 +285,47 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession
         var id = 1;
         foreach (var property in new[] { MpvProtocol.PathProperty, MpvProtocol.TimePosProperty, MpvProtocol.DurationProperty, MpvProtocol.PauseProperty, MpvProtocol.EofReachedProperty })
         {
-            await pipe.WriteLineAsync(MpvProtocol.Observe(id++, property), stop).ConfigureAwait(false);
+            await WriteAsync(pipe, MpvProtocol.Observe(id++, property), stop).ConfigureAwait(false);
         }
 
         while (await pipe.ReadLineAsync(stop).ConfigureAwait(false) is { } line)
         {
             OnLine(line);
+        }
+    }
+
+    /// <summary>Sends one command line; a pipe that fails (mpv gone or going) is traced, not thrown.</summary>
+    private async Task SendAsync(string line, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        IMpvPipe? pipe;
+        lock (_gate)
+        {
+            if (_pump.IsFinished || _disposed) return;
+            pipe = _pipe;
+        }
+
+        if (pipe is null) return;
+        try
+        {
+            await WriteAsync(pipe, line, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Trace.TraceError($"{Name} session: sending a command failed: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    private async Task WriteAsync(IMpvPipe pipe, string line, CancellationToken ct)
+    {
+        await _writeGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await pipe.WriteLineAsync(line, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _writeGate.Release();
         }
     }
 
@@ -316,7 +381,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession
             case MpvMessage.Duration d:
                 if (!_loadedRaised)
                 {
-                    _loadedRaised = true;
+                    lock (_gate) _loadedRaised = true;
                     _pump.Raise(new PlaybackEvent.Loaded(d.Length));
                 }
 
@@ -324,7 +389,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession
             case MpvMessage.Pause p:
                 if (_paused != p.Paused)
                 {
-                    _paused = p.Paused;
+                    lock (_gate) _paused = p.Paused;
                     _pump.Raise(p.Paused ? new PlaybackEvent.Paused() : new PlaybackEvent.Playing());
                 }
 
@@ -351,10 +416,9 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession
         if (PlayerPaths.Same(file, _currentFile)) return;
 
         _currentFile = file;
-        _loadedRaised = false;
         _endedRaised = false;
         _lastPositionStamp = null;
-        lock (_gate) _lastTimePos = null;
+        lock (_gate) (_loadedRaised, _lastTimePos) = (false, null);
         _pump.Raise(new PlaybackEvent.FileChanged(file));
     }
 

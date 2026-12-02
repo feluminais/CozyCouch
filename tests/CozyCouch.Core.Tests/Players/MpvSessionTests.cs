@@ -606,6 +606,121 @@ public class MpvSessionTests
         await Assert.ThrowsAsync<ObjectDisposedException>(() => session.StartAsync(@"C:\Videos\other.mp4", null, Ct));
     }
 
+    [Fact]
+    public async Task Play_Pause_Seek_SendTheExactCommand()
+    {
+        await using var session = await StartConnectedAsync();
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(12.5), Ct);
+
+        Assert.Equal(
+        [
+            """{"command":["set_property","pause",false]}""",
+            """{"command":["set_property","pause",true]}""",
+            """{"command":["seek",12.5,"absolute+exact"]}""",
+        ], _pipe.Written.Skip(5));
+    }
+
+    [Fact]
+    public async Task StartPaused_AddsTheFlag()
+    {
+        await using var session = Create();
+
+        await session.StartAsync(@"C:\Videos\test.mp4", null, paused: true, Ct);
+
+        Assert.NotNull(_startInfo);
+        Assert.Equal(["--force-window=yes", "--pause", @"C:\Videos\test.mp4"], _startInfo.ArgumentList.Skip(1));
+    }
+
+    [Fact]
+    public async Task Snapshot_NullBeforeLoaded()
+    {
+        await using var session = await StartConnectedAsync();
+
+        await _pipe.FeedAsync("""{"event":"property-change","id":4,"name":"pause","data":false}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":2,"name":"time-pos","data":10.0}""");
+
+        Assert.Null(await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Snapshot_ReportsStateAndPosition()
+    {
+        await using var session = await StartConnectedAsync();
+        await _pipe.FeedAsync("""{"event":"property-change","id":3,"name":"duration","data":1500}""");
+
+        await _pipe.FeedAsync("""{"event":"property-change","id":4,"name":"pause","data":false}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":2,"name":"time-pos","data":12.25}""");
+        Assert.Equal(new PlayerSnapshot(true, TimeSpan.FromSeconds(12.25)), await session.SnapshotAsync(Ct));
+
+        await _pipe.FeedAsync("""{"event":"property-change","id":4,"name":"pause","data":true}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":2,"name":"time-pos","data":12.5}""");
+        Assert.Equal(new PlayerSnapshot(false, TimeSpan.FromSeconds(12.5)), await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Snapshot_NullAfterClosed()
+    {
+        await using var session = await StartConnectedAsync();
+        await _pipe.FeedAsync("""{"event":"property-change","id":3,"name":"duration","data":1500}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":2,"name":"time-pos","data":12.25}""");
+        _clock.Advance(TimeSpan.FromSeconds(5));
+
+        _process.Exit();
+        await _events.WaitFor<PlaybackEvent.Closed>();
+
+        Assert.Null(await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Command_BeforeConnect_DoesNothing()
+    {
+        _connectFailures = int.MaxValue;
+        await using var session = Create(connectTimeout: TimeSpan.FromSeconds(30));
+        await session.PlayAsync(Ct);
+        await session.StartAsync(@"C:\Videos\test.mp4", null, Ct);
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Empty(_pipe.Written);
+    }
+
+    [Fact]
+    public async Task Command_AfterPlayerExited_DoesNotThrow()
+    {
+        var session = await StartConnectedAsync();
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        _process.Exit();
+        await _events.WaitFor<PlaybackEvent.Closed>();
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+        await session.DisposeAsync();
+        await session.PlayAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Equal(5, _pipe.Written.Count); // the observe commands only
+        Assert.Null(await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Command_WhenTransportFails_DoesNotThrow()
+    {
+        await using var session = await StartConnectedAsync();
+        _pipe.FailWrites(new IOException("Pipe is broken."));
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Empty(_events.All);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{")]
@@ -626,6 +741,7 @@ public class MpvSessionTests
         private readonly Channel<string?> _lines = Channel.CreateUnbounded<string?>();
         private readonly List<string> _written = [];
         private volatile Exception? _failure;
+        private volatile Exception? _writeFailure;
         private int _reads;
 
         public bool Disposed { get; private set; }
@@ -656,8 +772,12 @@ public class MpvSessionTests
             }
         }
 
+        /// <summary>Makes every write from now on fail, as on a pipe mpv has closed.</summary>
+        public void FailWrites(Exception e) => _writeFailure = e;
+
         public Task WriteLineAsync(string line, CancellationToken ct)
         {
+            if (_writeFailure is { } failure) return Task.FromException(failure);
             lock (_written) _written.Add(line);
             return Task.CompletedTask;
         }

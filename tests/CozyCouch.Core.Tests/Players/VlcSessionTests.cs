@@ -37,6 +37,14 @@ public class VlcSessionTests
 
     private int PlaylistRequests => Volatile.Read(ref _playlistRequests);
 
+    private readonly List<(int Port, string Password, string Query)> _commands = [];
+    private volatile Exception? _commandFailure;
+
+    private List<(int Port, string Password, string Query)> Commands
+    {
+        get { lock (_commands) return [.. _commands]; }
+    }
+
     private int RequestCount
     {
         get { lock (_requests) return _requests.Count; }
@@ -77,6 +85,12 @@ public class VlcSessionTests
                         : Task.FromResult(_playlist);
                 }
                 : null,
+            sendCommand: (port, password, query, _) =>
+            {
+                if (_commandFailure is { } failure) return Task.FromException(failure);
+                lock (_commands) _commands.Add((port, password, query));
+                return Task.CompletedTask;
+            },
             attachTo: attachTo);
         session.Event += _events.Add;
         return session;
@@ -353,6 +367,131 @@ public class VlcSessionTests
         Assert.Null(await session.GetPositionAsync(Ct));
     }
 
+    private async Task<VlcSession> StartAnsweringAsync()
+    {
+        _status = Status("playing", 120, 1320);
+        var session = Create(pollInterval: Slow);
+        await session.StartAsync(File, null, Ct);
+        await _events.WaitFor<PlaybackEvent.Position>();
+        return session;
+    }
+
+    [Fact]
+    public async Task Play_Pause_Seek_SendTheExactCommand()
+    {
+        await using var session = await StartAnsweringAsync();
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(12.6), Ct);
+
+        var args = _startInfo!.ArgumentList;
+        var (port, password) = (int.Parse(args[5]), args[7]);
+        Assert.Equal(
+        [
+            (port, password, "command=pl_forceresume"),
+            (port, password, "command=pl_forcepause"),
+            (port, password, "command=seek&val=13"),
+        ], Commands);
+    }
+
+    [Fact]
+    public async Task StartPaused_AddsTheFlag()
+    {
+        await using var session = Create();
+
+        await session.StartAsync(File, null, paused: true, Ct);
+
+        Assert.NotNull(_startInfo);
+        Assert.Equal(["--start-paused", File], _startInfo.ArgumentList.Skip(8));
+    }
+
+    [Fact]
+    public async Task Snapshot_NullBeforeLoaded()
+    {
+        _status = Status("stopped", 0, 0);
+        await using var session = Create(pollInterval: Slow);
+        await session.StartAsync(File, null, Ct);
+        await Waiting.Until(() => RequestCount >= 1);
+
+        // VLC has the file open by now, but the session has not seen it load.
+        _status = Status("playing", 5, 600);
+
+        Assert.Null(await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Snapshot_ReportsStateAndPosition()
+    {
+        await using var session = await StartAnsweringAsync();
+
+        _status = Status("paused", 130, 1320);
+        Assert.Equal(new PlayerSnapshot(false, TimeSpan.FromSeconds(130)), await session.SnapshotAsync(Ct));
+
+        _status = Status("playing", 131, 1320);
+        Assert.Equal(new PlayerSnapshot(true, TimeSpan.FromSeconds(131)), await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Snapshot_NullAfterClosed()
+    {
+        await using var session = await StartAnsweringAsync();
+        _clock.Advance(TimeSpan.FromSeconds(10));
+
+        _process.Exit();
+        await _events.WaitFor<PlaybackEvent.Closed>();
+
+        Assert.Null(await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Command_BeforeConnect_DoesNothing()
+    {
+        _httpDown = true;
+        await using var session = Create();
+        await session.PlayAsync(Ct);
+        await session.StartAsync(File, null, Ct);
+        await Waiting.Until(() => RequestCount >= 1);
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Empty(Commands);
+    }
+
+    [Fact]
+    public async Task Command_AfterPlayerExited_DoesNotThrow()
+    {
+        var session = await StartAnsweringAsync();
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        _process.Exit();
+        await _events.WaitFor<PlaybackEvent.Closed>();
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+        await session.DisposeAsync();
+        await session.PlayAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Empty(Commands);
+        Assert.Null(await session.SnapshotAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Command_WhenTransportFails_DoesNotThrow()
+    {
+        await using var session = await StartAnsweringAsync();
+        _commandFailure = new HttpRequestException("connection refused");
+
+        await session.PlayAsync(Ct);
+        await session.PauseAsync(Ct);
+        await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Empty(Commands);
+    }
+
     [Fact]
     public async Task Detach_ThenDispose_LeavesPlayerRunning()
     {
@@ -600,6 +739,19 @@ public class VlcSessionTests
         Assert.Equal(Status("playing", 1, 2), body);
         var request = Assert.Single(handler.Requests);
         Assert.Equal("http://127.0.0.1:8080/requests/status.json", request.Uri);
+        Assert.Equal("Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(":s3cret")), request.Authorization);
+    }
+
+    [Fact]
+    public async Task Client_SendsACommandAsAQueryOnTheStatusPage()
+    {
+        var handler = new RecordingHandler(HttpStatusCode.OK, Status("paused", 1, 2));
+        var client = new VlcStatusClient(handler);
+
+        await client.CommandAsync(8080, "s3cret", "command=seek&val=13", Ct);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("http://127.0.0.1:8080/requests/status.json?command=seek&val=13", request.Uri);
         Assert.Equal("Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(":s3cret")), request.Authorization);
     }
 
