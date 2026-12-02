@@ -76,10 +76,10 @@ public sealed class ImdbDatasetTests : IDisposable
         var info = ImportSample();
 
         Assert.Equal(new ImdbDatasetInfo(Day, Titles: 2, Episodes: 2), info);
-        Assert.Equal(new ImdbRating(8.3, 750000), _data.Title("tt0113277"));
-        Assert.Equal(new ImdbRating(9.0, 700000), _data.Title("tt3032476"));
+        Assert.Equal(new ImdbRating(8.3, 750000) { From = ImdbOrigin.File }, _data.Title("tt0113277"));
+        Assert.Equal(new ImdbRating(9.0, 700000) { From = ImdbOrigin.File }, _data.Title("tt3032476"));
         Assert.Null(_data.Title("tt4477554")); // an episode is found through its show
-        Assert.Equal(new ImdbRating(8.4, 21000), Assert.Single(_data.Season("tt3032476", 2), e => e.Key == 6).Value);
+        Assert.Equal(new ImdbRating(8.4, 21000) { From = ImdbOrigin.File }, Assert.Single(_data.Season("tt3032476", 2), e => e.Key == 6).Value);
         Assert.Equal([1], _data.Season("tt3032476", 4).Keys); // episode 2 has no rating in the file
         Assert.Empty(_data.Season("tt3032476", 3));
         Assert.Null(_data.Title("nm0000134"));
@@ -104,7 +104,7 @@ public sealed class ImdbDatasetTests : IDisposable
             ImdbFiles.Episodes("tt0000002\ttt0000001\t1\t1", "tt0000003\ttt0000001\t1\t1", "tt0000004\ttt0000001\t1\t1"),
             Day, ct: TestContext.Current.CancellationToken);
 
-        Assert.Equal(new ImdbRating(7.5, 900), _data.Season("tt0000001", 1)[1]);
+        Assert.Equal(new ImdbRating(7.5, 900) { From = ImdbOrigin.File }, _data.Season("tt0000001", 1)[1]);
     }
 
     [Fact]
@@ -272,6 +272,7 @@ public sealed class ImdbDataUpdaterTests : IDisposable
     private readonly TitleStore _titles;
     private readonly SettingsStore _settings;
     private readonly ImdbDataset _data;
+    private readonly MetadataCacheStore _store;
     private readonly MetadataCache _cache;
     private readonly MetadataRefresher _refresher;
     private readonly List<string> _asked = [];
@@ -285,7 +286,8 @@ public sealed class ImdbDataUpdaterTests : IDisposable
         _settings = new SettingsStore(Path.Combine(_dir, "settings.json"));
         _settings.Update(s => s with { TmdbKey = "tmdb", RatingSource = RatingSource.Imdb });
         _data = new ImdbDataset(Path.Combine(_dir, "imdb.db"));
-        _cache = new MetadataCache(_tmdb, new MetadataCacheStore(_db, _clock), (id, kind) => _titles.ByTmdb(id, kind) is not null,
+        _store = new MetadataCacheStore(_db, _clock);
+        _cache = new MetadataCache(_tmdb, _store, (id, kind) => _titles.ByTmdb(id, kind) is not null,
             () => _settings.Load().LeadRating, new ImdbRatings(_data, _omdb, () => _settings.Load().HasOmdbKey), _clock,
             () => _settings.Load().HasImdbRatings);
         var hub = new ActivityHub(_clock);
@@ -356,6 +358,7 @@ public sealed class ImdbDataUpdaterTests : IDisposable
         Assert.Equal((8.3, RatingSource.Imdb, 7.9, 8.3), (heat.Rating, heat.RatingFrom, heat.TmdbRating, heat.ImdbRating));
         var season = _cache.StoredSeason(60059, 2)!;
         Assert.Equal([null, 8.4], season.Episodes.Select(e => e.ImdbRating)); // episode 5 has no rating in the file
+        Assert.Equal([false, true], season.Episodes.Select(e => e.ImdbFromFile));
         Assert.Equal(1, changed);
         Assert.Null(steps[0]);
         Assert.Equal(1.0, steps[^1]);
@@ -390,6 +393,28 @@ public sealed class ImdbDataUpdaterTests : IDisposable
         await updater.UpdateAsync(null, Ct);
 
         Assert.Equal([8.9, 8.4], _cache.StoredSeason(60059, 2)!.Episodes.Select(e => e.ImdbRating));
+        Assert.Equal([ImdbOrigin.Omdb, ImdbOrigin.File], _cache.StoredSeason(60059, 2)!.Episodes.Select(e => e.ImdbFrom));
+    }
+
+    [Fact]
+    public async Task Reconcile_MarksAStoredScoreTheFileHas_AsTheFiles()
+    {
+        await StoreLibraryAsync();
+        using var updater = Updater();
+        await updater.UpdateAsync(null, Ct);
+        var stored = _cache.StoredSeason(60059, 2)!;
+        _store.PutSeason(CacheScope.Library, 60059, stored with { Episodes = stored.Episodes.Select(e => e with { ImdbFrom = null }).ToList() },
+            Published, Published); // stored before the origin was recorded
+        var changed = 0;
+        updater.RatingsChanged += () => changed++;
+
+        updater.Reconcile();
+
+        Assert.Equal([null, ImdbOrigin.File], _cache.StoredSeason(60059, 2)!.Episodes.Select(e => e.ImdbFrom));
+        Assert.Equal(1, changed);
+
+        updater.Reconcile();
+        Assert.Equal(1, changed); // nothing left to mark
     }
 
     [Fact]

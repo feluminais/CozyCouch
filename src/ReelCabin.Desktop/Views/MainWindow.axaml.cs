@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AddHandler(PointerPressedEvent, OnHistoryButton, RoutingStrategies.Tunnel);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -218,10 +219,33 @@ public partial class MainWindow : Window
             _vm.CloseSearchCommand.Execute(null);
             e.Handled = true;
         }
-        else if (!_vm.IsPageCovered && _vm.CurrentPage is ISelectionPage page)
+        else if (!_vm.IsPageCovered && _vm.CurrentPage is ISelectionPage page && page.Selection.HandleKey(e.Key, e.KeyModifiers))
         {
-            e.Handled = page.Selection.HandleKey(e.Key, e.KeyModifiers);
+            e.Handled = true;
         }
+        else if (!_vm.IsPageCovered && HistoryStep(e) is { } back && FocusManager?.GetFocusedElement() is not TextBox)
+        {
+            // Only a key no control used: a list moving its selection, or a text box deleting a letter, keeps it.
+            e.Handled = back ? _vm.Back() : _vm.Forward();
+        }
+    }
+
+    // Backspace goes back and the right arrow forward; Alt with the left or right arrow as in a browser.
+    private static bool? HistoryStep(KeyEventArgs e) => (e.Key, e.KeyModifiers) switch
+    {
+        (Key.Back, KeyModifiers.None) or (Key.Left, KeyModifiers.Alt) or (Key.BrowserBack, _) => true,
+        (Key.Right, KeyModifiers.None) or (Key.Right, KeyModifiers.Alt) or (Key.BrowserForward, _) => false,
+        _ => null,
+    };
+
+    // The mouse's back and forward buttons, wherever the pointer is.
+    private void OnHistoryButton(object? sender, PointerPressedEventArgs e)
+    {
+        if (_vm is null || _vm.IsSearchOpen || _vm.IsPageCovered) return;
+
+        var point = e.GetCurrentPoint(this).Properties;
+        if (point.IsXButton1Pressed) e.Handled = _vm.Back();
+        else if (point.IsXButton2Pressed) e.Handled = _vm.Forward();
     }
 
     // Only a click on the dimmed area itself closes the palette, not one that bubbled up from the palette.

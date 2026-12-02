@@ -38,6 +38,9 @@ public sealed partial class ImdbDataViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ActionLabel), nameof(CanRemove))]
     public partial bool IsLoaded { get; private set; }
 
+    /// <summary>"Data from 1 Dec 2026"; null while nothing is loaded.</summary>
+    public string? DateText { get; private set; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRemove), nameof(ShowProblem))]
     [NotifyCanExecuteChangedFor(nameof(DownloadCommand), nameof(RemoveCommand))]
@@ -75,7 +78,7 @@ public sealed partial class ImdbDataViewModel : ObservableObject
                 ? string.Create(CultureInfo.InvariantCulture, $"Downloading {Math.Floor(done * 100):0}%")
                 : "Downloading");
             var info = await _updater.UpdateAsync(progress, download.Token);
-            _hub.Log(ActivityLevel.Info, "IMDb ratings file loaded.", Holds(info));
+            _hub.Log(ActivityLevel.Info, "IMDb pack downloaded.", Holds(info));
         }
         catch (OperationCanceledException) when (download.IsCancellationRequested)
         {
@@ -83,7 +86,7 @@ public sealed partial class ImdbDataViewModel : ObservableObject
         }
         catch (HttpRequestException e)
         {
-            Fail("Couldn't download the IMDb ratings file. Check the connection and try again.", e);
+            Fail("Couldn't download the IMDb pack. Check the connection and try again.", e);
         }
         catch (InvalidDataException e)
         {
@@ -91,7 +94,7 @@ public sealed partial class ImdbDataViewModel : ObservableObject
         }
         catch (Exception e)
         {
-            Fail("Couldn't load the IMDb ratings file.", e);
+            Fail("Couldn't load the IMDb pack.", e);
         }
         finally
         {
@@ -117,7 +120,7 @@ public sealed partial class ImdbDataViewModel : ObservableObject
         }
         catch (Exception e)
         {
-            Fail("Couldn't remove the IMDb ratings file.", e);
+            Fail("Couldn't remove the IMDb pack.", e);
         }
         finally
         {
@@ -139,15 +142,15 @@ public sealed partial class ImdbDataViewModel : ObservableObject
         {
             var info = _data.Info;
             IsLoaded = info is not null;
-            Status = info is null
-                ? "Not downloaded"
-                : $"Data from {info.DataDate.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture)}. {Holds(info)}";
+            DateText = info is null ? null : $"Data from {info.DataDate.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture)}";
+            Status = info is null ? "Not downloaded" : $"{DateText}. {Holds(info)}";
         }
         catch (Exception e)
         {
             IsLoaded = false;
+            DateText = null;
             Status = "Couldn't read the file";
-            _hub.Log(ActivityLevel.Warning, "Couldn't read the IMDb ratings file.", e.Message, "imdb-data-unreadable");
+            _hub.Log(ActivityLevel.Warning, "Couldn't read the IMDb pack.", e.Message, "imdb-data-unreadable");
         }
     }
 

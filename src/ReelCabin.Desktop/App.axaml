@@ -423,6 +423,10 @@
             <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         </Style>
+        <!-- A view this PC has not set up yet: muted, and pressing it opens Settings. -->
+        <Style Selector="Button.modeTab.unavailable">
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+        </Style>
         <Style Selector="Button.danger /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
         </Style>

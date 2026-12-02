@@ -182,6 +182,15 @@ public sealed class ActivityHub
         return true;
     }
 
+    /// <summary>Resolves every keyed entry whose key <paramref name="matches"/>; returns how many left.</summary>
+    public int ResolveAll(Func<string, bool> matches)
+    {
+        List<string> keys;
+        lock (_gate) keys = _keyed.Keys.Where(matches).ToList();
+
+        return keys.Count(Resolve);
+    }
+
     /// <summary>The entry listed under the key now; null when there is none.</summary>
     public ActivityEntry? Find(string key)
     {

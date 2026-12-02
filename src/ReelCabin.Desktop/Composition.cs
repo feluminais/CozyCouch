@@ -400,7 +400,25 @@ public static class Composition
                     : null);
         });
         services.AddSingleton<GuideViewModel>();
-        services.AddSingleton<RatingSwitches>();
+        services.AddSingleton(sp =>
+        {
+            var switches = new RatingSwitches(sp.GetRequiredService<SettingsStore>());
+            var hub = sp.GetRequiredService<ActivityHub>();
+            if (sp.GetService<ImdbDataUpdater>() is { } pack)
+            {
+                // Counts of missing IMDb scores were made before the pack changed: an open show counts again as its
+                // graph reloads, and any other show when it is next opened.
+                pack.RatingsChanged += () =>
+                {
+                    switches.NoteDataChanged();
+                    hub.ResolveAll(key => key.StartsWith(EpisodeGraphViewModel.MissingKeyPrefix, StringComparison.Ordinal)
+                        && key.EndsWith($":{RatingSource.Imdb}", StringComparison.Ordinal));
+                };
+            }
+
+            if (sp.GetService<ImdbBackfill>() is { } backfill) backfill.RatingsChanged += switches.NoteDataChanged;
+            return switches;
+        });
         services.AddSingleton(sp =>
         {
             var dialogs = sp.GetRequiredService<Dialogs>();

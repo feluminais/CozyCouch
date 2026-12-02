@@ -9,6 +9,9 @@
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="ReelCabin.Desktop.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <AvaloniaResource Include="Assets\app.ico" />
     <AvaloniaResource Include="Assets\app-mark.png" />
   </ItemGroup>

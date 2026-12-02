@@ -5,8 +5,14 @@ namespace ReelCabin.Core.Metadata;
 
 public enum TitleKind { Movie, Show }
 
+/// <summary>Where an IMDb rating came from: OMDb's API, or IMDb's ratings file loaded on this PC (the IMDb pack).</summary>
+public enum ImdbOrigin { Omdb, File }
+
 /// <summary>An IMDb rating (1 to 10) and the number of votes behind it.</summary>
-public sealed record ImdbRating(double Value, int Votes);
+public sealed record ImdbRating(double Value, int Votes)
+{
+    public ImdbOrigin From { get; init; }
+}
 
 /// <param name="TmdbId">The title's id: TMDB's, or for a title read from OMDb its IMDb number as a negative (see <see cref="OmdbIds"/>).</param>
 /// <param name="Rating">The rating shown first; <see cref="RatingFrom"/> says whose it is.</param>
@@ -118,6 +124,7 @@ public sealed record SeasonDetails(int Season, IReadOnlyList<EpisodeDetails> Epi
 /// <param name="TmdbRating">TMDB's rating, once the cache has chosen which one leads.</param>
 /// <param name="RatingFrom">Whose rating <see cref="Rating"/> is, once the cache has chosen; null before that.</param>
 /// <param name="ImdbId">The episode's own IMDb id, from OMDb; its description is fetched with it.</param>
+/// <param name="ImdbFrom">Where <see cref="ImdbRating"/> came from; null for one stored before this was recorded, which is OMDb's.</param>
 public sealed record EpisodeDetails(
     int Season,
     int Number,
@@ -132,8 +139,13 @@ public sealed record EpisodeDetails(
     int ImdbVotes = 0,
     double? TmdbRating = null,
     RatingSource? RatingFrom = null,
-    string? ImdbId = null)
+    string? ImdbId = null,
+    ImdbOrigin? ImdbFrom = null)
 {
+    /// <summary>The IMDb rating came from the IMDb pack.</summary>
+    [JsonIgnore]
+    public bool ImdbFromFile => ImdbRating is not null && ImdbFrom == ImdbOrigin.File;
+
     /// <summary>TMDB's rating, whether or not the cache has chosen which one leads.</summary>
     [JsonIgnore]
     public double? TmdbValue => RatingFrom is null ? Rating : TmdbRating;

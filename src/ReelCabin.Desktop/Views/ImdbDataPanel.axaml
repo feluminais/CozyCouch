@@ -4,7 +4,7 @@
              x:Class="ReelCabin.Desktop.Views.ImdbDataPanel"
              x:DataType="vm:ImdbDataViewModel">
     <StackPanel Spacing="10">
-        <TextBlock Classes="rowTitle" Text="IMDb ratings file" />
+        <TextBlock Classes="rowTitle" Text="IMDb pack" />
         <TextBlock Classes="muted" TextWrapping="Wrap"
                    Text="IMDb's ratings for films, shows and every episode, kept on this PC. It needs no key and has no request limit." />
         <TextBlock x:Name="ImdbDataStatus" Text="{Binding Status}" TextWrapping="Wrap" />

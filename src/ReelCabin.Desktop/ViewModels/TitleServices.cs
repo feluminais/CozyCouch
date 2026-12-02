@@ -78,4 +78,6 @@ public sealed record ConfirmPrompt(string Question, string Detail, string Yes);
 /// <param name="Back">Returns to the page that opened this one.</param>
 /// <param name="OpenSettings">Opens Settings (the Play button does when there is no player).</param>
 /// <param name="Replace">Shows another library title in place of this page (a fixed match moved the file to it).</param>
-public sealed record TitleNavigation(Action Back, Action OpenSettings, Action<int> Replace, Action? OpenRatingGuide = null);
+/// <param name="OpenRatingSources">Opens Settings at what sets up a rating source: a key, or the IMDb pack.</param>
+public sealed record TitleNavigation(
+    Action Back, Action OpenSettings, Action<int> Replace, Action? OpenRatingGuide = null, Action<GridRatings>? OpenRatingSources = null);

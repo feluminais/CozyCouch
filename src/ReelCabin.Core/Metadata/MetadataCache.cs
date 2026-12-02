@@ -491,11 +491,11 @@ public sealed class MetadataCache(
             Episodes = season.Episodes.Select(e =>
             {
                 if (found?.TryGetValue(e.Number, out var rating) == true)
-                    return e with { ImdbRating = rating.Value, ImdbVotes = rating.Votes };
+                    return e with { ImdbRating = rating.Value, ImdbVotes = rating.Votes, ImdbFrom = rating.From };
 
                 if (e.ImdbRating is null && before?.GetValueOrDefault(e.Number) is { ImdbRating: not null } old
                     && SameEpisode(e, old))
-                    return e with { ImdbRating = old.ImdbRating, ImdbVotes = old.ImdbVotes };
+                    return e with { ImdbRating = old.ImdbRating, ImdbVotes = old.ImdbVotes, ImdbFrom = old.ImdbFrom };
 
                 return e;
             }).ToList(),

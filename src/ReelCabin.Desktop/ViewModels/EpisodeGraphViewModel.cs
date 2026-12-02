@@ -19,6 +19,9 @@ public enum EpisodeState { Unknown, NoFile, Missing, Unwatched, Started, Watched
 /// <param name="Rating">The rating shown first, which colours the cell.</param>
 /// <param name="Progress">0 to 1, how far through the file the viewer is; only for <see cref="EpisodeState.Started"/>.</param>
 /// <param name="Ratings">Every rating of the episode with its source, the one shown first leading; null for none.</param>
+/// <param name="IsEdited">The rating in the cell was entered by hand.</param>
+/// <param name="IsFallback">The cell shows the other source's rating, as the first source has none (the Auto view).</param>
+/// <param name="ImdbFromFile">The IMDb rating came from the IMDb pack, not from OMDb.</param>
 public sealed record GraphEpisode(
     int Season,
     int Number,
@@ -35,7 +38,10 @@ public sealed record GraphEpisode(
     string? StatusText = null,
     IReadOnlyList<RatingPick>? Ratings = null,
     string? RatingNote = null,
-    DateOnly? Airs = null)
+    DateOnly? Airs = null,
+    bool IsEdited = false,
+    bool IsFallback = false,
+    bool ImdbFromFile = false)
 {
     /// <summary>What stands in the cell of an episode that has not aired and has no rating: to be released.</summary>
     public const string ToBeReleased = "TBR";
@@ -117,6 +123,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         IsLibrary = library;
         Mode = library ? GraphMode.Progress : GraphMode.Ratings;
         Card = new EpisodeCardViewModel(loadStill);
+        UpdateSourceOptions();
     }
 
     public bool IsLibrary { get; }
@@ -127,6 +134,109 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
     private static int[] SeasonNumbers(IEnumerable<int> numbers) => numbers.Where(n => n > 0).Distinct().Order().ToArray();
 
     public string Heading => IsLibrary ? "Episodes" : "Episode ratings";
+
+    /// <summary>Stored ratings as this graph last read them (<see cref="RatingSwitches.DataRevision"/>).</summary>
+    internal int DataRevision { get; init; }
+
+    private int _dataRevision = -1;
+
+    /// <summary>Which sources this PC can show; one it can't is offered, and opens Settings.</summary>
+    internal GridSources Sources
+    {
+        get => _sources;
+        init
+        {
+            _sources = value;
+            UpdateSourceOptions();
+        }
+    }
+
+    private GridSources _sources = GridSources.All;
+
+    /// <summary>Opens Settings where the source can be set up: a key, or the IMDb pack.</summary>
+    internal Action<GridRatings>? OpenSourceSettings { get; init; }
+
+    /// <summary>Keeps a picked source for the next page.</summary>
+    internal Action<GridRatings>? SaveSource { get; init; }
+
+    /// <summary>The source the viewer picked; <see cref="ShownSource"/> is what applies.</summary>
+    [ObservableProperty]
+    public partial GridRatings Source { get; set; }
+
+    partial void OnSourceChanged(GridRatings value)
+    {
+        UpdateSourceOptions();
+        Rebuild();
+    }
+
+    /// <summary>The source the cells show: the picked one while it is offered and set up, else Auto.</summary>
+    public GridRatings ShownSource =>
+        SourceOptions.FirstOrDefault(o => o.Value == Source) is { IsAvailable: true } ? Source : GridRatings.Auto;
+
+    /// <summary>The sources the viewer can pick between, Auto first.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSourcePicker))]
+    public partial IReadOnlyList<GridSourceOption> SourceOptions { get; private set; } = [];
+
+    /// <summary>More than one source can be shown, so picking one means something.</summary>
+    public bool ShowSourcePicker => SourceOptions.Count > 2;
+
+    /// <summary>What the dot on a cell means in the Auto view ("From IMDb"); null while no cell has one.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFallbackLegend))]
+    public partial string? FallbackLegend { get; private set; }
+
+    public bool HasFallbackLegend => FallbackLegend is not null;
+
+    [RelayCommand]
+    private void PickSource(GridSourceOption option)
+    {
+        if (!option.IsAvailable)
+        {
+            OpenSourceSettings?.Invoke(option.Value);
+            return;
+        }
+
+        if (Source == option.Value) return;
+
+        Source = option.Value;
+        SaveSource?.Invoke(option.Value);
+    }
+
+    /// <summary>
+    /// Brings the graph in line with the app: the source chosen elsewhere, the sources set up since, and stored
+    /// ratings that changed under it (the IMDb pack was loaded), which loads the seasons again from what is stored.
+    /// </summary>
+    public void Follow(GridSources sources, GridRatings chosen, int dataRevision)
+    {
+        var shown = ShownSource;
+        if (_sources != sources)
+        {
+            _sources = sources;
+            UpdateSourceOptions();
+        }
+
+        if (Source != chosen) Source = chosen;
+        else if (ShownSource != shown) Rebuild();
+
+        if (_dataRevision == dataRevision) return;
+
+        var first = _dataRevision < 0;
+        _dataRevision = dataRevision;
+        if (!first && _run is null && _numbers.Any(_loaded.ContainsKey)) _ = ReloadAsync();
+    }
+
+    private void UpdateSourceOptions()
+    {
+        var sources = _sources;
+        var offered = new List<GridRatings> { GridRatings.Auto };
+        if (_visible.Tmdb && !OmdbIds.IsOmdb(_tmdbId)) offered.Add(GridRatings.Tmdb);
+        if (_visible.Imdb) offered.AddRange([GridRatings.Imdb, GridRatings.ImdbPack]);
+
+        var options = offered.Select(v => new GridSourceOption(v, sources.Has(v), v == Source)).ToList();
+        if (!options.Select(o => (o.Value, o.IsAvailable, o.IsSelected)).SequenceEqual(SourceOptions.Select(o => (o.Value, o.IsAvailable, o.IsSelected))))
+            SourceOptions = options;
+    }
 
     /// <summary>The seasons that arrived, in season order.</summary>
     [ObservableProperty]
@@ -348,8 +458,12 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
 
     private void Rebuild()
     {
+        if (_dataRevision < 0) _dataRevision = DataRevision;
         Seasons = _library is { } library ? FromLibrary(library) : FromOnline();
-        HasRatings = Seasons.Any(s => s.Episodes.Any(e => e.Rating is not null));
+        HasRatings = Seasons.Any(s => s.Episodes.Any(e => e.Ratings is { Count: > 0 }));
+        FallbackLegend = Seasons.Any(s => s.Episodes.Any(e => e.IsFallback))
+            ? $"From {ProviderLinks.Name(AutoLead == RatingSource.Imdb ? RatingSource.Tmdb : RatingSource.Imdb)}"
+            : null;
         UpdateMissingRatings();
         RevealIfReady();
     }
@@ -362,20 +476,52 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         _ => null,
     };
 
+    // The cell shows the picked source's rating; Ratings keeps every rating, as Auto orders them, for the hover card.
     private GraphEpisode WithRatings(GraphEpisode episode, EpisodeDetails? details)
     {
         var ratings = RatingsOf(episode.Season, episode.Number, details);
-        if (ratings.Count > 0)
+        var fromFile = details?.ImdbFromFile == true;
+        var source = ShownSource;
+        if (Shown(source, ratings, fromFile) is { } shown)
         {
-            var first = ratings[0];
-            var votes = first.IsEdited || details is null ? 0 : first.Source == RatingSource.Imdb ? details.ImdbVotes
+            var votes = shown.IsEdited || details is null ? 0 : shown.Source == RatingSource.Imdb ? details.ImdbVotes
                 : details.RatingFrom != RatingSource.Imdb ? details.VoteCount : 0;
-            return episode with { Rating = first.Value, VoteCount = votes, Ratings = ratings };
+            return episode with
+            {
+                Rating = shown.Value, VoteCount = votes, Ratings = ratings, IsEdited = shown.IsEdited, ImdbFromFile = fromFile,
+                IsFallback = source == GridRatings.Auto && shown.Source != AutoLead,
+            };
         }
 
         var airs = AirsLater(episode, details);
-        return episode with { Ratings = ratings, RatingNote = BlankNote(episode.Season, details, airs), Airs = airs };
+        var note = airs is null && ratings.Count > 0 ? NoRatingFrom(source) : BlankNote(episode.Season, details, airs);
+        return episode with { Ratings = ratings, RatingNote = note, Airs = airs, ImdbFromFile = fromFile };
     }
+
+    // The rating of the source; an IMDb score edited by hand counts for both IMDb views.
+    private static RatingPick? Shown(GridRatings source, IReadOnlyList<RatingPick> ratings, bool fromFile)
+    {
+        foreach (var r in ratings)
+        {
+            var fits = source switch
+            {
+                GridRatings.Tmdb => r.Source == RatingSource.Tmdb,
+                GridRatings.Imdb => r.Source == RatingSource.Imdb && (r.IsEdited || !fromFile),
+                GridRatings.ImdbPack => r.Source == RatingSource.Imdb && (r.IsEdited || fromFile),
+                _ => true,
+            };
+            if (fits) return r;
+        }
+
+        return null;
+    }
+
+    private static string NoRatingFrom(GridRatings source) => source switch
+    {
+        GridRatings.Tmdb => "No TMDB rating",
+        GridRatings.Imdb => "No IMDb rating from OMDb",
+        _ => "Not in the IMDb pack",
+    };
 
     // The air date when it is still ahead: the source's, else the one the library row carries.
     private static DateOnly? AirsLater(GraphEpisode episode, EpisodeDetails? details)
@@ -481,10 +627,12 @@ public sealed partial class EpisodeCardViewModel(Func<string, CancellationToken,
 
     public bool HasRating => Episode?.Rating is not null;
 
-    public bool IsRatingEdited => Ratings is { Count: > 0 } && Ratings[0].IsEdited;
+    public bool IsRatingEdited => Episode?.IsEdited == true;
 
-    /// <summary>Every rating of the episode, each with its source.</summary>
-    public IReadOnlyList<RatingPick> Ratings => Episode?.Ratings ?? [];
+    /// <summary>Every rating of the episode, each with its source and where it came from.</summary>
+    public IReadOnlyList<CardRating> Ratings => Episode is { Ratings: { } ratings } episode
+        ? ratings.Select(r => new CardRating(r, CardRating.OriginOf(r, episode.ImdbFromFile))).ToList()
+        : [];
 
     public string? RatingNote => Episode?.RatingNote;
 
@@ -517,4 +665,38 @@ public sealed partial class EpisodeCardViewModel(Func<string, CancellationToken,
         {
         }
     }
+}
+
+/// <summary>One source on the episode graph's picker.</summary>
+/// <param name="IsAvailable">This PC has it set up; picking one that is not opens Settings.</param>
+public sealed record GridSourceOption(GridRatings Value, bool IsAvailable, bool IsSelected)
+{
+    public string Label => Value switch
+    {
+        GridRatings.Tmdb => "TMDB",
+        GridRatings.Imdb => "IMDb",
+        GridRatings.ImdbPack => "IMDb pack",
+        _ => "Auto",
+    };
+
+    public string? Tip => (Value, IsAvailable) switch
+    {
+        (GridRatings.Auto, _) => "The first source, with gaps filled from the other",
+        (GridRatings.Tmdb, true) => null,
+        (GridRatings.Tmdb, false) => "Add a TMDB key in Settings",
+        (GridRatings.Imdb, true) => "IMDb ratings from OMDb",
+        (GridRatings.Imdb, false) => "Add an OMDb key in Settings",
+        (_, true) => "IMDb ratings downloaded to this PC",
+        _ => "Download the IMDb pack in Settings",
+    };
+}
+
+/// <summary>A rating on the hover card and where it came from: "TMDB API", "OMDb API", "IMDb pack" or "Edited".</summary>
+public sealed record CardRating(RatingPick Pick, string Origin)
+{
+    public static string OriginOf(RatingPick rating, bool imdbFromFile) =>
+        rating.IsEdited ? "Edited"
+        : rating.Source == RatingSource.Tmdb ? "TMDB API"
+        : imdbFromFile ? "IMDb pack"
+        : "OMDb API";
 }

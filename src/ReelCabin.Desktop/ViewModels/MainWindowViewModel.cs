@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Settings;
 using ReelCabin.Core.Playback;
 
 namespace ReelCabin.Desktop.ViewModels;
@@ -45,7 +46,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private readonly TitleNavigation _titleNavigation;
     private readonly Func<Task>? _rescanAll;
     private readonly AppCapabilities _capabilities;
-    private readonly Stack<PageViewModel> _back = [];
+    private readonly NavigationHistory _history = new();
     private readonly PageActions _actions;
     private readonly HomeViewModel _home;
     private readonly BackgroundQuery _reviewCount;
@@ -79,7 +80,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _titles = titles;
         _rescanAll = rescanAll;
         Action? openRatingGuide = guide is null ? null : () => guide.OpenAt(GuidePage.EpisodeRatings);
-        _titleNavigation = new TitleNavigation(GoBack, () => Navigate(SettingsPage), ReplaceTitle, openRatingGuide);
+        _titleNavigation = new TitleNavigation(GoBack, () => Navigate(SettingsPage), ReplaceTitle, openRatingGuide, OpenRatingSources);
         _actions = new PageActions(OpenTitle, PlayFile, OpenList);
         _cards = new CardMenu(titles, () => Navigate(SettingsPage));
         _home = new HomeViewModel(
@@ -223,37 +224,58 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (!_pages.TryGetValue(page, out var target)) return;
 
-        _back.Clear();
+        Leave(target);
         (target as CollectionsViewModel)?.CloseCollection(); // the sidebar opens the page, not what was open inside it
         CurrentPage = target;
-        foreach (var item in NavItems) item.IsSelected = item.Key == page;
-        ReviewItem.IsSelected = ReviewItem.Key == page;
+        MarkSidebar(target);
         target.Opened();
     }
 
-    // The page that was open stays on a stack; Back on the title page returns to it.
+    // The page that was open goes into the history, which Back and Forward walk.
+    private void Leave(PageViewModel next)
+    {
+        if (CurrentPage is PageViewModel current) _history.Leave(current, next);
+    }
+
+    private void MarkSidebar(PageViewModel page)
+    {
+        var key = _pages.FirstOrDefault(p => ReferenceEquals(p.Value, page)).Key;
+        if (key is null) return; // a title or list page keeps the sidebar entry it was opened from
+
+        foreach (var item in NavItems) item.IsSelected = item.Key == key;
+        ReviewItem.IsSelected = ReviewItem.Key == key;
+    }
+
+    /// <summary>Settings, at what sets up the rating source: the TMDB or OMDb key, or the IMDb pack.</summary>
+    internal void OpenRatingSources(GridRatings source)
+    {
+        Navigate(SettingsPage);
+        (_pages[SettingsPage] as SettingsViewModel)?.Reveal(source switch
+        {
+            GridRatings.Tmdb => SettingsPart.TmdbKey,
+            GridRatings.Imdb => SettingsPart.OmdbKey,
+            _ => SettingsPart.ImdbPack,
+        });
+    }
+
     /// <summary>Opens the page of a library title.</summary>
     public void OpenTitle(int titleId)
     {
-        if (CurrentPage is PageViewModel current) _back.Push(current);
-        ShowTitle(titleId);
+        ShowTitle(titleId, push: true);
     }
 
     /// <summary>
     /// Opens a library title the person found by searching. Searching for a show they have may be how they check it was
     /// not renewed, so the page asks the source about it instead of trusting what is stored.
     /// </summary>
-    public void OpenTitleFromSearch(int titleId)
-    {
-        if (CurrentPage is PageViewModel current) _back.Push(current);
-        ShowTitle(titleId, confirmOnOpen: true);
-    }
+    public void OpenTitleFromSearch(int titleId) => ShowTitle(titleId, confirmOnOpen: true, push: true);
 
     /// <summary>Opens the page of a TMDB title that is not in the library (an online search result).</summary>
     public void OpenOnlineTitle(int tmdbId, TitleKind kind)
     {
-        if (CurrentPage is PageViewModel current) _back.Push(current);
-        Show(TitleViewModel.Online(tmdbId, kind, _titles, _titleNavigation));
+        var page = TitleViewModel.Online(tmdbId, kind, _titles, _titleNavigation);
+        Leave(page);
+        Show(page);
     }
 
     // A link on an Activity entry. The title page that is already open stays as it is.
@@ -277,18 +299,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Opens the results page of a genre, person or decade picked in the search.</summary>
     public void OpenBrowse(BrowseTarget target)
     {
-        if (CurrentPage is PageViewModel current) _back.Push(current);
         var page = new BrowseViewModel(target, _titles, _cards, OpenTitle, OpenOnlineTitle, GoBack);
+        Leave(page);
         CurrentPage = page;
         _ = page.RefreshAsync();
     }
 
     private void ReplaceTitle(int titleId) => ShowTitle(titleId);
 
-    private void ShowTitle(int titleId, bool confirmOnOpen = false)
+    private void ShowTitle(int titleId, bool confirmOnOpen = false, bool push = false)
     {
         OpenTitleId = titleId;
-        Show(new TitleViewModel(titleId, _titles, _titleNavigation) { ConfirmOnOpen = confirmOnOpen });
+        var page = new TitleViewModel(titleId, _titles, _titleNavigation) { ConfirmOnOpen = confirmOnOpen };
+        if (push) Leave(page);
+        Show(page);
     }
 
     // The page loads once it is open and again whenever the library changes.
@@ -298,19 +322,27 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _ = page.RefreshAsync();
     }
 
+    // The Back link of a title or results page: the page before it, or Home when it was the first.
     private void GoBack()
     {
-        if (!_back.TryPop(out var page))
-        {
-            Navigate(HomePage);
-            return;
-        }
+        if (!Back()) Navigate(HomePage);
+    }
 
+    /// <summary>Returns to the page before this one; false when there is none.</summary>
+    public bool Back() => CurrentPage is PageViewModel current && _history.Back(current) is { } page && Return(page);
+
+    /// <summary>Goes to the page Back left; false when there is none.</summary>
+    public bool Forward() => CurrentPage is PageViewModel current && _history.Forward(current) is { } page && Return(page);
+
+    private bool Return(PageViewModel page)
+    {
         CurrentPage = page;
+        MarkSidebar(page);
 
         // The grids and Home may have changed behind the title page (a hidden title, a renamed one).
         if (_pages.ContainsValue(page)) page.Opened();
         else _ = page.RefreshAsync();
+        return true;
     }
 
     // The player is started on the thread pool: finding the player and the file can touch a slow drive.
@@ -320,6 +352,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void OpenList(ListKind kind)
     {
         var list = new ListViewModel(kind, _library, _hub, _posters, _actions, _capabilities, _cards, _titles.Ratings);
+        Leave(list);
         CurrentPage = list;
         _ = list.RefreshAsync();
     }

@@ -69,6 +69,9 @@ public sealed record AppSettings
         : HasOmdbKey ? RatingSource.Imdb
         : RatingSource.Tmdb;
 
+    /// <summary>Whose ratings colour the cells of the episode graph.</summary>
+    public GridRatings GridRatings { get; init; } = GridRatings.Auto;
+
     /// <summary>The key guide was told not to open by itself again.</summary>
     public bool KeyReminderOff { get; init; }
 
@@ -182,6 +185,20 @@ public enum RatingSource
 {
     Tmdb,
     Imdb,
+}
+
+/// <summary>
+/// Whose ratings the episode graph colours its cells with. <see cref="Auto"/> takes the rating shown first and falls back
+/// to the other source; the others show one source and leave the cells it has no score for empty. <see cref="Imdb"/> is
+/// IMDb's scores from OMDb's API, <see cref="ImdbPack"/> the ones from IMDb's ratings file on this PC.
+/// </summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<GridRatings>))]
+public enum GridRatings
+{
+    Auto,
+    Tmdb,
+    Imdb,
+    ImdbPack,
 }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<PosterSize>))]

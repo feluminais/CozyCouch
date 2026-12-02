@@ -59,6 +59,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     {
         ImdbData = imdbData;
         if (imdbData is not null) imdbData.Changed += ReadSavedKeys;
+        GridOptions = [.. Enum.GetValues<GridRatings>().Select(g => new GridOption(g, new GridSourceOption(g, true, false).Label))];
         _keySaved = keySaved;
         _followChecks = followChecks;
         _openKeyGuide = openKeyGuide;
@@ -89,6 +90,7 @@ public sealed partial class SettingsViewModel : PageViewModel
             ShowsRatings = saved.Ratings.Shows;
             TmdbIconOn = saved.Ratings.TmdbIcon;
             ImdbIconOn = saved.Ratings.ImdbIcon;
+            SelectedGrid = GridOptions.First(o => o.Value == saved.GridRatings);
             FollowOtherPlayers = saved.FollowOtherPlayers;
             MpcPort = saved.MpcWebPort.ToString(CultureInfo.InvariantCulture);
             VlcPort = saved.VlcWebPort.ToString(CultureInfo.InvariantCulture);
@@ -243,6 +245,71 @@ public sealed partial class SettingsViewModel : PageViewModel
     partial void OnImdbRatingsChanged(bool value) =>
         SaveChoice(s => s with { RatingSource = value ? RatingSource.Imdb : RatingSource.Tmdb }, v => ImdbRatings = v, value, !value);
 
+    // ---- Where ratings come from ----
+
+    /// <summary>The rating sources, each with whether this PC has it set up. A viewer's come from the owner's PC.</summary>
+    public bool ShowSourceList => ShowsOwnerParts;
+
+    public string TmdbSourceStatus => _savedKeys.Tmdb ? "Key saved" : "No key";
+
+    public string OmdbSourceStatus => _savedKeys.Omdb ? "Key saved" : "No key";
+
+    public string PackSourceStatus => ImdbData?.DateText ?? "Not downloaded";
+
+    /// <summary>Which of the two IMDb sources answers first, while both are set up; null otherwise.</summary>
+    public string? SourceOrder => _savedKeys.Omdb && ImdbData?.IsLoaded == true
+        ? "IMDb ratings come from the IMDb pack. OMDb fills in seasons the pack doesn't have."
+        : null;
+
+    public bool HasSourceOrder => SourceOrder is not null;
+
+    public IReadOnlyList<GridOption> GridOptions { get; }
+
+    /// <summary>Whose ratings colour the episode graph; its picker changes this too.</summary>
+    [ObservableProperty]
+    public partial GridOption? SelectedGrid { get; set; }
+
+    partial void OnSelectedGridChanged(GridOption? oldValue, GridOption? newValue)
+    {
+        if (newValue is null || oldValue is null || newValue == oldValue) return;
+
+        SaveChoice(s => s with { GridRatings = newValue.Value }, v => SelectedGrid = v, newValue, oldValue);
+    }
+
+    private void ShowSavedGrid()
+    {
+        try
+        {
+            var saved = _settings.Load().GridRatings;
+            if (SelectedGrid?.Value != saved) Show(v => SelectedGrid = v, GridOptions.First(o => o.Value == saved));
+        }
+        catch (SettingsUnreadableException)
+        {
+            // What is shown stays; saving says why it can't.
+        }
+    }
+
+    /// <summary>The part of the page another page sent the viewer to, until the view has shown it.</summary>
+    public SettingsPart? PendingReveal { get; private set; }
+
+    /// <summary>Raised when <see cref="PendingReveal"/> is set.</summary>
+    public event Action? RevealRequested;
+
+    /// <summary>Scrolls the page to <paramref name="part"/> once it is on screen.</summary>
+    public void Reveal(SettingsPart part)
+    {
+        PendingReveal = part;
+        RevealRequested?.Invoke();
+    }
+
+    /// <summary>The view has shown it.</summary>
+    public SettingsPart? TakeReveal()
+    {
+        var part = PendingReveal;
+        PendingReveal = null;
+        return part;
+    }
+
     // ---- Which ratings are shown ----
 
     /// <summary>The order matters only while both sources are shown.</summary>
@@ -345,6 +412,11 @@ public sealed partial class SettingsViewModel : PageViewModel
         OnPropertyChanged(nameof(ShowImdbIconSwitch));
         OnPropertyChanged(nameof(ShowImdbCredit));
         OnPropertyChanged(nameof(KeyGuideCloseText));
+        OnPropertyChanged(nameof(TmdbSourceStatus));
+        OnPropertyChanged(nameof(OmdbSourceStatus));
+        OnPropertyChanged(nameof(PackSourceStatus));
+        OnPropertyChanged(nameof(SourceOrder));
+        OnPropertyChanged(nameof(HasSourceOrder));
     }
 
     [RelayCommand]
@@ -426,6 +498,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public override void Opened()
     {
+        ShowSavedGrid(); // the episode graph's picker saves it too
         _ = LoadPlayersAsync(); // a player may have been installed since
         if (ShowsEditedRatings && EditedRatings is { } ratings) _ = ratings.LoadAsync();
     }
@@ -768,3 +841,9 @@ public sealed record UiSizeOption(int Percent, string Label);
 public sealed record ThemeOption(string Id, string Label);
 
 public sealed record PosterSizeOption(PosterSize Size, string Label);
+
+/// <summary>A source the episode graph can colour its cells with.</summary>
+public sealed record GridOption(GridRatings Value, string Label);
+
+/// <summary>A part of the Settings page another page can send the viewer to.</summary>
+public enum SettingsPart { TmdbKey, OmdbKey, ImdbPack }
