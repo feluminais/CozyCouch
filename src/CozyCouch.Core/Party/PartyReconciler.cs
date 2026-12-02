@@ -86,14 +86,18 @@ public sealed class PartyReconciler
         var nowS = now.Position.TotalSeconds;
         var flipped = false;
         var jumped = false;
+        var leapt = false;
         if (_last is { } last)
         {
             var predictedS = last.Position.TotalSeconds + (last.Playing ? (serverNowMs - _lastAtMs) / 1000.0 : 0);
             var moved = Math.Abs(nowS - predictedS) > PartyRules.DriftLimit.TotalSeconds;
             flipped = last.Playing != now.Playing && !Recent(now.Playing ? _playSentMs : _pauseSentMs, serverNowMs, PartyRules.EchoWindow);
 
-            // A player can show this app's seek later than EchoWindow; arriving on its target, it is that seek landing.
-            var landing = _guard is { Landed: false } pending && OnTarget(pending, nowS);
+            // Further than playing and whole-second positions take it: the player jumped.
+            leapt = Math.Abs(nowS - predictedS) > PartyRules.PositionStep.TotalSeconds;
+
+            // A player can show this app's seek later than EchoWindow; jumping onto its target, it is that seek landing.
+            var landing = _guard is { Landed: false } pending && leapt && OnTarget(pending, nowS);
             jumped = moved && !landing && !Recent(_seekSentMs, serverNowMs, PartyRules.EchoWindow);
             if (moved)
                 _playingSince.Clear();
@@ -123,7 +127,7 @@ public sealed class PartyReconciler
         if (state.Ended || _ended)
             return [];
 
-        return flipped || jumped ? PersonMoved(state, now, nowS, flipped, jumped, serverNowMs) : Follow(state, now, nowS, serverNowMs);
+        return flipped || jumped ? PersonMoved(state, now, nowS, flipped, jumped, serverNowMs) : Follow(state, now, nowS, leapt, serverNowMs);
     }
 
     /// <summary>
@@ -174,11 +178,12 @@ public sealed class PartyReconciler
         return undo;
     }
 
-    private List<PartyAction> Follow(PartyState state, PlayerSnapshot now, double nowS, long nowMs)
+    /// <param name="leapt">The player jumped since the last step, by more than playing on explains.</param>
+    private List<PartyAction> Follow(PartyState state, PlayerSnapshot now, double nowS, bool leapt, long nowMs)
     {
         var actions = new List<PartyAction>();
         if (_guard is { } guard)
-            _guard = Watch(guard, state, now, nowS, nowMs);
+            _guard = Watch(guard, state, now, nowS, leapt, nowMs);
 
         // A player still sitting where this app seeked it is on its way, however far the room has run since. A room that
         // runs on while the player sits is met where it will be once the player moves. A stalled player is the room's to
@@ -204,16 +209,17 @@ public sealed class PartyReconciler
 
     /// <summary>
     /// The guard until the player has shown the seek and moved on from it, the room moves elsewhere, or a seek that never
-    /// showed is <see cref="PartyRules.SeekGap"/> old. A player that landed and then ran on ahead, playing, in a playing
-    /// room that stayed put, gives its seek delay: the time since the seek less how far it has run, which whole-second
-    /// positions only round.
+    /// showed is <see cref="PartyRules.SeekGap"/> old. The seek shows as a jump onto its target: a player running through
+    /// the target on its own hasn't shown it. A player that landed and then ran on ahead, playing, in a playing room that
+    /// stayed put, gives its seek delay: the time since the seek less how far it has run, which whole-second positions
+    /// only round.
     /// </summary>
-    private SeekGuard? Watch(SeekGuard guard, PartyState state, PlayerSnapshot now, double nowS, long nowMs)
+    private SeekGuard? Watch(SeekGuard guard, PartyState state, PlayerSnapshot now, double nowS, bool leapt, long nowMs)
     {
         if (guard.Room != AnchorOf(state))
             return null;
 
-        if (OnTarget(guard, nowS))
+        if (OnTarget(guard, nowS) && (guard.Landed || leapt))
             return guard with { Landed = true };
 
         if (!guard.Landed)
@@ -279,6 +285,6 @@ public sealed class PartyReconciler
     private readonly record struct Anchor(bool Started, bool Playing, double PositionS, long AtMs);
 
     /// <summary>This app's last seek, until the player moves on from it or the room moves elsewhere.</summary>
-    /// <param name="Landed">The player has been seen on the target.</param>
+    /// <param name="Landed">The player has been seen jumping onto the target.</param>
     private readonly record struct SeekGuard(double TargetS, Anchor Room, long SentMs, bool Landed);
 }

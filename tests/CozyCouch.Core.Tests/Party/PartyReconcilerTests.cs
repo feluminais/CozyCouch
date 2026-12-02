@@ -199,6 +199,23 @@ public sealed class PartyReconcilerTests
         Is(reconciler.Step(Room(), Player(true, 55), T0 + 5_000), new PartyAction.Seek(105));
     }
 
+    // A player 2.5 s behind that never shows the seek runs through its target on its own: that is no landing, so no
+    // delay is measured from it and the retry aims at the room.
+    [Fact]
+    public void RunningThroughTheTarget_IsNotALanding()
+    {
+        var reconciler = new PartyReconciler();
+        var seeks = new List<(long AtMs, double PositionS)>();
+
+        for (var t = 0L; t <= 5_000; t += Tick)
+        {
+            foreach (var action in reconciler.Step(Room(), Player(true, 97.5 + t / 1000.0), T0 + t))
+                seeks.Add((t, Assert.IsType<PartyAction.Seek>(action).PositionS));
+        }
+
+        Assert.Equal([(0L, 100.0), (5_000L, 105.0)], seeks);
+    }
+
     [Fact]
     public void PersonSeekElsewhere_WhileAGuardIsPending_IsStillSent()
     {
