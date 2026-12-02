@@ -1,6 +1,7 @@
 using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
+using CozyCouch.Core.Storage;
 
 namespace CozyCouch.Desktop.ViewModels;
 
@@ -40,7 +41,7 @@ public sealed class CardMenu
     public const string RemoveFromList = "Remove from list";
 
     private const string NameUsed = "Name already used";
-    private const int MaxCollectionName = 100;
+    private const int MaxCollectionName = CollectionStore.MaxNameLength;
     private const int MaxMenuName = 48;
 
     private readonly TitleServices _s;

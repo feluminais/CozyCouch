@@ -236,6 +236,11 @@
             <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
         </Style>
 
+        <!-- Every text box has a limit; a box that needs another one sets its own (the invite box takes 8192). -->
+        <Style Selector="TextBox">
+            <Setter Property="MaxLength" Value="512" />
+        </Style>
+
         <!-- Buttons -->
         <Style Selector="Button">
             <Setter Property="Padding" Value="14,7" />
