@@ -101,6 +101,19 @@ public sealed class LibraryDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Open_SyncsTheDiskAtCheckpoints_NotOnEveryCommit()
+    {
+        var db = new LibraryDatabase(DbPath);
+
+        using var first = db.Open();
+        using var second = db.Open();
+
+        // 1 is NORMAL. The setting belongs to the connection, so each one has to carry it.
+        Assert.Equal(1, first.ExecuteScalar<int>("PRAGMA synchronous"));
+        Assert.Equal(1, second.ExecuteScalar<int>("PRAGMA synchronous"));
+    }
+
+    [Fact]
     public void Open_EnablesWalAndForeignKeys()
     {
         using var conn = new LibraryDatabase(DbPath).Open();

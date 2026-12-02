@@ -139,7 +139,9 @@ public sealed class LibraryDatabase
         {
             connection.Open();
             // WAL is stored in the file, but setting it is cheap and keeps a copied or reset file honest.
-            Execute(connection, "PRAGMA journal_mode = WAL");
+            // NORMAL syncs the disk at checkpoints, where the default syncs on every commit (milliseconds per saved
+            // position). In WAL mode a power cut can then lose the last commits and cannot damage the file.
+            Execute(connection, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL");
             return connection;
         }
         catch
