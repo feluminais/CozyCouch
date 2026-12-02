@@ -443,7 +443,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public string FollowTitle => "Other players";
 
-    public string FollowLabel => "Follow players I open myself";
+    public string FollowLabel => "Follow players you start yourself";
 
     public string MpvHint => "mpv: add this line to mpv.conf, then restart mpv.";
 

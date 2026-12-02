@@ -86,7 +86,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
                     <Border Width="14" Height="14" CornerRadius="3" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DividerBrush}"
                             BorderThickness="1" VerticalAlignment="Center" />
-                    <TextBlock Text="Not watched" Classes="muted" FontSize="{DynamicResource MetaFontSize}" VerticalAlignment="Center" />
+                    <TextBlock Text="Unwatched" Classes="muted" FontSize="{DynamicResource MetaFontSize}" VerticalAlignment="Center" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
                     <Border Width="14" Height="14" CornerRadius="3" BorderBrush="{DynamicResource MutedTextBrush}" BorderThickness="1"

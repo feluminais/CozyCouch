@@ -573,7 +573,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             : e.Missing ? (EpisodeState.Missing, "File missing")
             : e.Watched ? (EpisodeState.Watched, "Watched")
             : e.PositionS > 0 ? (EpisodeState.Started, $"Stopped at {TimeText.Format(e.PositionS)}")
-            : (EpisodeState.Unwatched, "Not watched");
+            : (EpisodeState.Unwatched, "Unwatched");
         var progress = state == EpisodeState.Started && e.DurationS > 0 ? Math.Clamp(e.PositionS / e.DurationS, 0, 1) : 0;
         return new LibraryEpisode(e.Number, e.Name, e.AirDate, e.RuntimeMin, e.Hidden, state, progress, status);
     }
