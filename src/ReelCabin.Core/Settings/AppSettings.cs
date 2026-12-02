@@ -196,8 +196,8 @@ public enum RatingSource
 public enum GridRatings
 {
     Auto,
-    Tmdb,
     Imdb,
+    Tmdb,
     ImdbPack,
 }
 

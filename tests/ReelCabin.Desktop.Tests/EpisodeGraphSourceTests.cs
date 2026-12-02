@@ -147,7 +147,7 @@ public class EpisodeGraphSourceTests
     }
 
     [AvaloniaTheory]
-    [InlineData(true, true, new[] { "Auto", "TMDB", "IMDb", "IMDb pack" }, true)]
+    [InlineData(true, true, new[] { "Auto", "IMDb", "TMDB", "IMDb pack" }, true)]
     [InlineData(false, true, new[] { "Auto", "IMDb", "IMDb pack" }, true)]
     [InlineData(true, false, new[] { "Auto", "TMDB" }, false)]
     public void ASourceTurnedOff_IsNotOffered(bool tmdb, bool imdb, string[] offered, bool picker)

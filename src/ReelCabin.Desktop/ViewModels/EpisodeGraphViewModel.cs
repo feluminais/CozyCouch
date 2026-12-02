@@ -230,8 +230,9 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
     {
         var sources = _sources;
         var offered = new List<GridRatings> { GridRatings.Auto };
+        if (_visible.Imdb) offered.Add(GridRatings.Imdb);
         if (_visible.Tmdb && !OmdbIds.IsOmdb(_tmdbId)) offered.Add(GridRatings.Tmdb);
-        if (_visible.Imdb) offered.AddRange([GridRatings.Imdb, GridRatings.ImdbPack]);
+        if (_visible.Imdb) offered.Add(GridRatings.ImdbPack);
 
         var options = offered.Select(v => new GridSourceOption(v, sources.Has(v), v == Source)).ToList();
         if (!options.Select(o => (o.Value, o.IsAvailable, o.IsSelected)).SequenceEqual(SourceOptions.Select(o => (o.Value, o.IsAvailable, o.IsSelected))))

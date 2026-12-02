@@ -93,7 +93,7 @@ public partial class MainWindowViewModelTests
         vm.NavigateCommand.Execute(MainWindowViewModel.SettingsPage);
         var settings = Assert.IsType<SettingsViewModel>(vm.CurrentPage);
 
-        Assert.Equal(["Auto", "TMDB", "IMDb", "IMDb pack"], settings.GridOptions.Select(o => o.Label));
+        Assert.Equal(["Auto", "IMDb", "TMDB", "IMDb pack"], settings.GridOptions.Select(o => o.Label));
         Assert.Equal(GridRatings.Auto, settings.SelectedGrid?.Value);
         settings.SelectedGrid = settings.GridOptions.Single(o => o.Value == GridRatings.ImdbPack);
 

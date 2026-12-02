@@ -100,6 +100,24 @@
 
                 <Border Classes="rule" IsVisible="{Binding ShowAccount}" />
 
+                <StackPanel x:Name="OmdbKeyPart" Spacing="10" IsVisible="{Binding ShowOmdbKey}">
+                    <TextBlock Classes="rowTitle" Text="OMDb key" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Adds IMDb ratings. Without a TMDB key, titles, posters and episodes come from OMDb." />
+                    <TextBox x:Name="OmdbKeyBox" Text="{Binding OmdbKey}" PasswordChar="&#x2022;"
+                             PlaceholderText="Paste your OMDb key" AutomationProperties.Name="OMDb key">
+                        <TextBox.InnerRightContent>
+                            <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveOmdbKeyCommand}" />
+                        </TextBox.InnerRightContent>
+                    </TextBox>
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                        <Button Classes="textLink" Command="{Binding OpenOmdbHelpCommand}">
+                            <TextBlock Text="{Binding OmdbHelpLinkText}" TextDecorations="Underline" />
+                        </Button>
+                        <TextBlock Classes="muted" Text="{Binding OmdbKeyStatus}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+
                 <StackPanel x:Name="TmdbKeyPart" Spacing="10" IsVisible="{Binding ShowTmdbKey}">
                     <TextBlock Classes="rowTitle" Text="TMDB key" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -125,24 +143,6 @@
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel x:Name="OmdbKeyPart" Spacing="10" IsVisible="{Binding ShowOmdbKey}">
-                    <TextBlock Classes="rowTitle" Text="OMDb key" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="Adds IMDb ratings. Without a TMDB key, titles, posters and episodes come from OMDb." />
-                    <TextBox x:Name="OmdbKeyBox" Text="{Binding OmdbKey}" PasswordChar="&#x2022;"
-                             PlaceholderText="Paste your OMDb key" AutomationProperties.Name="OMDb key">
-                        <TextBox.InnerRightContent>
-                            <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveOmdbKeyCommand}" />
-                        </TextBox.InnerRightContent>
-                    </TextBox>
-                    <StackPanel Orientation="Horizontal" Spacing="16">
-                        <Button Classes="textLink" Command="{Binding OpenOmdbHelpCommand}">
-                            <TextBlock Text="{Binding OmdbHelpLinkText}" TextDecorations="Underline" />
-                        </Button>
-                        <TextBlock Classes="muted" Text="{Binding OmdbKeyStatus}" VerticalAlignment="Center" />
-                    </StackPanel>
-                </StackPanel>
-
                 <views:ImdbDataPanel x:Name="ImdbDataPanel" DataContext="{Binding ImdbData}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).ShowImdbData}" />
 
                 <Border Classes="rule">
@@ -159,19 +159,19 @@
                     <!-- Each source and whether this PC has it set up. -->
                     <Grid x:Name="SourceList" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="4"
                           IsVisible="{Binding ShowSourceList}">
-                        <TextBlock Text="TMDB API" />
-                        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding TmdbSourceStatus}" />
-                        <TextBlock Grid.Row="1" Text="IMDb pack" />
-                        <TextBlock Grid.Row="1" Grid.Column="1" Classes="muted" Text="{Binding PackSourceStatus}" />
-                        <TextBlock Grid.Row="2" Text="OMDb API" />
-                        <TextBlock Grid.Row="2" Grid.Column="1" Classes="muted" Text="{Binding OmdbSourceStatus}" />
+                        <TextBlock Text="OMDb API" />
+                        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding OmdbSourceStatus}" />
+                        <TextBlock Grid.Row="1" Text="TMDB API" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Classes="muted" Text="{Binding TmdbSourceStatus}" />
+                        <TextBlock Grid.Row="2" Text="IMDb pack" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Classes="muted" Text="{Binding PackSourceStatus}" />
                     </Grid>
                     <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding SourceOrder}" IsVisible="{Binding HasSourceOrder}" />
                     <StackPanel Spacing="10" IsVisible="{Binding ShowRatingSource}">
-                        <ToggleSwitch x:Name="TmdbRatingsSwitch" IsChecked="{Binding TmdbRatingsOn}" OnContent="TMDB ratings"
-                                      OffContent="TMDB ratings" AutomationProperties.Name="TMDB ratings" />
                         <ToggleSwitch x:Name="ImdbRatingsOnSwitch" IsChecked="{Binding ImdbRatingsOn}" OnContent="IMDb ratings"
                                       OffContent="IMDb ratings" AutomationProperties.Name="IMDb ratings" />
+                        <ToggleSwitch x:Name="TmdbRatingsSwitch" IsChecked="{Binding TmdbRatingsOn}" OnContent="TMDB ratings"
+                                      OffContent="TMDB ratings" AutomationProperties.Name="TMDB ratings" />
                         <ToggleSwitch x:Name="ImdbRatingsSwitch" IsChecked="{Binding ImdbRatings}" OnContent="Show IMDb ratings first"
                                       OffContent="Show IMDb ratings first" AutomationProperties.Name="Show IMDb ratings first"
                                       IsVisible="{Binding ShowRatingOrder}" />
@@ -187,12 +187,12 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                     </Grid>
-                    <ToggleSwitch x:Name="TmdbIconSwitch" IsChecked="{Binding TmdbIconOn}" OnContent="TMDB icon"
-                                  OffContent="TMDB icon" AutomationProperties.Name="TMDB icon"
-                                  IsVisible="{Binding ShowTmdbIconSwitch}" />
                     <ToggleSwitch x:Name="ImdbIconSwitch" IsChecked="{Binding ImdbIconOn}" OnContent="IMDb icon"
                                   OffContent="IMDb icon" AutomationProperties.Name="IMDb icon"
                                   IsVisible="{Binding ShowImdbIconSwitch}" />
+                    <ToggleSwitch x:Name="TmdbIconSwitch" IsChecked="{Binding TmdbIconOn}" OnContent="TMDB icon"
+                                  OffContent="TMDB icon" AutomationProperties.Name="TMDB icon"
+                                  IsVisible="{Binding ShowTmdbIconSwitch}" />
                     <TextBlock Classes="muted" Text="{Binding RatingPlacesTitle}" />
                     <ToggleSwitch x:Name="ContinueWatchingRatingsSwitch" IsChecked="{Binding ContinueWatchingRatings}" OnContent="Continue watching"
                                   OffContent="Continue watching" AutomationProperties.Name="Continue watching" />
