@@ -10,8 +10,11 @@ public sealed record PartyGuest(PartySeat Seat, Viewer Viewer);
 /// Every watch-together room the sharing server holds. Request threads and the hub's own timer call in at once, so one
 /// lock covers every room, and <see cref="Changed"/> is raised outside it. A room whose file the caller can't reach
 /// answers as one that doesn't exist, and a member who can no longer reach it leaves. A device sits in one room at most.
-/// A room's state says whether Next can move it on (<see cref="PartyState.CanMoveOn"/>), worked out once each time an
-/// ended room changes.
+/// <para>
+/// The hub's time is the wall clock read once at construction, run on by timestamps, so a change to this PC's clock
+/// moves no room and no member's silence. A room's state says whether Next can move it on
+/// (<see cref="PartyState.CanMoveOn"/>), worked out once each time an ended room changes.
+/// </para>
 /// </summary>
 /// <param name="nextFile">The file to play after a given one, for a viewer, or null for none.</param>
 /// <param name="savedPositionS">Where an account's playback of a file starts, in seconds.</param>
@@ -20,6 +23,8 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Room> _rooms = new(StringComparer.Ordinal);
+    private readonly long _startMs = time.GetUtcNow().ToUnixTimeMilliseconds();
+    private readonly long _startStamp = time.GetTimestamp();
     private ITimer? _ticker;
     private bool _disposed;
 
@@ -80,12 +85,16 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
         return leftOther;
     });
 
-    /// <summary>Takes the device out of whichever room it is in.</summary>
-    public void Leave(int seatId)
+    /// <summary>
+    /// Takes the device out of room <paramref name="id"/>. A device in another room, or in none, stays where it is: a
+    /// leave that arrives after a join elsewhere is about the room it names.
+    /// </summary>
+    public void Leave(int seatId, string id)
     {
+        ArgumentNullException.ThrowIfNull(id);
         bool changed;
         lock (_gate)
-            changed = LeaveAny(seatId, NowMs());
+            changed = _rooms.GetValueOrDefault(id) is { } room && IsMember(room, seatId) && Remove(room, seatId, NowMs());
 
         if (changed)
             Changed?.Invoke();
@@ -159,7 +168,16 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
             Changed?.Invoke();
     }
 
-    public void RemoveDevice(int deviceId) => Leave(deviceId);
+    /// <summary>Takes the device out of whichever room it is in.</summary>
+    public void RemoveDevice(int deviceId)
+    {
+        bool changed;
+        lock (_gate)
+            changed = LeaveAny(deviceId, NowMs());
+
+        if (changed)
+            Changed?.Invoke();
+    }
 
     /// <summary>Closes every room.</summary>
     public void EndAll()
@@ -344,7 +362,8 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
 
     private static bool IsMember(Room room, int seatId) => room.Party.Seats.Any(s => s.Id == seatId);
 
-    private long NowMs() => time.GetUtcNow().ToUnixTimeMilliseconds();
+    // In Unix milliseconds, as every PartyState says it.
+    private long NowMs() => _startMs + (long)time.GetElapsedTime(_startStamp).TotalMilliseconds;
 
     private static PartyFile ToPartyFile(ReachableFile file) => new(file.FileId, file.TitleId, file.Title, file.DurationS);
 

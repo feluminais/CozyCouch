@@ -200,6 +200,22 @@ public sealed class PartyEndpointTests
         Assert.Equal(["Sam"], (await world.StateAsync("GET", $"parties/{room.Id}", world.Sams)).Members.Select(m => m.Name));
     }
 
+    // A leave that comes late, after the device joined another room, leaves that other room alone.
+    [Fact]
+    public async Task Leave_ForAnotherRoom_LeavesNothing()
+    {
+        await using var world = await World.StartAsync();
+        var first = await world.CreateAsync(world.Sams, world.Film);
+        var second = await world.CreateAsync(world.Fixture.Devices.Issue(world.Anna.Id, "Tablet", "198.51.100.3"), world.Film);
+        await world.StateAsync("POST", $"parties/{first.Id}/join", world.Annas);
+        await world.StateAsync("POST", $"parties/{second.Id}/join", world.Annas);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await world.SendAsync("POST", $"parties/{first.Id}/leave", world.Annas)).StatusCode);
+
+        Assert.Equal(world.Annas.Device.Id, (await world.StateAsync("GET", $"parties/{second.Id}", world.Annas)).You);
+        Assert.Equal(["Sam"], (await world.StateAsync("GET", $"parties/{first.Id}", world.Sams)).Members.Select(m => m.Name));
+    }
+
     private static async Task AssertEveryRoomRouteIs404(World world, string id, IssuedDevice who)
     {
         (string Method, string Route, object? Body)[] routes =

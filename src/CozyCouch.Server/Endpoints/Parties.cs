@@ -29,10 +29,11 @@ internal static class Parties
 
         api.MapPost("parties/{id}/join", (HttpContext context, string id) => Reply(hub.Join(Guest(context), id)));
 
-        // A device sits in one room at most, so this leaves whichever it is in, and answers the same when it is in none.
-        api.MapPost("parties/{id}/leave", (HttpContext context) =>
+        // Leaves room {id} only, so a leave that arrives after a join elsewhere stays there; it answers the same when the
+        // device isn't in that room.
+        api.MapPost("parties/{id}/leave", (HttpContext context, string id) =>
         {
-            hub.Leave(DeviceAuth.Viewer(context).Device.Id);
+            hub.Leave(DeviceAuth.Viewer(context).Device.Id, id);
             return Results.NoContent();
         });
 

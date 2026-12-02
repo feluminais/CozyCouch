@@ -55,12 +55,10 @@ public sealed class LocalPartyService : IPartyService, IDisposable
         return Task.FromResult(_hub.Join(Owner(), id));
     }
 
-    // The hub takes a seat out of whichever room holds it, so this checks first that it is this one.
     public Task LeaveAsync(string id, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (_hub.Get(Owner(), id) is { You: OwnerSeatId })
-            _hub.Leave(OwnerSeatId);
+        _hub.Leave(OwnerSeatId, id);
         return Task.CompletedTask;
     }
 

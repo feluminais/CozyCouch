@@ -157,9 +157,10 @@ public class HomeViewModelTests : IDisposable
     {
         _library.Recent.Add(FakeLibrary.Card(1, "Coco"));
 
-        async Task<double> HeadingY()
+        async Task<double> HeadingY(Func<bool>? listed = null)
         {
             var (_, home) = await LoadedHome();
+            if (listed is not null) await Ui.WaitUntil(listed);
             var view = new HomeView { DataContext = home };
             var window = new Window { Width = 1000, Height = 700, Content = view };
             window.Show();
@@ -172,9 +173,8 @@ public class HomeViewModelTests : IDisposable
 
         var without = await HeadingY();
         var world = WithParties();
-        var with = await HeadingY();
+        var with = await HeadingY(() => world.Parties.Calls.Contains("list"));
 
-        await Ui.WaitUntil(() => world.Parties.Calls.Contains("list"));
         Assert.Equal(without, with);
     }
 

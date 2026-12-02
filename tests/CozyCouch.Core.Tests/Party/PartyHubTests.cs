@@ -461,12 +461,31 @@ public sealed class PartyHubTests : IDisposable
         hub.Join(_sam, room.Id);
         var changes = _changes;
 
-        hub.Leave(_kim.Seat.Id);
+        hub.Leave(_kim.Seat.Id, room.Id);
         Assert.Equal(changes, _changes);
 
-        hub.Leave(_sam.Seat.Id);
+        hub.Leave(_sam.Seat.Id, room.Id);
         Assert.Equal([_host.Seat.Id], MemberIds(hub.Get(_host, room.Id)));
         Assert.Equal(changes + 1, _changes);
+    }
+
+    [Fact]
+    public async Task WallClockStep_DoesNotMoveRooms()
+    {
+        using var hub = NewHub();
+        var room = hub.Create(_host, await OpenFilm())!;
+        hub.Join(_sam, room.Id);
+        hub.Command(_host, room.Id, new PartyCommand(PartyCommandKind.Start, null, null));
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        var before = hub.Get(_host, room.Id)!;
+
+        _clock.StepWallClock(TimeSpan.FromHours(3));
+        hub.Tick();
+
+        var after = hub.Get(_host, room.Id);
+        Assert.NotNull(after);
+        Assert.Equal(MemberIds(before), MemberIds(after));
+        Assert.Equal(before with { Members = after.Members }, after);
     }
 
     [Fact]
@@ -496,7 +515,7 @@ public sealed class PartyHubTests : IDisposable
         var timer = Assert.Single(_clock.Timers);
         Assert.Equal(PartyRules.TickEvery, timer.Period);
 
-        hub.Leave(_host.Seat.Id);
+        hub.Leave(_host.Seat.Id, room.Id);
 
         Assert.Empty(hub.List(Viewer.Owner));
         Assert.Null(hub.Get(_host, room.Id));
@@ -562,7 +581,6 @@ public sealed class PartyHubTests : IDisposable
         Assert.True(_clock.Timers[1].Disposed);
     }
 
-    /// <summary>A clock that moves only when told to. Its timers record how they were made and never fire.</summary>
     [Fact]
     public async Task LocalService_SitsInSeatZero_AsTheOwner_AndLeavesOnlyItsOwnRoom()
     {
@@ -601,15 +619,30 @@ public sealed class PartyHubTests : IDisposable
         await heard.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
     }
 
+    /// <summary>
+    /// A clock that moves only when told to; its wall clock can also be set apart from its timestamps, as when a PC's clock
+    /// is changed. Its timers record how they were made and never fire.
+    /// </summary>
     private sealed class Clock : TimeProvider
     {
         private DateTimeOffset _now = new(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
+        private long _stamp;
 
         public List<Timer> Timers { get; } = [];
 
-        public void Advance(TimeSpan by) => _now += by;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public void Advance(TimeSpan by)
+        {
+            _now += by;
+            _stamp += by.Ticks;
+        }
+
+        public void StepWallClock(TimeSpan by) => _now += by;
 
         public override DateTimeOffset GetUtcNow() => _now;
+
+        public override long GetTimestamp() => _stamp;
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
