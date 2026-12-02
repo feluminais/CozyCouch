@@ -390,7 +390,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
     // Why the cell has no rating, for the hover card.
     private string BlankNote(int season, EpisodeDetails? details, DateOnly? airs)
     {
-        if (!_visible.ShowsAnySource) return "Ratings are turned off";
+        if (!_visible.ShowsAnySource) return "Ratings hidden in Settings";
         if (airs is { } date) return $"Airs {date.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}";
         if (_tmdbId == 0) return "Match this show to load ratings";
         if (_failed.Contains(season)) return "This season's ratings didn't load";
@@ -406,15 +406,12 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         if (_pending.Contains(season)) return "Ratings are loading";
         if (details is null) return "Not in the provider's episode list";
 
-        var shown = ShownSources();
-        var hidden = new[] { (Source: RatingSource.Imdb, Value: details.ImdbRating), (Source: RatingSource.Tmdb, Value: details.TmdbValue) }
-            .Where(r => r.Value is > 0 && !_visible.Allows(r.Source))
-            .Select(r => ProviderLinks.Name(r.Source))
-            .FirstOrDefault();
-        var none = $"No {string.Join(" or ", shown.Select(ProviderLinks.Name))} rating";
-        if (hidden is not null) return $"{none}. {hidden} ratings are turned off.";
-
-        return none;
+        return ShownSources() switch
+        {
+            [] => "TMDB rating unavailable",
+            [var source] => $"{ProviderLinks.Name(source)} rating unavailable",
+            _ => "IMDb and TMDB ratings unavailable",
+        };
     }
 
     private List<GraphSeason> FromOnline() =>

@@ -230,7 +230,7 @@ public class EpisodeGraphTests
 
         var episode = Assert.Single(Assert.Single(graph.Seasons).Episodes);
         Assert.Null(episode.Rating);
-        Assert.Equal("No IMDb rating. TMDB ratings are turned off.", episode.RatingNote);
+        Assert.Equal("IMDb rating unavailable", episode.RatingNote);
         Assert.Equal("1 IMDb rating unavailable", graph.MissingRatingsSummary);
         var entry = Assert.Single(_hub.Recent);
         Assert.Equal(ActivityLevel.Warning, entry.Level);
@@ -239,9 +239,10 @@ public class EpisodeGraphTests
 
     [AvaloniaTheory]
     [InlineData(true, false, 8.0, null, true, "IMDb ratings didn't load")]
-    [InlineData(true, true, null, null, false, "No IMDb or TMDB rating")]
-    [InlineData(false, true, null, 8.8, false, "No TMDB rating. IMDb ratings are turned off.")]
-    [InlineData(false, false, 8.0, 8.8, false, "Ratings are turned off")]
+    [InlineData(true, false, null, null, false, "IMDb rating unavailable")]
+    [InlineData(true, true, null, null, false, "IMDb and TMDB ratings unavailable")]
+    [InlineData(false, true, null, 8.8, false, "TMDB rating unavailable")]
+    [InlineData(false, false, 8.0, 8.8, false, "Ratings hidden in Settings")]
     public async Task ABlankCell_SaysWhy(bool imdb, bool tmdb, double? tmdbScore, double? imdbScore, bool imdbFailed, string note)
     {
         _t.Search.Seasons[(60059, 1)] = new SeasonDetails(1,
