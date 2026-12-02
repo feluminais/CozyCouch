@@ -5,6 +5,7 @@ using CozyCouch.Core.Activity;
 using CozyCouch.Core.Library;
 using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Playback;
+using CozyCouch.Core.Players;
 using CozyCouch.Desktop.ViewModels;
 
 namespace CozyCouch.Desktop.Tests.Support;
@@ -74,6 +75,25 @@ internal sealed class FakePlayback : IPlaybackService
         CurrentPlayer = null;
         return Task.CompletedTask;
     }
+
+    public bool CanControlChosenPlayer { get; set; } = true;
+
+    /// <summary>Every PlayControlledAsync call, in order.</summary>
+    public List<(int FileId, TimeSpan StartAt, bool Paused)> ControlledPlays { get; } = [];
+
+    /// <summary>What PlayControlledAsync answers; null by default, as for a player that didn't start.</summary>
+    public IControllablePlayer? ControlledPlayer { get; set; }
+
+    public Task<IControllablePlayer?> PlayControlledAsync(int fileId, TimeSpan startAt, bool paused, CancellationToken ct)
+    {
+        lock (ControlledPlays) ControlledPlays.Add((fileId, startAt, paused));
+        return Task.FromResult(ControlledPlayer);
+    }
+
+    public event Action<int?>? NowPlayingChanged;
+
+    /// <summary>Raised on the calling thread; the real service raises it on a player thread or the caller's.</summary>
+    public void RaiseNowPlayingChanged(int? fileId) => NowPlayingChanged?.Invoke(fileId);
 }
 
 internal static class Posters
