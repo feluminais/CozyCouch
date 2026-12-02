@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using CozyCouch.Core.Accounts;
 using CozyCouch.Core.Library;
+using CozyCouch.Core.Party;
 
 namespace CozyCouch.Server;
 
@@ -8,12 +9,16 @@ namespace CozyCouch.Server;
 /// Who has an events connection open and what each is owed, for as long as the server listens. Library changes come in
 /// bursts and from the UI thread, so nothing here waits: a frame lands in a listener's queue and its request sends it.
 /// </summary>
-internal sealed class EventHub(AccountService service, StreamRegistry streams, LocalLibrary library, TimeProvider time) : IDisposable
+internal sealed class EventHub(AccountService service, StreamRegistry streams, LocalLibrary library, PartyHub parties, TimeProvider time)
+    : IDisposable
 {
     // Every frame has a data line, empty as it is: a standard reader drops an event without one.
     private const string LibraryChanged = "event: library-changed\ndata: \n\n";
     private const string StreamStopped = "event: stream-stopped\ndata: \n\n";
     private const string SignedOut = "event: signed-out\ndata: \n\n";
+
+    // Names no room: an id would tell everyone of rooms they may not reach.
+    private const string PartyChanged = "event: party-changed\ndata: \n\n";
     private const string KeepAlive = ": keep-alive\n\n";
 
     // Only a client that has stopped reading comes near this. The newest frame must get through, and signed-out is the last.
@@ -37,6 +42,7 @@ internal sealed class EventHub(AccountService service, StreamRegistry streams, L
         streams.Stopped += OnStreamStopped;
         library.ContentChanged += OnLibraryChanged;
         library.ProgressChanged += OnAccountChanged;
+        parties.Changed += OnPartyChanged;
         _keepAlive = time.CreateTimer(_ => Send(KeepAlive), null, KeepAliveEvery, KeepAliveEvery);
     }
 
@@ -48,6 +54,7 @@ internal sealed class EventHub(AccountService service, StreamRegistry streams, L
         streams.Stopped -= OnStreamStopped;
         library.ContentChanged -= OnLibraryChanged;
         library.ProgressChanged -= OnAccountChanged;
+        parties.Changed -= OnPartyChanged;
 
         lock (_gate)
         {
@@ -83,6 +90,9 @@ internal sealed class EventHub(AccountService service, StreamRegistry streams, L
     private void OnDeviceSignedOut(int deviceId) => SignOut(listener => listener.DeviceId == deviceId);
 
     private void OnStreamStopped(int deviceId) => Send(StreamStopped, listener => listener.DeviceId == deviceId);
+
+    // Straight away, unlike library-changed: members follow a pause or a seek by it.
+    private void OnPartyChanged() => Send(PartyChanged);
 
     private void OnLibraryChanged()
     {

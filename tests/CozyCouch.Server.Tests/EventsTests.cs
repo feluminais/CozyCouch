@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Dapper;
 using CozyCouch.Core.Accounts;
+using CozyCouch.Core.Party;
 using CozyCouch.Core.Remote;
 using Microsoft.Extensions.Time.Testing;
 
@@ -18,6 +19,7 @@ public sealed class EventsTests
     private const string LibraryChanged = "event: library-changed";
     private const string StreamStopped = "event: stream-stopped";
     private const string SignedOut = "event: signed-out";
+    private const string PartyChanged = "event: party-changed";
 
     private static readonly TimeSpan KeepAliveEvery = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan ReadWithin = TimeSpan.FromSeconds(10);
@@ -313,6 +315,27 @@ public sealed class EventsTests
         await AssertEndedAsync(phone);
         world.Clock.Advance(KeepAliveEvery);
         Assert.Equal(KeepAlive, await NextAsync(laptop));
+    }
+
+    [Fact]
+    public async Task PartyChange_SendsPartyChanged()
+    {
+        await using var world = await World.StartAsync();
+        var folder = world.Fixture.AddFolder("open");
+        var file = await world.Fixture.AddFileAsync(folder, "Heat (1995).mkv", world.Fixture.Movie("Heat", 101));
+        var anna = world.Fixture.Devices.Issue(world.Fixture.NewPerson("Anna").Id, "Phone", "198.51.100.2");
+        var annas = await world.ListenAsync(anna.Token);
+        var laptop = await world.ListenAsync(world.Laptop.Token);
+        using var request = world.Fixture.Request("POST", "/api/v1/parties", world.Phone.Token);
+        request.Content = JsonContent.Create(new CreatePartyRequest(file), options: ApiJson.Options);
+
+        Assert.Equal(HttpStatusCode.OK, (await world.Fixture.Client.SendAsync(request, Ct)).StatusCode);
+
+        // Straight away, to everyone, and with no data: whoever cares fetches the room.
+        Assert.Equal(PartyChanged, await NextAsync(annas));
+        world.Fixture.Service.SignOutDevice(world.Laptop.Device.Id);
+        Assert.Equal(
+            "event: party-changed\ndata: \n\nevent: signed-out\ndata: \n\n", await laptop.ReadToEndAsync(Ct).WaitAsync(ReadWithin, Ct));
     }
 
     [Fact]

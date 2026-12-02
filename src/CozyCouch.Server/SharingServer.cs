@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using CozyCouch.Core.Accounts;
+using CozyCouch.Core.Party;
 using CozyCouch.Core.Remote;
 using CozyCouch.Server.Endpoints;
 using Microsoft.AspNetCore.Builder;
@@ -64,12 +65,13 @@ public sealed record ServerIdentity(
 /// <summary>
 /// The HTTPS server inside the desktop app. It listens only between <see cref="StartAsync"/> and <see cref="StopAsync"/>.
 /// </summary>
+/// <param name="parties">The watch-together rooms. Every one ends when the server stops.</param>
 /// <param name="logs">Where the host's warnings and errors go, or null for nowhere.</param>
 /// <param name="time">The clock, or null for the real one.</param>
 [SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
 public sealed class SharingServer(
     AccountService service, AccountStore accounts, DeviceStore devices, SharedLibrary library, StreamRegistry streams, SharingLog log,
-    PairingCodes pairing, InviteStore invites, ILoggerProvider? logs = null, TimeProvider? time = null)
+    PairingCodes pairing, InviteStore invites, PartyHub parties, ILoggerProvider? logs = null, TimeProvider? time = null)
 {
     private const int MaxBodyBytes = 64 * 1024;
     private const int MaxConnections = 256;
@@ -86,6 +88,7 @@ public sealed class SharingServer(
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private WebApplication? _app;
     private DiscoveryResponder? _discovery;
+    private int _partyRecheckQueued;
 
     /// <summary>The UDP port discovery answers on, or null while stopped or when it couldn't be bound.</summary>
     public int? DiscoveryPort => Volatile.Read(ref _discovery)?.Port;
@@ -146,8 +149,10 @@ public sealed class SharingServer(
             finally
             {
                 await app.DisposeAsync();
-                // The stop-time clear runs before Kestrel drains open requests, and one of those can keep the base again.
+                // The stop-time clears run before Kestrel drains open requests, and one of those can keep the base again
+                // or open a room.
                 library.Owner.ForgetSnapshot();
+                parties.EndAll();
             }
         }
         finally
@@ -176,13 +181,15 @@ public sealed class SharingServer(
 
         var watch = new StreamWatch(streams, service, accounts, devices, library);
         Playback.Map(api, library, streams, watch, log);
-        var events = new EventHub(service, streams, library.Owner, _time);
+        var events = new EventHub(service, streams, library.Owner, parties, _time);
         Events.Map(api, events, watch, app.Lifetime.ApplicationStopping);
+        Parties.Map(api, parties);
         // Not started by hand here: a start that fails on the port would leave these listening to the events for good.
         app.Lifetime.ApplicationStarted.Register(() =>
         {
             watch.Start();
             events.Start();
+            WatchParties();
             streams.Started += LogStarted;
             _ = library.Prefetch?.KeepAsync(app.Lifetime.ApplicationStopping);
         });
@@ -190,9 +197,11 @@ public sealed class SharingServer(
         app.Lifetime.ApplicationStopping.Register(() =>
         {
             streams.Started -= LogStarted;
+            UnwatchParties();
             events.Dispose();
             watch.Dispose();
             streams.CloseAll();
+            parties.EndAll();
         });
 
         authenticated.MapFallback("{*path}", () => ApiResults.Error(ApiErrorCode.NotFound));
@@ -211,6 +220,45 @@ public sealed class SharingServer(
             : discovery.TryStart(IPAddress.Any, options.DiscoveryPort);
         if (bound) Volatile.Write(ref _discovery, discovery);
         else await discovery.DisposeAsync();
+    }
+
+    // A member whose token dies or whose access goes leaves the room at once, so the others stop waiting for them.
+    private void WatchParties()
+    {
+        service.AccountClosed += parties.RemoveAccount;
+        service.DeviceSignedOut += parties.RemoveDevice;
+        service.AccessChanged += OnPartyAccessChanged;
+        library.Owner.ContentChanged += RecheckPartiesSoon;
+    }
+
+    private void UnwatchParties()
+    {
+        service.AccountClosed -= parties.RemoveAccount;
+        service.DeviceSignedOut -= parties.RemoveDevice;
+        service.AccessChanged -= OnPartyAccessChanged;
+        library.Owner.ContentChanged -= RecheckPartiesSoon;
+    }
+
+    // Read afresh: the viewer a member last called with holds the folders as they were. Only that account's members are
+    // checked, so this runs where the change came from.
+    private void OnPartyAccessChanged(int userId)
+    {
+        if (accounts.Get(userId) is { Disabled: false } account) parties.RemoveUnreachable(accounts.ViewerOf(account));
+        else parties.RemoveAccount(userId);
+    }
+
+    // A library edit can come from the UI thread and in bursts, and can take any member's file away, so the recheck runs
+    // on the pool and the edits pile up into one.
+    private void RecheckPartiesSoon()
+    {
+        if (Interlocked.Exchange(ref _partyRecheckQueued, 1) == 1) return;
+
+        _ = Task.Run(() =>
+        {
+            // Cleared first: an edit arriving during the check must get a check of its own.
+            Volatile.Write(ref _partyRecheckQueued, 0);
+            parties.RemoveUnreachable();
+        });
     }
 
     // Once a day per title: a token cycling through files could otherwise push everything else out of the capped log.

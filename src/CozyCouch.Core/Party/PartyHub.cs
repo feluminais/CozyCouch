@@ -1,0 +1,338 @@
+using System.Security.Cryptography;
+using CozyCouch.Core.Library;
+
+namespace CozyCouch.Core.Party;
+
+/// <summary>Who calls the hub: the seat they take and what they may reach as of this call.</summary>
+public sealed record PartyGuest(PartySeat Seat, Viewer Viewer);
+
+/// <summary>
+/// Every watch-together room the sharing server holds. Request threads and the hub's own timer call in at once, so one
+/// lock covers every room, and <see cref="Changed"/> is raised outside it. A room whose file the caller can't reach
+/// answers as one that doesn't exist, and a member who can no longer reach it leaves. A device sits in one room at most.
+/// </summary>
+/// <param name="nextFile">The file to play after a given one, for a viewer, or null for none.</param>
+/// <param name="savedPositionS">Where an account's playback of a file starts, in seconds.</param>
+public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFile, Func<int, int, double> savedPositionS, TimeProvider time)
+    : IDisposable
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Room> _rooms = new(StringComparer.Ordinal);
+    private ITimer? _ticker;
+    private bool _disposed;
+
+    /// <summary>A room's <see cref="PartyState.Seq"/> moved, or a room came or went.</summary>
+    public event Action? Changed;
+
+    /// <summary>The rooms whose file the viewer can reach.</summary>
+    public IReadOnlyList<PartySummary> List(Viewer viewer)
+    {
+        ArgumentNullException.ThrowIfNull(viewer);
+        lock (_gate)
+        {
+            var reachable = _rooms.Values.Select(r => r.Party.File.FileId).Distinct().Where(fileId => CanReach(viewer, fileId)).ToHashSet();
+            return [.. _rooms.Values.Where(r => reachable.Contains(r.Party.File.FileId)).Select(r => r.Party.Summary())];
+        }
+    }
+
+    /// <summary>Opens a room with <paramref name="who"/> as its host, after taking them out of any other room.</summary>
+    /// <returns>Null for a file the caller can't reach or that doesn't exist.</returns>
+    public PartyState? Create(PartyGuest who, int fileId)
+    {
+        ArgumentNullException.ThrowIfNull(who);
+        if (access.File(who.Viewer, fileId) is not { } file)
+            return null;
+
+        // The room doesn't check where it starts, and a saved position comes from another PC.
+        var startS = savedPositionS(who.Seat.UserId, fileId);
+        if (!double.IsFinite(startS) || startS < 0)
+            startS = 0;
+
+        PartyState state;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var nowMs = NowMs();
+            LeaveAny(who.Seat.Id, nowMs);
+            var room = new Room(new PartyRoom(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)), ToPartyFile(file), who.Seat, startS, nowMs));
+            room.Viewers[who.Seat.Id] = who.Viewer;
+            _rooms.Add(room.Party.Id, room);
+            _ticker ??= time.CreateTimer(_ => Tick(), null, PartyRules.TickEvery, PartyRules.TickEvery);
+            state = room.Party.State(who.Seat.Id, nowMs);
+        }
+
+        Changed?.Invoke();
+        return state;
+    }
+
+    /// <returns>Null for no such room, or one whose file the caller can't reach.</returns>
+    public PartyState? Get(PartyGuest who, string id) => Act(who, id, membersOnly: false, (_, _) => false);
+
+    /// <summary>Seats <paramref name="who"/> in the room, after taking them out of any other one.</summary>
+    /// <returns>Null for no such room, or one whose file the caller can't reach.</returns>
+    public PartyState? Join(PartyGuest who, string id) => Act(who, id, membersOnly: false, (room, nowMs) =>
+    {
+        var leftOther = LeaveAny(who.Seat.Id, nowMs, except: room);
+        room.Viewers[who.Seat.Id] = who.Viewer;
+        room.Party.Join(who.Seat, nowMs);
+        return leftOther;
+    });
+
+    /// <summary>Takes the device out of whichever room it is in.</summary>
+    public void Leave(int seatId)
+    {
+        bool changed;
+        lock (_gate)
+            changed = LeaveAny(seatId, NowMs());
+
+        if (changed)
+            Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Applies a command. Next moves the room to <c>nextFile</c> of the current one, for the host only, and first lets go
+    /// of every member who can't reach that file.
+    /// </summary>
+    /// <returns>Null unless the caller is a member; otherwise the state, whether or not the command took.</returns>
+    public PartyState? Command(PartyGuest who, string id, PartyCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return Act(who, id, membersOnly: true, (room, nowMs) =>
+        {
+            if (command.Kind == PartyCommandKind.Next)
+                MoveOn(room, who, nowMs);
+            else
+                room.Party.Command(who.Seat.Id, command, nowMs);
+            return false;
+        });
+    }
+
+    /// <returns>Null unless the caller is a member.</returns>
+    public PartyState? SetControl(PartyGuest who, string id, PartyControl control) => Act(who, id, membersOnly: true, (room, _) =>
+    {
+        room.Party.SetControl(who.Seat.Id, control);
+        return false;
+    });
+
+    /// <returns>Null unless the caller is a member.</returns>
+    public PartyState? Report(PartyGuest who, string id, PartyStatus status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        return Act(who, id, membersOnly: true, (room, nowMs) =>
+        {
+            room.Party.Report(who.Seat.Id, status, nowMs);
+            return false;
+        });
+    }
+
+    /// <summary>Lets go of every member who can no longer reach their room's file, as they could at their last call.</summary>
+    public void RemoveUnreachable() => RemoveWhere(_ => true);
+
+    /// <summary>
+    /// The account's folders changed: its members reach what <paramref name="viewer"/> reaches from now on, and leave
+    /// the rooms it can't.
+    /// </summary>
+    public void RemoveUnreachable(Viewer viewer)
+    {
+        ArgumentNullException.ThrowIfNull(viewer);
+        RemoveWhere(seat => seat.UserId == viewer.UserId, viewer);
+    }
+
+    /// <summary>Takes every device of the account out of its room.</summary>
+    public void RemoveAccount(int userId)
+    {
+        bool changed;
+        lock (_gate)
+        {
+            var nowMs = NowMs();
+            changed = false;
+            foreach (var room in _rooms.Values.ToList())
+            {
+                foreach (var seat in room.Party.Seats.Where(s => s.UserId == userId))
+                    changed |= Remove(room, seat.Id, nowMs);
+            }
+        }
+
+        if (changed)
+            Changed?.Invoke();
+    }
+
+    public void RemoveDevice(int deviceId) => Leave(deviceId);
+
+    /// <summary>Closes every room.</summary>
+    public void EndAll()
+    {
+        bool changed;
+        lock (_gate)
+        {
+            changed = _rooms.Count > 0;
+            _rooms.Clear();
+            StopTickerIfIdle();
+        }
+
+        if (changed)
+            Changed?.Invoke();
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            _rooms.Clear();
+            StopTickerIfIdle();
+        }
+    }
+
+    /// <summary>Runs each room's <see cref="PartyRoom.Tick"/> and drops the rooms it leaves empty.</summary>
+    internal void Tick()
+    {
+        var changed = false;
+        lock (_gate)
+        {
+            var nowMs = NowMs();
+            foreach (var room in _rooms.Values.ToList())
+            {
+                if (!room.Party.Tick(nowMs))
+                    continue;
+
+                changed = true;
+                foreach (var gone in room.Viewers.Keys.Except(room.Party.Seats.Select(s => s.Id)).ToList())
+                    room.Viewers.Remove(gone);
+                DropIfEmpty(room);
+            }
+        }
+
+        if (changed)
+            Changed?.Invoke();
+    }
+
+    // act runs under the lock with a room the caller reaches, and returns true when it changed anything beyond that
+    // room's Seq, which is watched here.
+    private PartyState? Act(PartyGuest who, string id, bool membersOnly, Func<Room, long, bool> act)
+    {
+        ArgumentNullException.ThrowIfNull(who);
+        ArgumentNullException.ThrowIfNull(id);
+
+        PartyState? state = null;
+        var changed = false;
+        lock (_gate)
+        {
+            if (_rooms.GetValueOrDefault(id) is not { } room)
+                return null;
+
+            var nowMs = NowMs();
+            var member = IsMember(room, who.Seat.Id);
+            if (!CanReach(who.Viewer, room.Party.File.FileId))
+            {
+                changed = member && Remove(room, who.Seat.Id, nowMs);
+            }
+            else if (member || !membersOnly)
+            {
+                if (member)
+                    room.Viewers[who.Seat.Id] = who.Viewer;
+
+                var seq = room.Party.Seq;
+                changed = act(room, nowMs) | room.Party.Seq != seq;
+                state = room.Party.State(who.Seat.Id, nowMs);
+            }
+        }
+
+        if (changed)
+            Changed?.Invoke();
+        return state;
+    }
+
+    // Called with _gate held. Refused, the room stays as it was.
+    private void MoveOn(Room room, PartyGuest who, long nowMs)
+    {
+        var party = room.Party;
+        if (!party.State(who.Seat.Id, nowMs).Members.Any(m => m.Id == who.Seat.Id && m.IsHost))
+            return;
+        if (nextFile(who.Viewer, party.File.FileId) is not { } nextId || nextId == party.File.FileId)
+            return;
+        if (access.File(who.Viewer, nextId) is not { } next)
+            return;
+
+        foreach (var seat in party.Seats.Where(s => s.Id != who.Seat.Id && !CanReach(room.Viewers[s.Id], nextId)))
+            Remove(room, seat.Id, nowMs);
+        party.MoveTo(who.Seat.Id, ToPartyFile(next), nowMs);
+    }
+
+    // viewer, when given, replaces the stored one of each seat that matches.
+    private void RemoveWhere(Func<PartySeat, bool> which, Viewer? viewer = null)
+    {
+        var changed = false;
+        lock (_gate)
+        {
+            var nowMs = NowMs();
+            foreach (var room in _rooms.Values.ToList())
+            {
+                foreach (var seat in room.Party.Seats.Where(which))
+                {
+                    if (viewer is not null)
+                        room.Viewers[seat.Id] = viewer;
+                    if (!CanReach(room.Viewers[seat.Id], room.Party.File.FileId))
+                        changed |= Remove(room, seat.Id, nowMs);
+                }
+            }
+        }
+
+        if (changed)
+            Changed?.Invoke();
+    }
+
+    // Called with _gate held.
+    private bool LeaveAny(int seatId, long nowMs, Room? except = null)
+    {
+        var changed = false;
+        foreach (var room in _rooms.Values.Where(r => r != except && IsMember(r, seatId)).ToList())
+            changed |= Remove(room, seatId, nowMs);
+        return changed;
+    }
+
+    // Called with _gate held.
+    private bool Remove(Room room, int seatId, long nowMs)
+    {
+        room.Viewers.Remove(seatId);
+        var changed = room.Party.Leave(seatId, nowMs);
+        return DropIfEmpty(room) || changed;
+    }
+
+    // Called with _gate held.
+    private bool DropIfEmpty(Room room)
+    {
+        if (!room.Party.IsEmpty || !_rooms.Remove(room.Party.Id))
+            return false;
+
+        StopTickerIfIdle();
+        return true;
+    }
+
+    // Called with _gate held. A tick already on its way finds nothing to do.
+    private void StopTickerIfIdle()
+    {
+        if (_rooms.Count > 0)
+            return;
+
+        _ticker?.Dispose();
+        _ticker = null;
+    }
+
+    private bool CanReach(Viewer viewer, int fileId) => access.File(viewer, fileId) is not null;
+
+    private static bool IsMember(Room room, int seatId) => room.Party.Seats.Any(s => s.Id == seatId);
+
+    private long NowMs() => time.GetUtcNow().ToUnixTimeMilliseconds();
+
+    private static PartyFile ToPartyFile(ReachableFile file) => new(file.FileId, file.TitleId, file.Title, file.DurationS);
+
+    /// <summary>A room, and what each member could reach at their last call.</summary>
+    private sealed class Room(PartyRoom party)
+    {
+        public PartyRoom Party { get; } = party;
+
+        /// <summary>By seat id, one per member.</summary>
+        public Dictionary<int, Viewer> Viewers { get; } = [];
+    }
+}

@@ -11,6 +11,7 @@ using CozyCouch.Core.Metadata;
 using CozyCouch.Core.Metadata.Imdb;
 using CozyCouch.Core.Metadata.Omdb;
 using CozyCouch.Core.Metadata.Tmdb;
+using CozyCouch.Core.Party;
 using CozyCouch.Core.Playback;
 using CozyCouch.Core.Players;
 using CozyCouch.Core.Probing;
@@ -548,6 +549,17 @@ public static class Composition
                 sp.GetRequiredService<ImageCache>(),
                 sp.GetRequiredService<Connectivity>(),
                 sp.GetRequiredService<TimeProvider>())));
+        services.AddSingleton(sp =>
+        {
+            var access = sp.GetRequiredService<ViewerAccess>();
+            var owner = sp.GetRequiredService<LocalLibrary>();
+            return new PartyHub(
+                access,
+                // The same lookup as titles/{id}/next, for the title of the file that plays.
+                (viewer, fileId) => access.File(viewer, fileId) is { } file ? owner.ForViewer(viewer).NextEpisodeFileId(file.TitleId) : null,
+                sp.GetRequiredService<ProgressStore>().ResumeS,
+                sp.GetRequiredService<TimeProvider>());
+        });
         services.AddSingleton(sp => new SharingServer(
             sp.GetRequiredService<AccountService>(),
             sp.GetRequiredService<AccountStore>(),
@@ -557,6 +569,7 @@ public static class Composition
             sp.GetRequiredService<SharingLog>(),
             sp.GetRequiredService<PairingCodes>(),
             sp.GetRequiredService<InviteStore>(),
+            sp.GetRequiredService<PartyHub>(),
             time: sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new SharingController(
             sp.GetRequiredService<SettingsStore>(),

@@ -50,6 +50,14 @@ public sealed class AccessTableTests
         { "PUT", "/api/v1/titles/{f}/show-watched" },
         { "PUT", "/api/v1/titles/{f}/episodes-watched" },
         { "GET", "/api/v1/events" },
+        { "GET", "/api/v1/parties" },
+        { "POST", "/api/v1/parties" },
+        { "GET", "/api/v1/parties/{f}" },
+        { "POST", "/api/v1/parties/{f}/join" },
+        { "POST", "/api/v1/parties/{f}/leave" },
+        { "POST", "/api/v1/parties/{f}/command" },
+        { "PUT", "/api/v1/parties/{f}/control" },
+        { "PUT", "/api/v1/parties/{f}/status" },
     };
 
     [Theory, MemberData(nameof(Protected))]
@@ -100,6 +108,10 @@ public sealed class AccessTableTests
     [InlineData("PUT", "/api/v1/me/password", "text/plain", "not json")]
     [InlineData("PUT", "/api/v1/me/password", "application/json", "{")]
     [InlineData("POST", "/api/v1/sign-out", "text/plain", "not json")]
+    [InlineData("POST", "/api/v1/parties", "text/plain", "not json")]
+    [InlineData("POST", "/api/v1/parties/1/command", "text/plain", "not json")]
+    [InlineData("PUT", "/api/v1/parties/1/control", "text/plain", "not json")]
+    [InlineData("PUT", "/api/v1/parties/1/status", "text/plain", "not json")]
     public async Task NoToken_WithABody_401(string m, string r, string type, string body)
     {
         await using var fixture = await ServerFixture.StartTestHostAsync();
