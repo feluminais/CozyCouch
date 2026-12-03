@@ -235,7 +235,7 @@ public sealed partial class EpisodeItem : EditableItem
     private static readonly string[] Derived =
     [
         nameof(Label), nameof(Code), nameof(PositionS), nameof(DurationS), nameof(FileId), nameof(IsWatched), nameof(Missing), nameof(Progress),
-        nameof(HasProgress), nameof(Meta), nameof(StatusText), nameof(HasStatus), nameof(HasLabel), nameof(CanPlay), nameof(PlayText), nameof(CanMarkWatched), nameof(WatchedText),
+        nameof(HasProgress), nameof(Meta), nameof(StatusText), nameof(HasStatus), nameof(HasLabel), nameof(CanPlay), nameof(CanMarkWatched), nameof(WatchedText),
     ];
 
     /// <summary>"E04"; null for a file with no episode.</summary>
@@ -303,8 +303,8 @@ public sealed partial class EpisodeItem : EditableItem
 
     public bool CanPlay => FileId is not null && !Missing;
 
-    /// <summary>"Play in MPC-HC": the row's Play button.</summary>
-    public string PlayText => _page.RowPlayText;
+    /// <summary>The row's Play button.</summary>
+    public string PlayText => "Play";
 
     public bool CanMarkWatched => FileId is not null;
 

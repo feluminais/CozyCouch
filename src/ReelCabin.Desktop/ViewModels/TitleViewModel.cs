@@ -634,9 +634,9 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (item is not null) item.IsNext = true;
 
         var code = item?.Code is { } c ? c + " " : "";
-        PlayText = _playerName is not { } player ? "Choose a player"
+        PlayText = _playerName is null ? "Choose a player"
             : item is { IsWatched: false, PositionS: > 0 } started ? $"Resume {code}| {ResumeTime(started)}"
-            : $"Play {code}in {player}";
+            : $"Play {code}".TrimEnd();
         PlayReason = _playFileId is not null ? null
             : next is null && !d.Missing ? "Nothing to play"
             : FailureText.FileMissing;
@@ -924,9 +924,6 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         if (_playFileId is { } file) await _s.Launcher.PlayAsync(file);
     }
-
-    /// <summary>What a row's Play button says: it names the player, once one is known.</summary>
-    internal string RowPlayText => _playerName is { } player ? $"Play in {player}" : "Play";
 
     /// <summary>The players a row's menu offers under "Play in".</summary>
     internal IReadOnlyList<PlayerChoice> Players { get; private set; } = [];

@@ -124,7 +124,7 @@ public class FocusAndScaleTests
         var play = In(rows[1], episodes[1].PlayCommand)!;
         var text = play.GetVisualDescendants().OfType<TextBlock>().Single();
         var icon = play.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single();
-        Assert.Equal("Play in MPC-HC", text.Text);
+        Assert.Equal("Play", text.Text);
         Assert.True(icon.Bounds.Width > 0 && Left(icon) < Left(text));
         Assert.InRange(Middle(icon) - Middle(text), -0.5, 0.5);
 

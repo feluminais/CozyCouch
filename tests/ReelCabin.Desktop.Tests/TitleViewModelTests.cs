@@ -286,7 +286,7 @@ public class TitleViewModelTests
     {
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
         _library.Next[1] = 10;
-        Assert.Equal("Play in MPC-HC", (await Loaded(1)).PlayText);
+        Assert.Equal("Play", (await Loaded(1)).PlayText);
 
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus", position: 3730);
         Assert.Equal("Resume | 01:02:10/01:40:00", (await Loaded(1)).PlayText);
@@ -296,11 +296,8 @@ public class TitleViewModelTests
         Assert.Equal("Resume S01E04 | 00:23:10/00:45:00", (await Loaded(2)).PlayText);
 
         _library.Next[2] = 25;
-        Assert.Equal("Play S01E05 in MPC-HC", (await Loaded(2)).PlayText);
+        Assert.Equal("Play S01E05", (await Loaded(2)).PlayText);
 
-        _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
-        _t.Player = "mpv"; // the button names whichever player resolved
-        Assert.Equal("Play in mpv", (await Loaded(1)).PlayText);
     }
 
     [AvaloniaFact]
@@ -1132,7 +1129,7 @@ public class TitleViewModelTests
         var page = await Loaded(2);
         var episode = page.Seasons[0].Episodes[1]; // E05, file 25
 
-        Assert.Equal("Play in MPC-HC", episode.PlayText);
+        Assert.Equal("Play", episode.PlayText);
         Assert.Equal(["Play", "Play in", "Mark watched"], episode.PlaybackMenu().Headers());
         var players = episode.PlaybackMenu().Entry("Play in").Submenu!();
         Assert.Equal(["VLC"], players.Headers());
@@ -1292,7 +1289,7 @@ public class TitleViewModelTests
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus", missing: true); // Next[1] stays null: nothing can be played
         var page = await Loaded(1);
 
-        Assert.Equal("Play in MPC-HC", page.PlayText);
+        Assert.Equal("Play", page.PlayText);
         Assert.False(page.CanPlay);
         Assert.False(page.PlayCommand.CanExecute(null));
         Assert.Equal("File missing", page.PlayReason);
