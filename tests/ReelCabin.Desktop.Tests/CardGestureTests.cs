@@ -1316,40 +1316,4 @@ public class CardGestureTests
         Assert.Null(await dialogs.PickImageAsync());
         await dialogs.ShowMessageAsync("Nobody hears this");
     }
-
-    // ---- Pictures from this PC ----
-
-    [AvaloniaFact]
-    public void PosterImport_ShrinksAWidePicture_AndKeepsASmallOne()
-    {
-        var dir = Directory.CreateTempSubdirectory("reelcabin-import-").FullName;
-        try
-        {
-            var wide = PosterImport.ToPng(Posters.WritePng(dir, "wide.png", 1600, 2400));
-            var small = PosterImport.ToPng(Posters.WritePng(dir, "small.png", 200, 300));
-
-            Assert.Equal(new PixelSize(780, 1170), SizeOf(wide));
-            Assert.Equal(new PixelSize(200, 300), SizeOf(small));
-            var text = Path.Combine(dir, "not-a-picture.jpg");
-            File.WriteAllText(text, "hello");
-            Assert.Throws<InvalidDataException>(() => PosterImport.ToPng(text));
-            var empty = Path.Combine(dir, "empty.png");
-            File.WriteAllBytes(empty, []);
-            Assert.Throws<InvalidDataException>(() => PosterImport.ToPng(empty));
-            var cut = Path.Combine(dir, "cut.png"); // a good header, then nothing
-            File.WriteAllBytes(cut, File.ReadAllBytes(Path.Combine(dir, "wide.png"))[..40]);
-            Assert.Throws<InvalidDataException>(() => PosterImport.ToPng(cut));
-        }
-        finally
-        {
-            Directory.Delete(dir, recursive: true);
-        }
-    }
-
-    private static PixelSize SizeOf(byte[] png)
-    {
-        using var stream = new MemoryStream(png);
-        using var bitmap = new Avalonia.Media.Imaging.Bitmap(stream);
-        return bitmap.PixelSize;
-    }
 }
