@@ -1,0 +1,94 @@
+{
+  "about": "Drift under DriftLimit is left alone, playing or paused. Each step starts afresh.",
+  "steps": [
+    {
+      "fresh": true,
+      "state": {
+        "id": "r1",
+        "fileId": 10,
+        "titleId": 20,
+        "title": "The Film",
+        "control": "Anyone",
+        "started": true,
+        "playing": true,
+        "positionS": 100,
+        "atMs": 1800000000000,
+        "seq": 42,
+        "waitingFor": null,
+        "ended": false,
+        "members": [
+          {
+            "id": 0,
+            "name": "Sam",
+            "state": "Playing",
+            "isHost": true
+          },
+          {
+            "id": 7,
+            "name": "Anna",
+            "state": "Playing",
+            "isHost": false
+          }
+        ],
+        "you": 0,
+        "nowMs": 1800000000000,
+        "canMoveOn": false
+      },
+      "player": {
+        "playing": true,
+        "positionS": 108.1
+      },
+      "nowMs": 1800000010000,
+      "expect": []
+    },
+    {
+      "fresh": true,
+      "player": {
+        "playing": true,
+        "positionS": 111.9
+      },
+      "nowMs": 1800000010000,
+      "expect": []
+    },
+    {
+      "fresh": true,
+      "state": {
+        "id": "r1",
+        "fileId": 10,
+        "titleId": 20,
+        "title": "The Film",
+        "control": "Anyone",
+        "started": true,
+        "playing": false,
+        "positionS": 100,
+        "atMs": 1800000000000,
+        "seq": 42,
+        "waitingFor": null,
+        "ended": false,
+        "members": [
+          {
+            "id": 0,
+            "name": "Sam",
+            "state": "Playing",
+            "isHost": true
+          },
+          {
+            "id": 7,
+            "name": "Anna",
+            "state": "Playing",
+            "isHost": false
+          }
+        ],
+        "you": 0,
+        "nowMs": 1800000000000,
+        "canMoveOn": false
+      },
+      "player": {
+        "playing": false,
+        "positionS": 98.1
+      },
+      "nowMs": 1800000010000,
+      "expect": []
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+{
+  "about": "A player sitting on this app's seek for longer than SeekGap is not seeked again until it moves on; the next seek then leads by the time it sat, capped at SeekGap.",
+  "steps": [
+    {
+      "state": {
+        "id": "r1",
+        "fileId": 10,
+        "titleId": 20,
+        "title": "The Film",
+        "control": "Anyone",
+        "started": true,
+        "playing": true,
+        "positionS": 100,
+        "atMs": 1800000000000,
+        "seq": 42,
+        "waitingFor": null,
+        "ended": false,
+        "members": [
+          {
+            "id": 0,
+            "name": "Sam",
+            "state": "Playing",
+            "isHost": true
+          },
+          {
+            "id": 7,
+            "name": "Anna",
+            "state": "Playing",
+            "isHost": false
+          }
+        ],
+        "you": 0,
+        "nowMs": 1800000000000,
+        "canMoveOn": false
+      },
+      "player": {
+        "playing": true,
+        "positionS": 50
+      },
+      "nowMs": 1800000000000,
+      "expect": [
+        {
+          "action": "Seek",
+          "positionS": 100
+        }
+      ]
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000000500,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000001000,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000001500,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000002000,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000002500,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000003000,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000003500,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000004000,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000004500,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000005000,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000005500,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000006000,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000006500,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000007000,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": true,
+        "positionS": 101.5
+      },
+      "nowMs": 1800000007500,
+      "expect": [
+        {
+          "action": "Seek",
+          "positionS": 112.5
+        }
+      ]
+    }
+  ]
+}

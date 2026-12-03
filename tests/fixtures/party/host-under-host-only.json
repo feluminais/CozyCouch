@@ -1,0 +1,69 @@
+{
+  "about": "Under Host only, the host's pause goes to the room.",
+  "steps": [
+    {
+      "state": {
+        "id": "r1",
+        "fileId": 10,
+        "titleId": 20,
+        "title": "The Film",
+        "control": "HostOnly",
+        "started": true,
+        "playing": true,
+        "positionS": 100,
+        "atMs": 1800000000000,
+        "seq": 42,
+        "waitingFor": null,
+        "ended": false,
+        "members": [
+          {
+            "id": 0,
+            "name": "Sam",
+            "state": "Playing",
+            "isHost": true
+          },
+          {
+            "id": 7,
+            "name": "Anna",
+            "state": "Playing",
+            "isHost": false
+          }
+        ],
+        "you": 0,
+        "nowMs": 1800000000000,
+        "canMoveOn": false
+      },
+      "player": {
+        "playing": true,
+        "positionS": 100
+      },
+      "nowMs": 1800000000000,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": false,
+        "positionS": 100.5
+      },
+      "nowMs": 1800000000500,
+      "expect": []
+    },
+    {
+      "player": {
+        "playing": false,
+        "positionS": 100.5
+      },
+      "nowMs": 1800000001000,
+      "expect": [
+        {
+          "action": "Send",
+          "command": {
+            "kind": "Pause",
+            "positionS": null,
+            "seq": 42
+          }
+        }
+      ]
+    }
+  ]
+}
