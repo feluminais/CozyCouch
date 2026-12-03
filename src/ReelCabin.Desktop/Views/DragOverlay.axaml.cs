@@ -22,6 +22,7 @@ public partial class DragOverlay : UserControl
     {
         DropTargets.ItemsSource = targets;
         DropStrip.IsVisible = targets.Count > 0;
+        StripHeading.Text = targets.Any(t => t.Holds) ? "Drop to add, or on a ticked collection to remove" : "Drop on a collection to add";
         SortHintText.Text = sortHint;
         SortHint.IsVisible = sortHint is not null;
     }

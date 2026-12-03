@@ -266,10 +266,26 @@ public sealed class CardMenu
         return entries;
     }
 
-    /// <summary>Puts the cards' titles into the collection, or takes them out, and lets the page catch up.</summary>
-    public Task SetMembershipAsync(int collectionId, IReadOnlyList<PosterCardViewModel> cards, bool member, ICardPage page) => EditAsync(
+    /// <summary>
+    /// Puts the cards' titles into the collection, or takes them out, lets the page catch up and says what changed, with
+    /// an Undo for the titles that moved.
+    /// </summary>
+    public async Task SetMembershipAsync(int collectionId, IReadOnlyList<PosterCardViewModel> cards, bool member, ICardPage page)
+    {
+        var collection = Collections.FirstOrDefault(c => c.Id == collectionId);
+        var moved = cards.Where(c => collection?.Holds(c) != member).ToList();
+        if (!await ChangeMembershipAsync(collectionId, cards, member, page) || collection is null || moved.Count == 0) return;
+
+        var change = member ? "added to" : "removed from";
+        Notice.Show($"{Named(moved)} {change} {Shorten(collection.Name)}", () => ChangeMembershipAsync(collectionId, moved, !member, page));
+    }
+
+    private Task<bool> ChangeMembershipAsync(int collectionId, IReadOnlyList<PosterCardViewModel> cards, bool member, ICardPage page) => EditAsync(
         member ? "add to the collection" : "remove from the collection",
         library => SetMembership(library, collectionId, cards, member), cards, page);
+
+    /// <summary>The message after a title is put into a collection or taken out.</summary>
+    public UndoNoticeViewModel Notice { get; } = new();
 
     /// <summary>The edit itself: library titles by their id, watchlist titles by their TMDB id.</summary>
     public static void SetMembership(ILibrary library, int collectionId, IReadOnlyList<PosterCardViewModel> cards, bool member)
@@ -302,8 +318,16 @@ public sealed class CardMenu
         });
         if (string.IsNullOrWhiteSpace(name)) return;
 
-        await EditAsync(
-            "create the collection", library => SetMembership(library, library.CreateCollection(name, []), cards, member: true), cards, page);
+        var created = 0;
+        var made = await EditAsync("create the collection", library =>
+        {
+            created = library.CreateCollection(name, []);
+            SetMembership(library, created, cards, member: true);
+        }, cards, page);
+        if (!made || cards.Count == 0) return;
+
+        Notice.Show($"{Named(cards)} added to {Shorten(name)}", () => EditAsync(
+            "delete the collection", library => library.DeleteCollection(created), cards, page));
     }
 
     private bool IsNameUsed(string name, int? except) =>
@@ -471,8 +495,8 @@ public sealed class CardMenu
         }
     }
 
-    // On the thread pool, then the page catches up. A failed edit is logged and the page stays as it is.
-    private async Task EditAsync(string what, Action<ILibrary> edit, IReadOnlyList<PosterItemViewModel> items, ICardPage page)
+    // On the thread pool, then the page catches up. A failed edit is logged, the page stays as it is and the answer is false.
+    private async Task<bool> EditAsync(string what, Action<ILibrary> edit, IReadOnlyList<PosterItemViewModel> items, ICardPage page)
     {
         try
         {
@@ -481,14 +505,17 @@ public sealed class CardMenu
         catch (Exception e)
         {
             _s.Hub.Log(ActivityLevel.Error, $"Couldn't {what}: {e.Message}");
-            return;
+            return false;
         }
 
         await RefreshCollectionsAsync();
         await page.AfterEditAsync(items);
+        return true;
     }
 
     private static List<int> IdsOf(IReadOnlyList<PosterCardViewModel> cards) => cards.Select(c => c.TitleId).Distinct().ToList();
+
+    private static string Named(IReadOnlyList<PosterCardViewModel> cards) => cards.Count == 1 ? Shorten(cards[0].Name) : $"{cards.Count} titles";
 
     private static string Shorten(string name) => name.Length <= MaxMenuName ? name : name[..(MaxMenuName - 1)].TrimEnd() + "…";
 }

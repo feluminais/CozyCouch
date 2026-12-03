@@ -176,6 +176,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public StatusBarViewModel StatusBar { get; }
 
+    /// <summary>The message after a title is put into a collection or taken out.</summary>
+    public UndoNoticeViewModel CollectionNotice => _cards.Notice;
+
     /// <summary>The watch-together bar above every page; null for a run without watch together.</summary>
     public PartyBarViewModel? Party => _titles.Party;
 
