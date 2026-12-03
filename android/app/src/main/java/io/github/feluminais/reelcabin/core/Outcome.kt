@@ -20,13 +20,13 @@ public suspend fun <T> ioCall(block: suspend () -> T): Outcome<T> =
     } catch (e: CancellationException) {
         throw e
     } catch (e: IOException) {
-        Log.w(STORAGE_TAG, "Storage failed: ${e.javaClass.simpleName}")
+        Log.w(STORAGE_TAG, "Storage failed: ${Log.kinds(e)}")
         Outcome.Err(AppError.Storage(e))
     } catch (e: SecurityException) {
-        Log.w(STORAGE_TAG, "Storage refused: ${e.javaClass.simpleName}")
+        Log.w(STORAGE_TAG, "Storage refused: ${Log.kinds(e)}")
         Outcome.Err(AppError.Storage(e))
     } catch (e: Exception) {
-        Log.e(STORAGE_TAG, "Storage failed", e)
+        Log.e(STORAGE_TAG, "Storage failed: ${Log.kinds(e)}")
         Outcome.Err(AppError.Unknown(e))
     }
 

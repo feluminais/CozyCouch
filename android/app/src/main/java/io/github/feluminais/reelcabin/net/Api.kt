@@ -2,11 +2,9 @@ package io.github.feluminais.reelcabin.net
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -72,7 +70,10 @@ public class Api(
     client: OkHttpClient = PinnedClient.create(endpoint.fingerprint),
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    private val http: OkHttpClient = client.newBuilder().eventListenerFactory { call -> Watch.of(call) }.build()
+    private val http: OkHttpClient = client.newBuilder().eventListenerFactory { call ->
+        call.request().tag(Opened::class.java)?.call = call
+        Watch.of(call)
+    }.build()
 
     // A PC that sleeps or loses power sends no goodbye; two missed keep-alives end the events.
     private val eventsHttp: OkHttpClient = http.newBuilder().readTimeout(SILENCE_LIMIT_S, TimeUnit.SECONDS).build()
@@ -113,30 +114,41 @@ public class Api(
      * The server's events by name, for as long as the connection lasts. The flow ending means the connection dropped
      * or went quiet. Only one may be open: the server ends a device's older connection when it opens a new one.
      */
-    public fun events(): Flow<String> = flow {
+    public fun events(): Flow<String> = channelFlow {
         check(listening.compareAndSet(false, true)) { "Events are already open." }
         try {
-            val response = exchange(eventsHttp, REQUEST_TIMEOUT, { root -> request(GET, root + "events", null) }) { it }
-            val closing = currentCoroutineContext()[Job]?.invokeOnCompletion { response.close() }
-            response.use {
-                val source = checkNotNull(it.body).source()
-                var name: String? = null
-                while (true) {
-                    val line = source.nextLine() ?: break
-                    if (line.isEmpty()) {
-                        val ended = name
-                        name = null
-                        if (ended != null) emit(ended)
-                    } else if (line.startsWith(EVENT_FIELD)) {
-                        name = line.substring(EVENT_FIELD.length).trim()
-                    }
-                }
+            val opened = Opened()
+            val response = exchange(eventsHttp, REQUEST_TIMEOUT, { root ->
+                request(GET, root + "events", null).newBuilder().tag(Opened::class.java, opened).build()
+            }) { it }
+            // The read blocks between lines, where a collector that leaves can't reach it.
+            val reading = launch(io) { readEvents(response) { send(it) } }
+            reading.invokeOnCompletion { response.close() }
+            try {
+                reading.join()
+            } finally {
+                // Closing the socket ends a read that is waiting at once; the reader then closes the response itself.
+                opened.call?.cancel()
             }
-            closing?.dispose()
         } finally {
             listening.set(false)
         }
-    }.flowOn(io)
+    }
+
+    private suspend fun readEvents(response: Response, emit: suspend (String) -> Unit) {
+        val source = checkNotNull(response.body).source()
+        var name: String? = null
+        while (true) {
+            val line = source.nextLine() ?: break
+            if (line.isEmpty()) {
+                val ended = name
+                name = null
+                if (ended != null) emit(ended)
+            } else if (line.startsWith(EVENT_FIELD)) {
+                name = line.substring(EVENT_FIELD.length).trim()
+            }
+        }
+    }
 
     @PublishedApi
     internal suspend fun <T> json(method: String, route: String, body: Any?, deserializer: DeserializationStrategy<T>): T {
@@ -283,6 +295,12 @@ public class Api(
     }
 
     private class Got<T>(val value: T)
+
+    /** The call that opened the events, which only its own cancel can end while a read waits. */
+    private class Opened {
+        @Volatile
+        var call: Call? = null
+    }
 
     /** Whether a call got as far as a connection: before that, the server can't have seen the request. */
     private class Watch : EventListener() {

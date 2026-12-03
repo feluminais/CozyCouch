@@ -33,12 +33,12 @@ public suspend fun <T> apiCall(block: suspend () -> T): Outcome<T> =
             },
         )
     } catch (e: ServerUnreachableException) {
-        Log.d(TAG, "Unreachable", e.cause)
+        Log.d(TAG, "Unreachable: ${Log.kinds(e.cause)}")
         Outcome.Err(AppError.Unreachable)
     } catch (_: IdentityChangedException) {
         Outcome.Err(AppError.IdentityChanged)
     } catch (e: Exception) {
-        Log.e(TAG, "Call failed", e)
+        Log.e(TAG, "Call failed: ${Log.kinds(e)}")
         Outcome.Err(AppError.Unknown(e))
     }
 

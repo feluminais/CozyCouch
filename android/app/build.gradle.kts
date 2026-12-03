@@ -13,6 +13,8 @@ kotlin {
 
 // The samples the desktop's tests write: tests/fixtures at the repository root.
 val fixtures: File = rootProject.projectDir.resolve("../tests/fixtures").canonicalFile
+val manifest: File = file("src/main/AndroidManifest.xml")
+val versions: File = rootProject.file("gradle/libs.versions.toml")
 
 extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
     namespace = "io.github.feluminais.reelcabin"
@@ -61,6 +63,11 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
             all {
                 it.systemProperty("reelcabin.fixtures", fixtures.path)
                 it.inputs.dir(fixtures)
+                // For the check that a target which enforces the local network ask declares it.
+                it.systemProperty("reelcabin.manifest", manifest.path)
+                it.systemProperty("reelcabin.versions", versions.path)
+                it.inputs.file(manifest)
+                it.inputs.file(versions)
             }
         }
     }
