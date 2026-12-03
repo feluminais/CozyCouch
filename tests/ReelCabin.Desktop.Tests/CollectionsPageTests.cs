@@ -457,7 +457,8 @@ public class CollectionsPageTests
 
         Assert.Equal(["Alien", "Alien Earth", "Prometheus"], page.Names());
         Assert.False(page.CanReorder);
-        Assert.Empty(page.Carried(page.Card("Alien")));
+        page.Move(page.Carried(page.Card("Alien")), 3); // carried to the strip, but rearranges nothing here
+        Assert.Equal(["Alien", "Alien Earth", "Prometheus"], page.Names());
 
         page.SelectedSort = page.SortOptions.Single(o => o.Sort == CollectionSort.Custom);
 
