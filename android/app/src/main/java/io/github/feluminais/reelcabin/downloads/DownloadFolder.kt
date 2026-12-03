@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.downloads
 
+import io.github.feluminais.reelcabin.connect.writeAtomically
 import io.github.feluminais.reelcabin.core.Log
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.core.ioCall
@@ -32,6 +33,33 @@ internal fun placeOf(details: TitleDetailsView, fileId: Int): SavedPlace? {
     details.files.firstOrNull { it.fileId == fileId }?.let { return SavedPlace(it.positionS, it.durationS, it.watched) }
     val episode = details.seasons.asSequence().flatMap { it.episodes }.firstOrNull { it.fileId == fileId } ?: return null
     return SavedPlace(episode.positionS, episode.durationS, episode.watched)
+}
+
+/** The details with [fileId]'s place changed; a null [positionS] or [watched], or a [durationS] of 0, keeps the one there. */
+internal fun TitleDetailsView.withPlace(fileId: Int, positionS: Double?, durationS: Double, watched: Boolean?): TitleDetailsView {
+    val length = durationS.takeIf { it > 0 }
+    return copy(
+        files = files.map { file ->
+            if (file.fileId != fileId) return@map file
+            file.copy(
+                positionS = positionS ?: file.positionS,
+                durationS = length ?: file.durationS,
+                watched = watched ?: file.watched,
+            )
+        },
+        seasons = seasons.map { season ->
+            season.copy(
+                episodes = season.episodes.map { episode ->
+                    if (episode.fileId != fileId) return@map episode
+                    episode.copy(
+                        positionS = positionS ?: episode.positionS,
+                        durationS = length ?: episode.durationS,
+                        watched = watched ?: episode.watched,
+                    )
+                },
+            )
+        },
+    )
 }
 
 /** A subtitle file kept beside a video: [local] is its name in the downloads folder. */
@@ -92,6 +120,16 @@ internal class DownloadFolder(private val dir: File, private val io: CoroutineDi
         val poster = Poster.of(details.posterPath) ?: return
         val bytes = (apiCall { api.posterBytes(poster) } as? Outcome.Ok)?.value ?: return
         ioCall { withContext(io) { write(posterFile(titleId), bytes) } }
+    }
+
+    /**
+     * Writes the title's details as [change] makes them from those saved, null when none are; nothing is written when
+     * it gives null.
+     */
+    fun changeTitle(titleId: Int, change: (TitleDetailsView?) -> TitleDetailsView?) {
+        val file = detailsFile(titleId)
+        val changed = change(read(file) { ApiJson.decodeFromString<TitleDetailsView>(it) }) ?: return
+        file.writeAtomically(ApiJson.encodeToString(changed).encodeToByteArray())
     }
 
     fun extras(fileId: Int): List<SavedExtra> = read(names(fileId).extras) { ApiJson.decodeFromString<List<SavedExtra>>(it) }.orEmpty()

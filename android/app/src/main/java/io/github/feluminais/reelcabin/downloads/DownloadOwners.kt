@@ -2,6 +2,7 @@ package io.github.feluminais.reelcabin.downloads
 
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.net.Api
+import io.github.feluminais.reelcabin.net.TitleDetailsView
 import java.io.File
 
 /** Whose downloads they are: one account on the server with this certificate's [fingerprint]. */
@@ -32,6 +33,27 @@ public data class LocalVideo(
 public fun interface LocalDownloads {
     /** Reads the disk. */
     public fun local(fileId: Int): LocalVideo?
+}
+
+/**
+ * Keeps the place saved with a downloaded file as new as the server's, so the file starts offline where it was last
+ * watched. Each call does nothing for a file or title that isn't downloaded, and a place that can't be saved is skipped.
+ */
+public interface KeptPlaces {
+    /** The server took or gave this place for [fileId]. A null [positionS] or [watched], or a [durationS] of 0, keeps what is saved. */
+    public suspend fun rememberPlace(fileId: Int, positionS: Double?, durationS: Double, watched: Boolean?)
+
+    /** The server gave these details of a title. */
+    public suspend fun rememberTitle(details: TitleDetailsView)
+
+    public companion object {
+        /** Keeps nothing. */
+        public val None: KeptPlaces = object : KeptPlaces {
+            override suspend fun rememberPlace(fileId: Int, positionS: Double?, durationS: Double, watched: Boolean?) = Unit
+
+            override suspend fun rememberTitle(details: TitleDetailsView) = Unit
+        }
+    }
 }
 
 /** What signing out and in again does to the downloads kept for an account. */

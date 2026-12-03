@@ -2,6 +2,7 @@ package io.github.feluminais.reelcabin.library
 
 import io.github.feluminais.reelcabin.core.AppError
 import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.downloads.KeptPlaces
 import io.github.feluminais.reelcabin.net.Api
 import io.github.feluminais.reelcabin.net.ApiErrorCode
 import io.github.feluminais.reelcabin.net.ConnectionMonitor
@@ -43,13 +44,19 @@ public data class SearchHit(
  * [Outcome.Err] and is told to the [monitor], which shows the states that hold.
  *
  * A read that finds the server out of reach gives the last answer it had, so the pages a viewer has opened stay usable
- * while the connection is down.
+ * while the connection is down. Each place the server gives or takes is told to [places], so a downloaded file starts
+ * there offline too.
  *
  * Keep in step with RemoteLibrary.cs: the routes and what a missing title reads as.
  *
  * @param scope listens to the [monitor] for as long as the session lasts.
  */
-public class LibraryRepository(private val api: Api, private val monitor: ConnectionMonitor, scope: CoroutineScope) {
+public class LibraryRepository(
+    private val api: Api,
+    private val monitor: ConnectionMonitor,
+    scope: CoroutineScope,
+    private val places: KeptPlaces = KeptPlaces.None,
+) {
     // Only that something changed matters, and one signal covers any number of changes.
     private val _changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -96,7 +103,7 @@ public class LibraryRepository(private val api: Api, private val monitor: Connec
 
     /** Null when the title is no longer shared with this account. */
     public suspend fun title(id: Int): Outcome<TitleDetailsView?> {
-        val outcome = kept(lastTitle, id) { api.get<TitleDetailsView>("titles/$id") }
+        val outcome = kept(lastTitle, id) { api.get<TitleDetailsView>("titles/$id").also { places.rememberTitle(it) } }
         if (!outcome.isNotFound()) return outcome
         lastTitle.forget(id)
         return Outcome.Ok(null)
@@ -119,6 +126,8 @@ public class LibraryRepository(private val api: Api, private val monitor: Connec
     /** A file's name, length and saved progress; null when it is no longer shared with this account. */
     public suspend fun file(fileId: Int): Outcome<FileReply?> {
         val outcome = told(apiCall { api.get<FileReply>("files/$fileId") })
+        val saved = (outcome as? Outcome.Ok)?.value?.saved
+        if (saved != null) places.rememberPlace(fileId, saved.positionS, saved.durationS, saved.watched)
         return if (outcome.isNotFound()) Outcome.Ok(null) else outcome
     }
 
@@ -127,8 +136,11 @@ public class LibraryRepository(private val api: Api, private val monitor: Connec
         told(apiCall { api.get<List<ExtraReply>>("files/$fileId/extras") })
 
     /** No [changed] follows: the page that marks reads the title again itself. */
-    public suspend fun setWatched(fileId: Int, watched: Boolean): Outcome<Unit> =
-        told(apiCall { api.send<Unit>("PUT", "files/$fileId/watched", WatchedRequest(watched)) })
+    public suspend fun setWatched(fileId: Int, watched: Boolean): Outcome<Unit> {
+        val outcome = told(apiCall { api.send<Unit>("PUT", "files/$fileId/watched", WatchedRequest(watched)) })
+        if (outcome is Outcome.Ok) places.rememberPlace(fileId, null, 0.0, watched)
+        return outcome
+    }
 
     private suspend fun <K, T> kept(answers: LastAnswers<K, T>, key: K, call: suspend () -> T): Outcome<T> =
         when (val outcome = told(apiCall { call() })) {

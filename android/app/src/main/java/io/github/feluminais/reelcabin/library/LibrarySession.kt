@@ -59,10 +59,10 @@ public class LibrarySession(
         ServerLocator(finder, fingerprint, scope, reached = { account.remember(fingerprint, it) }),
     )
     public val monitor: ConnectionMonitor = ConnectionMonitor(api)
-    public val library: LibraryRepository = LibraryRepository(api, monitor, scope)
+    public val library: LibraryRepository = LibraryRepository(api, monitor, scope, places = downloads)
     public val signOut: SignOut = SignOut(api, monitor, account, downloads, scope)
     public val streams: StreamProxy = StreamProxy(api, onListening = playing)
-    public val progress: ProgressOutbox = ProgressOutbox(api, progressFile, Instant::now)
+    public val progress: ProgressOutbox = ProgressOutbox(api, progressFile, places = downloads, clock = Instant::now)
     public val downloadSource: DownloadSource = DownloadSource(api, Owner(connection.accountName, fingerprint))
 
     // Made when a poster is first shown.

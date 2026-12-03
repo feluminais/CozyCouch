@@ -4,6 +4,7 @@ import io.github.feluminais.reelcabin.connect.writeAtomically
 import io.github.feluminais.reelcabin.core.AppError
 import io.github.feluminais.reelcabin.core.Log
 import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.downloads.KeptPlaces
 import io.github.feluminais.reelcabin.net.Api
 import io.github.feluminais.reelcabin.net.ApiErrorCode
 import io.github.feluminais.reelcabin.net.ConnectionState
@@ -45,12 +46,18 @@ public data class PendingProgress(
  *
  * Every change is in [file] before anything is sent. A file that can't be written leaves the entries in memory, still
  * on their way to the server, and the next change tries the file again. Its methods read or write the file on the
- * caller's thread; it is a few hundred bytes.
+ * caller's thread; it is a few hundred bytes. What the server takes is told to [places], so a downloaded file starts
+ * there offline too.
  *
  * Keep in step with ProgressOutbox.cs: what an entry holds, which refusals drop it and the unwatched rule decide what
  * the server ends up with.
  */
-public class ProgressOutbox(private val api: Api, private val file: File, private val clock: () -> Instant) {
+public class ProgressOutbox(
+    private val api: Api,
+    private val file: File,
+    private val places: KeptPlaces = KeptPlaces.None,
+    private val clock: () -> Instant,
+) {
     private val gate = Any()
     private val entries = LinkedHashMap<Int, PendingProgress>()
     private val sending = Mutex()
@@ -111,7 +118,10 @@ public class ProgressOutbox(private val api: Api, private val file: File, privat
             }
             for (entry in batch) {
                 when (val sent = apiCall { put(entry) }) {
-                    is Outcome.Ok -> forget(entry)
+                    is Outcome.Ok -> {
+                        forget(entry)
+                        places.rememberPlace(entry.fileId, entry.positionS, entry.durationS, entry.watched)
+                    }
                     // Gone from what this viewer can reach, or never sound: asking again can't change the answer.
                     is Outcome.Err -> if (isFinal(sent.error)) forget(entry) else return@withLock
                 }

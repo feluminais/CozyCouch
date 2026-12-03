@@ -177,6 +177,27 @@ class DownloadsRepositoryTest {
         assertEquals(DownloadProblem.Failed, db.now.single().reason)
     }
 
+    // A database that refuses every write can't even mark the file failed: the run ends rather than try it forever.
+    @Test
+    fun RefusedWrites_EndTheRun() = runTest {
+        val test = library()
+        val db = object : FakeDownloadDb(download(fileId = 11, sizeBytes = SIZE.toLong())) {
+            var running = 0
+
+            override suspend fun update(downloads: List<Download>) {
+                if (downloads.any { it.state == DownloadState.Running }) running++
+                // Gives in past a few tries, so a run that goes round and round still ends and the count shows it.
+                if (running <= GIVE_IN) error("The database is full.")
+                super.update(downloads)
+            }
+        }
+
+        repository(db).runQueue(source(test.api))
+
+        assertEquals(1, db.running)
+        assertEquals(DownloadState.Queued, db.now.single().state)
+    }
+
     // With no connection, a downloaded file starts where the details saved with it say.
     @Test
     fun Local_CarriesThePlaceSavedWithTheDownload() = runTest {
@@ -216,6 +237,7 @@ class DownloadsRepositoryTest {
         const val TITLE_ID = 3
         const val SIZE = 100_000
         const val FORBIDDEN = 403
+        const val GIVE_IN = 3
         const val SUBTITLE = "1\n00:00:01,000 --> 00:00:02,000\nHello\n"
     }
 }

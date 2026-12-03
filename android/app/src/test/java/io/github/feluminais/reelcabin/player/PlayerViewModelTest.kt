@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.player
 
+import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.downloads.DownloadState
 import io.github.feluminais.reelcabin.downloads.DownloadsRepository
 import io.github.feluminais.reelcabin.downloads.DownloadsViewModel
@@ -8,16 +9,20 @@ import io.github.feluminais.reelcabin.downloads.LocalDownloads
 import io.github.feluminais.reelcabin.downloads.LocalVideo
 import io.github.feluminais.reelcabin.downloads.bytes
 import io.github.feluminais.reelcabin.downloads.source
+import io.github.feluminais.reelcabin.library.LibraryRepository
 import io.github.feluminais.reelcabin.library.TestLibrary
 import io.github.feluminais.reelcabin.library.eventually
 import io.github.feluminais.reelcabin.library.json
 import io.github.feluminais.reelcabin.net.ApiErrorCode
 import io.github.feluminais.reelcabin.net.ApiJson
 import io.github.feluminais.reelcabin.net.FileReply
+import io.github.feluminais.reelcabin.net.FileView
 import io.github.feluminais.reelcabin.net.MeReply
 import io.github.feluminais.reelcabin.net.NextReply
 import io.github.feluminais.reelcabin.net.Progress
 import io.github.feluminais.reelcabin.net.ProgressEntry
+import io.github.feluminais.reelcabin.net.TitleDetailsView
+import io.github.feluminais.reelcabin.net.TitleKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -202,6 +207,37 @@ class PlayerViewModelTest {
         assertEquals(40.0, player.opened.filterNotNull().first().startS)
     }
 
+    // Downloaded at one place, watched further online: offline, with the outbox empty, it starts where the server took it.
+    @Test
+    fun Offline_StartsAtThePlaceTheServerTookAfterTheDownload() = runTest(main) {
+        val world = world(saved = null)
+        world.test.routes.on("titles/$TITLE_ID") { json(details(positionS = 10.0)) }
+        val downloads = downloaded(world)
+        val outbox = ProgressOutbox(world.test.api, folder.root.resolve("sent.json"), places = downloads) { NOW }
+
+        outbox.save(FILE_ID, 50.0, DURATION)
+        outbox.flush()
+        assertNull(outbox.waiting(FILE_ID))
+        World(world.test, outbox).viewModel(downloads)
+
+        assertEquals(50.0, player.opened.filterNotNull().first().startS)
+    }
+
+    // The title page read online after the download: offline, the file starts at the place it showed.
+    @Test
+    fun Offline_StartsAtThePlaceOfTheLastTitleRead() = runTest(main) {
+        val world = world(saved = null)
+        world.test.routes.on("titles/$TITLE_ID") { json(details(positionS = 10.0)) }
+            .on("titles/$TITLE_ID") { json(details(positionS = 77.0)) }
+        val downloads = downloaded(world)
+        val library = LibraryRepository(world.test.api, world.test.monitor, backgroundScope, places = downloads)
+
+        assertEquals(77.0, (library.title(TITLE_ID) as Outcome.Ok).value?.files?.single()?.positionS)
+        world.viewModel(downloads)
+
+        assertEquals(77.0, player.opened.filterNotNull().first().startS)
+    }
+
     @Test
     fun OfflineProgress_GoesToTheOutbox() = runTest(main) {
         val world = world(saved = null, sends = false)
@@ -275,6 +311,17 @@ class PlayerViewModelTest {
         missing = false,
         sizeBytes = SIZE.toLong(),
         version = VERSION,
+    )
+
+    private fun details(positionS: Double) = TitleDetailsView(
+        titleId = TITLE_ID,
+        kind = TitleKind.Movie,
+        name = "The Wire",
+        offline = false,
+        hidden = false,
+        missing = false,
+        seasons = emptyList(),
+        files = listOf(FileView(FILE_ID, "The Wire.mkv", "The Wire.mkv", false, false, positionS, DURATION, false)),
     )
 
     private fun progress(positionS: Double, watched: Boolean) =

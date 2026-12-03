@@ -6,6 +6,7 @@ import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.core.ioCall
 import io.github.feluminais.reelcabin.net.FileReply
 import io.github.feluminais.reelcabin.net.MeReply
+import io.github.feluminais.reelcabin.net.TitleDetailsView
 import io.github.feluminais.reelcabin.net.apiCall
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -45,12 +46,15 @@ public class DownloadsRepository(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-) : StoredDownloads, LocalDownloads {
+) : StoredDownloads, LocalDownloads, KeptPlaces {
     private val folder = DownloadFolder(dir, io)
 
     // Row changes are read, changed and written whole under this, so two writers never undo each other.
     private val writes = Mutex()
     private val gate = Mutex()
+
+    // A title's saved details are read, changed and written whole under this.
+    private val keeping = Mutex()
     private var runner: Job? = null
     private val current = MutableStateFlow<Running?>(null)
 
@@ -77,6 +81,24 @@ public class DownloadsRepository(
             durationS = place?.durationS ?: 0.0,
             watched = place?.watched ?: false,
         )
+    }
+
+    override suspend fun rememberPlace(fileId: Int, positionS: Double?, durationS: Double, watched: Boolean?) {
+        keepDetails({ rows -> rows.firstOrNull { it.fileId == fileId }?.titleId }) { saved ->
+            saved?.withPlace(fileId, positionS, durationS, watched)
+        }
+    }
+
+    override suspend fun rememberTitle(details: TitleDetailsView) {
+        keepDetails({ rows -> details.titleId.takeIf { id -> rows.any { it.titleId == id } } }) { details }
+    }
+
+    // The title is found among the rows; a place that can't be saved is left as it was.
+    private suspend fun keepDetails(titleOf: (List<Download>) -> Int?, change: (TitleDetailsView?) -> TitleDetailsView?) {
+        ioCall {
+            val titleId = titleOf(db.list()) ?: return@ioCall
+            keeping.withLock { withContext(io) { folder.changeTitle(titleId, change) } }
+        }
     }
 
     /** The title's details and poster as they were saved. Reads the disk. */
@@ -213,21 +235,25 @@ public class DownloadsRepository(
         }
         while (true) {
             val next = db.list().firstOrNull { it.state == DownloadState.Queued && source.owner.owns(it) } ?: return
-            var end: DownloadEnd? = null
+            // A file removed meanwhile ends nothing.
+            var goOn = true
             coroutineScope {
-                val job = launch { end = download(source, next) }
+                val job = launch { goOn = download(source, next) }
                 current.value = Running(next.fileId, job)
             }
             current.value = null
-            // A connection that dropped stops the queue until the server is back; a file removed meanwhile ends nothing.
-            if (end?.state == DownloadState.Paused) return
+            if (!goOn) return
         }
     }
 
-    // Anything unexpected, such as a full disk under the database, fails this file; the queue goes on with the next.
-    private suspend fun download(source: DownloadSource, row: Download): DownloadEnd =
+    /**
+     * Downloads [row]; false stops the queue. A connection that dropped stops it until the server is back. Anything
+     * unexpected, such as a full disk under the database, fails this file and the queue goes on with the next, unless
+     * even the failure can't be saved: then the file is still queued, and the next run tries it again.
+     */
+    private suspend fun download(source: DownloadSource, row: Download): Boolean =
         try {
-            attempt(source, row)
+            attempt(source, row).state != DownloadState.Paused
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -238,22 +264,22 @@ public class DownloadsRepository(
             stopped(row.fileId, e, DownloadProblem.Failed)
         }
 
-    private suspend fun stopped(fileId: Int, e: Exception, problem: DownloadProblem): DownloadEnd {
+    private suspend fun stopped(fileId: Int, e: Exception, problem: DownloadProblem): Boolean {
         Log.e(TAG, "A download stopped: ${Log.kinds(e)}")
-        failed(fileId, problem)
-        return DownloadEnd(DownloadState.Failed, problem)
+        return failed(fileId, problem)
     }
 
-    private suspend fun failed(fileId: Int, problem: DownloadProblem) {
+    /** False when the failure couldn't be saved. */
+    private suspend fun failed(fileId: Int, problem: DownloadProblem): Boolean =
         try {
             write(fileId) { if (it.state == DownloadState.Locked) it else it.copy(state = DownloadState.Failed, reason = problem) }
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // The row stays Running; the next run queues it again.
             Log.e(TAG, "A failed download couldn't be marked: ${Log.kinds(e)}")
+            false
         }
-    }
 
     // Goes on while each try gets further: a connection that drops now and then still finishes the file.
     private suspend fun attempt(source: DownloadSource, row: Download): DownloadEnd {
@@ -319,7 +345,8 @@ public class DownloadsRepository(
     private suspend fun change(change: (Download) -> Download): List<Download> = writes.withLock {
         val rows = db.list()
         val changed = rows.map(change)
-        db.update(changed.filterIndexed { i, row -> row != rows[i] })
+        val written = changed.filterIndexed { i, row -> row != rows[i] }
+        if (written.isNotEmpty()) db.update(written)
         changed
     }
 
