@@ -97,6 +97,16 @@ public sealed class KeyGuidePanelTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void WithoutThePack_TheTableLeavesOutItsRow()
+    {
+        var (window, _) = Shown();
+
+        var row = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Ratings with the IMDb pack");
+        Assert.False(row.IsEffectivelyVisible);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void PressOnEmptySpace_TakesTheCaretOutOfAKeyBox()
     {
         var (window, _) = Shown();
