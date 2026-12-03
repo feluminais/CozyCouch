@@ -38,7 +38,7 @@ public class CardMenuTests
         var (_, card) = await One(State());
 
         Assert.Equal(
-            ["Open", "Play", "Mark watched", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Delete from disk"],
+            ["Open", "Play", "Mark watched", "Open in File Explorer", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Delete from disk"],
             card.MenuEntries().Headers());
         Assert.True(card.MenuEntries().Entry("Delete from disk").IsDanger);
     }
@@ -123,7 +123,7 @@ public class CardMenuTests
     [AvaloniaFact]
     public async Task AViewer_GetsNoEntryThatEdits()
     {
-        _world.Capabilities = AppCapabilities.Local with { CanEditLibrary = false };
+        _world.Capabilities = AppCapabilities.Local with { CanEditLibrary = false, ManagesFolders = false };
         _world.Library.Continue.Add(FakeLibrary.Resume(2, "Klaus"));
         var (_, card) = await One(State(any: true));
         var home = await _world.Home();
@@ -144,7 +144,7 @@ public class CardMenuTests
         var card = home.ContinueWatching[0];
 
         Assert.Equal(
-            ["Open", "Resume", "Mark episode watched", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Remove from list", "Delete from disk"],
+            ["Open", "Resume", "Mark episode watched", "Open in File Explorer", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Remove from list", "Delete from disk"],
             card.MenuEntries().Headers());
 
         await card.MenuEntries().Choose("Mark episode watched");

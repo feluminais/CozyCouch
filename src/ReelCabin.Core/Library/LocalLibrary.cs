@@ -253,6 +253,17 @@ public sealed partial class LocalLibrary : ILibrary
     public IReadOnlyList<int> FileIdsOf(int titleId) =>
         _files.OfTitle(titleId).Where(f => _viewer.CanReach(f.FolderId)).Select(f => f.Id).ToList();
 
+    public IReadOnlyList<string> FilePaths(IReadOnlyCollection<int> fileIds)
+    {
+        var folders = _folders.All().ToDictionary(f => f.Id, f => f.Path);
+        return fileIds.Distinct()
+            .Select(_files.Get)
+            .Where(f => f is not null && _viewer.CanReach(f.FolderId))
+            .Select(f => InsideLibrary(folders, f!.FolderId, f.RelPath))
+            .OfType<string>()
+            .ToList();
+    }
+
     /// <summary>
     /// The disk is asked again for every file, whatever its row says: a file that is back, or whose folder can't be
     /// read right now, keeps its row.

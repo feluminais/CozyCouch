@@ -165,6 +165,9 @@
                                                     <MenuItem Header="Mark every episode unwatched" Command="{Binding MarkEpisodesUnwatchedCommand}"
                                                               IsVisible="{Binding CanMarkEpisodesUnwatched}" />
                                                     <Separator IsVisible="{Binding ShowEpisodeMarksSeparator}" />
+                                                    <MenuItem Header="Open in File Explorer" Command="{Binding RevealFilesCommand}"
+                                                              IsVisible="{Binding CanReveal}" />
+                                                    <Separator IsVisible="{Binding ShowRevealSeparator}" />
                                                     <MenuItem Header="Rename" Command="{Binding Header.BeginRenameCommand}" IsVisible="{Binding CanEdit}" />
                                                     <MenuItem Header="Fix match" Command="{Binding FixMatchCommand}" IsVisible="{Binding CanEdit}" />
                                                     <MenuItem Header="{Binding HideText}" Command="{Binding ToggleHiddenCommand}" IsVisible="{Binding CanEdit}" />

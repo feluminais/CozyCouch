@@ -653,7 +653,7 @@ public class LibraryEpisodeMapTests
         }
 
         var progressMenu = OpenMenu(progress);
-        Assert.Equal(["Play", "Mark watched", "Reset progress"], progressMenu.Items.OfType<MenuItem>().Select(i => i.Header));
+        Assert.Equal(["Play", "Mark watched", "Reset progress", "Open in File Explorer"], progressMenu.Items.OfType<MenuItem>().Select(i => i.Header));
         Assert.Equal(2, page.ListedSeason!.Number);
         progressMenu.Close();
 

@@ -366,11 +366,17 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     public bool CanMarkEpisodesUnwatched => _kind == TitleKind.Show && _files.Any(f => f.Watched);
 
-    /// <summary>The "⋯" menu has something in it: the owner's edits, or the two entries a viewer may use too.</summary>
-    public bool ShowMore => CanEdit || CanMarkEpisodesWatched || CanMarkEpisodesUnwatched;
+    /// <summary>The title has files on this PC for File Explorer to show.</summary>
+    public bool CanReveal => _s.FilesHere && _files.Count > 0;
 
-    /// <summary>The line between the episode entries and the edits, when the menu holds both.</summary>
-    public bool ShowEpisodeMarksSeparator => CanEdit && (CanMarkEpisodesWatched || CanMarkEpisodesUnwatched);
+    /// <summary>The "⋯" menu has something in it: the owner's edits, or the entries a viewer may use too.</summary>
+    public bool ShowMore => CanEdit || CanReveal || CanMarkEpisodesWatched || CanMarkEpisodesUnwatched;
+
+    /// <summary>The line between the episode entries and what follows, when the menu holds both.</summary>
+    public bool ShowEpisodeMarksSeparator => (CanEdit || CanReveal) && (CanMarkEpisodesWatched || CanMarkEpisodesUnwatched);
+
+    /// <summary>The line between "Open in File Explorer" and the edits.</summary>
+    public bool ShowRevealSeparator => CanEdit && CanReveal;
 
     /// <summary>A short message under the buttons ("Connect to the internet to fix this match").</summary>
     [ObservableProperty]
@@ -522,8 +528,10 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         OnPropertyChanged(nameof(CanMarkWatched));
         OnPropertyChanged(nameof(CanMarkEpisodesWatched));
         OnPropertyChanged(nameof(CanMarkEpisodesUnwatched));
+        OnPropertyChanged(nameof(CanReveal));
         OnPropertyChanged(nameof(ShowMore));
         OnPropertyChanged(nameof(ShowEpisodeMarksSeparator));
+        OnPropertyChanged(nameof(ShowRevealSeparator));
     }
 
     // The season the page lists: the one the viewer picked, else the one holding the episode Play starts, else the first
@@ -939,6 +947,19 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         return _s.Launcher.PlayAsync(fileId, playerId);
     }
+
+    /// <summary>Shows the title's files in File Explorer.</summary>
+    [RelayCommand]
+    private Task RevealFilesAsync()
+    {
+        var fileIds = _files.Select(f => f.FileId).ToList();
+        return _s.RevealAsync(_ => fileIds);
+    }
+
+    /// <summary>The files are on this PC, so a row's menu offers File Explorer.</summary>
+    internal bool FilesHere => _s.FilesHere;
+
+    internal Task RevealFileAsync(int fileId) => _s.RevealAsync(_ => [fileId]);
 
     /// <summary>"Watch together" shows: this run has rooms, and Play has a file to start.</summary>
     public bool CanWatchTogether => CanStartRooms && _playFileId is not null;
