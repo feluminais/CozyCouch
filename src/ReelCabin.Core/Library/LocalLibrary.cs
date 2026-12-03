@@ -479,6 +479,35 @@ public sealed partial class LocalLibrary : ILibrary
         RaiseChanged();
     }
 
+    public NamedParts PartsNamedLike(int fileId)
+    {
+        var file = RequireFile(fileId);
+        if (EpisodeResolver.NamedPart(file.Parsed) is not { } own) return NamedParts.None;
+
+        var snapshot = Snapshot();
+        if (!snapshot.FilesById.TryGetValue(fileId, out var entry) || entry.TitleId is not { } titleId) return new NamedParts(own.Number, []);
+
+        var folder = FolderOf(file.RelPath);
+        var story = snapshot.FilesByTitle[titleId]
+            .Where(f => f.Id != fileId && f.FolderId == file.FolderId && !f.Missing
+                        && string.Equals(FolderOf(f.RelPath), folder, StringComparison.OrdinalIgnoreCase))
+            .Select(f => (File: f, Named: _files.Get(f.Id) is { } row ? EpisodeResolver.NamedPart(row.Parsed) : null))
+            .Where(f => f.Named is { } named && named.Story == own.Story)
+            .ToList();
+        var placed = story.Where(f => f.File.Episodes.Count == 1).Select(f => f.File.Episodes[0].EpisodeId).Distinct().ToList();
+        var others = story
+            .Where(f => f.File.Episodes.Count == 0 && f.Named!.Value.Number != own.Number)
+            .Select(f => (f.File.Id, f.Named))
+            .GroupBy(f => f.Named!.Value.Number)
+            .Where(sameNumber => sameNumber.Count() == 1)
+            .Select(sameNumber => new PartFile(sameNumber.Single().Id, sameNumber.Key))
+            .OrderBy(p => p.Part)
+            .ToList();
+        return new NamedParts(own.Number, others, placed.Count == 1 ? placed[0] : null);
+
+        static string FolderOf(string relPath) => relPath[..(relPath.LastIndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) + 1)];
+    }
+
     private async Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, bool withRule, CancellationToken ct)
     {
         var file = RequireFile(fileId);

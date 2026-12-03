@@ -37,7 +37,7 @@
             <StreamGeometry x:Key="IconRemoveFromList">M3.5 6 H16.5 M3.5 10 H10.5 M3.5 14 H8.5 M12.5 11.5 L16.5 15.5 M16.5 11.5 L12.5 15.5</StreamGeometry>
             <StreamGeometry x:Key="IconClose">M5.5 5.5 L14.5 14.5 M14.5 5.5 L5.5 14.5</StreamGeometry>
             <StreamGeometry x:Key="IconUpload">M10 12.5 V3.5 M6.5 7 L10 3.5 L13.5 7 M3.5 11.5 V15 Q3.5 16.5 5 16.5 H15 Q16.5 16.5 16.5 15 V11.5</StreamGeometry>
-            <!-- Player marks: simple outlines that point to each program, drawn here rather than copied from its logo. -->
+            <!-- Player marks: outlines that stand in for a player's own icon while that player is not on this PC. -->
             <StreamGeometry x:Key="IconPlayerMpv">M10 3.5 A6.5 6.5 0 1 0 10 16.5 A6.5 6.5 0 1 0 10 3.5 Z M10.8 6.2 A3.8 3.8 0 1 0 10.8 13.8 A3.8 3.8 0 1 0 10.8 6.2 Z M9.7 8.4 L12.4 10 L9.7 11.6 Z</StreamGeometry>
             <StreamGeometry x:Key="IconPlayerMpc">M4 4.5 H16 Q16.5 4.5 16.5 5 V13.5 Q16.5 14 16 14 H4 Q3.5 14 3.5 13.5 V5 Q3.5 4.5 4 4.5 Z M8.5 7 L12.2 9.25 L8.5 11.5 Z M6 16.5 H14</StreamGeometry>
             <StreamGeometry x:Key="IconPlayerVlc">M8.7 3.5 H11.3 L13.9 13.5 H6.1 Z M7.6 7.6 H12.4 M6.8 10.6 H13.2 M3.5 13.5 H16.5 V16.5 H3.5 Z</StreamGeometry>
@@ -402,6 +402,13 @@
             <Setter Property="Margin" Value="0,0,8,0" />
         </Style>
         <!-- A player's mark beside the lines about it, in the accent so a reader finds their own player at a glance. -->
+        <!-- A player's own icon, at the size of the stroke icons. -->
+        <Style Selector="Image.playerIcon">
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
         <Style Selector="Path.icon.player">
             <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
             <Setter Property="VerticalAlignment" Value="Top" />

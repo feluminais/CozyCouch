@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Data.Converters;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -433,7 +434,14 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     /// <summary>The players found on this PC, MPC-HC first.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MpvIconPath), nameof(MpcIconPath), nameof(VlcIconPath))]
     public partial IReadOnlyList<PlayerInfo> Players { get; private set; } = [];
+
+    /// <summary>Where a player was found: its program file, or that it is a Microsoft Store app.</summary>
+    public static string PlaceOf(PlayerInfo player) => StoreApp.ById(player.Id) is null ? player.ExePath : "Microsoft Store app";
+
+    /// <summary><see cref="PlaceOf"/> for bindings.</summary>
+    public static readonly IValueConverter PlayerPlace = new FuncValueConverter<PlayerInfo?, string>(p => p is null ? "" : PlaceOf(p));
 
     /// <summary>The detected player in use; null when a program from the browse dialog is, or none was found.</summary>
     [ObservableProperty]
@@ -489,7 +497,7 @@ public sealed partial class SettingsViewModel : PageViewModel
                 ? data.Detected.FirstOrDefault(p => p.Id == chosen.Id)
                 : null;
             InUse = data.InUse is null ? "No player found. Install MPC-HC, or choose a program." : $"Using {data.InUse.Name}";
-            InUseDetail = data.InUse is null ? "" : StoreApp.ById(data.InUse.Id) is null ? data.InUse.ExePath : "Microsoft Store app";
+            InUseDetail = data.InUse is null ? "" : PlaceOf(data.InUse);
         }
         finally
         {
@@ -526,6 +534,18 @@ public sealed partial class SettingsViewModel : PageViewModel
     public string FollowLabel => "Follow players you start yourself";
 
     public string MpvHint => "mpv: add this line to mpv.conf, then restart mpv.";
+
+    /// <summary>The program of the found player each line is about, for its icon; null when none of them is on this PC.</summary>
+    public string? MpvIconPath => FoundPath("mpv", PlayerDetector.MpvNetId);
+
+    /// <inheritdoc cref="MpvIconPath"/>
+    public string? MpcIconPath => FoundPath("mpc-hc", "mpc-be");
+
+    /// <inheritdoc cref="MpvIconPath"/>
+    public string? VlcIconPath => FoundPath("vlc");
+
+    private string? FoundPath(params string[] ids) =>
+        ids.Select(id => Players.FirstOrDefault(p => p.Id == id)?.ExePath).FirstOrDefault(path => path is not null);
 
     public string MpvLine => @"input-ipc-server=\\.\pipe\" + PlayerWatcher.MpvPipeName;
 

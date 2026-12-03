@@ -255,6 +255,11 @@ internal sealed class FakeLibrary : ILibrary
 
     public IReadOnlyList<ShowLooseFiles> ShowsWithLooseFiles() => LooseFiles ?? throw new InvalidOperationException("The library is closed.");
 
+    /// <summary>What <see cref="PartsNamedLike"/> answers for every file.</summary>
+    public NamedParts NamedParts { get; set; } = NamedParts.None;
+
+    public NamedParts PartsNamedLike(int fileId) => NamedParts;
+
     /// <summary>The same move, logged as "fixfile".</summary>
     public Task FixFileMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => MoveAsync("fixfile", fileId, tmdbId, kind);
 

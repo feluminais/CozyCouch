@@ -3,6 +3,7 @@
              xmlns:vm="using:ReelCabin.Desktop.ViewModels"
              xmlns:players="using:ReelCabin.Core.Players"
              xmlns:views="using:ReelCabin.Desktop.Views"
+             xmlns:desktop="using:ReelCabin.Desktop"
              x:Class="ReelCabin.Desktop.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
     <DockPanel>
@@ -232,9 +233,23 @@
                               HorizontalAlignment="Stretch" PlaceholderText="Choose a player">
                         <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="players:PlayerInfo">
-                                <TextBlock Text="{Binding Name}" />
+                                <Grid ColumnDefinitions="Auto,Auto,*">
+                                    <Image Classes="playerIcon" Source="{Binding ExePath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Classes="muted" Margin="16,0,0,0" VerticalAlignment="Center"
+                                               HorizontalAlignment="Right" TextTrimming="LeadingCharacterEllipsis"
+                                               Text="{Binding Converter={x:Static vm:SettingsViewModel.PlayerPlace}}" />
+                                </Grid>
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
+                        <ComboBox.SelectionBoxItemTemplate>
+                            <DataTemplate x:DataType="players:PlayerInfo">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Classes="playerIcon" Source="{Binding ExePath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.SelectionBoxItemTemplate>
                     </ComboBox>
                     <TextBlock Text="{Binding InUse}" TextWrapping="Wrap"
                                IsVisible="{Binding InUse, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -249,14 +264,22 @@
                     <TextBlock Classes="rowTitle" Text="{Binding FollowTitle}" />
                     <CheckBox Content="{Binding FollowLabel}" IsChecked="{Binding FollowOtherPlayers}" />
                     <DockPanel Margin="0,6,0,0">
-                        <Path DockPanel.Dock="Left" Classes="icon player" Data="{StaticResource IconPlayerMpv}" />
+                        <Panel DockPanel.Dock="Left" VerticalAlignment="Top">
+                            <Image Classes="playerIcon" Source="{Binding MpvIconPath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
+                            <Path Classes="icon player" Data="{StaticResource IconPlayerMpv}"
+                                  IsVisible="{Binding MpvIconPath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                        </Panel>
                         <StackPanel Spacing="10">
                             <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpvHint}" />
                             <SelectableTextBlock Text="{Binding MpvLine}" FontFamily="Consolas" TextWrapping="Wrap" />
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Margin="0,6,0,0">
-                        <Path DockPanel.Dock="Left" Classes="icon player" Data="{StaticResource IconPlayerMpc}" />
+                        <Panel DockPanel.Dock="Left" VerticalAlignment="Top">
+                            <Image Classes="playerIcon" Source="{Binding MpcIconPath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
+                            <Path Classes="icon player" Data="{StaticResource IconPlayerMpc}"
+                                  IsVisible="{Binding MpcIconPath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                        </Panel>
                         <StackPanel Spacing="10">
                             <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpcHint}" />
                             <TextBox Width="180" HorizontalAlignment="Left" Text="{Binding MpcPort}"
@@ -268,7 +291,11 @@
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Margin="0,6,0,0">
-                        <Path DockPanel.Dock="Left" Classes="icon player" Data="{StaticResource IconPlayerVlc}" />
+                        <Panel DockPanel.Dock="Left" VerticalAlignment="Top">
+                            <Image Classes="playerIcon" Source="{Binding VlcIconPath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
+                            <Path Classes="icon player" Data="{StaticResource IconPlayerVlc}"
+                                  IsVisible="{Binding VlcIconPath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                        </Panel>
                         <StackPanel Spacing="10">
                             <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding VlcHint}" />
                             <DockPanel>
