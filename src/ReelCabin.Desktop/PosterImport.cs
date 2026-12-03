@@ -21,6 +21,21 @@ public static class PosterImport
         if (file.Length > MaxFileBytes) throw new InvalidDataException("That file is too large for a poster.");
 
         using var data = SKData.Create(file) ?? throw new InvalidDataException("That file isn't a picture.");
+        return Load(data);
+    }
+
+    /// <summary>A picture already read (a pasted one), as <see cref="Load(string)"/> reads a file.</summary>
+    /// <exception cref="InvalidDataException">The bytes are no picture the app can read, or far too many.</exception>
+    public static SKBitmap Load(byte[] picture)
+    {
+        if (picture.LongLength > MaxFileBytes) throw new InvalidDataException("That picture is too large for a poster.");
+
+        using var data = SKData.CreateCopy(picture);
+        return Load(data);
+    }
+
+    private static SKBitmap Load(SKData data)
+    {
         using var codec = SKCodec.Create(data) ?? throw new InvalidDataException("That file isn't a picture.");
         var (width, height) = (codec.Info.Width, codec.Info.Height);
         if (width <= 0 || height <= 0 || (long)width * height > MaxPixels)

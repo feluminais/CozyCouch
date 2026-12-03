@@ -5,6 +5,7 @@ using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
+using SkiaSharp;
 
 namespace ReelCabin.Desktop.Tests;
 
@@ -528,22 +529,66 @@ public class CardMenuTests
     }
 
     [AvaloniaFact]
-    public async Task ChooseFile_KeepsThePicture_OrSaysWhyNot()
+    public async Task ChooseFile_KeepsThePicture_OrSaysWhyNotInTheUploadMenu()
     {
         var picker = Picker(Chosen());
+        picker.OpenUploadCommand.Execute(null);
 
         await picker.ChooseFileCommand.ExecuteAsync(null); // cancelled
         Assert.Empty(_world.Library.Edits);
+        Assert.Null(picker.UploadMessage);
 
         _world.PickImage = () => Task.FromException<byte[]?>(new InvalidDataException("That file isn't a picture."));
         await picker.ChooseFileCommand.ExecuteAsync(null);
-        Assert.Equal("That file isn't a picture.", picker.Message);
+        Assert.Equal("That file isn't a picture.", picker.UploadMessage);
+        Assert.Null(picker.Message);
         Assert.False(picker.Changed);
 
         _world.PickImage = () => Task.FromResult<byte[]?>([1, 2, 3]);
         await picker.ChooseFileCommand.ExecuteAsync(null);
         Assert.Equal(["posterimage:1:3"], _world.Library.Edits);
         Assert.True(picker.Changed);
+    }
+
+    [AvaloniaFact]
+    public async Task APasteOrADrop_KeepsThePlacedPicture_OrOpensTheUploadMenuToSayWhyNot()
+    {
+        var picker = Picker(Chosen());
+        var closed = 0;
+        picker.CloseRequested += () => closed++;
+        static Task<SKBitmap?> Photo() => Task.FromResult<SKBitmap?>(new SKBitmap(20, 30));
+        var placed = new List<SKBitmap>();
+        Func<SKBitmap, Task<byte[]?>> Place(byte[]? poster) => photo =>
+        {
+            placed.Add(photo);
+            return Task.FromResult(poster);
+        };
+
+        await picker.PasteAsync(() => Task.FromResult<SKBitmap?>(null), Place([1]));
+        Assert.True(picker.IsUploadOpen);
+        Assert.Equal("The clipboard has no picture", picker.UploadMessage);
+        Assert.Empty(placed);
+
+        picker.CloseUpload();
+        await picker.DropAsync(Photo, Place(null)); // the editor cancelled
+        Assert.Single(placed);
+        Assert.False(picker.IsUploadOpen);
+        Assert.Empty(_world.Library.Edits);
+
+        _world.Library.EditFailure = new IOException("No room.");
+        await picker.DropAsync(Photo, Place([1, 2]));
+        Assert.True(picker.IsUploadOpen);
+        Assert.Equal("Couldn't change the poster: No room.", picker.UploadMessage);
+        Assert.Equal(0, closed);
+
+        picker.CloseUpload();
+        picker.OpenUploadCommand.Execute(null);
+        Assert.Null(picker.UploadMessage); // a fresh menu has nothing to say
+
+        await picker.PasteAsync(Photo, Place([1, 2, 3, 4]));
+        Assert.Equal(["posterimage:1:4"], _world.Library.Edits);
+        Assert.Equal(1, closed);
+        Assert.All(placed, photo => Assert.Equal(IntPtr.Zero, photo.Handle)); // each photo is let go once placed
     }
 
     [AvaloniaFact]
