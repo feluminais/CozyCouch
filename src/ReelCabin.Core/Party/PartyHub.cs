@@ -35,11 +35,12 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
     public IReadOnlyList<PartySummary> List(Viewer viewer)
     {
         ArgumentNullException.ThrowIfNull(viewer);
+        PartySummary[] rooms;
         lock (_gate)
-        {
-            var reachable = _rooms.Values.Select(r => r.Party.File.FileId).Distinct().Where(fileId => CanReach(viewer, fileId)).ToHashSet();
-            return [.. _rooms.Values.Where(r => reachable.Contains(r.Party.File.FileId)).Select(r => r.Party.Summary())];
-        }
+            rooms = [.. _rooms.Values.Select(r => r.Party.Summary())];
+
+        var reachable = rooms.Select(r => r.FileId).Distinct().Where(fileId => CanReach(viewer, fileId)).ToHashSet();
+        return [.. rooms.Where(r => reachable.Contains(r.FileId))];
     }
 
     /// <summary>Opens a room with <paramref name="who"/> as its host, after taking them out of any other room.</summary>

@@ -242,14 +242,15 @@ public class PartyBarViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task ARoomThatIsGone_EntersNothing_AndLogsNothing()
+    public async Task ARoomThatIsGone_ShowsAWarningAndNoBar()
     {
         _w.Parties.Room = null;
 
         await Bar.JoinRoomAsync("r1");
         Ui.Flush();
 
-        Assert.Empty(_hub.Recent);
+        var entry = Assert.Single(_hub.Recent);
+        Assert.Equal((ActivityLevel.Warning, "This room is no longer available."), (entry.Level, entry.Message));
         Assert.False(Bar.IsVisible);
     }
 

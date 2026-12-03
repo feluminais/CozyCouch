@@ -89,7 +89,7 @@ stops following the others. If the host leaves, the person who has been in the s
 sharing off ends every session.
 
 Watch together works when the player picked in **Settings** is MPC-HC, MPC-BE, mpv or VLC. With any other player,
-**Watch together** and **Join** open nothing and the activity panel says "Choose MPC-HC, mpv or VLC to watch together."
+**Watch together** and **Join** open nothing and the activity panel says "Choose MPC-HC, MPC-BE, mpv or VLC to watch together."
 With sharing off it says "Turn sharing on to watch together."
 
 If the connection to the sharing PC drops, the player keeps playing and the bar says "Out of sync. Reconnecting."
