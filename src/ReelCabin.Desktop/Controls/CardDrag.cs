@@ -29,29 +29,26 @@ public sealed record DropAmong(IMovableList Items, int Index, Action<int> Move) 
 /// the card, raised on a panel, follows the pointer, and its place in the grid stays empty; with several, a badge counts
 /// them. Among the cards the empty place moves to where they would land, the other cards making room, and letting go
 /// leaves them there. On a target, such as a collection, an outline marks it. Escape, letting go where there is no
-/// place, the window losing the focus and the page closing put everything back. The wheel scrolls the page, and so does
-/// holding the pointer near the top or bottom of the scroller, faster nearer the edge.
+/// place, the window losing the focus and the page closing put everything back. The wheel scrolls the page. Nearing the
+/// drop targets, the copy fades, so the target under it stays readable.
 /// <para>The view says what a press carries and where a point lands; this class owns the gesture and what is drawn.</para>
 /// </summary>
 public sealed class CardDrag
 {
     // How far the pointer moves before a press becomes a drag. A click-and-hold selects only while it stays inside 4.
     private const double StartSlop = 6;
-    private const double ScrollEdge = 64;
-    // Per tick of 16 ms at the very edge; less further in, down to a crawl where the edge zone starts.
-    private const double ScrollStep = 24;
     // A wheel notch: what the scroller itself moves.
     private const double WheelStep = 50;
     // The panel the copy is raised on: its edge around the card.
     private const double PictureEdge = 8;
-    // How far above the pointer the copy rises over a target.
-    private const double OntoLift = 16;
+    // The copy fades over this distance from the drop targets, down to FadedOpacity on them.
+    private const double FadeDistance = 160;
+    private const double FadedOpacity = 0.2;
 
     private readonly Control _view;
     private readonly Func<PosterItemViewModel, IReadOnlyList<PosterItemViewModel>> _carried;
     private readonly Func<Point, IReadOnlyList<PosterItemViewModel>, DropPlace?> _placeAt;
     private readonly ScrollViewer? _scroller;
-    private readonly DispatcherTimer _scroll;
     private PosterItemViewModel? _pressed;
     private PosterHost? _pressedHost;
     private Point _pressedAt;
@@ -75,7 +72,7 @@ public sealed class CardDrag
     /// <param name="view">The page's view.</param>
     /// <param name="carried">What a drag that starts on this item carries; nothing when it can't be dragged now.</param>
     /// <param name="placeAt">Where the carried items would land at this point of the view; null where there is no place.</param>
-    /// <param name="scroller">The scroller to move when the pointer is near its top or bottom.</param>
+    /// <param name="scroller">The scroller the wheel moves during a drag.</param>
     public CardDrag(
         Control view, Func<PosterItemViewModel, IReadOnlyList<PosterItemViewModel>> carried,
         Func<Point, IReadOnlyList<PosterItemViewModel>, DropPlace?> placeAt, ScrollViewer? scroller = null)
@@ -84,8 +81,6 @@ public sealed class CardDrag
         _carried = carried;
         _placeAt = placeAt;
         _scroller = scroller;
-        _scroll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _scroll.Tick += (_, _) => ScrollNearEdge();
 
         // Tunnel: a card is a button, which handles the press and the release itself.
         view.AddHandler(InputElement.PointerPressedEvent, OnPressed, RoutingStrategies.Tunnel);
@@ -101,10 +96,10 @@ public sealed class CardDrag
     public bool IsDragging => _carrying is not null;
 
     /// <summary>
-    /// How much of the scroller's bottom something drawn over it covers during a drag, such as the strip of drop
-    /// targets: the bottom edge where the page scrolls starts above it.
+    /// How far a point of the view is from the drop targets shown during a drag, such as the strip of collections; 0 on
+    /// them, and null when there are none.
     /// </summary>
-    public Func<double>? CoveredBelow { get; set; }
+    public Func<Point, double?>? DistanceToTargets { get; set; }
 
     /// <summary>Raised when a drag starts, with what it carries: the view shows its drop targets.</summary>
     public event Action<IReadOnlyList<PosterItemViewModel>>? Started;
@@ -196,12 +191,12 @@ public sealed class CardDrag
             _mark = new Border { IsHitTestVisible = false, IsVisible = false, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(2) };
             _mark[!Border.BorderBrushProperty] = _view.GetResourceObservable("AccentBrush").ToBinding();
             _picture = Picture(carried.Count);
-            _layer.Children.Add(_mark);
+            // The outline over the copy, which fades over the targets.
             if (_picture is not null) _layer.Children.Add(_picture);
+            _layer.Children.Add(_mark);
         }
 
         foreach (var item in carried) item.IsCarried = true;
-        _scroll.Start();
         Started?.Invoke(carried);
     }
 
@@ -259,12 +254,11 @@ public sealed class CardDrag
 
         if (_picture is not null && _view.TranslatePoint(_at, _layer) is { } at)
         {
-            // Over a target the copy rises above the pointer, so the target's name stays in sight.
-            var (left, top) = _place is DropOnto
-                ? (at.X - (_picture.Bounds.Width / 2), at.Y - _picture.Bounds.Height - OntoLift)
-                : (at.X - _grab.X - PictureEdge - 1, at.Y - _grab.Y - PictureEdge - 1);
-            Canvas.SetLeft(_picture, left);
-            Canvas.SetTop(_picture, top);
+            Canvas.SetLeft(_picture, at.X - _grab.X - PictureEdge - 1);
+            Canvas.SetTop(_picture, at.Y - _grab.Y - PictureEdge - 1);
+            _picture.Opacity = DistanceToTargets?.Invoke(_at) is { } distance
+                ? FadedOpacity + ((1 - FadedOpacity) * Math.Clamp(distance / FadeDistance, 0, 1))
+                : 1;
         }
 
         if (_mark is null) return;
@@ -330,22 +324,6 @@ public sealed class CardDrag
         }
 
         return moved;
-    }
-
-    private void ScrollNearEdge()
-    {
-        if (_carrying is null || _scroller is not { } scroller || _view.TranslatePoint(_at, scroller) is not { } at) return;
-        if (at.X < 0 || at.X > scroller.Bounds.Width) return;
-
-        // Past the edge (over the bar above, or below the window) scrolls at full speed; on the strip, not at all.
-        var covered = Math.Max(0, CoveredBelow?.Invoke() ?? 0);
-        var bottom = scroller.Bounds.Height - covered;
-        var depth = at.Y < ScrollEdge ? at.Y - ScrollEdge
-            : at.Y > bottom - ScrollEdge && (covered == 0 || at.Y <= bottom) ? at.Y - (bottom - ScrollEdge)
-            : 0;
-        if (depth == 0) return;
-
-        ScrollBy(ScrollStep * Math.Clamp(depth / ScrollEdge, -1, 1));
     }
 
     private void OnWheel(object? sender, PointerWheelEventArgs e)
@@ -415,7 +393,6 @@ public sealed class CardDrag
         foreach (var item in carried) item.IsCarried = false;
         _carrying = null;
         _place = null;
-        _scroll.Stop();
         _view.Cursor = null;
         if (_window is not null) _window.Deactivated -= OnDeactivated;
         _window = null;

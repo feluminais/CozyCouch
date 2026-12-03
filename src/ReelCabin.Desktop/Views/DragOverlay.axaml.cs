@@ -47,9 +47,14 @@ public partial class DragOverlay : UserControl
     public bool StripHas(Visual view, Point at) =>
         DropStrip.IsVisible && DropStrip.TranslatePoint(default, view) is { } origin && new Rect(origin, DropStrip.Bounds.Size).Contains(at);
 
-    /// <summary>How much of the bottom of <paramref name="scroller"/> the strip covers; 0 with no strip.</summary>
-    public double Covers(Control scroller) =>
-        DropStrip.IsVisible && DropStrip.TranslatePoint(default, scroller) is { } origin
-            ? Math.Max(0, scroller.Bounds.Height - origin.Y)
-            : 0;
+    /// <summary>How far a point of <paramref name="view"/> is from the strip: 0 on it, null with no strip.</summary>
+    public double? DistanceToStrip(Visual view, Point at)
+    {
+        if (!DropStrip.IsVisible || DropStrip.TranslatePoint(default, view) is not { } origin) return null;
+
+        var strip = new Rect(origin, DropStrip.Bounds.Size);
+        var dx = Math.Max(0, Math.Max(strip.Left - at.X, at.X - strip.Right));
+        var dy = Math.Max(0, Math.Max(strip.Top - at.Y, at.Y - strip.Bottom));
+        return Math.Sqrt((dx * dx) + (dy * dy));
+    }
 }

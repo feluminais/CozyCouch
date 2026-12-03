@@ -20,7 +20,7 @@ public partial class GridView : UserControl
         _ = new ScrollMemory(this, Scroller);
         _ = new CardGestures(this, Locate);
         var drag = new CardDrag(this, item => (DataContext as TitleGridViewModel)?.Carried(item) ?? [], PlaceAt, Scroller);
-        drag.CoveredBelow = () => Overlay.Covers(Scroller);
+        drag.DistanceToTargets = at => Overlay.DistanceToStrip(this, at);
         drag.Started += _ =>
         {
             if (DataContext is TitleGridViewModel page) Overlay.Show(page.DropTargets(), page.SortHint);
