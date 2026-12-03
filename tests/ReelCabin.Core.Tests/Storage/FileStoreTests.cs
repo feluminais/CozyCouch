@@ -69,6 +69,33 @@ public sealed class FileStoreTests : IDisposable
         Assert.Null(_store.FindByPath(path));
     }
 
+    [Fact]
+    public void PathByName_FindsTheOneFileWithThatName_IgnoringCaseAndExtension()
+    {
+        AddFile(AddFolder(@"X:\Media"), @"Show\Show S01E01.mkv");
+        AddFile(AddFolder(@"Y:\Films\"), "100% Wolf_2020.mp4");
+
+        Assert.Equal(@"X:\Media\Show\Show S01E01.mkv", _store.PathByName("show s01e01"));
+        Assert.Equal(@"Y:\Films\100% Wolf_2020.mp4", _store.PathByName("100% Wolf_2020"));
+        Assert.Null(_store.PathByName("Show S01E0"));
+        Assert.Null(_store.PathByName("100% WolfX2020"));
+        Assert.Null(_store.PathByName(""));
+    }
+
+    [Fact]
+    public void PathByName_NameSharedByTwoFiles_OrInAFolderSwitchedOff_IsNull()
+    {
+        var folder = AddFolder(@"X:\Media");
+        AddFile(folder, @"A\Pilot.mkv");
+        AddFile(folder, @"B\Pilot.mp4");
+        var off = AddFolder(@"Z:\Off");
+        AddFile(off, "Alone.mkv");
+        using (var connection = _db.Open()) connection.Execute("UPDATE folders SET enabled = 0 WHERE id = @off", new { off });
+
+        Assert.Null(_store.PathByName("Pilot"));
+        Assert.Null(_store.PathByName("Alone"));
+    }
+
     private int AddFolder(string path)
     {
         using var connection = _db.Open();

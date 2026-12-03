@@ -33,14 +33,17 @@ public sealed unsafe partial class MessageWindow : IMpcTransport
 
     private readonly Thread _thread;
     private readonly ConcurrentQueue<(uint Cmd, string Payload)> _inbox = new();
+    private readonly bool _utf8;
     private ExceptionDispatchInfo? _startError;
     private nint _handle;
     private int _disposed;
 
     /// <summary>Creates the window and its thread; returns once the window exists.</summary>
+    /// <param name="utf8">Payloads arrive as UTF-8, as PotPlayer sends them; MPC-HC sends UTF-16.</param>
     /// <exception cref="Win32Exception">The window could not be created.</exception>
-    public MessageWindow()
+    public MessageWindow(bool utf8 = false)
     {
+        _utf8 = utf8;
         using var ready = new ManualResetEventSlim();
         _thread = new Thread(() => Run(ready)) { IsBackground = true, Name = "MPC-HC messages" };
         _thread.SetApartmentState(ApartmentState.STA);
@@ -188,8 +191,9 @@ public sealed unsafe partial class MessageWindow : IMpcTransport
 
     private void Receive(COPYDATASTRUCT* data)
     {
-        var payload = data->lpData == 0 || data->cbData < sizeof(char)
-            ? ""
+        var payload = data->lpData == 0 ? ""
+            : _utf8 ? System.Text.Encoding.UTF8.GetString((byte*)data->lpData, (int)data->cbData)
+            : data->cbData < sizeof(char) ? ""
             : new string((char*)data->lpData, 0, (int)(data->cbData / sizeof(char)));
         var end = payload.IndexOf('\0');
         if (end >= 0) payload = payload[..end];

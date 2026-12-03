@@ -1,5 +1,6 @@
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Settings;
 
 namespace ReelCabin.Core.Tests.Players;
@@ -54,6 +55,72 @@ public class PlayerDetectorTests
 
         Assert.Equal("vlc", player.Id);
         Assert.Equal(Path.Combine(installDir, "vlc.exe"), player.ExePath);
+    }
+
+    [Fact]
+    public void FindsMpvNetFromUninstallRegistry_AsItself_NotAsMpv()
+    {
+        var installDir = Path.Combine("D:\\", "Apps", "mpv.net");
+        var detector = Create(
+            new ActivityHub(),
+            existing: [Path.Combine(installDir, "mpvnet.exe")],
+            entries: [("mpv.net", installDir)]);
+
+        var player = Assert.Single(detector.Detect());
+
+        Assert.Equal("mpv.net", player.Id);
+        Assert.Equal("mpv.net", player.Name);
+        Assert.Equal(Path.Combine(installDir, "mpvnet.exe"), player.ExePath);
+    }
+
+    [Fact]
+    public void FindsPotPlayer_The32BitExeWhenThatIsTheOneInstalled()
+    {
+        var at64 = Path.Combine(ProgramFiles, "DAUM", "PotPlayer", "PotPlayerMini64.exe");
+        var installDir = Path.Combine("D:\\", "Apps", "PotPlayer");
+        var at32 = Path.Combine(installDir, "PotPlayerMini.exe");
+
+        var found64 = Assert.Single(Create(new ActivityHub(), existing: [at64]).Detect());
+        var found32 = Assert.Single(Create(new ActivityHub(), existing: [at32], entries: [("PotPlayer-64 bit", installDir)]).Detect());
+
+        Assert.Equal(("potplayer", "PotPlayer", at64, true), (found64.Id, found64.Name, found64.ExePath, found64.TracksProgress));
+        Assert.Equal(("potplayer", at32), (found32.Id, found32.ExePath));
+    }
+
+    [Fact]
+    public void FindsKodiAtProgramFiles()
+    {
+        var kodi = Path.Combine(ProgramFiles, "Kodi", "kodi.exe");
+
+        var player = Assert.Single(Create(new ActivityHub(), existing: [kodi]).Detect());
+
+        Assert.Equal(("kodi", "Kodi", kodi, true), (player.Id, player.Name, player.ExePath, player.TracksProgress));
+    }
+
+    [Fact]
+    public void StoreApps_AreListedWhenInstalled_AfterThePlayersWithAnExe()
+    {
+        var detector = new PlayerDetector(path => path == Vlc, () => [], new ActivityHub(), app => app == StoreApp.MoviesAndTv);
+
+        var players = detector.Detect();
+
+        Assert.Equal(["vlc", "movies-tv"], players.Select(p => p.Id));
+        Assert.Equal(
+            ("Movies & TV", @"shell:AppsFolder\Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo", true),
+            (players[1].Name, players[1].ExePath, players[1].TracksProgress));
+        Assert.Equal("movies-tv", detector.Resolve(new AppSettings { DefaultPlayerId = "movies-tv" })?.Id);
+    }
+
+    [Fact]
+    public void Resolve_StoreAppNoLongerInstalled_IsNamedInTheMessage()
+    {
+        var hub = new ActivityHub();
+        var detector = Create(hub, existing: [MpcHc]);
+
+        var player = detector.Resolve(new AppSettings { DefaultPlayerId = "media-player" });
+
+        Assert.Equal("mpc-hc", player?.Id);
+        Assert.Equal("Player not found: Media Player", Assert.Single(hub.Recent).Message);
     }
 
     [Fact]

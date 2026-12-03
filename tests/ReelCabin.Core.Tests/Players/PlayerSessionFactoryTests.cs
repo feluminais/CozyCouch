@@ -1,8 +1,11 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.Kodi;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Players.MpcHc;
 using ReelCabin.Core.Players.Mpv;
+using ReelCabin.Core.Players.PotPlayer;
 using ReelCabin.Core.Players.Vlc;
 
 namespace ReelCabin.Core.Tests.Players;
@@ -41,7 +44,12 @@ public class PlayerSessionFactoryTests
     [InlineData("mpc-hc", typeof(MpcHcSession), true)]
     [InlineData("mpc-be", typeof(MpcHcSession), true)]
     [InlineData("mpv", typeof(MpvSession), true)]
+    [InlineData("mpv.net", typeof(MpvSession), true)]
     [InlineData("vlc", typeof(VlcSession), true)]
+    [InlineData("potplayer", typeof(PotPlayerSession), true)]
+    [InlineData("kodi", typeof(KodiSession), true)]
+    [InlineData("media-player", typeof(MediaControlsSession), true)]
+    [InlineData("movies-tv", typeof(MediaControlsSession), true)]
     [InlineData("custom", typeof(LaunchOnlySession), false)]
     public async Task Factory_MapsIds(string id, Type expected, bool tracksProgress)
     {
@@ -53,13 +61,28 @@ public class PlayerSessionFactoryTests
         Assert.Equal(tracksProgress, session.TracksProgress);
     }
 
+    [Fact]
+    public async Task Factory_WithALibraryToLookTitlesUpIn_MapsIdsTheSame()
+    {
+        await using var store = PlayerSessionFactory.Create(new PlayerInfo("movies-tv", "Movies & TV", StoreApp.MoviesAndTv.ShellPath, TracksProgress: true), _ => null);
+        await using var vlc = PlayerSessionFactory.Create(new PlayerInfo("vlc", "VLC", @"C:\Tools\vlc.exe", TracksProgress: true), _ => null);
+
+        Assert.IsType<MediaControlsSession>(store);
+        Assert.IsType<VlcSession>(vlc);
+    }
+
     [Theory]
     [InlineData("mpc-hc", true)]
     [InlineData("mpc-be", true)]
     [InlineData("mpv", true)]
+    [InlineData("mpv.net", true)]
     [InlineData("vlc", true)]
+    [InlineData("potplayer", true)]
+    [InlineData("kodi", true)]
+    [InlineData("media-player", true)]
+    [InlineData("movies-tv", true)]
     [InlineData("custom", false)]
-    public async Task CanControl_TrueForTheFourPlayers_FalseForCustom(string id, bool expected)
+    public async Task CanControl_TrueForEveryKnownPlayer_FalseForCustom(string id, bool expected)
     {
         await using var session = PlayerSessionFactory.Create(new PlayerInfo(id, id, @"C:\Tools\" + id + ".exe", TracksProgress: true));
 
@@ -71,9 +94,9 @@ public class PlayerSessionFactoryTests
     public void Factory_UnknownId_Throws()
     {
         var thrown = Assert.Throws<ArgumentException>(() =>
-            PlayerSessionFactory.Create(new PlayerInfo("potplayer", "PotPlayer", Exe, TracksProgress: true)));
+            PlayerSessionFactory.Create(new PlayerInfo("winamp", "Winamp", Exe, TracksProgress: true)));
 
-        Assert.Contains("potplayer", thrown.Message);
+        Assert.Contains("winamp", thrown.Message);
     }
 
     [Fact]

@@ -1,0 +1,177 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace ReelCabin.Core.Players.MediaControls;
+
+/// <summary>
+/// A player from the Microsoft Store that ReelCabin opens files in and talks to through Windows media controls. It
+/// has no exe to start with switches and no interface of its own.
+/// </summary>
+/// <param name="Id">The player id, as in <see cref="PlayerInfo.Id"/>.</param>
+/// <param name="AppId">The app user model id: what Windows activates and what names the app's media controls.</param>
+/// <param name="ProcessName">The name of the app's process.</param>
+public sealed record StoreApp(string Id, string Name, string AppId, string ProcessName)
+{
+    public static readonly StoreApp MediaPlayer =
+        new("media-player", "Media Player", "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "Microsoft.Media.Player");
+
+    public static readonly StoreApp MoviesAndTv =
+        new("movies-tv", "Movies & TV", "Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo", "Video.UI");
+
+    public static IReadOnlyList<StoreApp> All { get; } = [MediaPlayer, MoviesAndTv];
+
+    /// <summary>The package family: the part of <see cref="AppId"/> before the <c>!</c>.</summary>
+    public string Family => AppId[..AppId.IndexOf('!', StringComparison.Ordinal)];
+
+    /// <summary>What stands in for an exe path: the app's place in the shell's Applications folder.</summary>
+    public string ShellPath => @"shell:AppsFolder\" + AppId;
+
+    public static StoreApp? ById(string playerId) => All.FirstOrDefault(app => app.Id == playerId);
+}
+
+/// <summary>What a session needs from Windows to run a <see cref="StoreApp"/>.</summary>
+public interface IStoreAppHost
+{
+    /// <summary>Whether the app is installed for this user.</summary>
+    bool IsInstalled(StoreApp app);
+
+    bool IsRunning(StoreApp app);
+
+    /// <summary>
+    /// Opens a file in the app, starting it when it is not open, and gives back the app's process. Throws
+    /// <see cref="InvalidOperationException"/> when Windows cannot do it.
+    /// </summary>
+    IPlayerProcess OpenFile(StoreApp app, string path);
+}
+
+/// <summary>The real <see cref="IStoreAppHost"/>.</summary>
+public sealed partial class StoreAppHost : IStoreAppHost
+{
+    private static readonly Guid ShellItemId = new("43826d1e-e718-42ee-bc55-a1e261c37bfe");
+    private static readonly Guid ShellItemArrayId = new("b63ea76d-1f85-456f-a19c-48159efa858b");
+    private static readonly Guid ActivationManagerId = new("45ba127d-10a8-46ea-8ab7-56ea9078943c");
+
+    public static StoreAppHost Instance { get; } = new();
+
+    // A package the user has installed keeps its data in a folder named after its family.
+    public bool IsInstalled(StoreApp app) =>
+        Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages", app.Family));
+
+    public bool IsRunning(StoreApp app)
+    {
+        try
+        {
+            var found = Process.GetProcessesByName(app.ProcessName);
+            foreach (var process in found) process.Dispose();
+            return found.Length > 0;
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    public IPlayerProcess OpenFile(StoreApp app, string path)
+    {
+        nint item = 0;
+        nint items = 0;
+        try
+        {
+            Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(path, 0, ShellItemId, out item));
+            Marshal.ThrowExceptionForHR(SHCreateShellItemArrayFromShellItem(item, ShellItemArrayId, out items));
+
+            var activation = (IApplicationActivationManager)Activator.CreateInstance(Type.GetTypeFromCLSID(ActivationManagerId, throwOnError: true)!)!;
+            Marshal.ThrowExceptionForHR(activation.ActivateForFile(app.AppId, items, "open", out var processId));
+            return new StoreAppProcess(Process.GetProcessById((int)processId));
+        }
+        catch (Exception e) when (e is COMException or ArgumentException or FileNotFoundException or DirectoryNotFoundException or InvalidCastException)
+        {
+            throw new InvalidOperationException(e.Message, e);
+        }
+        finally
+        {
+            if (items != 0) Marshal.Release(items);
+            if (item != 0) Marshal.Release(item);
+        }
+    }
+
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int SHCreateItemFromParsingName(string path, nint bindContext, in Guid interfaceId, out nint item);
+
+    [LibraryImport("shell32.dll")]
+    private static partial int SHCreateShellItemArrayFromShellItem(nint item, in Guid interfaceId, out nint items);
+
+    [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IApplicationActivationManager
+    {
+        [PreserveSig]
+        int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appId, [MarshalAs(UnmanagedType.LPWStr)] string? arguments, int options, out uint processId);
+
+        [PreserveSig]
+        int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string appId, nint items, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint processId);
+    }
+}
+
+/// <summary>
+/// The process of a store app. Its window belongs to Windows' frame host, so closing it means finding the frame that
+/// shows this process and closing that.
+/// </summary>
+public sealed partial class StoreAppProcess : IPlayerProcess
+{
+    private const uint WM_CLOSE = 0x0010;
+    private const string FrameClass = "ApplicationFrameWindow";
+    private const string CoreClass = "Windows.UI.Core.CoreWindow";
+
+    private readonly Process _process;
+
+    public StoreAppProcess(Process process)
+    {
+        _process = process;
+        Exited = process.WaitForExitAsync();
+    }
+
+    public int Id => _process.Id;
+
+    public Task Exited { get; }
+
+    public bool HasExited => _process.HasExited;
+
+    public int ExitCode => _process.ExitCode;
+
+    public void CloseMainWindow()
+    {
+        nint frame = 0;
+        while ((frame = FindWindowExW(0, frame, FrameClass, null)) != 0)
+        {
+            var core = FindWindowExW(frame, 0, CoreClass, null);
+            if (core == 0) continue;
+
+            GetWindowThreadProcessId(core, out var owner);
+            if (owner == (uint)_process.Id) PostMessageW(frame, WM_CLOSE, 0, 0);
+        }
+    }
+
+    public void Kill()
+    {
+        try
+        {
+            _process.Kill();
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // It exited in the meantime, or is already on its way out.
+        }
+    }
+
+    public void Dispose() => _process.Dispose();
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindowExW(nint parent, nint after, string windowClass, string? title);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint hwnd, out uint processId);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
+}
