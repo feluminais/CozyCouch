@@ -289,11 +289,11 @@ public class TitleViewModelTests
         Assert.Equal("Play in MPC-HC", (await Loaded(1)).PlayText);
 
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus", position: 3730);
-        Assert.Equal("Resume in MPC-HC, 1:02:10", (await Loaded(1)).PlayText);
+        Assert.Equal("Resume | 01:02:10/01:40:00", (await Loaded(1)).PlayText);
 
         AddShow();
         _library.Next[2] = 24;
-        Assert.Equal("Resume S01E04 in MPC-HC, 23:10", (await Loaded(2)).PlayText);
+        Assert.Equal("Resume S01E04 | 00:23:10/00:45:00", (await Loaded(2)).PlayText);
 
         _library.Next[2] = 25;
         Assert.Equal("Play S01E05 in MPC-HC", (await Loaded(2)).PlayText);
@@ -1044,7 +1044,7 @@ public class TitleViewModelTests
         Assert.Equal(["watched:10:False"], _library.Edits);
         var file = Assert.Single(_library.Details[1].Files);
         Assert.Equal((false, 1500.0), (file.Watched, file.PositionS));
-        Assert.Equal("Resume in MPC-HC, 25:00", page.PlayText);
+        Assert.Equal("Resume | 00:25:00/01:40:00", page.PlayText);
     }
 
     [AvaloniaTheory]
@@ -1546,7 +1546,7 @@ public class TitleViewModelTests
         Assert.Contains("Season 1", texts);
         Assert.Contains("Dark Matter", texts);
         Assert.Contains("Watched", texts);
-        Assert.Contains("Resume S01E04 in MPC-HC, 23:10", buttons);
+        Assert.Contains("Resume S01E04 | 00:23:10/00:45:00", buttons);
         Assert.Contains("Mark watched", buttons);
         Assert.DoesNotContain("Not in library", texts);
         var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");

@@ -634,9 +634,8 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (item is not null) item.IsNext = true;
 
         var code = item?.Code is { } c ? c + " " : "";
-        var resume = item is { IsWatched: false, PositionS: > 0 };
         PlayText = _playerName is not { } player ? "Choose a player"
-            : resume ? $"Resume {code}in {player}, {TimeText.Format(item!.PositionS)}"
+            : item is { IsWatched: false, PositionS: > 0 } started ? $"Resume {code}| {ResumeTime(started)}"
             : $"Play {code}in {player}";
         PlayReason = _playFileId is not null ? null
             : next is null && !d.Missing ? "Nothing to play"
@@ -645,7 +644,12 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         RaiseWatchTogetherChanged();
     }
 
-    private void ApplyOnline(OnlineAnswer<TitleDetails> answer)
+    /// <summary>"00:47:39/01:58:00", or the place alone while the length is unknown.</summary>
+    private static string ResumeTime(EpisodeItem item) => item.DurationS > 0
+        ? $"{TimeText.Clock(item.PositionS)}/{TimeText.Clock(item.DurationS)}"
+        : TimeText.Clock(item.PositionS);
+
+        private void ApplyOnline(OnlineAnswer<TitleDetails> answer)
     {
         IsLoaded = true;
         Tag = NotInLibraryTag;
