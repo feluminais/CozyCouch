@@ -36,14 +36,14 @@
         </DockPanel>
 
         <!-- Upload: a dimmed backdrop (a click on it closes the menu) with the menu in the middle. A picture dropped
-             anywhere on the dialog, or pasted with Ctrl+V, is used as well. -->
+             anywhere on the dialog, or pasted, is used as well. -->
         <Border x:Name="UploadBackdrop" IsVisible="{Binding IsUploadOpen}" Background="{DynamicResource OverlayBrush}">
             <Border x:Name="UploadMenu" Classes="floating" Width="360" Padding="24" CornerRadius="{StaticResource OverlayCornerRadius}"
                     HorizontalAlignment="Center" VerticalAlignment="Center" KeyboardNavigation.TabNavigation="Cycle">
                 <StackPanel Spacing="14" HorizontalAlignment="Center">
                     <Path Classes="icon" Data="{StaticResource IconUpload}" Width="40" Height="40" Stretch="Uniform" StrokeThickness="1.25"
                           HorizontalAlignment="Center" />
-                    <TextBlock Text="Drop a picture here or press Ctrl+V" TextWrapping="Wrap" TextAlignment="Center" />
+                    <TextBlock Text="Drop or paste a picture here" TextWrapping="Wrap" TextAlignment="Center" />
                     <Button x:Name="FileButton" Classes="accent" Content="Choose file" Command="{Binding ChooseFileCommand}"
                             HorizontalAlignment="Center" />
                     <TextBlock x:Name="UploadMessageText" Text="{Binding UploadMessage}" IsVisible="{Binding HasUploadMessage}"

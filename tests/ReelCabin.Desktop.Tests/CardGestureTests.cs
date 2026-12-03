@@ -1424,9 +1424,9 @@ public class CardGestureTests
         Settle(dialog);
         Assert.False(picker.IsUploadOpen);
 
-        // Ctrl+V works with the menu closed; what can't be used opens the menu to say why.
+        // Paste works with the menu closed, by Shift+Insert as by Ctrl+V; what can't be used opens the menu to say why.
         await dialog.Clipboard!.SetTextAsync("Heat");
-        Press(dialog, PhysicalKey.V, RawInputModifiers.Control);
+        Press(dialog, PhysicalKey.Insert, RawInputModifiers.Shift);
         await Ui.WaitUntil(() => picker.UploadMessage is not null);
         Assert.Equal("The clipboard has no picture", picker.UploadMessage);
         Assert.True(picker.IsUploadOpen);
@@ -1496,6 +1496,15 @@ public class CardGestureTests
         Assert.StartsWith("posterimage:1:", Assert.Single(_world.Library.Edits), StringComparison.Ordinal);
         owner.Close();
     }
+
+    [Theory]
+    [InlineData(0x0302u, 0L, true)] // WM_PASTE
+    [InlineData(0x0319u, 38L << 16, true)] // WM_APPCOMMAND, APPCOMMAND_PASTE from a keyboard
+    [InlineData(0x0319u, (0x8000L | 38) << 16, true)] // the same from a mouse button
+    [InlineData(0x0319u, 36L << 16, false)] // APPCOMMAND_COPY
+    [InlineData(0x0100u, 0L, false)] // WM_KEYDOWN
+    public void PasteMessages_AreTheWindowsPasteCommands(uint msg, long lParam, bool paste) =>
+        Assert.Equal(paste, PosterDialog.IsPasteMessage(msg, new IntPtr(lParam)));
 
     // A pasted or dropped picture opens the photo editor over the poster dialog, as a picked file does.
     private static async Task SaveInThePhotoEditor(Window posters)

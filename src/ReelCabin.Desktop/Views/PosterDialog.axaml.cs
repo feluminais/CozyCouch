@@ -11,9 +11,9 @@ using SkiaSharp;
 namespace ReelCabin.Desktop.Views;
 
 /// <summary>
-/// "Change poster": the posters to choose from, the Upload menu, and the way back to the default. Ctrl+V pastes a
-/// picture and a picture dropped anywhere on the dialog is used, menu open or not. Escape, Backspace or a click beside
-/// the menu closes it.
+/// "Change poster": the posters to choose from, the Upload menu, and the way back to the default. A picture pasted
+/// (any of Windows' paste commands) or dropped anywhere on the dialog is used, menu open or not. Escape, Backspace or a
+/// click beside the menu closes it.
 /// </summary>
 public partial class PosterDialog : Window
 {
@@ -39,6 +39,19 @@ public partial class PosterDialog : Window
 
         // Tunnelling, so Escape closes the menu before the Cancel button sees it and closes the dialog.
         AddHandler(KeyDownEvent, (_, e) => OnKey(picker, e), RoutingStrategies.Tunnel);
+
+        // Paste also comes as a window message: the Paste key and paste buttons of some keyboards and mice
+        // (WM_APPCOMMAND), and tools that send WM_PASTE, such as voice and accessibility tools.
+        Win32Properties.CustomWndProcHookCallback pasteMessages = (_, msg, _, lParam, ref handled) =>
+        {
+            if (!IsPasteMessage(msg, lParam)) return IntPtr.Zero;
+
+            Dispatcher.UIThread.Post(() => Paste(picker));
+            handled = true;
+            return msg == WmAppCommand ? 1 : IntPtr.Zero; // an app command answers TRUE when it was used
+        };
+        Win32Properties.AddWndProcHookCallback(this, pasteMessages);
+
         UploadBackdrop.PointerPressed += (_, e) =>
         {
             if (!ReferenceEquals(e.Source, UploadBackdrop)) return;
@@ -82,6 +95,7 @@ public partial class PosterDialog : Window
         picker.CloseRequested += Close;
         Closed += (_, _) =>
         {
+            Win32Properties.RemoveWndProcHookCallback(this, pasteMessages);
             picker.PropertyChanged -= moveFocus;
             picker.CloseRequested -= Close;
             picker.Close(); // closed from the title strip: stop looking for posters
@@ -102,12 +116,26 @@ public partial class PosterDialog : Window
         return await Task.Run(editor.ToPng);
     }
 
+    private const uint WmPaste = 0x0302;
+    private const uint WmAppCommand = 0x0319;
+    private const int AppCommandPaste = 38;
+
+    /// <summary>The window message is a paste command: WM_PASTE, or WM_APPCOMMAND with APPCOMMAND_PASTE.</summary>
+    public static bool IsPasteMessage(uint msg, IntPtr lParam) =>
+        msg == WmPaste || (msg == WmAppCommand && ((int)((long)lParam >> 16) & 0x0FFF) == AppCommandPaste);
+
+    private void Paste(PosterPickerViewModel picker)
+    {
+        if (Clipboard is { } clipboard) _ = picker.PasteAsync(() => PictureInput.FromClipboardAsync(clipboard), PlaceAsync);
+    }
+
     private void OnKey(PosterPickerViewModel picker, KeyEventArgs e)
     {
+        // The system's paste keys: Ctrl+V and Shift+Insert on Windows.
         var paste = Avalonia.Application.Current?.PlatformSettings?.HotkeyConfiguration.Paste ?? [new KeyGesture(Key.V, KeyModifiers.Control)];
         if (paste.Any(g => g.Matches(e)))
         {
-            if (Clipboard is { } clipboard) _ = picker.PasteAsync(() => PictureInput.FromClipboardAsync(clipboard), PlaceAsync);
+            Paste(picker);
             e.Handled = true;
         }
         else if (picker.IsUploadOpen && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Escape or Key.Back)
