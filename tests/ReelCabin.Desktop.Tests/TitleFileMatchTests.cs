@@ -87,6 +87,57 @@ public class TitleFileMatchTests
         Assert.Contains("episode:21:301:3", _library.Edits);
     }
 
+    [AvaloniaTheory]
+    [InlineData(true, new[] { "episode:21:301:1", "episode:22:301:2", "episode:23:301:3" })]
+    [InlineData(false, new[] { "episode:21:301:1" })]
+    public async Task SetEpisode_OnAFileNamedAsAPart_TakesTheOtherPartsAlong_UnlessUnticked(bool include, string[] expected)
+    {
+        await Loaded();
+        _library.NamedParts = new NamedParts(1, [new PartFile(22, 2), new PartFile(23, 3)]);
+        EpisodePickerViewModel? shown = null;
+        _t.Dialogs = CardDialogs.None with
+        {
+            ChooseEpisode = picker =>
+            {
+                shown = picker;
+                picker.SelectedSeason = picker.Seasons.Single(s => s.Name == "Specials");
+                picker.IncludeOthers = include;
+                return Task.FromResult(picker.Answer);
+            },
+        };
+        var page = _t.Page(2);
+        await page.RefreshAsync();
+
+        await Choose(Row(page, 21), "Set episode");
+
+        Assert.Equal(1, shown!.PartIndex); // the part number in the file's name
+        Assert.True(shown.HasOthers);
+        Assert.Equal("Also set the other 2 parts", shown.OthersText);
+        Assert.Equal(expected, _library.Edits.Where(e => e.StartsWith("episode:", StringComparison.Ordinal)));
+    }
+
+    [AvaloniaFact]
+    public async Task ThePicker_OffersTheOtherParts_OnlyWhileTheFileIsSetAsAPart()
+    {
+        await Loaded();
+        var picker = new EpisodePickerViewModel("Loose film", _library.Details[2], 21, 1, new NamedParts(2, [new PartFile(22, 1)]));
+
+        Assert.Equal("Also set the other part", picker.OthersText);
+        Assert.Equal([new PartFile(22, 1)], picker.OthersToSet);
+
+        picker.PartIndex = 0; // the whole episode
+        Assert.False(picker.HasOthers);
+        Assert.Empty(picker.OthersToSet);
+
+        var alone = new EpisodePickerViewModel("Loose film", _library.Details[2], 21, 1, new NamedParts(2, []));
+        Assert.False(alone.HasOthers);
+        Assert.Equal(2, alone.PartIndex);
+
+        // The story's other parts are on the film already: the picker opens there, not on the season listed.
+        var joining = new EpisodePickerViewModel("Loose film", _library.Details[2], 21, 1, new NamedParts(3, [], EpisodeId: 301));
+        Assert.Equal(new EpisodeAnswer(301, 3), joining.Answer);
+    }
+
     [AvaloniaFact]
     public async Task SetEpisode_Cancelled_ChangesNothing()
     {
