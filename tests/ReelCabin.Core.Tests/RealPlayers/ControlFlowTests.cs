@@ -53,11 +53,13 @@ public sealed class ControlFlowTests : RealPlayerTests
             () => session.SnapshotAsync(Ct), s => s is { Position.TotalSeconds: >= 1 }, TimeSpan.FromSeconds(5), "position runs");
         Assert.True(moving!.Value.Playing);
 
+        var soughtAt = DateTimeOffset.UtcNow;
         await session.SeekAsync(TimeSpan.FromSeconds(40), Ct);
         var (sought, _) = await Log.Until(
             () => session.SnapshotAsync(Ct), s => s is { Position.TotalSeconds: >= 39 }, Promptly, "at 40 s after Seek");
         Assert.InRange(sought!.Value.Position.TotalSeconds, 39, 43);
         Assert.True(sought.Value.Playing);
+        await TheAppItselfIsAtAsync(copy, soughtAt, 39, 57);
 
         await session.PauseAsync(Ct);
         var (paused, _) = await Log.Until(() => session.SnapshotAsync(Ct), s => s is { Playing: false }, Promptly, "paused after Pause");
@@ -67,6 +69,7 @@ public sealed class ControlFlowTests : RealPlayerTests
         Assert.InRange(still.Value.Position.TotalSeconds - paused!.Value.Position.TotalSeconds, -0.1, 0.3);
 
         // A seek while paused moves the picture and leaves the player paused: a late joiner lands like this.
+        var backAt = DateTimeOffset.UtcNow;
         await session.SeekAsync(TimeSpan.FromSeconds(10), Ct);
         var (back, _) = await Log.Until(
             () => session.SnapshotAsync(Ct), s => s is { Position.TotalSeconds: <= 12 }, Promptly, "at 10 s after Seek while paused");
@@ -75,6 +78,7 @@ public sealed class ControlFlowTests : RealPlayerTests
 
         await session.PlayAsync(Ct);
         await Log.Until(() => session.SnapshotAsync(Ct), s => s is { Playing: true }, Promptly, "playing again");
+        await TheAppItselfIsAtAsync(copy, backAt, 9, 30);
         Assert.Empty(Log.OfType<PlaybackEvent.Failed>());
     }
 }

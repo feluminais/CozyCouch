@@ -18,7 +18,9 @@ namespace ReelCabin.Core.Players.Kodi;
 /// <para>
 /// Kodi runs once: a Kodi that is open already takes the file, and the session then stops the file when it is
 /// disposed and leaves Kodi open. Otherwise the session starts Kodi and closes it. A Kodi with a
-/// <c>portable_data</c> folder beside it is started in portable mode (<c>-p</c>).
+/// <c>portable_data</c> folder beside it is started in portable mode (<c>-p</c>). A Kodi the session started that
+/// does not answer within a minute (its remote control is off, or another program has the port) raises
+/// <see cref="PlaybackEvent.Failed"/>.
 /// </para>
 /// <para>
 /// When Kodi opens another file, the session raises <see cref="PlaybackEvent.FileChanged"/> and what follows belongs
@@ -45,6 +47,9 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
     private static readonly TimeSpan StartupPollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan PositionInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan OwnFileWait = TimeSpan.FromSeconds(3);
+
+    // A first start, when Kodi builds its databases, takes well under this.
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromMinutes(1);
 
     // Kodi 21 takes about 3.5 s to shut down, which the 3 s other players get would cut short with a kill.
     private static readonly TimeSpan DefaultCloseTimeout = TimeSpan.FromSeconds(10);
@@ -330,6 +335,12 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
                 // Kodi takes a few seconds to start listening.
                 while ((link = await _connect(stop).ConfigureAwait(false)) is null)
                 {
+                    if (_time.GetElapsedTime(_startStamp) >= ConnectTimeout)
+                    {
+                        _pump.Raise(new PlaybackEvent.Failed($"Could not connect to {Name}"));
+                        return;
+                    }
+
                     await Task.Delay(_startupInterval, stop).ConfigureAwait(false);
                 }
             }

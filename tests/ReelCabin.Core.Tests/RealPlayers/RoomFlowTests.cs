@@ -31,6 +31,12 @@ public sealed class RoomFlowTests : RealPlayerTests
         await BothAsync(host, guest, s => s is { Playing: true, Position.TotalSeconds: > 0.5 }, TimeSpan.FromSeconds(10), "playing after Start");
         await InStepAsync(host, guest);
 
+        // The room looks at a player twice a second. A pause before it has seen the player play looks to it like a
+        // Play that did not take, and it plays again.
+        await Log.Until(
+            () => Task.FromResult(guest.Session.State?.Members.Count(m => m.State == MemberState.Playing)), n => n == 2, Promptly,
+            "members the room has seen playing");
+
         // The guest pauses in their own player, then plays again.
         await guest.Player.PauseAsync(Ct);
         await Log.Until(() => host.Player.SnapshotAsync(Ct), s => s is { Playing: false }, Promptly, "host paused by the guest's pause");
@@ -38,6 +44,7 @@ public sealed class RoomFlowTests : RealPlayerTests
         await Log.Until(() => host.Player.SnapshotAsync(Ct), s => s is { Playing: true }, Promptly, "host playing by the guest's play");
 
         // The host seeks in their own player.
+        var soughtAt = DateTimeOffset.UtcNow;
         await host.Player.SeekAsync(TimeSpan.FromSeconds(30), Ct);
         await Log.Until(() => guest.Player.SnapshotAsync(Ct), s => s is { Position.TotalSeconds: >= 29 }, Promptly, "guest at the host's seek");
 
@@ -48,6 +55,8 @@ public sealed class RoomFlowTests : RealPlayerTests
         Assert.InRange(guestNow.Position.TotalSeconds, 33, 39);
         Assert.True(hostNow.Playing && guestNow.Playing);
         Assert.False(host.Session.OutOfSync || guest.Session.OutOfSync);
+        await TheAppItselfIsAtAsync(hostCopy, soughtAt, 29, 55);
+        await TheAppItselfIsAtAsync(guestCopy, soughtAt, 29, 55);
     }
 
     private async Task BothAsync(Member host, Member guest, Func<PlayerSnapshot?, bool> passes, TimeSpan timeout, string what)

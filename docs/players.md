@@ -48,6 +48,9 @@ that it reported no progress, and ReelCabin asks whether you finished.
 - **mpv.net** opens the other files of the folder as a playlist and plays the next one when a file ends.
 - **PotPlayer** moves to the keyframe before the position you seek to, so it can land a few seconds early.
 - **Kodi** runs once per PC. A Kodi that is open takes the file, and stays open when ReelCabin stops playing.
+- **Kodi** gets the file through its remote control on port 9090. "Could not connect to Kodi" a minute after it
+  started means the port did not answer: turn on *Allow remote control from applications on this system* under
+  *Settings › Services › Control*, and close any other program that uses port 9090.
 - **Media Player and Movies & TV** play files that are on this PC. A file from someone else's
   [shared library](sharing.md) is a stream, and these two fail with "Media Player can only play files on this PC".
   An app that is open takes the file, and is left open and paused when ReelCabin stops playing.

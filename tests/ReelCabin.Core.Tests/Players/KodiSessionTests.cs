@@ -76,6 +76,25 @@ public class KodiSessionTests
     }
 
     [Fact]
+    public async Task KodiStartedButNeverListening_FailsOnceAMinuteHasPassed()
+    {
+        // Its remote control is off, or another program has the port.
+        _kodiOpen = false;
+        await using var session = Create();
+        await session.StartAsync(File, null, Ct);
+
+        _clock.Advance(TimeSpan.FromSeconds(59));
+        await Task.Delay(100, Ct);
+        Assert.Empty(_events.All);
+
+        _clock.Advance(TimeSpan.FromSeconds(2));
+
+        var failed = await _events.WaitFor<PlaybackEvent.Failed>();
+        Assert.Equal("Could not connect to Kodi", failed.Message);
+        Assert.False(_kodi.Called(KodiRpc.Open));
+    }
+
+    [Fact]
     public async Task KodiWithPortableDataBesideIt_IsStartedInPortableMode()
     {
         (_kodiOpen, _portable) = (false, true);

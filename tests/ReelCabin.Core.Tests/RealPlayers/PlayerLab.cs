@@ -15,13 +15,18 @@ namespace ReelCabin.Core.Tests.RealPlayers;
 /// &lt;lab&gt;\&lt;player id&gt;\&lt;version&gt;\   the unpacked build, its exe anywhere below
 /// </code>
 /// Player ids are mpc-hc, mpc-be, mpv, mpv.net, vlc, potplayer and kodi. Several versions of one player sit side by side and each is tested.
-/// The Microsoft Store players (media-player, movies-tv) have no build to unpack: with the lab set up, the ones
-/// installed on this PC are tested as they are, with the settings and the list of recent files the PC's user has.
-/// <c>REELCABIN_PLAYER_ONLY</c> narrows a run to one player (<c>vlc</c>) or one build (<c>vlc/3.0.24</c>).
+/// <c>REELCABIN_PLAYER_ONLY</c> narrows a run to one player (<c>vlc</c>), one build (<c>vlc/3.0.24</c>) or several,
+/// separated by commas.
+/// <para>
+/// The Microsoft Store players (media-player, movies-tv) have no build to unpack: the ones installed on this PC are
+/// tested as they are, with the settings and the list of recent files the PC's user has. They are tested only when
+/// <c>REELCABIN_PLAYER_ONLY</c> names them, and such a run pairs in a room only the players it names.
+/// </para>
 /// <code>
 /// dotnet test --project tests/ReelCabin.Core.Tests -- --filter-trait "Category=Players"
 /// </code>
-/// The player windows show up on screen while the tests run.
+/// Run like this, the player windows show up on screen. <c>scripts/Test-RealPlayers.ps1</c> runs the tests on a
+/// desktop of their own, where nothing shows.
 /// </summary>
 public static class PlayerLab
 {
@@ -63,13 +68,18 @@ public static class PlayerLab
     {
         var builds = Builds();
         var all = AllBuilds();
+
+        // A store app opens on the desktop in use, and with it so does every player of that run. Such a run keeps
+        // to the builds it names.
+        var namedOnly = builds.Any(b => StoreApp.ById(b.Id) is not null);
         var rows = new TheoryData<string, string, string, string>();
         for (var i = 0; i < all.Count; i++)
         {
             for (var j = i; j < all.Count; j++)
             {
                 if (all[i].Id == all[j].Id && RunsOnce.Contains(all[i].Id)) continue;
-                if (builds.Contains(all[i]) || builds.Contains(all[j])) rows.Add(all[i].Id, all[i].Version, all[j].Id, all[j].Version);
+                var (first, second) = (builds.Contains(all[i]), builds.Contains(all[j]));
+                if (namedOnly ? first && second : first || second) rows.Add(all[i].Id, all[i].Version, all[j].Id, all[j].Version);
             }
         }
 
@@ -91,9 +101,16 @@ public static class PlayerLab
 
         if (StoreApp.ById(id) is { } app)
         {
-            var installed = new LabCopy(id, version, new PlayerInfo(id, app.Name, app.ShellPath, TracksProgress: true), video);
-            Assert.True(installed.Running().Count == 0, $"{app.Name} is open; close it first");
-            return installed;
+            Assert.False(StoreAppHost.Instance.IsRunning(app), $"{app.Name} is open; close it first");
+
+            // Windows keeps a store app's process around with no window. Such a process is not the test's to end.
+            var kept = new HashSet<int>();
+            foreach (var process in Process.GetProcessesByName(app.ProcessName))
+            {
+                using (process) kept.Add(process.Id);
+            }
+
+            return new LabCopy(id, version, new PlayerInfo(id, app.Name, app.ShellPath, TracksProgress: true), video) { Kept = kept };
         }
 
         var known = Known.Single(k => k.Id == id);
@@ -103,6 +120,14 @@ public static class PlayerLab
 
         var copy = new LabCopy(id, version, new PlayerInfo(id, known.Name, exe!, TracksProgress: true), video);
         Assert.True(copy.Running().Count == 0, $"{exe} is running already; close it first");
+
+        // Kodi answers on one port and PotPlayer is found by its window, whichever copy it is: one the PC's user has
+        // open would be driven in the lab's place.
+        if (id is PlayerDetector.KodiId or PlayerDetector.PotPlayerId)
+        {
+            Assert.False(AnyRunning(Path.GetFileNameWithoutExtension(known.Exe)), $"A {known.Name} is open; close it first");
+        }
+
         copy.ResetSettings();
         return copy;
     }
@@ -115,18 +140,30 @@ public static class PlayerLab
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
+    private static bool AnyRunning(string processName)
+    {
+        var found = Process.GetProcessesByName(processName);
+        foreach (var process in found) process.Dispose();
+        return found.Length > 0;
+    }
+
     private static string? Root() =>
         Environment.GetEnvironmentVariable(RootVariable) is { Length: > 0 } root && Directory.Exists(root) ? root : null;
 
     // The builds this run tests.
     private static List<(string Id, string Version)> Builds()
     {
-        var only = Environment.GetEnvironmentVariable(OnlyVariable)?.Replace('\\', '/').Trim('/');
-        return AllBuilds()
-            .Where(b => string.IsNullOrEmpty(only) || only == b.Id || only == $"{b.Id}/{b.Version}")
-            .ToList();
+        var only = Only();
+        return AllBuilds().Where(b => only.Length == 0 || only.Contains(b.Id) || only.Contains($"{b.Id}/{b.Version}")).ToList();
     }
 
+    private static string[] Only() =>
+        (Environment.GetEnvironmentVariable(OnlyVariable) ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(name => name.Replace('\\', '/').Trim('/'))
+            .ToArray();
+
+    // Every build a tested one can share a room with: the lab's, and the store apps the run names.
     private static List<(string Id, string Version)> AllBuilds()
     {
         var builds = new List<(string, string)>();
@@ -139,9 +176,10 @@ public static class PlayerLab
             builds.AddRange(Directory.EnumerateDirectories(folder).Order(StringComparer.OrdinalIgnoreCase).Select(v => (known.Id, Path.GetFileName(v))));
         }
 
+        var only = Only();
         foreach (var app in StoreApp.All)
         {
-            if (InstalledVersion(app) is { } version) builds.Add((app.Id, version));
+            if (only.Contains(app.Id) && InstalledVersion(app) is { } version) builds.Add((app.Id, version));
         }
 
         return builds;
@@ -170,6 +208,9 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
     private string Folder => Path.GetDirectoryName(Player.ExePath)!;
 
     private StoreApp? App => StoreApp.ById(Id);
+
+    /// <summary>For a store app: the processes of it that were there, without a window, before the test opened it.</summary>
+    public IReadOnlySet<int> Kept { get; init; } = new HashSet<int>();
 
     /// <summary>
     /// Writes the build's settings anew, in the place that makes it leave the PC's own player settings alone: an ini
@@ -266,12 +307,24 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
         return new LabProcess(Process.Start(startInfo) ?? throw new InvalidOperationException($"{Player.ExePath} did not start"));
     }
 
-    /// <summary>The running processes of this build's exe. The caller disposes them.</summary>
+    /// <summary>
+    /// The running processes of this build's exe; for a store app, the ones the test opened. The caller disposes them.
+    /// </summary>
     public List<Process> Running()
     {
-        if (App is { } app) return [.. Process.GetProcessesByName(app.ProcessName)];
-
         var found = new List<Process>();
+        if (App is { } app)
+        {
+            // A process Windows had kept counts once it shows a window: the test's file was opened in it.
+            foreach (var process in Process.GetProcessesByName(app.ProcessName))
+            {
+                if (!Kept.Contains(process.Id) || StoreAppProcess.HasWindow(process.Id)) found.Add(process);
+                else process.Dispose();
+            }
+
+            return found;
+        }
+
         foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Player.ExePath)))
         {
             if (IsThisBuild(process)) found.Add(process);
@@ -300,13 +353,12 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
             using (process)
             {
                 var waited = Stopwatch.StartNew();
-                while (process.MainWindowHandle == 0 && !process.HasExited && waited.Elapsed < TimeSpan.FromSeconds(10))
+                while (MainWindow.Of(process.Id) == 0 && !process.HasExited && waited.Elapsed < TimeSpan.FromSeconds(10))
                 {
                     await Task.Delay(100, TestContext.Current.CancellationToken);
-                    process.Refresh();
                 }
 
-                Assert.True(process.HasExited || process.CloseMainWindow(), $"{Player.Name} has no window to close");
+                Assert.True(process.HasExited || MainWindow.Close(process.Id), $"{Player.Name} has no window to close");
             }
         }
     }

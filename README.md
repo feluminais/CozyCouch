@@ -253,18 +253,24 @@ dotnet test --solution ReelCabin.sln -- --parallel none
 `scripts/Coverage.ps1` runs the tests with coverage and writes an HTML report to `coverage-report/`. Warnings are errors, and
 the Meziantou analyzers run on every build.
 
-The real-player tests start each supported player and check that ReelCabin plays, drives and follows it. They run only
-when `REELCABIN_PLAYER_LAB` names a folder that holds a 60-second `video.mkv` and portable player builds in
-`<player id>\<version>\`; with it set, the Media Player and Movies & TV installed on the PC are tested too. A full run
-takes about 20 minutes, with the player windows on screen:
+The real-player tests start each supported player and check that ReelCabin plays, drives and follows it. They need a
+lab folder that holds a 60-second `video.mkv` and portable player builds in `<player id>\<version>\`; name it with
+`-Lab` or `REELCABIN_PLAYER_LAB`. `scripts/Test-RealPlayers.ps1` runs them on a Windows desktop of their own, where
+no player window shows or takes the focus. A full run takes about 13 minutes:
 
-```bash
-dotnet test --project tests/ReelCabin.Core.Tests -- --filter-trait "Category=Players"
+```powershell
+scripts/Test-RealPlayers.ps1
 ```
 
-`REELCABIN_PLAYER_ONLY` narrows a run to one player (`vlc`) or one build (`vlc/3.0.24`). The player ids are listed in
-`tests/ReelCabin.Core.Tests/RealPlayers/PlayerLab.cs`, and the version each player was last tested with is in
-[docs/players.md](docs/players.md).
+| Switch | Runs |
+| --- | --- |
+| `-Only vlc`, `-Only vlc/3.0.24`, `-Only mpv.net,kodi` | Those players or builds. |
+| `-Class RoomFlowTests` | Those test classes. |
+| `-StoreApps` | Media Player and Movies & TV, which Windows opens on your own desktop. Their windows go to a second monitor when there is one. About 2 minutes. |
+| `-Visible` | On your own desktop, to watch a player. |
+
+The player ids are listed in `tests/ReelCabin.Core.Tests/RealPlayers/PlayerLab.cs`, and the version each player was
+last tested with is in [docs/players.md](docs/players.md).
 
 The solution has three projects under `src/`, each with a test project in `tests/`:
 
