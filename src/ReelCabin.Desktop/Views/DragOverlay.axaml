@@ -24,7 +24,7 @@
                 Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1"
                 BoxShadow="0 4 16 0 #33000000" Margin="0,0,0,8">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Drop on a collection to add" Margin="0,0,0,8" />
+                <TextBlock x:Name="StripHeading" DockPanel.Dock="Top" Classes="muted" Margin="0,0,0,8" />
                 <ScrollViewer MaxHeight="150" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <ItemsControl x:Name="DropTargets">
                         <ItemsControl.ItemsPanel>
@@ -34,10 +34,24 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:DropTarget">
+                                <!-- A collection that holds the dragged titles already is ticked: a drop takes them out. -->
                                 <Border Padding="12,6" Margin="0,0,8,6" CornerRadius="6" MaxWidth="260"
-                                        Background="{DynamicResource HoverBrush}" BorderBrush="{DynamicResource ButtonBorderBrush}"
-                                        BorderThickness="1">
-                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                        Background="{DynamicResource HoverBrush}" BorderThickness="1" Classes.holds="{Binding Holds}">
+                                    <Border.Styles>
+                                        <Style Selector="Border">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
+                                        </Style>
+                                        <Style Selector="Border.holds">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                        </Style>
+                                    </Border.Styles>
+                                    <DockPanel>
+                                        <Path DockPanel.Dock="Left" Data="M1,5 L4.5,8.5 L11,1.5" Margin="0,0,6,0"
+                                              Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8"
+                                              StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"
+                                              IsVisible="{Binding Holds}" />
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>

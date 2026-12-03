@@ -757,6 +757,100 @@ public class CardGestureTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task DraggingATitle_TicksTheCollectionsHoldingIt_AndADropOnOneTakesItOut()
+    {
+        _world.AddCollection(1, "Favourites", 2);
+        _world.AddCollection(2, "Later", 3);
+        var (_, view, window) = await ShownGrid(4);
+        var strip = Overlay(view, "DropStrip");
+
+        StartDrag(window, Poster(view, "Film 002"));
+        var names = strip.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+        Assert.Equal(["Drop to add, or on a ticked collection to remove", "New collection", "Favourites", "Later"], names);
+        Assert.Contains("holds", Chip(view, "Favourites").Classes);
+        Assert.DoesNotContain("holds", Chip(view, "Later").Classes);
+        DropAt(window, Middle(StripEntry(view, "Favourites"), window));
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("remove:1:2"));
+        Assert.DoesNotContain("add:1:2", _world.Library.Edits);
+        Assert.Equal("Film 002 removed from Favourites", _world.Menu.Notice.Text);
+
+        // Taken out, the title is offered the collection again, unticked.
+        StartDrag(window, Poster(view, "Film 002"));
+        Assert.DoesNotContain("holds", Chip(view, "Favourites").Classes);
+        Assert.Equal("Drop on a collection to add", strip.GetVisualDescendants().OfType<TextBlock>().First().Text);
+        DropAt(window, Middle(StripEntry(view, "Favourites"), window));
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("add:1:2"));
+        Assert.Equal("Film 002 added to Favourites", _world.Menu.Notice.Text);
+        window.Close();
+    }
+
+    // The border around a collection's name in the drop strip.
+    private static Border Chip(Control view, string name) => StripEntry(view, name).FindAncestorOfType<Border>()!;
+
+    [AvaloniaFact]
+    public async Task AddingTitles_SaysWhereTheyWent_AndUndoTakesBackOnlyTheOnesAdded()
+    {
+        _world.AddFilms(4);
+        _world.AddCollection(1, "Favourites", 1);
+        var grid = await _world.Grid();
+        var cards = new[] { grid.Card("Film 001"), grid.Card("Film 002"), grid.Card("Film 003") };
+
+        await _world.Menu.SetMembershipAsync(1, cards, member: true, grid);
+        Assert.Contains("add:1:1,2,3", _world.Library.Edits);
+        Assert.Equal("2 titles added to Favourites", _world.Menu.Notice.Text);
+
+        await _world.Menu.Notice.UndoCommand.ExecuteAsync(null);
+        Assert.Contains("remove:1:2,3", _world.Library.Edits);
+        Assert.False(_world.Menu.Notice.IsOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task TheCollectionMessage_GoesAfterSixSeconds_ButNotWhileThePointerIsOnIt()
+    {
+        var clock = new ManualClock();
+        var notice = new UndoNoticeViewModel(clock);
+        notice.Show("Film 001 added to Favourites", () => Task.CompletedTask);
+
+        notice.Hold();
+        clock.Advance(TimeSpan.FromSeconds(10));
+        Ui.Flush();
+        Assert.True(notice.IsOpen);
+
+        notice.Release();
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Ui.Flush();
+        Assert.True(notice.IsOpen);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await Ui.WaitUntil(() => !notice.IsOpen);
+    }
+
+    [AvaloniaFact]
+    public void TheMainWindow_ShowsTheCollectionMessage_AndItsUndo()
+    {
+        using var stack = new ShellStack();
+        var vm = stack.Services.GetRequiredService<MainWindowViewModel>();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        var undone = 0;
+        vm.CollectionNotice.Show("Film 001 added to Favourites", () =>
+        {
+            undone++;
+            return Task.CompletedTask;
+        });
+        Settle(window);
+
+        var notice = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "CollectionNotice");
+        Assert.True(notice.IsEffectivelyVisible);
+        Assert.Contains(notice.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Film 001 added to Favourites");
+        Click(window, notice.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Undo"));
+        Settle(window);
+
+        Assert.Equal(1, undone);
+        Assert.False(notice.IsVisible);
+        window.Close();
+    }
+
     private static Border Picture(Window window) =>
         Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!.Children.OfType<Border>().Single(b => b.Child is not null);
 
