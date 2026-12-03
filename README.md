@@ -216,10 +216,10 @@ says when requests are possible again.
 
 ## Sharing
 
-Family can watch your library from their own PC or [Android phone](#android). Sharing is off until you turn it on, the app
-must stay running (in the tray is enough), and both sides run ReelCabin. On your own network they join with a 6-digit
-code, and no internet is needed; from elsewhere they paste a one-time invite. Each person sees the folders you choose, and their progress is their own. The
-setup, ports and safety notes are in [docs/sharing.md](docs/sharing.md).
+Family can watch your library from their own PC or [Android phone](#android). Sharing is off until you turn it on,
+the app must stay running (in the tray is enough), and both sides run ReelCabin. On your own network they join with a
+6-digit code, and no internet is needed; from elsewhere they paste a one-time invite. Each person sees the folders you
+choose, and their progress is their own. The setup, ports and safety notes are in [docs/sharing.md](docs/sharing.md).
 
 ## Watch together
 
@@ -244,10 +244,11 @@ of its own, so it needs a PC running ReelCabin with sharing on.
   the next time the phone connects.
 - Join or start a [watch-together](#watch-together) session, in the built-in player.
 
-Install it from the [latest release](https://github.com/feluminais/ReelCabin/releases): open
-`reelcabin-<version>.apk` on the phone and allow the install when Android asks. Pairing works with the 6-digit code on
-your own network or with an invite from anywhere. Both, and which APK to pick, are in
-[docs/sharing.md](docs/sharing.md#android).
+The Android app has its own version numbers and its own releases. To install it, open the
+[Releases page](https://github.com/feluminais/ReelCabin/releases) on the phone, pick the newest release tagged
+`android-v…`, download `reelcabin-<version>.apk` (the `-armeabi-v7a` file for older 32-bit phones), open it and allow
+the install when Android asks. Pairing works with the 6-digit code on your own network or with an invite from anywhere.
+Both are in [docs/sharing.md](docs/sharing.md#android).
 
 ## Your data
 
@@ -279,7 +280,7 @@ The solution has three projects under `src/`, each with a test project in `tests
 
 The app reaches the library through an interface, so a shared library on another PC can stand in for the local one.
 
-The Android app is in `android/` and builds with JDK 17 or newer (21 is used here) and Android SDK 36:
+The Android app is in `android/` and builds with JDK 17 or newer (CI uses Temurin 21) and Android SDK 36:
 
 ```bash
 cd android
@@ -287,10 +288,11 @@ cd android
 ```
 
 `qualityCheck` runs detekt, Android lint and the unit tests, which also decode the JSON samples the C# tests write to
-`tests/fixtures/`. `scripts/release-android.ps1` builds the signed release APKs and commits the new version. It reads
-`RELEASE_KEYSTORE_PATH`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD` from
-`android/local.properties` or the environment, and stops without them. `./gradlew :app:assembleR8check` builds the same
-shrunk APK signed with the debug key, under its own application id, to check R8's output without the release key.
+`tests/fixtures/`. `scripts/release-android.ps1` builds the signed release APKs, commits the new version and tags it
+`android-v<version>`, locally. It reads `RELEASE_KEYSTORE_PATH`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` and
+`RELEASE_KEY_PASSWORD` from `android/local.properties` or the environment, and stops without them.
+`./gradlew :app:assembleR8check` builds the same shrunk APKs signed with the debug key, as "ReelCabin R8" under its own
+application id, to check R8's output without the release key.
 
 After a fresh clone, run `dotnet tool restore && dotnet husky install` once. The pre-commit hook scans staged changes for
 secrets with [gitleaks](https://github.com/gitleaks/gitleaks) when it's installed. To point the app at a throwaway data folder,

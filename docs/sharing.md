@@ -1,7 +1,8 @@
 # Sharing
 
 You can let family watch your library from their own PC or [Android phone](#android). Sharing is off until you turn it
-on in the **Sharing** page, and the app must stay running, in the tray at least, for people to connect. It works through ReelCabin on both sides.
+on in the **Sharing** page, and the app must stay running, in the tray at least, for people to connect. It works
+through ReelCabin on both sides.
 
 <p align="center">
   <img src="screenshots/sharing-network.png" alt="Your PC and a family PC connect through the router inside your home network. A friend's PC connects through the internet and TCP port 47880, forwarded on the router. Every connection is encrypted." width="600">
@@ -66,19 +67,21 @@ downloads from your library and keeps its own progress, like a PC that joins, an
 
 ### Install the app
 
-The app comes as an APK file on the [latest release](https://github.com/feluminais/ReelCabin/releases), outside Google
-Play. There are two:
+The app comes as an APK file on GitHub, outside Google Play. It has its own version numbers and its own releases,
+tagged `android-v…`, apart from the desktop app's. Each of those releases has two APKs:
 
 - `reelcabin-<version>.apk` for most phones and tablets, the ones with a 64-bit processor (arm64-v8a).
 - `reelcabin-<version>-armeabi-v7a.apk` for older devices with a 32-bit processor. Use it when Android refuses to
   install the other one.
 
-1. Open the release page on the phone and download the APK.
+1. Open the [Releases page](https://github.com/feluminais/ReelCabin/releases) on the phone and pick the newest release
+   tagged `android-v…`. Download its APK.
 2. Open the downloaded file. Android asks whether the browser or file manager you opened it from may install apps.
    Allow it in the screen that opens, then go back and choose **Install**.
 
-Google Play Protect may warn about the app, because it hasn't seen it before. A newer APK installs over the old one and keeps the sign-in and downloads. You can turn the install permission off
-again afterwards in the phone's settings, under the apps that may install unknown apps.
+Google Play Protect may warn about the app, because it hasn't seen it before. A newer APK installs over the old one and
+keeps the sign-in and downloads. You can turn the install permission off again afterwards in the phone's settings,
+under the apps that may install unknown apps.
 
 ### Pair the phone
 
@@ -100,8 +103,9 @@ They paste it into **Paste the invite** on the phone, tap **Continue** and choos
 
 - Home, Movies, Shows and Search work as on a PC. Tap **Play** on a title's page to watch in the built-in player.
 - **Settings > Player** picks **Built-in**, **Another player** or **Ask each time**. **Open in another player** hands
-  the file to VLC, mpv-android or another video player on the phone, through a local address that holds no token. VLC, mpv-android, MX Player, Just Player and Next Player tell the app where you
-  stopped. With any other player the app asks "Did you finish?".
+  the file to VLC, mpv-android or another video player on the phone, through a local address that holds no token.
+  VLC, mpv-android, MX Player, Just Player and Next Player tell the app where you stopped. With any other player the
+  app asks "Did you finish?".
 - **Download** on a film or episode, or **Download season** on a show, keeps a copy on the phone while the person's
   **Can download** switch is on. **Downloads** plays those files with no connection, and the progress reaches this PC
   the next time the phone connects. Signing out on the phone asks first, then deletes the downloads.
