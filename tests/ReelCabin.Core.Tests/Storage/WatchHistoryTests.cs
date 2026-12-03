@@ -161,6 +161,17 @@ public sealed class WatchHistoryTests : IDisposable
     }
 
     [Fact]
+    public void ResetProgress_UnmarksTheEpisode()
+    {
+        var file = AddFile("Dark.S01E01.mkv", _show, (_e1, null));
+        _store.SetWatched(Owner, file, true);
+
+        _store.ResetProgress(Owner, file);
+
+        Assert.Empty(EpisodeMarks());
+    }
+
+    [Fact]
     public void SaveIfNewer_SayingWatched_MarksTheEpisode_AtTheEntrysTime()
     {
         var file = AddFile("Dark.S01E01.mkv", _show, (_e1, null));

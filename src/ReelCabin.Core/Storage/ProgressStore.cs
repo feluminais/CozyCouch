@@ -127,12 +127,18 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
     /// </summary>
     public void SetShowWatched(int userId, int titleId, bool watched) => SetWatched(userId, [], watched, [titleId]);
 
-    /// <summary>Forgets that the file was watched and where it was left. Its length and when it was last played stay.</summary>
+    /// <summary>
+    /// Forgets that the file was watched and where it was left, and unmarks what it holds as
+    /// <see cref="SetWatched(int, int, bool)"/> does. Its length and when it was last played stay.
+    /// </summary>
     public void ResetProgress(int userId, int fileId)
     {
         using var connection = db.Open();
+        using var transaction = connection.BeginTransaction();
         connection.Execute(
-            "UPDATE progress SET watched = 0, position_s = 0 WHERE user_id = @userId AND file_id = @fileId", new { userId, fileId });
+            "UPDATE progress SET watched = 0, position_s = 0 WHERE user_id = @userId AND file_id = @fileId", new { userId, fileId }, transaction);
+        WatchHistory.Unmark(connection, transaction, userId, [fileId]);
+        transaction.Commit();
     }
 
     /// <summary>
