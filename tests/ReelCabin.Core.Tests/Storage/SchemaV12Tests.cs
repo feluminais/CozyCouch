@@ -29,7 +29,7 @@ public sealed class SchemaV12Tests : IDisposable
         ALTER TABLE collections DROP COLUMN position;
         ALTER TABLE collection_titles DROP COLUMN position;
         ALTER TABLE collection_saved DROP COLUMN position;
-        PRAGMA user_version = 11;
+        ALTER TABLE file_episodes DROP COLUMN part; PRAGMA user_version = 11;
         """);
 
     private void MakeV11File()
@@ -56,7 +56,7 @@ public sealed class SchemaV12Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(15, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(16, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal([("Crime", 0L), ("Later", 0L)], connection.Query<(string, long)>("SELECT name, position FROM collections ORDER BY id"));
         Assert.Equal([(1L, 0L), (2L, 0L)], connection.Query<(long, long)>("SELECT title_id, position FROM collection_titles ORDER BY title_id"));
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT position FROM collection_saved"));

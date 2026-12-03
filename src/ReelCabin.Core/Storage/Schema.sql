@@ -66,9 +66,11 @@ CREATE TABLE file_titles (
 );
 CREATE INDEX ix_file_titles_title ON file_titles(title_id);
 
+-- part: the file is that part of the episode (a film in four files); NULL for a file that holds it whole.
 CREATE TABLE file_episodes (
     file_id    INTEGER NOT NULL REFERENCES files(id)    ON DELETE CASCADE,
     episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+    part       INTEGER,
     PRIMARY KEY (file_id, episode_id)
 );
 CREATE INDEX ix_file_episodes_episode ON file_episodes(episode_id);

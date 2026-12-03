@@ -133,8 +133,14 @@ public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IR
 
 /// <param name="EpisodeId">The target id for <see cref="TargetKind.Episode"/> edits.</param>
 /// <param name="FileId">The file that holds the episode; null when the library has no file for it.</param>
-/// <param name="Watched">A file that holds the episode is watched (one file can hold several episodes).</param>
+/// <param name="Watched">
+/// A file that holds the episode is watched (one file can hold several episodes); for an episode in parts, every part is.
+/// </param>
 /// <param name="CanRemove">Every file of the episode is missing from a folder the last scan could read.</param>
+/// <param name="Parts">
+/// The files of an episode that is in several ("Part 1" to "Part 4" of a film), in order, each with its
+/// <see cref="FileView.Part"/>; null or empty for an episode in one file. <paramref name="FileId"/> is then the part to play next.
+/// </param>
 public sealed record EpisodeRow(
     int EpisodeId,
     int Season,
@@ -148,10 +154,15 @@ public sealed record EpisodeRow(
     double PositionS,
     double DurationS,
     bool Missing,
-    bool CanRemove = false);
+    bool CanRemove = false,
+    IReadOnlyList<FileView>? Parts = null);
 
-/// <summary>A file of the title that is not linked to an episode: a movie, or an episode nobody could place.</summary>
+/// <summary>
+/// A file of the title listed on its own: one that is not linked to an episode (a movie, or an episode nobody could
+/// place), or one part of an episode.
+/// </summary>
 /// <param name="CanRemove">The file is missing from a folder the last scan could read.</param>
+/// <param name="Part">The part of its episode the file is; null for a file with no episode.</param>
 public sealed record FileView(
     int FileId,
     string Name,
@@ -161,7 +172,8 @@ public sealed record FileView(
     double PositionS,
     double DurationS,
     bool Missing,
-    bool CanRemove = false);
+    bool CanRemove = false,
+    int? Part = null);
 
 public sealed record ReviewCandidate(int TmdbId, TitleKind Kind, string Name, int? Year);
 

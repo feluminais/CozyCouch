@@ -48,7 +48,7 @@ public sealed class LibraryNewerException(long found, int supported)
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 15;
+    private const int CurrentVersion = 16;
     private const string SchemaResource = "Schema.sql";
 
     // SQLite's primary result codes that say whose problem a failed open is.
@@ -226,6 +226,7 @@ public sealed class LibraryDatabase
             if (version < 13) MigrateToV13(connection);
             if (version < 14) MigrateToV14(connection);
             if (version < 15) MigrateToV15(connection);
+            if (version < 16) MigrateToV16(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -605,6 +606,18 @@ public sealed class LibraryDatabase
     // To v15: a picture for a collection's tile. No collection has one yet.
     private static void MigrateToV15(SqliteConnection connection) =>
         Execute(connection, "ALTER TABLE collections ADD COLUMN poster_path TEXT;");
+
+    // A show's file that identification gave no episode may be a part of one ("Story. Part 2" of a film TMDB lists
+    // whole), which is linked now: those files are identified again. A file matched by hand keeps its match.
+    private static void MigrateToV16(SqliteConnection connection) => Execute(connection,
+        """
+        ALTER TABLE file_episodes ADD COLUMN part INTEGER;
+        UPDATE files SET status = 'pending'
+        WHERE status = 'matched'
+          AND NOT EXISTS (SELECT 1 FROM file_episodes fe WHERE fe.file_id = files.id)
+          AND EXISTS (SELECT 1 FROM file_titles ft JOIN titles t ON t.id = ft.title_id
+                      WHERE ft.file_id = files.id AND t.kind = 'show' AND ft.source IN ('auto', 'id_tag', 'rule'));
+        """);
 
     private static long ReadVersion(SqliteConnection connection)
     {

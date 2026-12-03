@@ -23,7 +23,7 @@ public sealed class SchemaV15Tests : IDisposable
             connection.Execute(
                 """
                 ALTER TABLE collections DROP COLUMN poster_path;
-                PRAGMA user_version = 14;
+                ALTER TABLE file_episodes DROP COLUMN part; PRAGMA user_version = 14;
                 INSERT INTO collections(name, position) VALUES ('Crime', 1);
                 """);
         }
@@ -38,7 +38,7 @@ public sealed class SchemaV15Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(15, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(16, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal([("Crime", (string?)null)], connection.Query<(string, string?)>("SELECT name, poster_path FROM collections"));
         Assert.True(File.Exists(Path.Combine(_dir, "library.v14.bak")));
     }

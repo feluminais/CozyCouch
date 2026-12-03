@@ -42,6 +42,29 @@ public class CorpusIdentificationTests
         Assert.True(shared.Count == 0, $"{shared.Count} episode(s) linked to several files:\n" + string.Join("\n", shared));
     }
 
+    /// <summary>
+    /// Amazon's Futurama season 5 is the four films in four parts each; TMDB lists each film once, in Specials.
+    /// Every part links to its film, with its number.
+    /// </summary>
+    [Fact]
+    public async Task AFilmCutInParts_LinksEachPartToTheFilmsEpisode()
+    {
+        Assert.SkipUnless(
+            File.Exists(ReferenceFile.DraftPath) || File.Exists(ReferenceFile.ReviewedPath),
+            "No recording yet: run the Record tests with REELCABIN_TMDB_KEY");
+
+        using var handler = new FixtureHandler(SourceTree.FixtureDirectory);
+        var files = await ReplayAsync(handler);
+
+        var parts = files.Where(f => f.RelPath.Contains(@"\Season 05\S05E", StringComparison.Ordinal) && f.Title?.Name == "Futurama")
+            .OrderBy(f => f.RelPath, StringComparer.Ordinal)
+            .Select(f => (Assert.Single(f.Episodes!), f.Part))
+            .ToList();
+
+        int[] films = [1, 3, 5, 6];
+        Assert.Equal(films.SelectMany(film => Enumerable.Range(1, 4).Select(part => ((0, film), (int?)part))), parts);
+    }
+
     /// <summary>Replay only: the handler never reaches the network, and a fixture that is missing fails by name.</summary>
     private static async Task<IReadOnlyList<CorpusPipeline.IdentifiedFile>> ReplayAsync(FixtureHandler handler)
     {

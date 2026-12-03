@@ -180,9 +180,7 @@ public sealed partial class LocalLibrary
         }
 
         var loose = files.Where(f => f.Episodes.Count == 0).OrderBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase)
-            .Select(f => new FileView(
-                f.Id, snapshot.NameOverride(TargetKind.File, f.Id) ?? f.Name, f.RelPath, f.Hidden, f.Watched,
-                f.Progress?.PositionS ?? 0, f.Progress?.DurationS ?? 0, f.Missing, CanRemove([f], unread)))
+            .Select(f => FileViewOf(snapshot, f, unread))
             .ToList();
 
         return new TitleDetailsView(
@@ -201,18 +199,35 @@ public sealed partial class LocalLibrary
         return _titles.Get(title.Id)?.FetchedAt is { } at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)) : null;
     }
 
-    /// <summary>One file stands for an episode held by several (two versions): a present one, then the last played.</summary>
+    private static FileView FileViewOf(LibrarySnapshot snapshot, FileEntry f, HashSet<int> unread) => new(
+        f.Id, snapshot.NameOverride(TargetKind.File, f.Id) ?? f.Name, f.RelPath, f.Hidden, f.Watched,
+        f.Progress?.PositionS ?? 0, f.Progress?.DurationS ?? 0, f.Missing, CanRemove([f], unread), f.Part);
+
+    /// <summary>
+    /// One file stands for an episode held by several (two versions): a present one, then the last played. An
+    /// episode in parts with no whole file is stood for by the first part not watched yet (the first part once all
+    /// are), and lists its parts.
+    /// </summary>
     private static EpisodeRow EpisodeRowOf(LibrarySnapshot snapshot, StoredEpisode episode, List<FileEntry>? held, HashSet<int> unread)
     {
         var name = snapshot.NameOverride(TargetKind.Episode, episode.Id)
                    ?? (string.IsNullOrWhiteSpace(episode.Name) ? $"Episode {episode.Number}" : episode.Name);
         var hidden = snapshot.IsHidden(TargetKind.Episode, episode.Id) || (held is { Count: > 0 } && held.All(f => f.Hidden));
-        var file = held?.OrderBy(f => f.Missing).ThenByDescending(f => f.Progress?.LastPlayed ?? DateTime.MinValue).ThenBy(f => f.Id).FirstOrDefault();
+
+        // Of two copies of a part, one stands for it, the same way.
+        var parts = (held ?? []).Where(f => f.Part is not null).GroupBy(f => f.Part).OrderBy(g => g.Key).Select(g => Preferred(g)!).ToList();
+        var whole = Preferred((held ?? []).Where(f => f.Part is null));
+        var file = whole ?? parts.FirstOrDefault(f => !f.Watched && !f.Missing) ?? parts.FirstOrDefault();
+        var watched = held is not null && WatchedEpisodes(held).Contains(episode.Id);
 
         return new EpisodeRow(
             episode.Id, episode.Season, episode.Number, name, episode.AirDate, episode.RuntimeMin, hidden,
-            file?.Id, held?.Any(f => f.Watched) ?? false, file?.Progress?.PositionS ?? 0, file?.Progress?.DurationS ?? 0,
-            file?.Missing ?? false, held is not null && CanRemove(held, unread));
+            file?.Id, watched, file?.Progress?.PositionS ?? 0, file?.Progress?.DurationS ?? 0,
+            file?.Missing ?? false, held is not null && CanRemove(held, unread),
+            [.. parts.Select(f => FileViewOf(snapshot, f, unread))]);
+
+        static FileEntry? Preferred(IEnumerable<FileEntry> copies) =>
+            copies.OrderBy(f => f.Missing).ThenByDescending(f => f.Progress?.LastPlayed ?? DateTime.MinValue).ThenBy(f => f.Id).FirstOrDefault();
     }
 
     /// <summary>The folders the last scan found unavailable. Their missing files may only be on a drive that is not connected.</summary>
@@ -313,7 +328,7 @@ public sealed partial class LocalLibrary
         if (after.FirstOrDefault() is not { } next) return null;
         if (!next.Missing || next.Episodes.Count == 0) return next.Id;
 
-        return (after.FirstOrDefault(f => !f.Missing && f.FirstKey == next.FirstKey) ?? next).Id;
+        return (after.FirstOrDefault(f => !f.Missing && f.FirstKey == next.FirstKey && f.SamePartAs(next)) ?? next).Id;
     }
 
     private static FileEntry? NextToPlay(TitleRow title, List<FileEntry> all)
@@ -374,15 +389,38 @@ public sealed partial class LocalLibrary
 
         // Specials are not "next" after a regular episode.
         if (candidate.OnlySpecials && !played.OnlySpecials) return false;
+
+        // The later parts of the episode the played file is a part of.
+        if (candidate.Part is { } part && played.Part is { } at && candidate.Episodes[0].EpisodeId == played.Episodes[0].EpisodeId)
+            return part > at;
         return candidate.Episodes.Any(e => e.Key > played.LastKey && !passedOver.Contains(e.EpisodeId));
     }
 
+    /// <summary>By episode, an episode's parts in their order.</summary>
     private static IEnumerable<FileEntry> InPlayOrder(IEnumerable<FileEntry> files) =>
-        files.OrderBy(f => f.FirstKey).ThenBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase);
+        files.OrderBy(f => f.FirstKey).ThenBy(f => f.Part ?? 0).ThenBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Episodes covered by a watched file; one file can cover several.</summary>
-    private static HashSet<int> WatchedEpisodes(IEnumerable<FileEntry> files) =>
-        files.Where(f => f.Watched).SelectMany(f => f.Episodes.Select(e => e.EpisodeId)).ToHashSet();
+    /// <summary>
+    /// Episodes covered by a watched file; one file can cover several. An episode held in parts is covered once
+    /// every part has a watched file.
+    /// </summary>
+    private static HashSet<int> WatchedEpisodes(IEnumerable<FileEntry> files)
+    {
+        var watched = new HashSet<int>();
+        var parts = new List<FileEntry>();
+        foreach (var file in files)
+        {
+            if (file.Part is not null) parts.Add(file);
+            else if (file.Watched) watched.UnionWith(file.Episodes.Select(e => e.EpisodeId));
+        }
+
+        foreach (var episode in parts.GroupBy(f => f.Episodes[0].EpisodeId))
+        {
+            if (episode.GroupBy(f => f.Part).All(copies => copies.Any(f => f.Watched))) watched.Add(episode.Key);
+        }
+
+        return watched;
+    }
 
     private static bool IsWatched(FileEntry file, HashSet<int> watchedEpisodes) =>
         file.Watched || (file.Episodes.Count > 0 && file.Episodes.All(e => watchedEpisodes.Contains(e.EpisodeId)));

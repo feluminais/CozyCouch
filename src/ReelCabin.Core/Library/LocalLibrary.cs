@@ -457,18 +457,18 @@ public sealed partial class LocalLibrary : ILibrary
 
         var details = await _provider.GetTitleAsync(tmdbId, kind, ct).ConfigureAwait(false);
         var seasons = new List<SeasonDetails>();
-        IReadOnlyList<EpisodeDetails> episodes = [];
-        if (kind == TitleKind.Show) (episodes, seasons) = await ResolveEpisodesAsync(parsed, details, ct).ConfigureAwait(false);
+        var match = EpisodeMatch.None;
+        if (kind == TitleKind.Show) (match, seasons) = await ResolveEpisodesAsync(parsed, details, ct).ConfigureAwait(false);
 
         var titleId = _titles.Upsert(details);
         foreach (var season in seasons) _titles.UpsertEpisodes(titleId, season);
-        var episodeIds = _titles.EpisodeIds(titleId, episodes.Select(e => (e.Season, e.Number)));
+        var episodeIds = _titles.EpisodeIds(titleId, match.Episodes.Select(e => (e.Season, e.Number)));
 
         var rule = kind == TitleKind.Show && parsed.Kind == MediaKind.Episode
                    && !string.IsNullOrEmpty(parsed.ShowFolder) && !string.IsNullOrWhiteSpace(parsed.Title)
             ? new MatchRule(file.FolderId, parsed.ShowFolder, parsed.Title)
             : null;
-        _matches.SetUserMatch(fileId, titleId, episodeIds, rule);
+        _matches.SetUserMatch(fileId, titleId, episodeIds, rule, match.Part);
 
         _titles.DeleteOrphanProvisional();
         RaiseChanged();
@@ -490,11 +490,11 @@ public sealed partial class LocalLibrary : ILibrary
     /// TMDB has links none, not the one at the number. The seasons returned for
     /// storing are the file's own, the specials and those its episodes are in, not every season looked through.
     /// </summary>
-    private async Task<(IReadOnlyList<EpisodeDetails> Episodes, List<SeasonDetails> Seasons)> ResolveEpisodesAsync(
+    private async Task<(EpisodeMatch Match, List<SeasonDetails> Seasons)> ResolveEpisodesAsync(
         ParsedMedia parsed, TitleDetails show, CancellationToken ct)
     {
         var fetched = new List<SeasonDetails>();
-        if (parsed.Episodes.Count == 0 && parsed.EpisodeTitles.Count == 0) return ([], fetched);
+        if (parsed.Episodes.Count == 0 && parsed.EpisodeTitles.Count == 0) return (EpisodeMatch.None, fetched);
 
         async Task<SeasonDetails?> Season(int number)
         {
@@ -506,10 +506,11 @@ public sealed partial class LocalLibrary : ILibrary
         var own = parsed.Season ?? 1;
         var resolved = await EpisodeResolver.ResolveAsync(parsed, Season, () => Task.FromResult(show.SeasonNumbers))
                            .ConfigureAwait(false)
-                       ?? fetched.FirstOrDefault(s => s.Season == own)?.Episodes
-                           .Where(e => parsed.Episodes.Contains(e.Number)).OrderBy(e => e.Number).ToList()
-                       ?? [];
-        var keep = fetched.Where(s => s.Season == own || s.Season == 0 || resolved.Any(e => e.Season == s.Season)).ToList();
+                       ?? new EpisodeMatch(
+                           fetched.FirstOrDefault(s => s.Season == own)?.Episodes
+                               .Where(e => parsed.Episodes.Contains(e.Number)).OrderBy(e => e.Number).ToList()
+                           ?? []);
+        var keep = fetched.Where(s => s.Season == own || s.Season == 0 || resolved.Episodes.Any(e => e.Season == s.Season)).ToList();
         return (resolved, keep);
     }
 

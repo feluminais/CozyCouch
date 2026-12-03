@@ -30,14 +30,28 @@ public class CorpusPipelineTests
         Assert.Contains("Kif Gets Knocked Up a Notch", problem);
         Assert.Contains("The Beast with a Billion Backs. Part 1", problem);
 
-        // Parts of one title on one episode are reported too.
+        // The same part of an episode twice is reported too.
         var parts = CorpusPipeline.SharedEpisodes(
         [
-            Linked(@"Futurama\S05E01 Bender's Big Score. Part 1.mkv", futurama, "Bender's Big Score. Part 1", (0, 1)),
-            Linked(@"Futurama\S05E02 Bender's Big Score. Part 2.mkv", futurama, "Bender's Big Score. Part 2", (0, 1)),
+            Linked(@"Futurama\S05E01 Bender's Big Score. Part 1.mkv", futurama, "Bender's Big Score. Part 1", (0, 1)) with { Part = 1 },
+            Linked(@"Futurama\S05E02 Bender's Big Score. Part 1.mkv", futurama, "Bender's Big Score. Part 1", (0, 1)) with { Part = 1 },
         ]);
 
         Assert.Single(parts);
+    }
+
+    [Fact]
+    public void SharedEpisodes_DifferentPartsOfOneEpisode_AreNoProblem()
+    {
+        var futurama = Title(615, TitleKind.Show, "Futurama", 1999);
+
+        var problems = CorpusPipeline.SharedEpisodes(
+        [
+            Linked(@"Futurama\S05E01 Bender's Big Score. Part 1.mkv", futurama, "Bender's Big Score. Part 1", (0, 1)) with { Part = 1 },
+            Linked(@"Futurama\S05E02 Bender's Big Score. Part 2.mkv", futurama, "Bender's Big Score. Part 2", (0, 1)) with { Part = 2 },
+        ]);
+
+        Assert.Empty(problems);
     }
 
     [Fact]

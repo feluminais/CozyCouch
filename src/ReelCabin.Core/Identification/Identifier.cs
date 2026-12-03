@@ -310,13 +310,14 @@ public sealed class Identifier(IMetadataProvider provider)
             return new IdentificationResult(IdentificationStatus.Matched, title, [], confidence, candidates, source);
         }
 
-        var episodes = await ResolveEpisodesAsync(parsed, title, ct).ConfigureAwait(false);
-        if (episodes is null)
+        var match = await ResolveEpisodesAsync(parsed, title, ct).ConfigureAwait(false);
+        if (match is null)
         {
             return Review(confidence, candidates.Count > 0 ? candidates : [ToCandidate(title)]);
         }
 
-        return new IdentificationResult(IdentificationStatus.Matched, title, episodes, confidence, candidates, source);
+        return new IdentificationResult(
+            IdentificationStatus.Matched, title, match.Episodes, confidence, candidates, source, Part: match.Part);
     }
 
     /// <summary>
@@ -324,7 +325,7 @@ public sealed class Identifier(IMetadataProvider provider)
     /// <see cref="EpisodeResolver.ResolveAsync"/>). The run's cache fetches each season once, however many
     /// files ask.
     /// </summary>
-    private async Task<IReadOnlyList<EpisodeDetails>?> ResolveEpisodesAsync(ParsedMedia parsed, TitleDetails show, CancellationToken ct)
+    private async Task<EpisodeMatch?> ResolveEpisodesAsync(ParsedMedia parsed, TitleDetails show, CancellationToken ct)
     {
         // A season the show does not list is never fetched; with no list at all, only season 0 is skipped.
         async Task<SeasonDetails?> Season(int number) =>
