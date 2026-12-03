@@ -123,6 +123,12 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         IsLibrary = library;
         Mode = library ? GraphMode.Progress : GraphMode.Ratings;
         Card = new EpisodeCardViewModel(loadStill);
+
+        var options = new List<GridSourceOption> { new(GridRatings.Auto) };
+        if (_visible.Imdb) options.Add(new(GridRatings.Imdb));
+        if (_visible.Tmdb && !OmdbIds.IsOmdb(_tmdbId)) options.Add(new(GridRatings.Tmdb));
+        if (_visible.Imdb) options.Add(new(GridRatings.ImdbPack));
+        SourceOptions = options;
         UpdateSourceOptions();
     }
 
@@ -174,9 +180,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         SourceOptions.FirstOrDefault(o => o.Value == Source) is { IsAvailable: true } ? Source : GridRatings.Auto;
 
     /// <summary>The sources the viewer can pick between, Auto first.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowSourcePicker))]
-    public partial IReadOnlyList<GridSourceOption> SourceOptions { get; private set; } = [];
+    public IReadOnlyList<GridSourceOption> SourceOptions { get; }
 
     /// <summary>More than one source can be shown, so picking one means something.</summary>
     public bool ShowSourcePicker => SourceOptions.Count > 2;
@@ -223,20 +227,14 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
 
         var first = _dataRevision < 0;
         _dataRevision = dataRevision;
-        if (!first && _run is null && _numbers.Any(_loaded.ContainsKey)) _ = ReloadAsync();
+        if (!first && (_run is not null || _loaded.Count > 0)) _ = ReloadAsync();
     }
 
     private void UpdateSourceOptions()
     {
-        var sources = _sources;
-        var offered = new List<GridRatings> { GridRatings.Auto };
-        if (_visible.Imdb) offered.Add(GridRatings.Imdb);
-        if (_visible.Tmdb && !OmdbIds.IsOmdb(_tmdbId)) offered.Add(GridRatings.Tmdb);
-        if (_visible.Imdb) offered.Add(GridRatings.ImdbPack);
-
-        var options = offered.Select(v => new GridSourceOption(v, sources.Has(v), v == Source)).ToList();
-        if (!options.Select(o => (o.Value, o.IsAvailable, o.IsSelected)).SequenceEqual(SourceOptions.Select(o => (o.Value, o.IsAvailable, o.IsSelected))))
-            SourceOptions = options;
+        foreach (var option in SourceOptions) option.IsAvailable = _sources.Has(option.Value);
+        var shown = ShownSource;
+        foreach (var option in SourceOptions) option.IsSelected = option.Value == shown;
     }
 
     /// <summary>The seasons that arrived, in season order.</summary>
@@ -349,6 +347,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
 
         using var run = new CancellationTokenSource();
         _run = run;
+        if (_dataRevision < 0) _dataRevision = DataRevision;
         var asked = !IsComplete;
         if (asked) ShowLoading();
         try
@@ -666,10 +665,20 @@ public sealed partial class EpisodeCardViewModel(Func<string, CancellationToken,
 }
 
 /// <summary>One source on the episode graph's picker.</summary>
-/// <param name="IsAvailable">This PC has it set up; picking one that is not opens Settings.</param>
-public sealed record GridSourceOption(GridRatings Value, bool IsAvailable, bool IsSelected)
+public sealed partial class GridSourceOption(GridRatings value) : ObservableObject
 {
-    public string Label => Value switch
+    public GridRatings Value { get; } = value;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Tip))]
+    public partial bool IsAvailable { get; internal set; }
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; internal set; }
+
+    public string Label => LabelOf(Value);
+
+    internal static string LabelOf(GridRatings value) => value switch
     {
         GridRatings.Tmdb => "TMDB",
         GridRatings.Imdb => "IMDb",

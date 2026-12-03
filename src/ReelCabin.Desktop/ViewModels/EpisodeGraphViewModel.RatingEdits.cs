@@ -43,6 +43,15 @@ public sealed partial class EpisodeGraphViewModel
     [NotifyPropertyChangedFor(nameof(HasMissingRatings), nameof(HasManyMissingRatings), nameof(ShowMissingRatingLinks), nameof(MissingRatingsSummary))]
     public partial IReadOnlyList<MissingRating> MissingRatings { get; private set; } = [];
 
+    // Virtualize blocks of links while allowing each block to wrap to the graph's width.
+    public IReadOnlyList<MissingRating[]> MissingBlocks { get; private set; } = [];
+
+    partial void OnMissingRatingsChanged(IReadOnlyList<MissingRating> value)
+    {
+        MissingBlocks = value.Chunk(80).ToArray();
+        OnPropertyChanged(nameof(MissingBlocks));
+    }
+
     public bool HasMissingRatings => MissingRatings.Count > 0;
 
     public bool HasManyMissingRatings => MissingRatings.Count > MissingRatingsShownAtOnce;

@@ -1,4 +1,9 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using ReelCabin.Desktop.Views;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Settings;
@@ -48,6 +53,78 @@ public class EpisodeGraphSourceTests
             OpenSourceSettings = open,
             SaveSource = save,
         };
+
+    [AvaloniaFact]
+    public async Task RevisionDuringFirstLoad_DiscardsTheLateAnswer()
+    {
+        AddSeason();
+        var graph = Graph();
+        var old = _t.Search.Seasons[(2190, 1)];
+        var delayed = new TaskCompletionSource<SeasonDetails?>();
+        _t.Search.OnSeason = (_, _, _) => delayed.Task;
+        var loading = graph.LoadAsync();
+        await Ui.WaitUntil(() => _t.Search.SeasonRequests.Count == 1);
+
+        _t.Search.Seasons[(2190, 1)] = old with { Episodes = [old.Episodes[0] with { ImdbRating = 9.5 }] };
+        _t.Search.OnSeason = null;
+        graph.Follow(GridSources.All, GridRatings.ImdbPack, 1);
+        delayed.SetResult(old);
+        await loading;
+        await Ui.WaitUntil(() => !graph.IsLoading);
+
+        Assert.Equal([9.5], Cells(graph));
+        Assert.Equal(2, _t.Search.SeasonRequests.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task SelectingASourceWithEnter_KeepsFocusOnItsButton()
+    {
+        AddSeason();
+        var graph = Graph();
+        await graph.LoadAsync();
+        var window = new Window { Content = new EpisodeGraphView { DataContext = graph }, Width = 850, Height = 600 };
+        window.Show();
+        Ui.Flush();
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "IMDb"));
+        Assert.True(button.Focus(NavigationMethod.Tab));
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Ui.Flush();
+        Assert.Equal(GridRatings.Imdb, graph.ShownSource);
+        Assert.Contains("active", button.Classes);
+        Assert.Same(button, window.FocusManager!.GetFocusedElement());
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task MissingLinks_VirtualizeAndReachTheLastEpisode()
+    {
+        AddSeason();
+        var season = _t.Search.Seasons[(2190, 1)];
+        var blank = season.Episodes[0] with { ImdbRating = null, TmdbRating = null, Rating = null };
+        _t.Search.Seasons[(2190, 1)] = season with
+        {
+            Episodes = Enumerable.Range(1, 10000).Select(n => blank with { Number = n }).ToArray(),
+        };
+        var graph = Graph();
+        await graph.LoadAsync();
+        var view = new EpisodeGraphView { DataContext = graph };
+        var window = new Window { Content = view, Width = 850, Height = 600 };
+        window.Show();
+        Ui.Flush();
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        graph.MissingRatingsExpanded = true;
+        Ui.Flush();
+        window.UpdateLayout();
+        var list = view.FindControl<ScrollViewer>("MissingList")!;
+        var count = list.GetVisualDescendants().OfType<Button>().Count(b => b.Classes.Contains("textLink"));
+        TestContext.Current.TestOutputHelper?.WriteLine($"Missing links: {count} buttons in {elapsed.ElapsedMilliseconds} ms");
+        Assert.InRange(count, 1, 240);
+        list.ScrollToEnd();
+        Ui.Flush();
+        window.UpdateLayout();
+        Assert.Contains(list.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "S01E10000"));
+        window.Close();
+    }
 
     private static double?[] Cells(EpisodeGraphViewModel graph) => graph.Seasons[0].Episodes.Select(e => e.Rating).ToArray();
 
@@ -140,6 +217,7 @@ public class EpisodeGraphSourceTests
         await graph.LoadAsync();
 
         Assert.Equal(GridRatings.Auto, graph.ShownSource);
+        Assert.Equal(GridRatings.Auto, Assert.Single(graph.SourceOptions, o => o.IsSelected).Value);
         Assert.Equal([7.0, 6.0, 5.0], Cells(graph));
 
         graph.Follow(GridSources.All, GridRatings.ImdbPack, dataRevision: 0); // the pack was downloaded meanwhile
