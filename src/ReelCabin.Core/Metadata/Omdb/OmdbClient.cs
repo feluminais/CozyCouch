@@ -16,7 +16,7 @@ namespace ReelCabin.Core.Metadata.Omdb;
 /// OMDb has no people ids, no episode stills and no seasons numbered 0, and it lists a season without the episodes'
 /// descriptions. Its search has no popularity, so a result's place in the list stands in for it.
 /// </remarks>
-public sealed class OmdbClient : IRatingLookup, IMetadataProvider
+public sealed class OmdbClient : IRatingLookup, IMetadataProvider, ITitleSource
 {
     public const string BaseUrl = "https://www.omdbapi.com/";
 
@@ -218,6 +218,23 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
         _log.KeyRejected();
         return new MetadataUnavailableException(UnavailableReason.KeyRejected, "OMDb rejected the API key.", service: ApiService.Omdb);
     }
+
+    // ---- as one of the title sources: asked with the ids a title is known by ---------------------
+
+    TitleSource ITitleSource.Id => TitleSource.Omdb;
+
+    bool ITitleSource.IsOn => !string.IsNullOrWhiteSpace(_keyAccessor());
+
+    bool ITitleSource.Knows(TitleIds ids) => ImdbKeys.FromImdb(ids.ImdbId) is not null;
+
+    Task<TitleDetails> ITitleSource.GetTitleAsync(TitleIds ids, CancellationToken ct) =>
+        GetTitleAsync(OwnId(ids), ids.Kind, ct);
+
+    Task<SeasonDetails> ITitleSource.GetSeasonAsync(TitleIds ids, int season, CancellationToken ct) =>
+        GetSeasonAsync(OwnId(ids), season, ct);
+
+    private static int OwnId(TitleIds ids) =>
+        ImdbKeys.FromImdb(ids.ImdbId) ?? throw new ArgumentException("No IMDb id is known for this title.", nameof(ids));
 
     private static string ImdbIdOf(int id) => ImdbKeys.IsImdbKey(id)
         ? ImdbKeys.ToImdb(id)

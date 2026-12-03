@@ -109,6 +109,31 @@ public sealed class OmdbProviderTests
         Assert.Empty(_asked);
     }
 
+    // As one of the title sources, OMDb is asked by the IMDb id of a title the app keys by its TMDB id.
+    [Fact]
+    public async Task ATitle_IsAskedByTheImdbId_WhateverItsKey()
+    {
+        ITitleSource source = Client("""{"Title":"Heat","Year":"1995","imdbID":"tt0113277","Type":"movie","Response":"True"}""");
+
+        var title = await source.GetTitleAsync(new TitleIds(949, TitleKind.Movie, "tt0113277", 949), Ct);
+
+        Assert.Contains("i=tt0113277", Query, StringComparison.Ordinal);
+        Assert.Equal(-113277, title.TmdbId);
+        Assert.Equal(TitleSource.Omdb, title.From);
+    }
+
+    [Fact]
+    public void Knows_NeedsAWellFormedImdbId()
+    {
+        ITitleSource source = Client("{}");
+
+        Assert.Equal(TitleSource.Omdb, source.Id);
+        Assert.True(source.IsOn);
+        Assert.True(source.Knows(new TitleIds(949, TitleKind.Movie, "tt0113277", 949)));
+        Assert.False(source.Knows(TitleIds.Of(949, TitleKind.Movie)));
+        Assert.False(source.Knows(new TitleIds(949, TitleKind.Movie, "tt12", 949)));
+    }
+
     [Fact]
     public async Task Season_ListsEpisodesWithDatesRatingsAndTheirOwnIds()
     {
