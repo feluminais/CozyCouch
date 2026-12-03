@@ -461,7 +461,25 @@ public sealed partial class LocalLibrary : ILibrary
     /// that show waiting in review or offline (set back to pending) are written in one transaction, and the next
     /// identification run applies the rule to those files. A movie, or a file outside a show folder, gets no rule.
     /// </summary>
-    public async Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct)
+    public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) =>
+        FixMatchAsync(fileId, tmdbId, kind, withRule: true, ct);
+
+    public Task FixFileMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) =>
+        FixMatchAsync(fileId, tmdbId, kind, withRule: false, ct);
+
+    public void SetEpisode(int fileId, int episodeId, int? part)
+    {
+        RequireFile(fileId);
+        if (part is < 1) throw new ArgumentOutOfRangeException(nameof(part), part, "Parts are counted from 1.");
+
+        var titleId = _matches.TitleOfEpisode(episodeId)
+                      ?? throw new ArgumentException($"There is no episode with id {episodeId}.", nameof(episodeId));
+        _matches.SetUserMatch(fileId, titleId, [episodeId], rule: null, part);
+        _titles.DeleteOrphanProvisional();
+        RaiseChanged();
+    }
+
+    private async Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, bool withRule, CancellationToken ct)
     {
         var file = RequireFile(fileId);
         var parsed = file.Parsed;
@@ -475,7 +493,7 @@ public sealed partial class LocalLibrary : ILibrary
         foreach (var season in seasons) _titles.UpsertEpisodes(titleId, season);
         var episodeIds = _titles.EpisodeIds(titleId, match.Episodes.Select(e => (e.Season, e.Number)));
 
-        var rule = kind == TitleKind.Show && parsed.Kind == MediaKind.Episode
+        var rule = withRule && kind == TitleKind.Show && parsed.Kind == MediaKind.Episode
                    && !string.IsNullOrEmpty(parsed.ShowFolder) && !string.IsNullOrWhiteSpace(parsed.Title)
             ? new MatchRule(file.FolderId, parsed.ShowFolder, parsed.Title)
             : null;

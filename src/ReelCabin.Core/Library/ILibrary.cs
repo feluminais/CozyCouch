@@ -97,6 +97,19 @@ public interface ILibrary
     Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct);
 
     /// <summary>
+    /// <see cref="FixMatchAsync"/> for this file alone: the other files of its show folder stay where they are, now and
+    /// in later scans.
+    /// </summary>
+    Task FixFileMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct);
+
+    /// <summary>
+    /// Links the file to an episode chosen by the user, on the episode's show: as the whole episode (one more version
+    /// when the episode has a file already), or as part <paramref name="part"/> of it, counted from 1. The choice
+    /// stays through later scans.
+    /// </summary>
+    void SetEpisode(int fileId, int episodeId, int? part);
+
+    /// <summary>
     /// Takes back the "Fix match" picks behind a title: every file on it is queued for identification again and the
     /// folder rules those picks left are dropped. A file keeps its title until identification places it, so a run
     /// that cannot reach TMDB loses nothing. Returns the files queued.

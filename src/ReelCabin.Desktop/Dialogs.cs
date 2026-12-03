@@ -186,6 +186,14 @@ public sealed class Dialogs
         return await new FixMatchDialog(search, name).ShowDialog<MatchAnswer?>(owner);
     }
 
+    /// <summary>"Set episode" for one file; the episode and part picked, or null.</summary>
+    public async Task<EpisodeAnswer?> ChooseEpisodeAsync(EpisodePickerViewModel picker)
+    {
+        if (ShownOwner() is not { } owner) return null;
+
+        return await new EpisodeDialog(picker).ShowDialog<EpisodeAnswer?>(owner);
+    }
+
     /// <summary>
     /// A picture the user picked and placed in the photo editor, as the PNG kept for a poster; null when they
     /// cancelled either.

@@ -1087,6 +1087,54 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         else _nav.Back();
     }
 
+    // ---- One file ----
+
+    /// <summary>A file's row offers "Set episode" on a show that has episodes to pick from.</summary>
+    internal bool CanSetEpisode => CanEdit && _kind == TitleKind.Show && Seasons.Count > 0;
+
+    /// <summary>Asks which episode the file is, and links it there by hand.</summary>
+    internal async Task SetEpisodeAsync(int fileId, string name)
+    {
+        if (!CanSetEpisode) return;
+
+        TitleDetailsView? show;
+        try
+        {
+            show = await Task.Run(() => _s.Library.Title(_titleId));
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Error, $"Couldn't load the episodes: {e.Message}");
+            return;
+        }
+
+        if (show is null) return;
+
+        var picker = new EpisodePickerViewModel(name, show, fileId, ListedSeason?.Number);
+        if (await _s.Dialogs.ChooseEpisode(picker) is not { } answer) return;
+
+        await EditAsync("set the episode", () => _s.Library.SetEpisode(fileId, answer.EpisodeId, answer.Part));
+    }
+
+    /// <summary>"Fix match" for one file: it moves to the title picked and the title's other files stay.</summary>
+    internal async Task FixFileMatchAsync(int fileId, string name)
+    {
+        if (!CanEdit) return;
+
+        Notice = null;
+        if (ConnectionProblem() is { } problem)
+        {
+            Notice = problem;
+            return;
+        }
+
+        if (await _s.Dialogs.ChooseMatch(name, _kind, false) is not { Pick: { } choice }) return;
+
+        var (moved, failure) = await MatchMover.MoveAsync(_s.Library, _s.Hub, [fileId], choice, alone: true);
+        Notice = failure;
+        if (moved > 0) await ShowFixedMatchAsync(choice);
+    }
+
     // The page lists one file for an episode. A change to the whole title takes every file of it: the other versions
     // and the missing files too, which would otherwise stay behind on the old title.
     private async Task<IReadOnlyList<int>> AllFilesAsync()
