@@ -765,6 +765,50 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
+    public async Task DuringADrag_TheWheelScrollsThePage_AndTheCardStaysCarried()
+    {
+        var (_, view, window) = await ShownGrid(120);
+        var scroller = view.FindControl<ScrollViewer>("Scroller")!;
+        StartDrag(window, Poster(view, "Film 002"));
+        var at = Middle(Poster(view, "Film 001"), window);
+
+        window.MouseWheel(at, new Vector(0, -3), RawInputModifiers.LeftMouseButton);
+        Settle(window);
+
+        Assert.Equal(150, scroller.Offset.Y);
+        Assert.Equal(2, DragMarks(window)); // the copy and the outline: still dragging
+        window.MouseWheel(at, new Vector(0, 3), RawInputModifiers.LeftMouseButton);
+        Settle(window);
+        Assert.Equal(0, scroller.Offset.Y);
+        Press(window, PhysicalKey.Escape);
+        window.MouseUp(at, MouseButton.Left);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task DuringADrag_ThePageScrollsAboveTheStrip_AndNotOnIt()
+    {
+        _world.AddCollection(1, "Favourites");
+        var (_, view, window) = await ShownGrid(120);
+        var scroller = view.FindControl<ScrollViewer>("Scroller")!;
+        StartDrag(window, Poster(view, "Film 002"));
+        var strip = Overlay(view, "DropStrip");
+        var onStrip = Middle(strip, window);
+        var aboveStrip = strip.TranslatePoint(new Point(strip.Bounds.Width / 2, -10), window)!.Value;
+
+        window.MouseMove(onStrip, RawInputModifiers.LeftMouseButton);
+        await Task.Delay(200);
+        Settle(window);
+        Assert.Equal(0, scroller.Offset.Y);
+
+        window.MouseMove(aboveStrip, RawInputModifiers.LeftMouseButton);
+        await Ui.WaitUntil(() => scroller.Offset.Y > 100);
+        Press(window, PhysicalKey.Escape);
+        window.MouseUp(aboveStrip, MouseButton.Left);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task DraggingSelectedCards_EmptiesEachPlace_AndCountsThem()
     {
         var (_, view, window) = await ShownGrid();

@@ -46,4 +46,10 @@ public partial class DragOverlay : UserControl
     /// <summary>Whether the point of <paramref name="view"/> is on the strip, where a drop lands among no cards.</summary>
     public bool StripHas(Visual view, Point at) =>
         DropStrip.IsVisible && DropStrip.TranslatePoint(default, view) is { } origin && new Rect(origin, DropStrip.Bounds.Size).Contains(at);
+
+    /// <summary>How much of the bottom of <paramref name="scroller"/> the strip covers; 0 with no strip.</summary>
+    public double Covers(Control scroller) =>
+        DropStrip.IsVisible && DropStrip.TranslatePoint(default, scroller) is { } origin
+            ? Math.Max(0, scroller.Bounds.Height - origin.Y)
+            : 0;
 }

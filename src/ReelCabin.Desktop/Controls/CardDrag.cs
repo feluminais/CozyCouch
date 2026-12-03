@@ -29,16 +29,19 @@ public sealed record DropAmong(IMovableList Items, int Index, Action<int> Move) 
 /// the card, raised on a panel, follows the pointer, and its place in the grid stays empty; with several, a badge counts
 /// them. Among the cards the empty place moves to where they would land, the other cards making room, and letting go
 /// leaves them there. On a target, such as a collection, an outline marks it. Escape, letting go where there is no
-/// place, the window losing the focus and the page closing put everything back. Near the top or bottom of the scroller
-/// the page scrolls.
+/// place, the window losing the focus and the page closing put everything back. The wheel scrolls the page, and so does
+/// holding the pointer near the top or bottom of the scroller, faster nearer the edge.
 /// <para>The view says what a press carries and where a point lands; this class owns the gesture and what is drawn.</para>
 /// </summary>
 public sealed class CardDrag
 {
     // How far the pointer moves before a press becomes a drag. A click-and-hold selects only while it stays inside 4.
     private const double StartSlop = 6;
-    private const double ScrollEdge = 48;
-    private const double ScrollStep = 14;
+    private const double ScrollEdge = 64;
+    // Per tick of 16 ms at the very edge; less further in, down to a crawl where the edge zone starts.
+    private const double ScrollStep = 24;
+    // A wheel notch: what the scroller itself moves.
+    private const double WheelStep = 50;
     // The panel the copy is raised on: its edge around the card.
     private const double PictureEdge = 8;
 
@@ -88,10 +91,18 @@ public sealed class CardDrag
         view.AddHandler(InputElement.PointerReleasedEvent, OnReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         view.AddHandler(InputElement.PointerCaptureLostEvent, OnCaptureLost, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
         view.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        // The view holds the pointer during a drag, so the wheel comes here and never reaches the scroller inside it.
+        view.AddHandler(InputElement.PointerWheelChangedEvent, OnWheel, RoutingStrategies.Tunnel);
         view.DetachedFromVisualTree += (_, _) => End();
     }
 
     public bool IsDragging => _carrying is not null;
+
+    /// <summary>
+    /// How much of the scroller's bottom something drawn over it covers during a drag, such as the strip of drop
+    /// targets: the bottom edge where the page scrolls starts above it.
+    /// </summary>
+    public Func<double>? CoveredBelow { get; set; }
 
     /// <summary>Raised when a drag starts, with what it carries: the view shows its drop targets.</summary>
     public event Action<IReadOnlyList<PosterItemViewModel>>? Started;
@@ -318,11 +329,33 @@ public sealed class CardDrag
     private void ScrollNearEdge()
     {
         if (_carrying is null || _scroller is not { } scroller || _view.TranslatePoint(_at, scroller) is not { } at) return;
+        if (at.X < 0 || at.X > scroller.Bounds.Width) return;
 
-        var step = at.Y < ScrollEdge ? -ScrollStep : at.Y > scroller.Bounds.Height - ScrollEdge ? ScrollStep : 0;
-        if (step == 0 || at.X < 0 || at.X > scroller.Bounds.Width) return;
+        // Past the edge (over the bar above, or below the window) scrolls at full speed; on the strip, not at all.
+        var covered = Math.Max(0, CoveredBelow?.Invoke() ?? 0);
+        var bottom = scroller.Bounds.Height - covered;
+        var depth = at.Y < ScrollEdge ? at.Y - ScrollEdge
+            : at.Y > bottom - ScrollEdge && (covered == 0 || at.Y <= bottom) ? at.Y - (bottom - ScrollEdge)
+            : 0;
+        if (depth == 0) return;
 
-        var offset = Math.Clamp(scroller.Offset.Y + step, 0, Math.Max(0, scroller.Extent.Height - scroller.Viewport.Height));
+        ScrollBy(ScrollStep * Math.Clamp(depth / ScrollEdge, -1, 1));
+    }
+
+    private void OnWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (_carrying is null || _scroller is null) return;
+
+        ScrollBy(-e.Delta.Y * WheelStep);
+        e.Handled = true;
+    }
+
+    // Scrolls, then shows where the cards now under the pointer would put the carried ones.
+    private void ScrollBy(double distance)
+    {
+        if (_scroller is not { } scroller) return;
+
+        var offset = Math.Clamp(scroller.Offset.Y + distance, 0, Math.Max(0, scroller.Extent.Height - scroller.Viewport.Height));
         if (offset == scroller.Offset.Y) return;
 
         scroller.Offset = new Vector(scroller.Offset.X, offset);
