@@ -33,6 +33,9 @@ public sealed class GraphChosenEventArgs(int season, int? episode) : EventArgs
 /// </summary>
 public sealed class EpisodeGraph : Control
 {
+    /// <summary>How strongly the outline of an episode with no file shows; the legend's swatch uses the same value.</summary>
+    public const double NoFileOpacity = 0.7;
+
     public static readonly StyledProperty<IReadOnlyList<GraphSeason>?> SeasonsProperty =
         AvaloniaProperty.Register<EpisodeGraph, IReadOnlyList<GraphSeason>?>(nameof(Seasons));
 
@@ -76,7 +79,7 @@ public sealed class EpisodeGraph : Control
     private IBrush _warningText = Brushes.Black;
     private IBrush _text = Brushes.Black;
     private IBrush _surfaceAccent = Brushes.Teal;
-    private Pen _dashed = new(Brushes.Gray, 1, DashStyle.Dash);
+    private Pen _noFilePen = new(Brushes.Gray, 1);
 
     static EpisodeGraph()
     {
@@ -277,7 +280,7 @@ public sealed class EpisodeGraph : Control
         }
     }
 
-    // Watched is the accent; started is part accent, in proportion; not watched is a plain tile; no file is a dashed outline.
+    // Watched is the accent; started is part accent, in proportion; not watched is a plain tile; no file is an outline in the muted colour.
     private void DrawProgressCell(DrawingContext context, GraphEpisode episode, Rect rect)
     {
         if (episode.Hidden)
@@ -307,7 +310,7 @@ public sealed class EpisodeGraph : Control
                 DrawText(context, CellText(text, Ink.Normal), rect.X, rect.Y, rect.Width, rect.Height);
                 break;
             case EpisodeState.NoFile:
-                context.DrawRectangle(null, _dashed, inner, 5, 5);
+                context.DrawRectangle(null, _noFilePen, inner, 5, 5);
                 DrawText(context, CellText(text, Ink.Muted), rect.X, rect.Y, rect.Width, rect.Height);
                 break;
             case EpisodeState.Missing:
@@ -368,7 +371,7 @@ public sealed class EpisodeGraph : Control
         _divider = FindBrush("DividerBrush") ?? Brushes.Gray;
         _warningSurface = FindBrush("WarningSurfaceBrush") ?? Brushes.Gold;
         _warningText = FindBrush("WarningTextBrush") ?? Brushes.Black;
-        _dashed = new Pen(_divider, 1, DashStyle.Dash);
+        _noFilePen = new Pen(_labelBrush is ISolidColorBrush muted ? new SolidColorBrush(muted.Color, NoFileOpacity) : _labelBrush, 1);
         _surfaceAccent = _accent is ISolidColorBrush solid ? new SolidColorBrush(solid.Color, 0.45) : _accent;
     }
 
