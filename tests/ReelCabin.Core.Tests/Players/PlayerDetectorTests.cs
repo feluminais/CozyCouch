@@ -87,6 +87,67 @@ public class PlayerDetectorTests
         Assert.Equal(("potplayer", at32), (found32.Id, found32.ExePath));
     }
 
+    [Theory]
+    [InlineData(@"D:\Apps\VLC\", @"D:\x\vlc.exe,0", null, @"D:\Apps\VLC\")]
+    [InlineData(null, @"""D:\Apps\VLC\vlc.exe"",0", null, @"D:\Apps\VLC")]
+    [InlineData("", @"D:\Apps\VLC\vlc.exe,0", null, @"D:\Apps\VLC")]
+    [InlineData(null, null, @"""D:\Apps\PotPlayer\uninstall.exe"" /S", @"D:\Apps\PotPlayer")]
+    [InlineData(null, "", @"D:\Program Files\Kodi\Uninstall.exe", @"D:\Program Files\Kodi")]
+    [InlineData(null, "vlc.exe", "MsiExec.exe /X{CE89C965-83BD-413A-9EF6-7F5F0B3E741E}", null)]
+    [InlineData(null, @"""D:\Apps\VLC\vlc.exe", null, null)]
+    public void InstallFolder_FallsBackToTheIconThenTheUninstaller(string? installLocation, string? displayIcon, string? uninstallString, string? expected) =>
+        Assert.Equal(expected, PlayerDetector.InstallFolder(installLocation, displayIcon, uninstallString));
+
+    [Fact]
+    public void FindsFromAppPaths()
+    {
+        var vlc = Path.Combine("D:\\", "Apps", "VLC", "vlc.exe");
+        var detector = new PlayerDetector(
+            path => path == vlc,
+            () => [],
+            new ActivityHub(),
+            appPaths: exe => exe == "vlc.exe" ? [Path.Combine("D:\\", "Gone", "vlc.exe"), $"\"{vlc}\""] : []);
+
+        var player = Assert.Single(detector.Detect());
+
+        Assert.Equal(("vlc", vlc), (player.Id, player.ExePath));
+    }
+
+    [Fact]
+    public void RegistryIsReadOncePerFiveMinutes_OrAfterRefresh()
+    {
+        var clock = new ManualClock();
+        var reads = 0;
+        var detector = new PlayerDetector(_ => false, () => { reads++; return []; }, new ActivityHub(), time: clock);
+
+        detector.Detect();
+        detector.Resolve(new AppSettings());
+        clock.Advance(TimeSpan.FromMinutes(4));
+        detector.Detect();
+        Assert.Equal(1, reads);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        detector.Detect();
+        Assert.Equal(2, reads);
+
+        detector.Refresh();
+        detector.Detect();
+        Assert.Equal(3, reads);
+    }
+
+    [Fact]
+    public void RemovedPlayer_IsGoneAtOnce_ThoughTheRegistryStillNamesIt()
+    {
+        var installDir = Path.Combine("D:\\", "Apps", "VLC");
+        var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.Combine(installDir, "vlc.exe") };
+        var detector = new PlayerDetector(installed.Contains, () => [("VLC media player", installDir)], new ActivityHub());
+
+        Assert.Single(detector.Detect());
+        installed.Clear();
+
+        Assert.Empty(detector.Detect());
+    }
+
     [Fact]
     public void FindsKodiAtProgramFiles()
     {

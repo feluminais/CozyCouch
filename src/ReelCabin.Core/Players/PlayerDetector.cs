@@ -33,31 +33,50 @@ public sealed class PlayerDetector
         new(KodiId, "Kodi", "Kodi", ["kodi.exe"]),
     ];
 
+    // Reading the registry takes tens of milliseconds and detection runs at every Play and title page, so the paths it names are
+    // kept this long; whether each file is still there is checked every time.
+    private static readonly TimeSpan RegistryCacheLifetime = TimeSpan.FromMinutes(5);
+
     private readonly Func<string, bool> _fileExists;
     private readonly Func<IEnumerable<(string DisplayName, string? InstallLocation)>> _uninstallEntries;
     private readonly ActivityHub _hub;
     private readonly Func<StoreApp, bool> _storeAppInstalled;
+    private readonly Func<string, IEnumerable<string>> _appPaths;
+    private readonly TimeProvider _time;
+    private RegistryPaths? _registry;
 
+    private sealed record RegistryPaths(IReadOnlyList<(string Id, string Path)> Candidates, long ReadAt);
+
+    /// <param name="uninstallEntries">Programs from the Uninstall keys, with the folder each is installed in.</param>
     /// <param name="storeAppInstalled">Whether a Microsoft Store player is installed (default: none is).</param>
+    /// <param name="appPaths">The paths registered for a program file name under App Paths (default: none).</param>
     public PlayerDetector(
         Func<string, bool> fileExists,
         Func<IEnumerable<(string DisplayName, string? InstallLocation)>> uninstallEntries,
         ActivityHub hub,
-        Func<StoreApp, bool>? storeAppInstalled = null)
+        Func<StoreApp, bool>? storeAppInstalled = null,
+        Func<string, IEnumerable<string>>? appPaths = null,
+        TimeProvider? time = null)
     {
         _fileExists = fileExists;
         _uninstallEntries = uninstallEntries;
         _hub = hub;
         _storeAppInstalled = storeAppInstalled ?? (_ => false);
+        _appPaths = appPaths ?? (_ => []);
+        _time = time ?? TimeProvider.System;
     }
 
-    /// <summary>A detector wired to the real file system, the registry's Uninstall keys and the installed store apps.</summary>
+    /// <summary>A detector wired to the real file system, the registry's Uninstall and App Paths keys and the installed store apps.</summary>
     public static PlayerDetector CreateDefault(ActivityHub hub) =>
-        new(File.Exists, ReadUninstallEntries, hub, StoreAppHost.Instance.IsInstalled);
+        new(File.Exists, ReadUninstallEntries, hub, StoreAppHost.Instance.IsInstalled, ReadAppPaths);
+
+    /// <summary>Makes the next detection read the registry again, for a player installed or removed since the last read.</summary>
+    public void Refresh() => _registry = null;
 
     /// <summary>
-    /// Detected players, one per player id: known install paths first, then the registry, then PATH. The Microsoft
-    /// Store players come last, so a player the viewer installed is the one picked by default.
+    /// Detected players, one per player id: known install paths first, then the registry's Uninstall and App Paths
+    /// keys, then PATH. The Microsoft Store players come last, so a player the viewer installed is the one picked by
+    /// default.
     /// </summary>
     public IReadOnlyList<PlayerInfo> Detect()
     {
@@ -91,21 +110,9 @@ public sealed class PlayerDetector
             if (_fileExists(path)) Add(id, path);
         }
 
-        foreach (var (displayName, installLocation) in _uninstallEntries())
+        foreach (var (id, path) in RegistryCandidates())
         {
-            // The longest prefix wins: "mpv.net" also starts with "mpv".
-            var known = Players
-                .Where(p => displayName.StartsWith(p.DisplayNamePrefix, StringComparison.OrdinalIgnoreCase))
-                .MaxBy(p => p.DisplayNamePrefix.Length);
-            if (known is null || string.IsNullOrWhiteSpace(installLocation)) continue;
-
-            foreach (var exe in known.ExeNames)
-            {
-                var path = Path.Combine(installLocation.Trim().Trim('"'), exe);
-                if (!_fileExists(path)) continue;
-                Add(known.Id, path);
-                break;
-            }
+            if (_fileExists(path)) Add(id, path);
         }
 
         var onPath = FindOnPath("mpv.exe");
@@ -176,6 +183,72 @@ public sealed class PlayerDetector
         return player;
     }
 
+    private IReadOnlyList<(string Id, string Path)> RegistryCandidates()
+    {
+        var now = _time.GetTimestamp();
+        if (_registry is { } cached && _time.GetElapsedTime(cached.ReadAt, now) < RegistryCacheLifetime) return cached.Candidates;
+
+        var candidates = new List<(string, string)>();
+        foreach (var (displayName, installLocation) in _uninstallEntries())
+        {
+            if (KnownByDisplayName(displayName) is not { } known || string.IsNullOrWhiteSpace(installLocation)) continue;
+
+            var folder = installLocation.Trim().Trim('"');
+            candidates.AddRange(known.ExeNames.Select(exe => (known.Id, Path.Combine(folder, exe))));
+        }
+
+        foreach (var known in Players)
+        {
+            foreach (var exe in known.ExeNames)
+            {
+                candidates.AddRange(_appPaths(exe).Select(path => (known.Id, path.Trim().Trim('"'))));
+            }
+        }
+
+        _registry = new RegistryPaths(candidates, now);
+        return candidates;
+    }
+
+    // The longest prefix wins: "mpv.net" also starts with "mpv".
+    private static Known? KnownByDisplayName(string displayName) =>
+        Players
+            .Where(p => displayName.StartsWith(p.DisplayNamePrefix, StringComparison.OrdinalIgnoreCase))
+            .MaxBy(p => p.DisplayNamePrefix.Length);
+
+    /// <summary>
+    /// The folder a program is installed in, from its Uninstall entry: InstallLocation, else the folder of the
+    /// DisplayIcon file, else the folder of the uninstaller. Null when none of them names a file path, as with
+    /// <c>MsiExec.exe /X{...}</c>.
+    /// </summary>
+    internal static string? InstallFolder(string? installLocation, string? displayIcon, string? uninstallString)
+    {
+        if (!string.IsNullOrWhiteSpace(installLocation)) return installLocation;
+        return FolderOf(displayIcon) ?? FolderOf(uninstallString);
+    }
+
+    // "C:\x\vlc.exe",0 or C:\x\vlc.exe,0 or "C:\x\uninstall.exe" /S: the file is the quoted part, else up to ".exe".
+    private static string? FolderOf(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return null;
+
+        var text = command.Trim();
+        string file;
+        if (text.StartsWith('"'))
+        {
+            var end = text.IndexOf('"', 1);
+            if (end < 0) return null;
+            file = text[1..end];
+        }
+        else
+        {
+            var exe = text.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            if (exe < 0) return null;
+            file = text[..(exe + ".exe".Length)];
+        }
+
+        return Path.IsPathFullyQualified(file) ? Path.GetDirectoryName(file) : null;
+    }
+
     private string? FindOnPath(string exeName)
     {
         var path = Environment.GetEnvironmentVariable("PATH");
@@ -197,19 +270,42 @@ public sealed class PlayerDetector
         return null;
     }
 
+    private static readonly (RegistryHive Hive, RegistryView View)[] RegistryRoots =
+    [
+        (RegistryHive.LocalMachine, RegistryView.Registry64),
+        (RegistryHive.LocalMachine, RegistryView.Registry32),
+        (RegistryHive.CurrentUser, RegistryView.Registry64),
+        (RegistryHive.CurrentUser, RegistryView.Registry32),
+    ];
+
     private static IEnumerable<(string DisplayName, string? InstallLocation)> ReadUninstallEntries()
     {
         const string uninstall = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
-        RegistryHive[] hives = [RegistryHive.LocalMachine, RegistryHive.CurrentUser];
-        RegistryView[] views = [RegistryView.Registry64, RegistryView.Registry32];
-
-        foreach (var hive in hives)
+        foreach (var (hive, view) in RegistryRoots)
         {
-            foreach (var view in views)
+            foreach (var entry in ReadKey(hive, view, uninstall)) yield return entry;
+        }
+    }
+
+    private static IEnumerable<string> ReadAppPaths(string exeName)
+    {
+        var subKey = $@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exeName}";
+        var paths = new List<string>();
+        foreach (var (hive, view) in RegistryRoots)
+        {
+            try
             {
-                foreach (var entry in ReadKey(hive, view, uninstall)) yield return entry;
+                using var baseKey = RegistryKey.OpenBaseKey(hive, view);
+                using var key = baseKey.OpenSubKey(subKey);
+                if (key?.GetValue(null) is string path && !string.IsNullOrWhiteSpace(path)) paths.Add(path);
+            }
+            catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+                // An unreadable key is skipped.
             }
         }
+
+        return paths;
     }
 
     private static List<(string DisplayName, string? InstallLocation)> ReadKey(RegistryHive hive, RegistryView view, string subKey)
@@ -226,9 +322,13 @@ public sealed class PlayerDetector
                 try
                 {
                     using var app = root.OpenSubKey(name);
-                    if (app?.GetValue("DisplayName") is string displayName && !string.IsNullOrWhiteSpace(displayName))
+                    // Only a player's entry has its folder read: there are hundreds of entries.
+                    if (app?.GetValue("DisplayName") is string displayName && KnownByDisplayName(displayName) is not null)
                     {
-                        entries.Add((displayName, app.GetValue("InstallLocation") as string));
+                        entries.Add((displayName, InstallFolder(
+                            app.GetValue("InstallLocation") as string,
+                            app.GetValue("DisplayIcon") as string,
+                            app.GetValue("UninstallString") as string)));
                     }
                 }
                 catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException)
