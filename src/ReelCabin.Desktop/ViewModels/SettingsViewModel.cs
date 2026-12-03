@@ -506,8 +506,13 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public override void Closed() => EditedRatings?.Stop();
 
-    // Thread pool: detection reads the registry and probes install folders, which can be slow.
-    private PlayersData ReadPlayers() => new(_detector.Detect(), _detector.Resolve(_settings.Load()));
+    // Thread pool: detection reads the registry and probes install folders, which can be slow. The registry is read
+    // afresh here, so a player installed while the app runs shows up when Settings opens.
+    private PlayersData ReadPlayers()
+    {
+        _detector.Refresh();
+        return new(_detector.Detect(), _detector.Resolve(_settings.Load()));
+    }
 
     private sealed record PlayersData(IReadOnlyList<PlayerInfo> Detected, PlayerInfo? InUse);
 
