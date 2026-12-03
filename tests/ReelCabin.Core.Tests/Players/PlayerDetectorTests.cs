@@ -73,6 +73,20 @@ public class PlayerDetectorTests
     }
 
     [Fact]
+    public void FindsPotPlayer_The32BitExeWhenThatIsTheOneInstalled()
+    {
+        var at64 = Path.Combine(ProgramFiles, "DAUM", "PotPlayer", "PotPlayerMini64.exe");
+        var installDir = Path.Combine("D:\\", "Apps", "PotPlayer");
+        var at32 = Path.Combine(installDir, "PotPlayerMini.exe");
+
+        var found64 = Assert.Single(Create(new ActivityHub(), existing: [at64]).Detect());
+        var found32 = Assert.Single(Create(new ActivityHub(), existing: [at32], entries: [("PotPlayer-64 bit", installDir)]).Detect());
+
+        Assert.Equal(("potplayer", "PotPlayer", at64, true), (found64.Id, found64.Name, found64.ExePath, found64.TracksProgress));
+        Assert.Equal(("potplayer", at32), (found32.Id, found32.ExePath));
+    }
+
+    [Fact]
     public void KnownPathWinsOverRegistryEntryForSamePlayer()
     {
         var registryDir = Path.Combine("D:\\", "Apps", "VLC");

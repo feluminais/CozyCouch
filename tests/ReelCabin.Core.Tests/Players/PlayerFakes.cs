@@ -8,6 +8,7 @@ internal sealed class FakePlayerProcess : IPlayerProcess
 {
     private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    public int Id => 4242;
     public bool ExitOnClose { get; set; } = true;
     public bool CloseRequested { get; private set; }
     public bool Killed { get; private set; }

@@ -5,6 +5,9 @@ namespace ReelCabin.Core.Players;
 /// <summary>The few things a player session needs from the player's process.</summary>
 public interface IPlayerProcess : IDisposable
 {
+    /// <summary>The process id, to tell this player's windows from another copy's.</summary>
+    int Id { get; }
+
     /// <summary>Completes when the process exits.</summary>
     Task Exited { get; }
 
@@ -33,6 +36,8 @@ public sealed class PlayerProcess : IPlayerProcess
     /// <summary>Starts the process. Throws what <see cref="Process.Start(ProcessStartInfo)"/> throws.</summary>
     public static IPlayerProcess Start(ProcessStartInfo startInfo) =>
         new PlayerProcess(Process.Start(startInfo) ?? throw new InvalidOperationException("No process was started"));
+
+    public int Id => _process.Id;
 
     public Task Exited { get; }
 

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using ReelCabin.Core.Players;
 using ReelCabin.Core.Players.MpcHc;
 using ReelCabin.Core.Players.Mpv;
+using ReelCabin.Core.Players.PotPlayer;
 using ReelCabin.Core.Players.Vlc;
 
 namespace ReelCabin.Core.Tests.Players;
@@ -41,7 +42,9 @@ public class PlayerSessionFactoryTests
     [InlineData("mpc-hc", typeof(MpcHcSession), true)]
     [InlineData("mpc-be", typeof(MpcHcSession), true)]
     [InlineData("mpv", typeof(MpvSession), true)]
+    [InlineData("mpv.net", typeof(MpvSession), true)]
     [InlineData("vlc", typeof(VlcSession), true)]
+    [InlineData("potplayer", typeof(PotPlayerSession), true)]
     [InlineData("custom", typeof(LaunchOnlySession), false)]
     public async Task Factory_MapsIds(string id, Type expected, bool tracksProgress)
     {
@@ -57,9 +60,11 @@ public class PlayerSessionFactoryTests
     [InlineData("mpc-hc", true)]
     [InlineData("mpc-be", true)]
     [InlineData("mpv", true)]
+    [InlineData("mpv.net", true)]
     [InlineData("vlc", true)]
+    [InlineData("potplayer", true)]
     [InlineData("custom", false)]
-    public async Task CanControl_TrueForTheFourPlayers_FalseForCustom(string id, bool expected)
+    public async Task CanControl_TrueForEveryKnownPlayer_FalseForCustom(string id, bool expected)
     {
         await using var session = PlayerSessionFactory.Create(new PlayerInfo(id, id, @"C:\Tools\" + id + ".exe", TracksProgress: true));
 
@@ -71,9 +76,9 @@ public class PlayerSessionFactoryTests
     public void Factory_UnknownId_Throws()
     {
         var thrown = Assert.Throws<ArgumentException>(() =>
-            PlayerSessionFactory.Create(new PlayerInfo("potplayer", "PotPlayer", Exe, TracksProgress: true)));
+            PlayerSessionFactory.Create(new PlayerInfo("winamp", "Winamp", Exe, TracksProgress: true)));
 
-        Assert.Contains("potplayer", thrown.Message);
+        Assert.Contains("winamp", thrown.Message);
     }
 
     [Fact]
