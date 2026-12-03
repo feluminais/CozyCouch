@@ -66,6 +66,26 @@ public sealed class FileStore(LibraryDatabase db)
         return null;
     }
 
+    /// <summary>
+    /// The absolute path of the one file whose name, without its extension, is <paramref name="name"/>: for a player
+    /// that names what it plays by a title. Only files that are there, in folders that are switched on, count; null
+    /// when none or several have the name. The comparison ignores case.
+    /// </summary>
+    public string? PathByName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+
+        using var connection = db.Open();
+        var named = connection.Query<(string Folder, string RelPath)>(
+                "SELECT fo.path, f.rel_path FROM files f JOIN folders fo ON fo.id = f.folder_id " +
+                "WHERE fo.enabled = 1 AND f.missing = 0 AND f.rel_path LIKE @pattern ESCAPE '^'",
+                new { pattern = "%" + name.Replace("^", "^^").Replace("%", "^%").Replace("_", "^_") + ".%" })
+            .Where(f => string.Equals(Path.GetFileNameWithoutExtension(f.RelPath), name, StringComparison.OrdinalIgnoreCase))
+            .Take(2)
+            .ToList();
+        return named.Count == 1 ? Path.Combine(named[0].Folder, named[0].RelPath) : null;
+    }
+
     /// <summary>Every file with this status, missing ones included.</summary>
     public IReadOnlyList<MediaFileRow> ByStatus(string status)
     {

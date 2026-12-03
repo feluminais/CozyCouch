@@ -274,13 +274,14 @@ public static class Composition
             sp.GetRequiredService<PlayerDetector>(),
             sp.GetRequiredService<SettingsStore>(),
             sp.GetRequiredService<ActivityHub>(),
-            PlayerSessionFactory.Create));
+            player => PlayerSessionFactory.Create(player, sp.GetRequiredService<FileStore>().PathByName)));
         services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<PlaybackService>());
         services.AddSingleton(sp =>
         {
             var playback = sp.GetRequiredService<PlaybackService>();
             return new PlayerWatcher(
-                sp.GetRequiredService<SettingsStore>(), playback.AttachAsync, () => playback.CurrentPlayer, hub: sp.GetRequiredService<ActivityHub>());
+                sp.GetRequiredService<SettingsStore>(), playback.AttachAsync, () => playback.CurrentPlayer, hub: sp.GetRequiredService<ActivityHub>(),
+                findByTitle: sp.GetRequiredService<FileStore>().PathByName);
         });
 
         AddSharing(services, paths);

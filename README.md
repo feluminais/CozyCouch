@@ -7,7 +7,7 @@
 </p>
 
 ReelCabin finds the movies and series in your folders, fetches descriptions, posters and ratings from TMDB, OMDb or both
-(OMDb brings IMDb's ratings), and remembers where you stopped. You play in MPC-HC, MPC-BE, mpv, VLC or any other program, and it keeps your progress from that player,
+(OMDb brings IMDb's ratings), and remembers where you stopped. You play in MPC-HC, mpv, VLC, PotPlayer, Kodi or any other program, and it keeps your progress from that player,
 even when you opened the player yourself.
 
 > [!NOTE]
@@ -91,11 +91,13 @@ The status bar says "No TMDB or OMDb key" or "OMDb key rejected" when a key is a
 
 ## Players
 
-ReelCabin detects MPC-HC, MPC-BE, mpv and VLC, lets you pick a default or browse to any `.exe`, and resumes from where you
-stopped. It tracks position live in MPC-HC, MPC-BE, mpv and VLC, and launches any other program with
-the file and asks whether you finished when it closes. A file counts as watched at 90% of its duration.
+ReelCabin detects MPC-HC, MPC-BE, mpv, mpv.net, VLC, PotPlayer, Kodi, Media Player and Movies & TV, lets you pick a
+default or browse to any `.exe`, and resumes from where you stopped. It tracks position live in those players, and
+launches any other program with the file and asks whether you finished when it closes. A file counts as watched at 90%
+of its duration.
 
-To record a player you started yourself, mpv needs one line in `mpv.conf` and the others need their web interface turned on.
+To record a player you started yourself, mpv and mpv.net need one line in `mpv.conf`, and MPC-HC, MPC-BE and VLC need
+their web interface turned on. PotPlayer, Kodi, Media Player and Movies & TV need no setup.
 Per-player details are in [docs/players.md](docs/players.md).
 
 ## Identification
@@ -226,7 +228,7 @@ setup, ports and safety notes are in [docs/sharing.md](docs/sharing.md).
 
 You and the people who watch your [shared library](#sharing) can watch one file together, each in their own player.
 Press **Watch together** beside Play on a title's page, and the others press **Join** on their Home page. By default a
-play, pause or seek in one player moves the others. It works in MPC-HC, MPC-BE, mpv and VLC, and each person keeps
+play, pause or seek in one player moves the others. It works in every [player ReelCabin detects](docs/players.md), and each person keeps
 their own progress. The details, and the upload speed it needs outside your home, are in
 [docs/sharing.md](docs/sharing.md#watch-together).
 

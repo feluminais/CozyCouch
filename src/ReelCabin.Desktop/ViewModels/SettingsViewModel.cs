@@ -6,6 +6,7 @@ using ReelCabin.Core.Activity;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Playback;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Settings;
 
 namespace ReelCabin.Desktop.ViewModels;
@@ -488,7 +489,7 @@ public sealed partial class SettingsViewModel : PageViewModel
                 ? data.Detected.FirstOrDefault(p => p.Id == chosen.Id)
                 : null;
             InUse = data.InUse is null ? "No player found. Install MPC-HC, or choose a program." : $"Using {data.InUse.Name}";
-            InUseDetail = data.InUse?.ExePath ?? "";
+            InUseDetail = data.InUse is null ? "" : StoreApp.ById(data.InUse.Id) is null ? data.InUse.ExePath : "Microsoft Store app";
         }
         finally
         {

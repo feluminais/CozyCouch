@@ -17,7 +17,7 @@ namespace ReelCabin.Core.Party;
 /// </remarks>
 public sealed class PartySession : IAsyncDisposable
 {
-    public const string ChoosePlayerReason = "Choose MPC-HC, MPC-BE, mpv or VLC to watch together.";
+    public const string ChoosePlayerReason = "Choose a player from the list in Settings to watch together.";
     public const string TurnSharingOnReason = "Turn sharing on to watch together.";
 
     private const int NothingPlays = -1;

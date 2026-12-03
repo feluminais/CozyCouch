@@ -130,6 +130,7 @@ public class PlayerLaunchTests
     /// <summary>A process whose exit code cannot be read, as <see cref="Process.ExitCode"/> before the process has exited.</summary>
     private sealed class UnreadableExitCodeProcess : IPlayerProcess
     {
+        public int Id => 1;
         public Task Exited => Task.CompletedTask;
         public bool HasExited => true;
         public int ExitCode => throw new InvalidOperationException("No exit code yet");
