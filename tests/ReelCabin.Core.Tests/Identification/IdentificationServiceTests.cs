@@ -589,9 +589,10 @@ public sealed class IdentificationServiceTests : IDisposable
             Assert.NotEqual("rule", LinkSource(file.Id));
         }
 
-        // The stored show answered the rule: TMDB was only asked about the other three files.
+        // The stored show answered the rule: TMDB was only asked about the other three files, and for the show's
+        // specials on behalf of the film in its folder.
         Assert.DoesNotContain(_tmdb.TitleFetches, f => f.TmdbId == 4607);
-        Assert.Empty(_tmdb.SeasonFetches);
+        Assert.Equal([(4607, 0)], _tmdb.SeasonFetches);
     }
 
     [Fact]
@@ -1260,5 +1261,104 @@ public sealed class IdentificationServiceTests : IDisposable
             if (Gate is { } gate) await gate;
             return Result;
         }
+    }
+
+    private void KnowFuturama()
+    {
+        _tmdb.OnSearch("Futurama", null, TitleKind.Show, ShowHit(615, "Futurama", 1999))
+            .OnTitle(ShowTitle(615, "Futurama", 1999, 0, 1))
+            .OnSeason(615, Season(0, "Bender's Big Score", "The Beast with a Billion Backs"))
+            .OnSeason(615, Season(1, "Space Pilot 3000", "The Series Has Landed"));
+    }
+
+    private string? EpisodeOf(string relPath) => Scalar<string?>(
+        """
+        SELECT e.season || 'x' || e.number || COALESCE(' part ' || fe.part, '')
+        FROM file_episodes fe JOIN episodes e ON e.id = fe.episode_id WHERE fe.file_id = @id
+        """,
+        new { id = Row(relPath).Id });
+
+    [Theory]
+    [InlineData(@"Futurama\Bender's Big Score (2007).mkv", "0x1")]
+    [InlineData(@"Futurama\Movies\Futurama - The Beast with a Billion Backs.mkv", "0x2")]
+    [InlineData(@"Futurama\Movies\Bender's Big Score Part 3.mkv", "0x1 part 3")]
+    public async Task FilmInAShowsFolder_LinksToTheShowsSpecial(string film, string episode)
+    {
+        KnowFuturama();
+        _lib.File(film);
+        _lib.File(@"Futurama\Season 1\Futurama.S01E01.mkv");
+        await Scan();
+
+        await Run();
+
+        Assert.Equal("matched", Row(film).Status);
+        Assert.Equal("Futurama", LinkedTitleName(Row(film).Id));
+        Assert.Equal(episode, EpisodeOf(film));
+        Assert.DoesNotContain(_tmdb.Searches, s => s.Kind == TitleKind.Movie);
+    }
+
+    [Fact]
+    public async Task FilmInAShowsFolder_ThatIsNoSpecial_StaysAFilm()
+    {
+        KnowFuturama();
+        KnowHeat();
+        _lib.File(@"Futurama\Heat (1995).mkv");
+        _lib.File(@"Futurama\Season 1\Futurama.S01E01.mkv");
+        await Scan();
+
+        await Run();
+
+        Assert.Equal("Heat", LinkedTitleName(Row(@"Futurama\Heat (1995).mkv").Id));
+    }
+
+    [Fact]
+    public async Task FilmBesideTwoShows_StaysAFilm()
+    {
+        KnowFuturama();
+        KnowLost();
+        _tmdb.OnSearch("Bender's Big Score", 2007, TitleKind.Movie, FilmHit(7249, "Futurama: Bender's Big Score", 2007))
+            .OnTitle(FilmTitle(7249, "Futurama: Bender's Big Score", 2007));
+        _lib.File(@"Bender's Big Score (2007).mkv");
+        _lib.File(@"Futurama\Season 1\Futurama.S01E01.mkv");
+        _lib.File(@"Lost\Season 1\Lost.S01E01.mkv");
+        await Scan();
+
+        await Run();
+
+        Assert.Equal("Futurama: Bender's Big Score", LinkedTitleName(Row(@"Bender's Big Score (2007).mkv").Id));
+    }
+
+    [Theory]
+    [InlineData("auto", "Futurama")]
+    [InlineData("user", "Futurama: Bender's Big Score")] // matched by hand: stays where it was put
+    public async Task FilmMatchedAsAMovieByAnEarlierVersion_MovesToTheSpecialOnce(string source, string expected)
+    {
+        const string film = @"Futurama\Bender's Big Score (2007).mkv";
+        KnowFuturama();
+        _tmdb.OnSearch("Bender's Big Score", 2007, TitleKind.Movie, FilmHit(7249, "Futurama: Bender's Big Score", 2007))
+            .OnTitle(FilmTitle(7249, "Futurama: Bender's Big Score", 2007));
+        _lib.File(film);
+        await Scan();
+        await Run();
+        Assert.Equal("Futurama: Bender's Big Score", LinkedTitleName(Row(film).Id));
+
+        // The library as an earlier version left it: the episodes are in, the film is a movie.
+        _lib.File(@"Futurama\Season 1\Futurama.S01E01.mkv");
+        await Scan();
+        await Run();
+        using (var conn = _db.Open())
+        {
+            conn.Execute("UPDATE file_titles SET source = @source WHERE file_id = @id", new { source, id = Row(film).Id });
+            conn.Execute("DELETE FROM meta WHERE key = 'show_folder_films'");
+        }
+
+        var showId = Scalar<int>("SELECT id FROM titles WHERE tmdb_id = 615 AND kind = 'show'");
+        _titles.UpsertEpisodes(showId, Season(0, "Bender's Big Score", "The Beast with a Billion Backs"));
+
+        await Run();
+        await Run();
+
+        Assert.Equal("matched", Row(film).Status);
+        Assert.Equal(expected, LinkedTitleName(Row(film).Id));
     }
 }
