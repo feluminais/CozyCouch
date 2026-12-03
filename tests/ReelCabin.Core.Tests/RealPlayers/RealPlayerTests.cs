@@ -1,4 +1,5 @@
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.MediaControls;
 
 namespace ReelCabin.Core.Tests.RealPlayers;
 
@@ -17,6 +18,7 @@ public abstract class RealPlayerTests : IDisposable
     protected static readonly TimeSpan Promptly = TimeSpan.FromSeconds(2);
 
     private readonly List<LabCopy> _opened = [];
+    private readonly List<OutOfTheWay> _aside = [];
 
     protected static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -26,6 +28,7 @@ public abstract class RealPlayerTests : IDisposable
     {
         var copy = PlayerLab.Open(player, version);
         _opened.Add(copy);
+        if (StoreApp.ById(copy.Id) is { } app) _aside.Add(new OutOfTheWay(app));
         return copy;
     }
 
@@ -40,9 +43,27 @@ public abstract class RealPlayerTests : IDisposable
     protected static async Task<double> PositionS(IPlayerSession session) =>
         (await session.GetPositionAsync(Ct))?.TotalSeconds ?? double.NaN;
 
+    /// <summary>
+    /// For a store app, waits until the app has told Windows where it is since <paramref name="since"/> and checks
+    /// that position. Between two such moments a session reckons the position itself, so its snapshot right after a
+    /// seek says where the session sent the app, not where the app went. Other players answer every snapshot themselves.
+    /// </summary>
+    protected async Task TheAppItselfIsAtAsync(LabCopy copy, DateTimeOffset since, double fromS, double toS)
+    {
+        if (StoreApp.ById(copy.Id) is not { } app) return;
+
+        var (state, _) = await Log.Until(
+            () => WindowsMediaControls.Shared.ReadAsync(app.AppId, Ct),
+            s => s is not null && s.Update > since.UtcTicks,
+            TimeSpan.FromSeconds(15),
+            $"{app.Name}'s own position");
+        Assert.InRange(state!.Position.TotalSeconds, fromS, toS);
+    }
+
     public void Dispose()
     {
         foreach (var copy in _opened) copy.KillLeftovers();
+        foreach (var aside in _aside) aside.Dispose();
         GC.SuppressFinalize(this);
     }
 }
