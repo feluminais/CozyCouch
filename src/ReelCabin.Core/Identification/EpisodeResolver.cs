@@ -166,6 +166,18 @@ public static class EpisodeResolver
             ? (m.Groups["whole"].Value, n)
             : null;
 
+    /// <summary>
+    /// The story and part number in a file's name ("S05E03 Bender's Big Score. Part 3": "benders big score", 3), the
+    /// story normalized; null for a name with no part number or with several episode titles. A file read as a movie
+    /// is named by its title.
+    /// </summary>
+    public static (string Story, int Number)? NamedPart(ParsedMedia parsed)
+    {
+        var titles = Titles(parsed);
+        var title = titles.Count == 1 ? titles[0] : titles.Count == 0 && parsed.Kind == MediaKind.Movie ? parsed.Title : null;
+        return title is not null && PartOf(title) is { } part ? (TitleNormalizer.Normalize(part.Whole), part.Number) : null;
+    }
+
     private static List<string> Titles(ParsedMedia parsed) =>
         [.. parsed.EpisodeTitles.Where(t => !string.IsNullOrWhiteSpace(t))];
 

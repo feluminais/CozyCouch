@@ -115,6 +115,9 @@ public interface ILibrary
     /// </summary>
     void SetEpisode(int fileId, int episodeId, int? part);
 
+    /// <summary>The part number in the file's name and the other parts of its story; see <see cref="NamedParts"/>.</summary>
+    NamedParts PartsNamedLike(int fileId) => NamedParts.None;
+
     /// <summary>
     /// Takes back the "Fix match" picks behind a title: every file on it is queued for identification again and the
     /// folder rules those picks left are dropped. A file keeps its title until identification places it, so a run
