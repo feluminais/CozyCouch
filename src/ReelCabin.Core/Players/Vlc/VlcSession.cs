@@ -26,6 +26,10 @@ namespace ReelCabin.Core.Players.Vlc;
 /// While VLC is still starting its HTTP interface does not answer yet; failed requests are ignored for as long as
 /// the process lives, and asked again quickly until VLC answers the first time.
 /// </para>
+/// <para>
+/// VLC opened paused at a position mostly reports zero until it plays. The session seeks it to that position once,
+/// which makes VLC report it.
+/// </para>
 /// </remarks>
 public sealed class VlcSession : IPlayerSession, IAttachableSession, IControllablePlayer
 {
@@ -70,6 +74,7 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession, IControllab
     private VlcState? _lastState;
     private string? _currentFile;
     private int _lastPlaylistId = -1;
+    private TimeSpan? _pausedStartAt;
     private bool _attached;
     private int _misses;
 
@@ -239,6 +244,7 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession, IControllab
         }
 
         _currentFile = filePath;
+        if (paused && startAt > TimeSpan.Zero) _pausedStartAt = startAt;
         _ = PollAsync(port, password, stop);
         _ = ObserveExitAsync(process);
         return Task.CompletedTask;
@@ -333,6 +339,7 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession, IControllab
                 {
                     _misses = 0;
                     lock (_gate) _answered = true;
+                    status = await AtPausedStartAsync(port, password, status, stop).ConfigureAwait(false);
                     await FollowFileAsync(port, password, status, stop).ConfigureAwait(false);
                     Apply(status);
                 }
@@ -360,6 +367,21 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession, IControllab
             // A launched VLC still reports its exit. Nothing else would end a session that attached.
             if (_attached) _pump.Raise(new PlaybackEvent.Closed());
         }
+    }
+
+    /// <summary>
+    /// The first status of a file opened paused at a position: when VLC says zero, the status after a seek to that
+    /// position.
+    /// </summary>
+    private async Task<VlcStatus> AtPausedStartAsync(int port, string password, VlcStatus status, CancellationToken stop)
+    {
+        if (_pausedStartAt is not { } at || status.State == VlcState.Stopped) return status;
+
+        _pausedStartAt = null;
+        if (status.State != VlcState.Paused || status.Time > TimeSpan.Zero) return status;
+
+        await SeekAsync(at, stop).ConfigureAwait(false);
+        return await TryFetchAsync(port, password, stop).ConfigureAwait(false) ?? status;
     }
 
     /// <summary>Sends one command; a VLC that does not take it (gone or going) is traced, not thrown.</summary>

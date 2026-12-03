@@ -39,6 +39,7 @@ public class VlcSessionTests
 
     private readonly List<(int Port, string Password, string Query)> _commands = [];
     private volatile Exception? _commandFailure;
+    private string? _statusAfterCommand;
 
     private List<(int Port, string Password, string Query)> Commands
     {
@@ -89,6 +90,7 @@ public class VlcSessionTests
             {
                 if (_commandFailure is { } failure) return Task.FromException(failure);
                 lock (_commands) _commands.Add((port, password, query));
+                if (_statusAfterCommand is { } next) _status = next;
                 return Task.CompletedTask;
             },
             attachTo: attachTo);
@@ -404,6 +406,50 @@ public class VlcSessionTests
 
         Assert.NotNull(_startInfo);
         Assert.Equal(["--start-paused", File], _startInfo.ArgumentList.Skip(8));
+    }
+
+    [Fact]
+    public async Task StartPausedAtAPosition_VlcSaysZero_SeeksThereOnce()
+    {
+        _status = Status("paused", 0, 600);
+        _statusAfterCommand = Status("paused", 20, 600);
+        await using var session = Create();
+
+        await session.StartAsync(File, TimeSpan.FromSeconds(20), paused: true, Ct);
+        await _events.WaitFor<PlaybackEvent.Position>();
+        await Waiting.Until(() => RequestCount >= 4);
+
+        Assert.Equal(["command=seek&val=20"], Commands.Select(c => c.Query));
+        Assert.Equal(
+        [
+            new PlaybackEvent.Loaded(TimeSpan.FromSeconds(600)),
+            new PlaybackEvent.Paused(),
+            new PlaybackEvent.Position(TimeSpan.FromSeconds(20)),
+        ], _events.All);
+    }
+
+    [Fact]
+    public async Task StartPausedAtAPosition_VlcSaysThePosition_SendsNothing()
+    {
+        _status = Status("paused", 19, 600);
+        await using var session = Create();
+
+        await session.StartAsync(File, TimeSpan.FromSeconds(20), paused: true, Ct);
+        await Waiting.Until(() => RequestCount >= 3);
+
+        Assert.Empty(Commands);
+    }
+
+    [Fact]
+    public async Task StartPlayingAtAPosition_SendsNothing()
+    {
+        _status = Status("paused", 0, 600);
+        await using var session = Create();
+
+        await session.StartAsync(File, TimeSpan.FromSeconds(20), Ct);
+        await Waiting.Until(() => RequestCount >= 3);
+
+        Assert.Empty(Commands);
     }
 
     [Fact]
