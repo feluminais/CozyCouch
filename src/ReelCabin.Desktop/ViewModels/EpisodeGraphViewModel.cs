@@ -14,7 +14,7 @@ namespace ReelCabin.Desktop.ViewModels;
 public enum GraphMode { Progress, Ratings }
 
 /// <summary>Where a library episode stands. <see cref="Unknown"/> is an episode of a show that is not in the library.</summary>
-public enum EpisodeState { Unknown, NoFile, Missing, Unwatched, Started, Watched }
+public enum EpisodeState { Unknown, NoFile, Missing, Unwatched, Started, Watched, WatchedNoFile }
 
 /// <summary>One episode on the graph: its place, its rating (null while nobody rated it), where the viewer is with it, and what the hover card shows.</summary>
 /// <param name="Rating">The rating shown first, which colours the cell.</param>
