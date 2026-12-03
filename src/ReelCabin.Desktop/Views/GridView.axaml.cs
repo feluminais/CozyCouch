@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
-using ReelCabin.Core.Library;
 using ReelCabin.Desktop.Controls;
 using ReelCabin.Desktop.ViewModels;
 
@@ -23,13 +22,10 @@ public partial class GridView : UserControl
         var drag = new CardDrag(this, item => (DataContext as TitleGridViewModel)?.Carried(item) ?? [], PlaceAt, Scroller);
         drag.Started += _ =>
         {
-            var page = DataContext as TitleGridViewModel;
-            DropTargets.ItemsSource = page?.DropTargets();
-            DropStrip.IsVisible = true;
-            SortHint.IsVisible = page is { CanReorder: false } && page.SortOptions.Any(o => o.Sort == TitleSort.Custom);
+            if (DataContext is TitleGridViewModel page) Overlay.Show(page.DropTargets(), page.SortHint);
             UpdateLayout();
         };
-        drag.Ended += () => DropStrip.IsVisible = SortHint.IsVisible = false;
+        drag.Ended += () => Overlay.Hide();
         Header.SizeChanged += (_, e) => PlaceHeaderControls(e.NewSize.Width);
     }
 
@@ -48,19 +44,11 @@ public partial class GridView : UserControl
     {
         if (DataContext is not TitleGridViewModel page) return null;
 
-        foreach (var container in DropTargets.GetRealizedContainers())
-        {
-            if (container.DataContext is not DropTarget target || container.GetVisualChildren().FirstOrDefault() is not Control name) continue;
-            if (name.TranslatePoint(default, this) is not { } origin) continue;
-
-            var bounds = new Rect(origin, name.Bounds.Size);
-            if (bounds.Contains(at)) return new DropOnto(bounds, () => _ = page.DropOnAsync(target, carried));
-        }
+        if (Overlay.TargetAt(this, at) is var (target, bounds)) return new DropOnto(bounds, () => _ = page.DropOnAsync(target, carried));
 
         if (!page.CanReorder || this.TranslatePoint(at, Scroller) is not { } inside || !new Rect(Scroller.Bounds.Size).Contains(inside))
             return null;
-        if (DropStrip.IsVisible && DropStrip.TranslatePoint(default, this) is { } strip && new Rect(strip, DropStrip.Bounds.Size).Contains(at))
-            return null;
+        if (Overlay.StripHas(this, at)) return null;
 
         return CardDrag.InsertionAt(Cards, page.Items, this, at) is { } index
             ? new DropAmong(page.Items, index, to => page.Move(carried, to))

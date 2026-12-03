@@ -575,6 +575,13 @@ public class CardGestureTests
         Settle(window);
     }
 
+    // A part of the drag overlay, which has names of its own.
+    private static Border Overlay(Control view, string name) =>
+        view.GetVisualDescendants().OfType<Border>().Single(b => b.Name == name);
+
+    private static TextBlock StripEntry(Control view, string text) =>
+        Overlay(view, "DropStrip").GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == text);
+
     private static int DragMarks(Window window) =>
         Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!.Children.Count;
 
@@ -617,6 +624,66 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
+    public async Task DraggingATitle_InACollection_OffersRemovingIt_AndTheOtherCollections()
+    {
+        _world.AddFilms(4);
+        _world.AddCollection(1, "Favourites", 1, 2);
+        _world.AddCollection(2, "Later", 3);
+        var page = await _world.Collections();
+        var view = new CollectionsView { DataContext = page };
+        var window = Show(view);
+        page.OpenCollection(1);
+        Settle(window);
+
+        StartDrag(window, Poster(view, "Film 002"));
+        var names = Overlay(view, "DropStrip").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+        Assert.Equal(["Drop on a collection to add", "Remove from this collection", "New collection", "Later"], names);
+        DropAt(window, Middle(StripEntry(view, "Later"), window));
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("add:2:2"));
+        Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("remove:", StringComparison.Ordinal));
+
+        StartDrag(window, Poster(view, "Film 001"));
+        DropAt(window, Middle(StripEntry(view, "Remove from this collection"), window));
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("remove:1:1"));
+        Assert.Empty(_world.Opened);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task InTheNameSort_ACollectionDragRearrangesNothing_AndSaysWhichSortDoes()
+    {
+        _world.AddFilms(3);
+        _world.AddCollection(1, "Favourites", 1, 2, 3);
+        _world.AddCollection(2, "Later");
+        var page = await _world.Collections();
+        var view = new CollectionsView { DataContext = page };
+        var window = Show(view);
+        page.SelectedSort = page.SortOptions.Single(o => o.Sort == CollectionSort.Name);
+        Settle(window);
+
+        // The tiles: a note, no strip, and nothing moves.
+        StartDrag(window, Poster(view, "Later"));
+        Assert.True(Overlay(view, "SortHint").IsVisible);
+        Assert.Contains(Overlay(view, "SortHint").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Choose Custom sorting to rearrange collections");
+        Assert.False(Overlay(view, "DropStrip").IsVisible);
+        var first = Poster(view, "Favourites");
+        DropAt(window, Middle(first, window) - new Vector(first.Bounds.Width / 4, 0));
+        Assert.Equal(["Favourites", "Later"], page.Names());
+
+        // The titles of a collection: the note and the strip.
+        page.OpenCollection(1);
+        Settle(window);
+        StartDrag(window, Poster(view, "Film 003"));
+        Assert.Contains(Overlay(view, "SortHint").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Choose Custom sorting to rearrange titles");
+        Assert.True(Overlay(view, "DropStrip").IsVisible);
+        first = Poster(view, "Film 001");
+        DropAt(window, Middle(first, window) - new Vector(first.Bounds.Width / 4, 0));
+        Assert.Equal(["Film 001", "Film 002", "Film 003"], page.Names());
+        Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("order:", StringComparison.Ordinal));
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task DraggingATile_MovesTheCollection()
     {
         _world.AddCollection(1, "One");
@@ -641,7 +708,7 @@ public class CardGestureTests
     {
         _world.AddCollection(1, "Set");
         var (grid, view, window) = await ShownGrid();
-        var strip = view.FindControl<Border>("DropStrip")!;
+        var strip = Overlay(view, "DropStrip");
         Assert.False(strip.IsVisible);
 
         StartDrag(window, Poster(view, "Film 002"));
@@ -719,14 +786,14 @@ public class CardGestureTests
     public async Task DraggingACard_OutsideTheCustomSort_SaysWhichSortRearranges_WithoutMovingTheCards()
     {
         var (grid, view, window) = await ShownGrid();
-        var hint = view.FindControl<Border>("SortHint")!;
+        var hint = Overlay(view, "SortHint");
         var first = Host<PosterHost>(view, "Film 001");
         var place = first.TranslatePoint(default, window);
 
         StartDrag(window, Poster(view, "Film 002"));
         Assert.True(hint.IsVisible);
         Assert.Equal("Choose Custom sorting to rearrange titles", hint.GetVisualDescendants().OfType<TextBlock>().Single().Text);
-        Assert.False(hint.IsHitTestVisible); // over the cards, it never takes the pointer
+        Assert.False(hint.FindAncestorOfType<DragOverlay>()!.IsHitTestVisible); // over the cards, it never takes the pointer
         Assert.Equal(place, first.TranslatePoint(default, window));
         DropAt(window, new Point(5, 5));
         Assert.False(hint.IsVisible);
@@ -750,14 +817,14 @@ public class CardGestureTests
         var first = Poster(view, "Film 004");
 
         StartDrag(window, Poster(view, "Film 001"));
-        Assert.True(view.FindControl<Border>("DropStrip")!.IsVisible);
+        Assert.True(Overlay(view, "DropStrip").IsVisible);
         var before = Middle(first, window) - new Vector(first.Bounds.Width / 4, 0);
         window.MouseMove(before, RawInputModifiers.LeftMouseButton);
         Settle(window);
         Assert.Equal(["Film 001", "Film 004", "Film 003", "Film 002"], grid.Items.Select(i => i.Name));
 
         // Over the collections the cards go back to their places, and the copy still follows.
-        var strip = view.FindControl<Border>("DropStrip")!;
+        var strip = Overlay(view, "DropStrip");
         window.MouseMove(Middle(strip, window), RawInputModifiers.LeftMouseButton);
         Settle(window);
         Assert.Equal(["Film 004", "Film 003", "Film 002", "Film 001"], grid.Items.Select(i => i.Name));
