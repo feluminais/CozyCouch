@@ -141,6 +141,20 @@
     <string name="player_no_player">The player couldn\'t start</string>
     <string name="player_no_player_step">Restart ReelCabin and try again.</string>
 
+    <!-- Other players -->
+    <string name="external_open">Open in another player</string>
+    <string name="external_pick_title">Play with</string>
+    <string name="external_built_in">Built-in player</string>
+    <string name="external_cancel">Cancel</string>
+    <string name="external_none_title">No video player found</string>
+    <string name="external_none_step">Install one, such as VLC, then try again.</string>
+    <string name="external_close">Close</string>
+    <string name="external_finished_title">Did you finish?</string>
+    <string name="external_finished_text">%1$s didn\'t say where you stopped. Yes marks it as watched.</string>
+    <string name="external_yes">Yes</string>
+    <string name="external_no">No</string>
+    <string name="external_not_opened">Couldn\'t open %1$s</string>
+
     <!-- Playback notification -->
     <string name="playback_channel">Playback</string>
     <string name="playback_notification">Playing from the shared library</string>

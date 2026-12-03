@@ -216,14 +216,14 @@ internal fun resumeAt(file: FileReply, waiting: PendingProgress?): Double {
     return if (watched) 0.0 else waiting?.positionS ?: file.saved?.positionS ?: 0.0
 }
 
-private fun problemOf(error: AppError): PlayerProblem = when (error) {
+internal fun problemOf(error: AppError): PlayerProblem = when (error) {
     is AppError.Api -> problemOf(error.code)
     AppError.SignedOut -> PlayerProblem.SignedOut
     is AppError.Unreachable, AppError.IdentityChanged -> PlayerProblem.Unreachable
     AppError.VersionMismatch, is AppError.Storage, is AppError.Unknown -> PlayerProblem.CantPlay
 }
 
-private fun problemOf(code: ApiErrorCode): PlayerProblem = when (code) {
+internal fun problemOf(code: ApiErrorCode): PlayerProblem = when (code) {
     ApiErrorCode.StreamStopped -> PlayerProblem.Stopped
     ApiErrorCode.FileMissing -> PlayerProblem.Gone
     ApiErrorCode.DriveUnavailable -> PlayerProblem.DriveOff

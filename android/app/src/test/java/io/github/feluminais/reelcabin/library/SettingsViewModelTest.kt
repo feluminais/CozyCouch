@@ -5,6 +5,7 @@ import io.github.feluminais.reelcabin.connect.ConnectionStore
 import io.github.feluminais.reelcabin.connect.Joined
 import io.github.feluminais.reelcabin.connect.MemoryTokenStore
 import io.github.feluminais.reelcabin.core.AppError
+import io.github.feluminais.reelcabin.external.ExternalPlayer
 import io.github.feluminais.reelcabin.net.ServerEndpoint
 import io.github.feluminais.reelcabin.net.TestCertificate
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +67,41 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun AnotherPlayer_AsksWhichOne_AndKeepsIt() = runTest(main) {
+        val test = joined()
+        val vm = settings(test)
+        vm.state.first { it.accountName.isNotEmpty() }
+
+        vm.onPlayerChosen(PlayerChoice.AnotherPlayer)
+
+        assertEquals(listOf(VLC, MPV), vm.state.value.picking)
+        assertEquals(PlayerChoice.BuiltIn, vm.state.value.player)
+
+        vm.onAnotherPlayerPicked(MPV)
+
+        assertNull(vm.state.value.picking)
+        assertEquals(PlayerChoice.AnotherPlayer, vm.state.value.player)
+        assertEquals(MPV.label, vm.state.value.anotherPlayer)
+        val reopened = settings(test).state.first { it.accountName.isNotEmpty() }
+        assertEquals(PlayerChoice.AnotherPlayer, reopened.player)
+        assertEquals(MPV.label, reopened.anotherPlayer)
+    }
+
+    @Test
+    fun AnotherPlayer_Dismissed_KeepsTheChoice() = runTest(main) {
+        val test = joined()
+        val vm = settings(test)
+        vm.state.first { it.accountName.isNotEmpty() }
+
+        vm.onPlayerChosen(PlayerChoice.AnotherPlayer)
+        vm.onPickerDismissed()
+
+        assertNull(vm.state.value.picking)
+        assertEquals(PlayerChoice.BuiltIn, vm.state.value.player)
+        assertEquals(PlayerChoice.BuiltIn, settings(test).state.first { it.accountName.isNotEmpty() }.player)
+    }
+
+    @Test
     fun SignOut_ClearsTokenAndConnection() = runTest(main) {
         val test = joined()
         test.routes.on("sign-out") { MockResponse().setResponseCode(204) }
@@ -106,8 +142,13 @@ class SettingsViewModelTest {
     }
 
     private fun TestScope.settings(test: TestLibrary, signOut: SignOut = signOut(test)): SettingsViewModel =
-        SettingsViewModel(Account(connections, tokens, main), preferences, signOut)
+        SettingsViewModel(Account(connections, tokens, main), preferences, signOut, { listOf(VLC, MPV) }, io = main)
 
     private fun TestScope.signOut(test: TestLibrary): SignOut =
         SignOut(test.api, test.monitor, Account(connections, tokens, main), backgroundScope)
+
+    private companion object {
+        val VLC = ExternalPlayer("org.videolan.vlc", "VLC")
+        val MPV = ExternalPlayer("is.xyz.mpv", "mpv")
+    }
 }

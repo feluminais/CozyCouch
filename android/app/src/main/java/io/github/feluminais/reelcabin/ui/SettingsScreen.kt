@@ -32,16 +32,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.feluminais.reelcabin.R
+import io.github.feluminais.reelcabin.external.ExternalPlayer
 import io.github.feluminais.reelcabin.library.PlayerChoice
 import io.github.feluminais.reelcabin.library.SettingsState
 import io.github.feluminais.reelcabin.ui.library.TabBar
 
-/** Settings: the player choice, the server and account this phone is signed in to, and Sign out. */
+/**
+ * Settings: the player choice, the server and account this phone is signed in to, and Sign out. Another player names the
+ * app it uses, picked from [SettingsState.picking].
+ */
 @Composable
 public fun SettingsScreen(
     state: SettingsState,
     snackbars: SnackbarHostState,
     onPlayerChange: (PlayerChoice) -> Unit,
+    onAnotherPlayerPick: (ExternalPlayer) -> Unit,
+    onPickerDismiss: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -63,7 +69,12 @@ public fun SettingsScreen(
             Heading(stringResource(R.string.settings_player))
             Column(Modifier.selectableGroup()) {
                 PlayerChoice.entries.forEach { choice ->
-                    PlayerOption(choice, selected = choice == state.player, onClick = { onPlayerChange(choice) })
+                    PlayerOption(
+                        choice,
+                        selected = choice == state.player,
+                        app = state.anotherPlayer.takeIf { choice == PlayerChoice.AnotherPlayer },
+                        onClick = { onPlayerChange(choice) },
+                    )
                 }
             }
             Rule()
@@ -80,6 +91,10 @@ public fun SettingsScreen(
             ) {
                 Text(stringResource(R.string.settings_sign_out))
             }
+        }
+
+        state.picking?.let { players ->
+            PlayerPicker(players, builtIn = false, onPick = { it?.let(onAnotherPlayerPick) }, onDismiss = onPickerDismiss)
         }
 
         if (confirming) {
@@ -104,8 +119,9 @@ public fun SettingsScreen(
     }
 }
 
+/** [app]: the name of the app the choice uses, shown under it. */
 @Composable
-private fun PlayerOption(choice: PlayerChoice, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlayerOption(choice: PlayerChoice, selected: Boolean, app: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = when (choice) {
         PlayerChoice.BuiltIn -> R.string.settings_player_built_in
         PlayerChoice.AnotherPlayer -> R.string.settings_player_another
@@ -120,7 +136,10 @@ private fun PlayerOption(choice: PlayerChoice, selected: Boolean, onClick: () ->
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = null)
-        Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
+        Column {
+            Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
+            app?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
     }
 }
 

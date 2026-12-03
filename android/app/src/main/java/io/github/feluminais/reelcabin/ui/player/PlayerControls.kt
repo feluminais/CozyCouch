@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Subtitles
@@ -44,7 +45,7 @@ import io.github.feluminais.reelcabin.ui.library.BackButton
 import kotlin.math.roundToInt
 
 /**
- * Back, the title and the track picker along the top; play or pause in the middle; the time and Next along the bottom.
+ * Back, the title and the [menu] along the top; play or pause in the middle; the time and Next along the bottom.
  * [onBottomCover] gets how far the bottom strip reaches up from the bottom edge, in pixels.
  */
 @Composable
@@ -52,7 +53,7 @@ internal fun PlayerControls(
     state: PlayerScreenState,
     playback: PlayerState,
     actions: PlaybackActions,
-    onTracks: () -> Unit,
+    menu: PlayerMenu,
     onPlayNext: (Int) -> Unit,
     onBack: () -> Unit,
     onBottomCover: (Int) -> Unit,
@@ -70,8 +71,11 @@ internal fun PlayerControls(
                     Text(state.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     state.episode?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
-                IconButton(onClick = onTracks, enabled = playback.tracks.isNotEmpty()) {
+                IconButton(onClick = menu.onTracks, enabled = playback.tracks.isNotEmpty()) {
                     Icon(Icons.Filled.Subtitles, contentDescription = stringResource(R.string.player_tracks))
+                }
+                IconButton(onClick = menu.onOpenElsewhere, enabled = !state.loading) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.external_open))
                 }
             }
             if (!state.loading) {

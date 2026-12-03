@@ -22,9 +22,18 @@ public class Preferences(private val file: File, private val io: CoroutineDispat
 
     public suspend fun player(): Outcome<PlayerChoice> = ioCall { withContext(io) { synchronized(gate) { load().player } } }
 
-    public suspend fun setPlayer(choice: PlayerChoice): Outcome<Unit> = ioCall {
+    public suspend fun setPlayer(choice: PlayerChoice): Outcome<Unit> = change { it.copy(player = choice) }
+
+    /** The package of the other player that plays a file when the choice is [PlayerChoice.AnotherPlayer], or null. */
+    public suspend fun anotherPlayer(): Outcome<String?> = ioCall { withContext(io) { synchronized(gate) { load().anotherPlayer } } }
+
+    /** Plays files in the app [packageName] from now on. */
+    public suspend fun setAnotherPlayer(packageName: String): Outcome<Unit> =
+        change { it.copy(player = PlayerChoice.AnotherPlayer, anotherPlayer = packageName) }
+
+    private suspend fun change(edit: (Saved) -> Saved): Outcome<Unit> = ioCall {
         withContext(io) {
-            synchronized(gate) { file.writeAtomically(JSON.encodeToString(load().copy(player = choice)).encodeToByteArray()) }
+            synchronized(gate) { file.writeAtomically(JSON.encodeToString(edit(load())).encodeToByteArray()) }
         }
     }
 
@@ -43,7 +52,7 @@ public class Preferences(private val file: File, private val io: CoroutineDispat
     }
 
     @Serializable
-    private data class Saved(val player: PlayerChoice = PlayerChoice.BuiltIn)
+    private data class Saved(val player: PlayerChoice = PlayerChoice.BuiltIn, val anotherPlayer: String? = null)
 
     private companion object {
         const val TAG = "Settings"

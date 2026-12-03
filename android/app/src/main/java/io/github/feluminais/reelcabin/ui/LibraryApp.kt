@@ -15,6 +15,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +46,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import io.github.feluminais.reelcabin.R
+import io.github.feluminais.reelcabin.external.ExternalPlaybackViewModel
+import io.github.feluminais.reelcabin.external.ExternalPlayers
 import io.github.feluminais.reelcabin.library.Banner
 import io.github.feluminais.reelcabin.library.ConnectionEvent
 import io.github.feluminais.reelcabin.library.ConnectionViewModel
@@ -154,10 +157,25 @@ private fun Pages(
 ) {
     val entry by navController.currentBackStackEntryAsState()
     val tab = Tab.of(entry?.destination)
+    val context = LocalContext.current.applicationContext
+    val players = remember(context) { ExternalPlayers(context) }
+    // The session's, so a page that hands a file over and the answer that comes back share it.
+    val external: ExternalPlaybackViewModel = viewModel(
+        factory = ExternalPlaybackViewModel.factory(session.library, session.streams, session.progress, session.preferences, players),
+    )
+    val snackbars = remember { SnackbarHostState() }
+    ExternalPlayback(
+        external,
+        players,
+        snackbars,
+        onPlayHere = { titleId, fileId -> navController.navigate(PlayerRoute(titleId, fileId)) },
+        onHandedOver = { if (navController.currentDestination?.hasRoute<PlayerRoute>() == true) navController.popBackStack() },
+    )
     // Each page keeps itself clear of the status bar; the bars below keep the pages clear of the navigation bar.
     Scaffold(
         modifier,
         contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbars) },
         bottomBar = {
             Column {
                 if (banner != null) {
@@ -174,7 +192,7 @@ private fun Pages(
                 .padding(padding)
                 .consumeWindowInsets(padding),
         ) {
-            tabs(navController, session)
+            tabs(navController, session, players)
             composable<SearchRoute> {
                 val search: SearchViewModel = viewModel(factory = SearchViewModel.factory(session.library))
                 val query by search.query.collectAsStateWithLifecycle()
@@ -189,39 +207,44 @@ private fun Pages(
                 )
             }
             composable<TitleRoute> { backStackEntry ->
-                val id = backStackEntry.toRoute<TitleRoute>().id
-                val title: TitleViewModel = viewModel(factory = TitleViewModel.factory(session.library, id, session.progress.pending))
-                val state by title.state.collectAsStateWithLifecycle()
-                // Back from the player: the page reads where the film stopped.
-                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { title.onShown() }
-                LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { title.onHidden() }
-                val snackbars = remember { SnackbarHostState() }
-                val notSaved = stringResource(R.string.title_mark_not_saved)
-                LaunchedEffect(title) {
-                    title.events.collect { event ->
-                        when (event) {
-                            TitleEvent.MarkNotSaved -> snackbars.showSnackbar(notSaved)
-                        }
-                    }
-                }
-                TitleScreen(
-                    state = state,
-                    images = session.images,
-                    snackbars = snackbars,
-                    onSeasonPick = title::onSeasonPicked,
-                    onWatchedChange = title::onWatchedChanged,
-                    onRetry = title::onRetry,
-                    onBack = { navController.navigateUp() },
-                    onPlay = { fileId -> navController.navigate(PlayerRoute(id, fileId)) },
-                )
+                TitlePage(navController, session, external, backStackEntry.toRoute<TitleRoute>().id)
             }
-            composable<PlayerRoute> { backStackEntry -> PlayerPage(navController, session, backStackEntry.toRoute()) }
+            composable<PlayerRoute> { backStackEntry -> PlayerPage(navController, session, external, backStackEntry.toRoute()) }
         }
     }
 }
 
 @Composable
-private fun PlayerPage(navController: NavHostController, session: LibrarySession, route: PlayerRoute) {
+private fun TitlePage(navController: NavHostController, session: LibrarySession, external: ExternalPlaybackViewModel, id: Int) {
+    val title: TitleViewModel = viewModel(factory = TitleViewModel.factory(session.library, id, session.progress.pending))
+    val state by title.state.collectAsStateWithLifecycle()
+    // Back from the player: the page reads where the film stopped.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { title.onShown() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { title.onHidden() }
+    val snackbars = remember { SnackbarHostState() }
+    val notSaved = stringResource(R.string.title_mark_not_saved)
+    LaunchedEffect(title) {
+        title.events.collect { event ->
+            when (event) {
+                TitleEvent.MarkNotSaved -> snackbars.showSnackbar(notSaved)
+            }
+        }
+    }
+    TitleScreen(
+        state = state,
+        images = session.images,
+        snackbars = snackbars,
+        onSeasonPick = title::onSeasonPicked,
+        onWatchedChange = title::onWatchedChanged,
+        onRetry = title::onRetry,
+        onBack = { navController.navigateUp() },
+        onPlay = { fileId -> external.onPlay(id, fileId) },
+        onOpenElsewhere = { fileId -> external.onOpenElsewhere(id, fileId) },
+    )
+}
+
+@Composable
+private fun PlayerPage(navController: NavHostController, session: LibrarySession, external: ExternalPlaybackViewModel, route: PlayerRoute) {
     val context = LocalContext.current.applicationContext
     val player: PlayerViewModel = viewModel(
         factory = PlayerViewModel.factory(session.library, session.streams, session.progress, route.titleId, route.fileId) {
@@ -244,11 +267,16 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
         onPlayNext = { next ->
             navController.navigate(PlayerRoute(route.titleId, next)) { popUpTo<PlayerRoute> { inclusive = true } }
         },
+        // Paused and saved while the viewer picks; the other player starts where this one was.
+        onOpenElsewhere = {
+            player.onLeft()
+            external.onOpenElsewhere(route.titleId, route.fileId, playback.positionS.takeIf { it > 0 })
+        },
         onBack = { navController.navigateUp() },
     )
 }
 
-private fun NavGraphBuilder.tabs(navController: NavHostController, session: LibrarySession) {
+private fun NavGraphBuilder.tabs(navController: NavHostController, session: LibrarySession, players: ExternalPlayers) {
     val open: (Int) -> Unit = { navController.navigate(TitleRoute(it)) }
     val search: () -> Unit = { navController.navigate(SearchRoute) }
     composable<HomeRoute> {
@@ -285,7 +313,7 @@ private fun NavGraphBuilder.tabs(navController: NavHostController, session: Libr
     composable<DownloadsRoute> { DownloadsScreen() }
     composable<SettingsRoute> {
         val settings: SettingsViewModel =
-            viewModel(factory = SettingsViewModel.factory(session.account, session.preferences, session.signOut))
+            viewModel(factory = SettingsViewModel.factory(session.account, session.preferences, session.signOut, players))
         val state by settings.state.collectAsStateWithLifecycle()
         val snackbars = remember { SnackbarHostState() }
         val signOutFailed = stringResource(R.string.connection_sign_out_failed)
@@ -298,7 +326,14 @@ private fun NavGraphBuilder.tabs(navController: NavHostController, session: Libr
                 }
             }
         }
-        SettingsScreen(state, snackbars, onPlayerChange = settings::onPlayerChosen, onSignOut = settings::onSignOut)
+        SettingsScreen(
+            state,
+            snackbars,
+            onPlayerChange = settings::onPlayerChosen,
+            onAnotherPlayerPick = settings::onAnotherPlayerPicked,
+            onPickerDismiss = settings::onPickerDismissed,
+            onSignOut = settings::onSignOut,
+        )
     }
 }
 

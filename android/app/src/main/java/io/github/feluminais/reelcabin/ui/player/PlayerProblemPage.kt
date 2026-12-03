@@ -21,7 +21,7 @@ import io.github.feluminais.reelcabin.player.PlayerProblem
 /** Why the player closed, what to do about it when anything helps, and the way back. */
 @Composable
 internal fun PlayerProblemPage(problem: PlayerProblem, onBack: () -> Unit, modifier: Modifier = Modifier) {
-    val (title, step) = textOf(problem)
+    val (title, step) = problemText(problem)
     Surface(modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -45,7 +45,7 @@ internal fun PlayerProblemPage(problem: PlayerProblem, onBack: () -> Unit, modif
 }
 
 /** The title and, when one helps, the step. */
-private fun textOf(problem: PlayerProblem): Pair<Int, Int?> = when (problem) {
+internal fun problemText(problem: PlayerProblem): Pair<Int, Int?> = when (problem) {
     PlayerProblem.Stopped -> R.string.player_stopped to R.string.player_stopped_step
     PlayerProblem.Gone -> R.string.player_gone to null
     PlayerProblem.DriveOff -> R.string.player_drive_off to R.string.player_drive_off_step

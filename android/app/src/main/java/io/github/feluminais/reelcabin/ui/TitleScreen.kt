@@ -33,7 +33,8 @@ import io.github.feluminais.reelcabin.ui.title.TitleHeader
 
 /**
  * One title: a show's seasons and the episodes of the one picked, or a movie's files, each with its watched mark.
- * [onPlay] adds a play button to each row that has a file; null leaves it out.
+ * [onPlay] adds a play button to each row that has a file, and [onOpenElsewhere] an Open in another player button; null
+ * leaves it out.
  */
 @OptIn(ExperimentalMaterial3Api::class) // TopAppBar is still marked experimental in Material 3 1.4.
 @Composable
@@ -47,6 +48,7 @@ public fun TitleScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onPlay: ((fileId: Int) -> Unit)? = null,
+    onOpenElsewhere: ((fileId: Int) -> Unit)? = null,
 ) {
     Scaffold(
         modifier,
@@ -74,9 +76,9 @@ public fun TitleScreen(
             ) {
                 item(key = KEY_HEADER, contentType = TYPE_HEADER) { TitleHeader(title, images) }
                 if (title.seasons.isNotEmpty()) {
-                    episodes(title, state, onSeasonPick, onWatchedChange, onPlay)
+                    episodes(title, state, onSeasonPick, onWatchedChange, FileActions(onPlay, onOpenElsewhere))
                 } else {
-                    files(title, onWatchedChange, onPlay)
+                    files(title, onWatchedChange, FileActions(onPlay, onOpenElsewhere))
                 }
             }
         }
@@ -88,7 +90,7 @@ private fun LazyListScope.episodes(
     state: TitleState,
     onSeasonPick: (Int) -> Unit,
     onWatchedChange: (fileId: Int, watched: Boolean) -> Unit,
-    onPlay: ((fileId: Int) -> Unit)?,
+    actions: FileActions,
 ) {
     item(key = KEY_SEASONS, contentType = TYPE_SEASONS) { SeasonChips(title.seasons, state.season, onSeasonPick) }
     itemsIndexed(state.episodes, key = { _, episode -> episode.episodeId }, contentType = { _, _ -> TYPE_ROW }) { index, episode ->
@@ -99,7 +101,8 @@ private fun LazyListScope.episodes(
             fileId = episode.fileId,
             watched = episode.watched,
             onWatchedChange = onWatchedChange,
-            onPlay = onPlay,
+            onPlay = actions.onPlay,
+            onOpenElsewhere = actions.onOpenElsewhere,
         )
     }
 }
@@ -107,7 +110,7 @@ private fun LazyListScope.episodes(
 private fun LazyListScope.files(
     title: TitleDetailsView,
     onWatchedChange: (fileId: Int, watched: Boolean) -> Unit,
-    onPlay: ((fileId: Int) -> Unit)?,
+    actions: FileActions,
 ) {
     if (title.files.isEmpty()) return
     item(key = KEY_FILES, contentType = TYPE_HEADING) {
@@ -125,10 +128,14 @@ private fun LazyListScope.files(
             fileId = file.fileId,
             watched = file.watched,
             onWatchedChange = onWatchedChange,
-            onPlay = onPlay,
+            onPlay = actions.onPlay,
+            onOpenElsewhere = actions.onOpenElsewhere,
         )
     }
 }
+
+/** What a row with a file offers besides its watched mark. */
+private class FileActions(val onPlay: ((fileId: Int) -> Unit)?, val onOpenElsewhere: ((fileId: Int) -> Unit)?)
 
 // Keys of the items that aren't rows; a row's key is its episode's or file's id, so the two can't meet.
 private const val KEY_HEADER = "header"

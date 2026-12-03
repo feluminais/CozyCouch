@@ -30,6 +30,7 @@ import io.github.feluminais.reelcabin.player.PlayerScreenState
 import io.github.feluminais.reelcabin.player.PlayerState
 import io.github.feluminais.reelcabin.player.VideoOutput
 import io.github.feluminais.reelcabin.ui.player.PlayerControls
+import io.github.feluminais.reelcabin.ui.player.PlayerMenu
 import io.github.feluminais.reelcabin.ui.player.PlayerProblemPage
 import io.github.feluminais.reelcabin.ui.player.TrackPicker
 import io.github.feluminais.reelcabin.ui.theme.PlayerTheme
@@ -39,7 +40,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * The built-in player: the picture edge to edge with the system bars hidden, controls that come with a tap and go after
  * a few seconds of playing, and a double tap on the left or right half to go back or forward 10 s. The screen stays on
- * while it plays. When the player closed, the page says why.
+ * while it plays. When the player closed, the page says why. [onOpenElsewhere] hands the file to another player.
  */
 @Composable
 public fun PlayerScreen(
@@ -48,6 +49,7 @@ public fun PlayerScreen(
     output: VideoOutput?,
     actions: PlaybackActions,
     onPlayNext: (Int) -> Unit,
+    onOpenElsewhere: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -92,7 +94,7 @@ public fun PlayerScreen(
                     state = state,
                     playback = playback,
                     actions = actions,
-                    onTracks = { picking = true },
+                    menu = PlayerMenu(onTracks = { picking = true }, onOpenElsewhere = onOpenElsewhere),
                     onPlayNext = onPlayNext,
                     onBack = onBack,
                     onBottomCover = { covered = it },

@@ -81,8 +81,10 @@ class LibrarySessionTest {
         // In the session's store, as LibraryApp makes them, so closing the session ends them.
         val connection: ConnectionViewModel =
             ViewModelProvider(session, ConnectionViewModel.factory(session.monitor, session.signOut))[ConnectionViewModel::class.java]
-        val settings: SettingsViewModel =
-            ViewModelProvider(session, SettingsViewModel.factory(account, preferences, session.signOut))[SettingsViewModel::class.java]
+        val settings: SettingsViewModel = ViewModelProvider(
+            session,
+            SettingsViewModel.factory(account, preferences, session.signOut) { emptyList() },
+        )[SettingsViewModel::class.java]
         val frames = mutableListOf<Frame>()
         backgroundScope.launch { connection.frame.collect { frames += it } }
         session.monitor.state.first { it == ConnectionState.Connected }

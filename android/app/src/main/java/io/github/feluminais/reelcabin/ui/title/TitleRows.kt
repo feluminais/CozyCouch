@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -72,7 +73,7 @@ internal fun SeasonChips(seasons: List<SeasonView>, picked: Int?, onPick: (Int) 
 
 /**
  * An episode or a file: its name, what it says about the file, and its watched mark when there is a file to mark.
- * [onPlay] adds a play button; null leaves it out.
+ * [onPlay] adds a play button and [onOpenElsewhere] an Open in another player button; null leaves it out.
  */
 @Composable
 internal fun FileRow(
@@ -83,6 +84,7 @@ internal fun FileRow(
     onWatchedChange: (fileId: Int, watched: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onPlay: ((fileId: Int) -> Unit)? = null,
+    onOpenElsewhere: ((fileId: Int) -> Unit)? = null,
 ) {
     Row(
         modifier
@@ -104,6 +106,11 @@ internal fun FileRow(
                 onCheckedChange = { onWatchedChange(fileId, it) },
                 modifier = Modifier.semantics { contentDescription = label },
             )
+            if (onOpenElsewhere != null && status != FileStatus.Missing) {
+                IconButton(onClick = { onOpenElsewhere(fileId) }) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.external_open))
+                }
+            }
             if (onPlay != null && status != FileStatus.Missing) {
                 IconButton(onClick = { onPlay(fileId) }) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.title_play))

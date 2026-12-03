@@ -7,6 +7,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.feluminais.reelcabin.connect.Account
 import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.core.ioCall
+import io.github.feluminais.reelcabin.external.ExternalPlayer
+import io.github.feluminais.reelcabin.external.InstalledPlayers
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -15,10 +20,16 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** [address] is the first the phone tries. Empty text until the saved connection has been read. */
+/**
+ * [address] is the first the phone tries. Empty text until the saved connection has been read. [anotherPlayer]: the name
+ * of the app that plays files for Another player, while it is installed. [picking]: the apps to choose that one from.
+ */
 public data class SettingsState(
     val player: PlayerChoice = PlayerChoice.BuiltIn,
+    val anotherPlayer: String? = null,
+    val picking: List<ExternalPlayer>? = null,
     val serverName: String = "",
     val address: String = "",
     val accountName: String = "",
@@ -38,6 +49,8 @@ public class SettingsViewModel(
     private val account: Account,
     private val preferences: Preferences,
     private val signOut: SignOut,
+    private val players: InstalledPlayers,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsState())
     public val state: StateFlow<SettingsState> = _state.asStateFlow()
@@ -48,10 +61,13 @@ public class SettingsViewModel(
     init {
         viewModelScope.launch {
             val player = (preferences.player() as? Outcome.Ok)?.value ?: PlayerChoice.BuiltIn
+            val another = (preferences.anotherPlayer() as? Outcome.Ok)?.value
             val saved = (account.saved() as? Outcome.Ok)?.value
+            val label = another?.let { name -> installed().firstOrNull { it.packageName == name }?.label }
             _state.update {
                 it.copy(
                     player = player,
+                    anotherPlayer = label,
                     serverName = saved?.endpoint?.serverName.orEmpty(),
                     address = saved?.endpoint?.addresses?.firstOrNull().orEmpty(),
                     accountName = saved?.accountName.orEmpty(),
@@ -60,11 +76,30 @@ public class SettingsViewModel(
         }
     }
 
+    /** Another player first asks which app; the choice changes once one is picked. */
     public fun onPlayerChosen(choice: PlayerChoice) {
+        if (choice == PlayerChoice.AnotherPlayer) {
+            viewModelScope.launch {
+                val found = installed()
+                _state.update { it.copy(picking = found) }
+            }
+            return
+        }
         _state.update { it.copy(player = choice) }
         viewModelScope.launch {
             if (preferences.setPlayer(choice) is Outcome.Err) _events.tryEmit(SettingsEvent.NotSaved)
         }
+    }
+
+    public fun onAnotherPlayerPicked(player: ExternalPlayer) {
+        _state.update { it.copy(player = PlayerChoice.AnotherPlayer, anotherPlayer = player.label, picking = null) }
+        viewModelScope.launch {
+            if (preferences.setAnotherPlayer(player.packageName) is Outcome.Err) _events.tryEmit(SettingsEvent.NotSaved)
+        }
+    }
+
+    public fun onPickerDismissed() {
+        _state.update { it.copy(picking = null) }
     }
 
     public fun onSignOut() {
@@ -78,8 +113,16 @@ public class SettingsViewModel(
         }
     }
 
+    // The package manager, off the main thread. With no answer the list is empty, and the picker says so.
+    private suspend fun installed(): List<ExternalPlayer> =
+        (ioCall { withContext(io) { players.installed() } } as? Outcome.Ok)?.value.orEmpty()
+
     public companion object {
-        public fun factory(account: Account, preferences: Preferences, signOut: SignOut): ViewModelProvider.Factory =
-            viewModelFactory { initializer { SettingsViewModel(account, preferences, signOut) } }
+        public fun factory(
+            account: Account,
+            preferences: Preferences,
+            signOut: SignOut,
+            players: InstalledPlayers,
+        ): ViewModelProvider.Factory = viewModelFactory { initializer { SettingsViewModel(account, preferences, signOut, players) } }
     }
 }
