@@ -459,15 +459,20 @@ public sealed partial class LocalLibrary
     }
 
     /// <summary>
-    /// A movie by its mark. A show when every regular episode that has aired is watched; a show with none such stored
-    /// (one known only by its files, or one whose air dates are unknown) when every file of it is.
+    /// A movie by its mark. A show when every regular episode that has aired, and is not hidden itself or by its
+    /// season, is watched; a show with none such stored (one known only by its files, or one whose air dates are
+    /// unknown) when every file of it is.
     /// </summary>
     private static bool IsTitleWatched(LibrarySnapshot snapshot, TitleRow title, List<FileEntry> files)
     {
         if (title.Kind == TitleKind.Movie) return snapshot.WatchedMovies.Contains(title.Id);
 
-        return snapshot.AiredEpisodes.TryGetValue(title.Id, out var aired)
-            ? aired.All(snapshot.WatchedEpisodes.Contains)
+        var aired = snapshot.AiredEpisodes.GetValueOrDefault(title.Id)?
+            .Where(e => !snapshot.IsHidden(TargetKind.Episode, e.Id)
+                        && !(LibraryIds.TrySeason(title.Id, e.Season) is { } season && snapshot.IsHidden(TargetKind.Season, season)))
+            .ToList();
+        return aired is { Count: > 0 }
+            ? aired.All(e => snapshot.WatchedEpisodes.Contains(e.Id))
             : files.All(f => IsWatched(f, snapshot.WatchedEpisodes));
     }
 

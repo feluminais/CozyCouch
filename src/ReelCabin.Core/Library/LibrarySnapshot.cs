@@ -92,7 +92,7 @@ internal sealed class LibrarySnapshot
         Dictionary<int, DateTime> markedShows,
         HashSet<int> watchedEpisodes,
         HashSet<int> watchedMovies,
-        Dictionary<int, HashSet<int>> airedEpisodes,
+        Dictionary<int, List<(int Id, int Season)>> airedEpisodes,
         bool seesHidden)
     {
         Library = library;
@@ -162,7 +162,7 @@ internal sealed class LibrarySnapshot
     public HashSet<int> WatchedMovies { get; }
 
     /// <summary>Per show, its regular episodes (season above 0) whose air date has passed.</summary>
-    public Dictionary<int, HashSet<int>> AiredEpisodes { get; }
+    public Dictionary<int, List<(int Id, int Season)>> AiredEpisodes { get; }
 
     public string? NameOverride(TargetKind kind, int id) =>
         _overrides.TryGetValue((kind, id), out var row) ? row.DisplayName : null;
@@ -236,12 +236,12 @@ internal sealed class LibrarySnapshot
         var watchedEpisodes = connection.Query<int>(
             "SELECT episode_id FROM episode_watched WHERE user_id = @UserId", new { viewer.UserId }).ToHashSet();
 
-        var airedEpisodes = new Dictionary<int, HashSet<int>>();
-        foreach (var (titleId, episodeId) in connection.Query<(int, int)>(
-                     "SELECT title_id, id FROM episodes WHERE season > 0 AND air_date IS NOT NULL AND air_date <= date('now')"))
+        var airedEpisodes = new Dictionary<int, List<(int Id, int Season)>>();
+        foreach (var (titleId, episodeId, season) in connection.Query<(int, int, int)>(
+                     "SELECT title_id, id, season FROM episodes WHERE season > 0 AND air_date IS NOT NULL AND air_date <= date('now')"))
         {
-            if (!airedEpisodes.TryGetValue(titleId, out var set)) airedEpisodes[titleId] = set = [];
-            set.Add(episodeId);
+            if (!airedEpisodes.TryGetValue(titleId, out var list)) airedEpisodes[titleId] = list = [];
+            list.Add((episodeId, season));
         }
 
         return new LibrarySnapshot(library, folders, files, fileCountByFolder, titleCountByFolder, titles, overrides,

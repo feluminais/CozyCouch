@@ -126,6 +126,19 @@ public sealed class WatchHistoryQueryTests : IDisposable
     }
 
     [Fact]
+    public async Task AShow_IsWatched_WhenOnlyAHiddenEpisodeOrSeasonIsLeft()
+    {
+        var show = Show("Dark", 70523, (1, 1, Aired), (1, 2, Aired), (2, 1, Aired));
+        var e1 = await Linked("Dark.S01E01.mkv", show, (1, 1));
+        _library.SetWatched(e1, true);
+
+        _library.SetHidden(TargetKind.Episode, _titles.EpisodeIds(show, [(1, 2)]).Single(), true);
+        _library.SetHidden(TargetKind.Season, LibraryIds.Season(show, 2), true);
+
+        Assert.True(Card(TitleKind.Show).Watched);
+    }
+
+    [Fact]
     public async Task AShow_WithAnAiredEpisodeNeitherWatchedNorHeld_IsNotWatched()
     {
         var show = Show("Dark", 70523, (1, 1, Aired), (1, 2, Aired));
