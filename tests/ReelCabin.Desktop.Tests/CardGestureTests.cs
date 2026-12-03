@@ -663,12 +663,7 @@ public class CardGestureTests
         StartDrag(window, Poster(view, "Film 002"));
         var names = Overlay(view, "DropStrip").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
         Assert.Equal(["Drop on a collection to add", "Remove from this collection", "New collection", "Later"], names);
-        var later = StripEntry(view, "Later");
-        window.MouseMove(Middle(later, window), RawInputModifiers.LeftMouseButton);
-        Settle(window);
-        // The copy rises above the pointer, leaving the name it is over in sight.
-        Assert.True(Picture(window).Bounds.Bottom < later.TranslatePoint(default, window)!.Value.Y);
-        DropAt(window, Middle(later, window));
+        DropAt(window, Middle(StripEntry(view, "Later"), window));
         await Ui.WaitUntil(() => _world.Library.Edits.Contains("add:2:2"));
         Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("remove:", StringComparison.Ordinal));
 
@@ -816,25 +811,29 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
-    public async Task DuringADrag_ThePageScrollsAboveTheStrip_AndNotOnIt()
+    public async Task DuringADrag_TheCopyFadesNearingTheStrip_AndThePageNeverScrollsByItself()
     {
         _world.AddCollection(1, "Favourites");
         var (_, view, window) = await ShownGrid(120);
         var scroller = view.FindControl<ScrollViewer>("Scroller")!;
         StartDrag(window, Poster(view, "Film 002"));
+        Assert.Equal(1, Picture(window).Opacity);
         var strip = Overlay(view, "DropStrip");
-        var onStrip = Middle(strip, window);
-        var aboveStrip = strip.TranslatePoint(new Point(strip.Bounds.Width / 2, -10), window)!.Value;
 
+        window.MouseMove(strip.TranslatePoint(new Point(strip.Bounds.Width / 2, -60), window)!.Value, RawInputModifiers.LeftMouseButton);
+        Settle(window);
+        var near = Picture(window).Opacity;
+        var onStrip = Middle(strip, window);
         window.MouseMove(onStrip, RawInputModifiers.LeftMouseButton);
+        Settle(window);
+
+        Assert.InRange(near, 0.21, 0.99);
+        Assert.Equal(0.2, Picture(window).Opacity, 3);
         await Task.Delay(200);
         Settle(window);
         Assert.Equal(0, scroller.Offset.Y);
-
-        window.MouseMove(aboveStrip, RawInputModifiers.LeftMouseButton);
-        await Ui.WaitUntil(() => scroller.Offset.Y > 100);
         Press(window, PhysicalKey.Escape);
-        window.MouseUp(aboveStrip, MouseButton.Left);
+        window.MouseUp(onStrip, MouseButton.Left);
         window.Close();
     }
 
@@ -1424,9 +1423,9 @@ public class CardGestureTests
         Settle(dialog);
         Assert.False(picker.IsUploadOpen);
 
-        // Ctrl+V works with the menu closed; what can't be used opens the menu to say why.
+        // Paste works with the menu closed, by Shift+Insert as by Ctrl+V; what can't be used opens the menu to say why.
         await dialog.Clipboard!.SetTextAsync("Heat");
-        Press(dialog, PhysicalKey.V, RawInputModifiers.Control);
+        Press(dialog, PhysicalKey.Insert, RawInputModifiers.Shift);
         await Ui.WaitUntil(() => picker.UploadMessage is not null);
         Assert.Equal("The clipboard has no picture", picker.UploadMessage);
         Assert.True(picker.IsUploadOpen);
@@ -1496,6 +1495,15 @@ public class CardGestureTests
         Assert.StartsWith("posterimage:1:", Assert.Single(_world.Library.Edits), StringComparison.Ordinal);
         owner.Close();
     }
+
+    [Theory]
+    [InlineData(0x0302u, 0L, true)] // WM_PASTE
+    [InlineData(0x0319u, 38L << 16, true)] // WM_APPCOMMAND, APPCOMMAND_PASTE from a keyboard
+    [InlineData(0x0319u, (0x8000L | 38) << 16, true)] // the same from a mouse button
+    [InlineData(0x0319u, 36L << 16, false)] // APPCOMMAND_COPY
+    [InlineData(0x0100u, 0L, false)] // WM_KEYDOWN
+    public void PasteMessages_AreTheWindowsPasteCommands(uint msg, long lParam, bool paste) =>
+        Assert.Equal(paste, PosterDialog.IsPasteMessage(msg, new IntPtr(lParam)));
 
     // A pasted or dropped picture opens the photo editor over the poster dialog, as a picked file does.
     private static async Task SaveInThePhotoEditor(Window posters)
