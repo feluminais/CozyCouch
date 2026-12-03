@@ -36,7 +36,7 @@ public partial class CollectionsView : UserControl
         _ = new ScrollMemory(this, Scroller);
         _ = new CardGestures(this, Locate);
         var drag = new CardDrag(this, item => _page?.Carried(item) ?? [], PlaceAt, Scroller);
-        drag.CoveredBelow = () => Overlay.Covers(Scroller);
+        drag.DistanceToTargets = at => Overlay.DistanceToStrip(this, at);
         drag.Started += _ =>
         {
             if (_page is { } page) Overlay.Show(page.DropTargets(), page.SortHint);
