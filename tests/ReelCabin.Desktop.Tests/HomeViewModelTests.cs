@@ -103,7 +103,7 @@ public class HomeViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task Parties_ThatCantLoad_ShowNone_AndSayNothing()
+    public async Task Parties_ThatCantRefresh_KeepTheRowsUntilRetrySucceeds()
     {
         var world = WithParties(Summary("r1", "Anna", "Dune"));
         var (_, home) = await LoadedHome();
@@ -112,8 +112,83 @@ public class HomeViewModelTests : IDisposable
         world.Parties.ListFailure = new ServerUnreachableException();
         await world.Parties.RaiseChangedAsync();
 
-        await Ui.WaitUntil(() => home.Parties.Count == 0);
-        Assert.Empty(_hub.Recent);
+        await Ui.WaitUntil(() => home.RoomsFailed);
+        Assert.Single(home.Parties);
+        world.Parties.ListFailure = null;
+        world.Parties.Rooms.Clear();
+        home.RetryRoomsCommand.Execute(null);
+        await Ui.WaitUntil(() => !home.RoomsFailed);
+        Assert.Empty(home.Parties);
+    }
+
+    [AvaloniaFact]
+    public async Task RetryRooms_AlignsWithTheMessageAndReturnsFocusToJoin()
+    {
+        var world = WithParties(Summary("r1", "Anna", "Dune"));
+        var (shell, home) = await LoadedHome();
+        await Ui.WaitUntil(() => home.HasParties);
+        var window = new MainWindow { DataContext = shell, Width = 920, Height = 650 };
+        window.Show();
+        world.Parties.ListFailure = new ServerUnreachableException();
+        await world.Parties.RaiseChangedAsync();
+        await Ui.WaitUntil(() => home.RoomsFailed);
+        Ui.Flush();
+        var retry = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RetryRooms");
+        var message = ((StackPanel)retry.Parent!).Children.OfType<TextBlock>().Single();
+        foreach (var scale in new[] { 1.0, 1.25, 1.5, 1.75 })
+        {
+            window.SetRenderScaling(scale);
+            window.UpdateLayout();
+            Ui.Flush();
+            var label = retry.GetVisualDescendants().OfType<TextBlock>().First();
+            double Middle(TextBlock text) => text.TranslatePoint(new Point(0, text.Bounds.Height / 2), window)!.Value.Y;
+            Assert.InRange(Math.Abs(Middle(label) - Middle(message)) * scale, 0, 1.01);
+            Assert.True(retry.TranslatePoint(new Point(retry.Bounds.Width, 0), window)!.Value.X <= window.Bounds.Width);
+        }
+
+        world.Parties.ListFailure = null;
+        Assert.True(retry.Focus(NavigationMethod.Tab));
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        await Ui.WaitUntil(() => !home.RoomsFailed);
+        Ui.Flush();
+        Assert.Same(home.Parties[0], Assert.IsType<Button>(window.FocusManager!.GetFocusedElement()).DataContext);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task RoomUpdates_KeepFocusAndBuildOnlyTheVisibleRows()
+    {
+        var world = WithParties(Summary("r1", "Anna", "Dune"));
+        var (shell, home) = await LoadedHome();
+        await Ui.WaitUntil(() => home.HasParties);
+        var window = new MainWindow { DataContext = shell, Width = 920, Height = 650 };
+        window.Show();
+        Ui.Flush();
+        Button[] Buttons() => window.GetVisualDescendants().OfType<Button>().Where(b => Equals(b.Content, "Join")).ToArray();
+        var first = Assert.Single(Buttons());
+        Assert.True(first.Focus(NavigationMethod.Tab));
+        foreach (var count in new[] { 2, 100, 10000 })
+        {
+            lock (world.Parties.Rooms)
+                while (world.Parties.Rooms.Count < count)
+                    world.Parties.Rooms.Add(Summary($"room{world.Parties.Rooms.Count}", "Sam", new string('A', 120)));
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            await world.Parties.RaiseChangedAsync();
+            await Ui.WaitUntil(() => home.Parties.Count == count);
+            Ui.Flush();
+            window.UpdateLayout();
+            var buttons = Buttons();
+            TestContext.Current.TestOutputHelper?.WriteLine($"{count} rooms: {buttons.Length} buttons in {elapsed.ElapsedMilliseconds} ms");
+            Assert.InRange(buttons.Length, 1, 30);
+            Assert.Same(home.Parties[0], Assert.IsType<Button>(window.FocusManager!.GetFocusedElement()).DataContext);
+        }
+
+        lock (world.Parties.Rooms) world.Parties.Rooms.RemoveAt(0);
+        await world.Parties.RaiseChangedAsync();
+        await Ui.WaitUntil(() => home.Parties.Count == 9999);
+        Ui.Flush();
+        Assert.Same(home.Parties[0], Assert.IsType<Button>(window.FocusManager!.GetFocusedElement()).DataContext);
+        window.Close();
     }
 
     [AvaloniaFact]

@@ -54,10 +54,10 @@
                     <TextBlock Text="Back" VerticalAlignment="Center" />
                 </StackPanel>
             </Button>
-            <Button Content="Rename" Classes="small plain" Command="{Binding RenameCollectionCommand}"
-                    VerticalAlignment="Center" Margin="0,0,8,4" />
-            <Button Content="Delete collection" Classes="small plain danger" Command="{Binding DeleteCollectionCommand}"
-                    VerticalAlignment="Center" Margin="0,0,8,4" />
+            <Button Content="Rename" Command="{Binding RenameCollectionCommand}"
+                    VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,8,4" />
+            <Button Content="Delete collection" Classes="danger" Command="{Binding DeleteCollectionCommand}"
+                    VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,8,4" />
         </WrapPanel>
         <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Click a title to add it to the collection, or to take it out."
                    Margin="0,-12,0,12" IsVisible="{Binding IsAdding}" />

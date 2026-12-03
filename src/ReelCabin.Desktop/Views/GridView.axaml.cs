@@ -54,7 +54,7 @@ public partial class GridView : UserControl
             if (name.TranslatePoint(default, this) is not { } origin) continue;
 
             var bounds = new Rect(origin, name.Bounds.Size);
-            if (bounds.Contains(at)) return new DropPlace(bounds, Outline: true, () => _ = page.DropOnAsync(target, carried));
+            if (bounds.Contains(at)) return new DropOnto(bounds, () => _ = page.DropOnAsync(target, carried));
         }
 
         if (!page.CanReorder || this.TranslatePoint(at, Scroller) is not { } inside || !new Rect(Scroller.Bounds.Size).Contains(inside))
@@ -62,8 +62,8 @@ public partial class GridView : UserControl
         if (DropStrip.IsVisible && DropStrip.TranslatePoint(default, this) is { } strip && new Rect(strip, DropStrip.Bounds.Size).Contains(at))
             return null;
 
-        return CardDrag.InsertionAt(Cards, this, at) is var (index, mark)
-            ? new DropPlace(mark, Outline: false, () => page.Move(carried, index))
+        return CardDrag.InsertionAt(Cards, page.Items, this, at) is { } index
+            ? new DropAmong(page.Items, index, to => page.Move(carried, to))
             : null;
     }
 

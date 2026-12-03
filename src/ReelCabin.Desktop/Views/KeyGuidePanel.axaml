@@ -130,12 +130,12 @@
                 <TextBlock Grid.Row="4" Grid.Column="3" Text="TMDB and IMDb" />
             </Grid>
             <TextBlock TextWrapping="Wrap">
-                <Run Text="With both keys:" FontWeight="SemiBold" />
-                <Run Text="a title's page shows both ratings. Settings picks the one on cards." />
+                <Run Text="With both keys, " FontWeight="SemiBold" />
+                <Run Text="title pages and cards can show both ratings. Choose their order in Settings." />
             </TextBlock>
             <TextBlock TextWrapping="Wrap">
-                <Run Text="The IMDb ratings file:" FontWeight="SemiBold" />
-                <Run Text="with a TMDB key it gives IMDb's ratings without an OMDb key. It also has the episode ratings OMDb leaves out, and uses none of OMDb's daily requests." />
+                <Run Text="The IMDb pack " FontWeight="SemiBold" />
+                <Run Text="adds available IMDb ratings to TMDB titles without using OMDb requests." />
             </TextBlock>
         </StackPanel>
 

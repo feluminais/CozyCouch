@@ -1,8 +1,14 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
+using ReelCabin.Desktop.Views;
 
 namespace ReelCabin.Desktop.Tests;
 
@@ -31,6 +37,37 @@ public class CollectionsPageTests
         var page = await _world.Collections();
         page.OpenCollection(1);
         return page;
+    }
+
+    [AvaloniaFact]
+    public async Task CollectionActions_AreBoxedAndTheirLabelsLineUpWithBack()
+    {
+        var page = await Opened();
+        var view = new CollectionsView { DataContext = page };
+        var window = new Window { Content = view, Width = 900, Height = 600 };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
+            var back = Assert.Single(buttons, b => b.Name == "BackButton");
+            var backLabel = Assert.Single(back.GetVisualDescendants().OfType<TextBlock>());
+            double LabelBottom(TextBlock label) => label.TranslatePoint(new Point(0, label.Bounds.Height), view)!.Value.Y;
+
+            foreach (var command in new[] { page.RenameCollectionCommand, page.DeleteCollectionCommand })
+            {
+                var button = Assert.Single(buttons, b => ReferenceEquals(b.Command, command));
+                var presenter = Assert.Single(button.GetVisualDescendants().OfType<ContentPresenter>());
+                Assert.True(presenter.BorderThickness.Top > 0);
+                Assert.True(Assert.IsAssignableFrom<ISolidColorBrush>(presenter.BorderBrush).Color.A > 0);
+                var label = Assert.Single(presenter.GetVisualDescendants().OfType<TextBlock>());
+                Assert.InRange(LabelBottom(label) - LabelBottom(backLabel), -1, 1);
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaFact]

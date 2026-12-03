@@ -71,7 +71,7 @@ itself. **Guide**, at the bottom of the sidebar, opens it again, and **Key guide
 | --- | --- | --- |
 | TMDB only | TMDB, with episode stills and descriptions | TMDB's |
 | OMDb only | OMDb: no episode stills, and a show's episode descriptions are fetched when you open it | IMDb's |
-| Both | TMDB | Both on a title's page and in the episode graph; **Show IMDb ratings first** in **Settings** picks the one on cards |
+| Both | TMDB | Both on title pages and cards. **Show IMDb ratings first** sets their order. |
 
 **TMDB key** (for identification, posters, descriptions and online search):
 
@@ -170,7 +170,8 @@ People watching your shared library don't see collections.
 **IMDb and TMDB ratings.** Every rating carries a small TMDB or IMDb label, and cards show it under the title. A
 **Continue watching** card shows the rating of the film or show, whichever episode it is on. With both keys, cards,
 full lists, title pages and the episode hover card show both ratings, and **Show IMDb ratings first** decides which one
-leads and which one search and the episode graph's colours use. A title only one source rated shows that rating.
+leads on cards and in search. Under **Episode graph ratings**, **Auto** follows that order and fills gaps from the other source.
+Choose **IMDb** (via OMDb), **TMDB** or **IMDb pack** to colour the graph using one source.
 Switching needs no new requests. Search results show an IMDb rating only for titles ReelCabin already has stored.
 
 **Hiding ratings.** **Settings > Ratings** has a switch for the cards of **Continue watching**, **Recently added**,

@@ -17,7 +17,7 @@ namespace ReelCabin.Core.Party;
 /// </remarks>
 public sealed class PartySession : IAsyncDisposable
 {
-    public const string ChoosePlayerReason = "Choose MPC-HC, mpv or VLC to watch together.";
+    public const string ChoosePlayerReason = "Choose MPC-HC, MPC-BE, mpv or VLC to watch together.";
     public const string TurnSharingOnReason = "Turn sharing on to watch together.";
 
     private const int NothingPlays = -1;
@@ -45,6 +45,7 @@ public sealed class PartySession : IAsyncDisposable
     private volatile bool _outOfSync;
     private volatile bool _opening;
     private int _playerEnded;
+    private int _refreshQueued;
 
     // The file the playback service last said plays, or NothingPlays; heard while opening too.
     private int _nowPlaying = NothingPlays;
@@ -72,13 +73,13 @@ public sealed class PartySession : IAsyncDisposable
     public bool OutOfSync => _outOfSync;
 
     /// <summary>Opens a room on the file with this device as host and plays it, paused until Start.</summary>
-    /// <returns>Null, or why it couldn't start. A room or player that couldn't open leaves no session; the reason a
+    /// <returns>Null, or why it couldn't start. A refused switch keeps the current session. The reason a
     /// player didn't start is in the activity log.</returns>
-    public Task<string?> StartAsync(int fileId, CancellationToken ct) => EnterAsync(c => _service.CreateAsync(fileId, c), ct);
+    public Task<string?> StartAsync(int fileId, CancellationToken ct) => EnterAsync(c => _service.CreateAsync(fileId, c), "This file is no longer available.", ct);
 
     /// <summary>Seats this device in the room and plays its file from where the room is.</summary>
     /// <returns><inheritdoc cref="StartAsync"/></returns>
-    public Task<string?> JoinAsync(string id, CancellationToken ct) => EnterAsync(c => _service.JoinAsync(id, c), ct);
+    public Task<string?> JoinAsync(string id, CancellationToken ct) => EnterAsync(c => _service.JoinAsync(id, c), "This room is no longer available.", ct);
 
     /// <summary>Sends the host's Start, Continue or Next.</summary>
     public Task SendAsync(PartyCommandKind kind)
@@ -119,7 +120,7 @@ public sealed class PartySession : IAsyncDisposable
         }
     }
 
-    private async Task<string?> EnterAsync(Func<CancellationToken, Task<PartyState?>> enter, CancellationToken ct)
+    private async Task<string?> EnterAsync(Func<CancellationToken, Task<PartyState?>> enter, string unavailable, CancellationToken ct)
     {
         if (!_playback.CanControlChosenPlayer)
             return ChoosePlayerReason;
@@ -129,8 +130,6 @@ public sealed class PartySession : IAsyncDisposable
         await _gate.WaitAsync(ct);
         try
         {
-            await LeaveCoreAsync();
-
             var clock = new ServerClock(_time);
             var sent = _time.GetTimestamp();
             PartyState? state;
@@ -144,8 +143,10 @@ public sealed class PartySession : IAsyncDisposable
             }
 
             if (state is null)
-                return null;
+                return unavailable;
 
+            // Create and Join move the server seat only after accepting the destination.
+            End();
             clock.Sample(sent, _time.GetTimestamp(), state.NowMs);
             _clock = clock;
             _id = state.Id;
@@ -457,12 +458,14 @@ public sealed class PartySession : IAsyncDisposable
     // On whichever thread the service raised it, which must not wait here.
     private void OnServiceChanged()
     {
-        if (_state is not null)
+        if (_state is not null && Interlocked.Exchange(ref _refreshQueued, 1) == 0)
             _ = Task.Run(RefreshAsync);
     }
 
     private Task RefreshAsync() => UnderGateAsync(async () =>
     {
+        // Changes during this fetch can queue one more fetch behind the gate.
+        Volatile.Write(ref _refreshQueued, 0);
         if (_id is { } id && !_outOfSync)
             await AskAsync(ct => _service.GetAsync(id, ct));
     });

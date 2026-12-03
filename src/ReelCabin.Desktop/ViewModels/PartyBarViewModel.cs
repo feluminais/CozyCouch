@@ -12,11 +12,12 @@ namespace ReelCabin.Desktop.ViewModels;
 public sealed record PartyPerson(string Name, string StateText);
 
 /// <summary>A room on Home that this device can join: "Anna is watching Dune", with Join.</summary>
-public sealed partial class PartyRow(PartySummary room, Func<string, Task> join) : ObservableObject
+public sealed partial class PartyRow(string id, Func<string, Task> join) : ObservableObject
 {
-    public string Id { get; } = room.Id;
+    public string Id { get; } = id;
 
-    public string Text { get; } = $"{room.HostName} is watching {room.Title}";
+    [ObservableProperty]
+    public partial string Text { get; internal set; } = "";
 
     [RelayCommand]
     private Task JoinAsync() => join(Id);
@@ -120,9 +121,8 @@ public sealed partial class PartyBarViewModel : ObservableObject, IDisposable
     /// <summary>Seats this device in the room, leaving any other. Call on the UI thread; it logs like <see cref="StartRoomAsync"/>.</summary>
     public Task JoinRoomAsync(string id) => EnterAsync(() => _session.JoinAsync(id, CancellationToken.None));
 
-    /// <summary>The rooms this device could join; none while sharing is off or the list can't be had.</summary>
-    /// <remarks>Never throws: the status bar speaks for the connection, and a missing row needs no message.</remarks>
-    public async Task<IReadOnlyList<PartySummary>> ListRoomsAsync()
+    /// <summary>An empty list while sharing is off, or null if the refresh failed.</summary>
+    public async Task<IReadOnlyList<PartySummary>?> ListRoomsAsync()
     {
         try
         {
@@ -131,7 +131,7 @@ public sealed partial class PartyBarViewModel : ObservableObject, IDisposable
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Trace.TraceInformation($"The party list couldn't load: {e.Message}");
-            return [];
+            return null;
         }
     }
 

@@ -215,6 +215,7 @@ public sealed partial class EpisodeItem : EditableItem
         Label = label;
         Code = code;
         PositionS = positionS;
+        DurationS = durationS;
         FileId = fileId;
         IsWatched = watched;
         Missing = missing;
@@ -233,7 +234,7 @@ public sealed partial class EpisodeItem : EditableItem
 
     private static readonly string[] Derived =
     [
-        nameof(Label), nameof(Code), nameof(PositionS), nameof(FileId), nameof(IsWatched), nameof(Missing), nameof(Progress),
+        nameof(Label), nameof(Code), nameof(PositionS), nameof(DurationS), nameof(FileId), nameof(IsWatched), nameof(Missing), nameof(Progress),
         nameof(HasProgress), nameof(Meta), nameof(StatusText), nameof(HasStatus), nameof(HasLabel), nameof(CanPlay), nameof(PlayText), nameof(CanMarkWatched), nameof(WatchedText),
     ];
 
@@ -271,6 +272,9 @@ public sealed partial class EpisodeItem : EditableItem
     public string? Code { get; private set; }
 
     public double PositionS { get; private set; }
+
+    /// <summary>The file's length in seconds; 0 when unknown.</summary>
+    public double DurationS { get; private set; }
 
     public int? FileId { get; private set; }
 
@@ -353,5 +357,12 @@ public static class TimeText
         return time.TotalHours >= 1
             ? string.Create(CultureInfo.InvariantCulture, $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}")
             : string.Create(CultureInfo.InvariantCulture, $"{time.Minutes}:{time.Seconds:00}");
+    }
+
+    /// <summary>"00:47:39": always hours, minutes and seconds.</summary>
+    public static string Clock(double seconds)
+    {
+        var time = TimeSpan.FromSeconds(Math.Clamp(Math.Floor(seconds), 0, ProgressEntry.MaxSeconds));
+        return string.Create(CultureInfo.InvariantCulture, $"{(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}");
     }
 }

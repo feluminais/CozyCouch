@@ -59,7 +59,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     {
         ImdbData = imdbData;
         if (imdbData is not null) imdbData.Changed += ReadSavedKeys;
-        GridOptions = [.. Enum.GetValues<GridRatings>().Select(g => new GridOption(g, new GridSourceOption(g, true, false).Label))];
+        GridOptions = [.. Enum.GetValues<GridRatings>().Select(g => new GridOption(g, GridSourceOption.LabelOf(g)))];
         _keySaved = keySaved;
         _followChecks = followChecks;
         _openKeyGuide = openKeyGuide;

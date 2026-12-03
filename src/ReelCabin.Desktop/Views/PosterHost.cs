@@ -54,7 +54,10 @@ public abstract class PosterHost : UserControl
         });
     }
 
-    private bool Shown => _attached && !_parked && !_offScreen && IsEffectivelyVisible;
+    /// <summary>A copy that follows a drag: it shows the item's poster as found, and looks for none.</summary>
+    public bool IsCopy { get; set; }
+
+    private bool Shown => !IsCopy && _attached && !_parked && !_offScreen && IsEffectivelyVisible;
 
     /// <summary>The panel parked this view for reuse: cancel the poster request and let go of the bitmap.</summary>
     public void Park() => Set(ref _parked, true);
