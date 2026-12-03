@@ -22,7 +22,10 @@ public class EpisodeResolverTests
         result!.Select(e => (e.Season, e.Number)).ToArray();
 
     /// <summary><see cref="EpisodeResolver.ResolveAsync"/> over a show that has exactly these seasons.</summary>
-    private static Task<IReadOnlyList<EpisodeDetails>?> ResolveAsync(ParsedMedia parsed, params SeasonDetails[] seasons)
+    private static async Task<IReadOnlyList<EpisodeDetails>?> ResolveAsync(ParsedMedia parsed, params SeasonDetails[] seasons) =>
+        (await MatchAsync(parsed, seasons))?.Episodes;
+
+    private static Task<EpisodeMatch?> MatchAsync(ParsedMedia parsed, params SeasonDetails[] seasons)
     {
         var byNumber = seasons.ToDictionary(s => s.Season);
         return EpisodeResolver.ResolveAsync(
@@ -389,30 +392,52 @@ public class EpisodeResolverTests
     }
 
     [Theory]
-    [InlineData("Bender's Big Score. Part 1")]
-    [InlineData("Bender's Big Score Part 4")]
-    [InlineData("Bender's Big Score - Part II")]
-    public async Task PartTitle_OfAFilmTmdbListsWhole_LinksNoEpisode(string title)
+    [InlineData("Bender's Big Score. Part 1", 1)]
+    [InlineData("Bender's Big Score Part 4", 4)]
+    [InlineData("Bender's Big Score - Part II", 2)]
+    public async Task PartTitle_OfAFilmTmdbListsWhole_IsThatEpisodesPart(string title, int part)
     {
         var specials = SeasonWith(0, (1, "Bender's Big Score"), (5, "Bender's Game"));
         var five = SeasonWith(5, (1, "Crimes of the Hot"), (4, "A Taste of Freedom"));
 
-        var result = await ResolveAsync(Parsed(5, [1], title), specials, five);
+        var result = await MatchAsync(Parsed(5, [1], title), specials, five);
 
-        Assert.NotNull(result);
-        Assert.Empty(result);
+        Assert.Equal([(0, 1)], Keys(result!.Episodes));
+        Assert.Equal(part, result.Part);
     }
 
     [Fact]
-    public async Task PartTitle_SeasonTmdbLacks_FilmListedWhole_IsTheShowWithNoEpisode()
+    public async Task PartTitle_OfAStoryTmdbListsWholeTwice_LinksNoEpisode()
+    {
+        var specials = SeasonWith(0, (1, "The Heist"));
+        var two = SeasonWith(2, (1, "Pilot"), (7, "The Heist"));
+
+        var result = await MatchAsync(Parsed(2, [1], "The Heist. Part 2"), specials, two);
+
+        Assert.NotNull(result);
+        Assert.Empty(result.Episodes);
+        Assert.Null(result.Part);
+    }
+
+    [Fact]
+    public async Task WholeFile_HasNoPart()
+    {
+        var result = await MatchAsync(Parsed(1, [2], "Second"), Season(1, "Pilot", "Second"));
+
+        Assert.Equal([(1, 2)], Keys(result!.Episodes));
+        Assert.Null(result.Part);
+    }
+
+    [Fact]
+    public async Task PartTitle_SeasonTmdbLacks_FilmListedWhole_IsThatEpisodesPart()
     {
         var specials = SeasonWith(0, (5, "Bender's Game"));
         var five = SeasonWith(5, (1, "Crimes of the Hot"));
 
-        var result = await ResolveAsync(Parsed(9, [2], "Bender's Game. Part 2"), specials, five);
+        var result = await MatchAsync(Parsed(9, [2], "Bender's Game. Part 2"), specials, five);
 
-        Assert.NotNull(result);
-        Assert.Empty(result);
+        Assert.Equal([(0, 5)], Keys(result!.Episodes));
+        Assert.Equal(2, result.Part);
     }
 
     [Fact]

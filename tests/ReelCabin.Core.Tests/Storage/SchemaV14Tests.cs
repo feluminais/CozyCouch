@@ -25,7 +25,7 @@ public sealed class SchemaV14Tests : IDisposable
                 ALTER TABLE collections DROP COLUMN poster_path;
                 DROP TABLE title_ids;
                 DROP TABLE source_answers;
-                PRAGMA user_version = 13;
+                ALTER TABLE file_episodes DROP COLUMN part; PRAGMA user_version = 13;
                 """);
         }
 
@@ -39,7 +39,7 @@ public sealed class SchemaV14Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(15, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(16, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM title_ids"));
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM source_answers"));
         Assert.True(File.Exists(Path.Combine(_dir, "library.v13.bak")));

@@ -104,12 +104,12 @@ internal sealed class LibraryBase
         var byId = files.ToDictionary(f => f.Id);
         foreach (var row in connection.Query<FileEpisodeDto>(
                      """
-                     SELECT fe.file_id AS FileId, e.id AS EpisodeId, e.season, e.number, e.name
+                     SELECT fe.file_id AS FileId, e.id AS EpisodeId, e.season, e.number, e.name, fe.part
                      FROM file_episodes fe JOIN episodes e ON e.id = fe.episode_id
                      """))
         {
             if (byId.TryGetValue((int)row.FileId, out var file))
-                file.Episodes.Add(new EpisodeRef((int)row.EpisodeId, (int)row.Season, (int)row.Number, row.Name));
+                file.Episodes.Add(new EpisodeRef((int)row.EpisodeId, (int)row.Season, (int)row.Number, row.Name, (int?)row.Part));
         }
 
         var folderHidden = folders.Where(f => overrides.TryGetValue((TargetKind.Folder, f.Id), out var o) && o.Hidden)
@@ -154,6 +154,7 @@ internal sealed class LibraryBase
         public long Season { get; set; }
         public long Number { get; set; }
         public string? Name { get; set; }
+        public long? Part { get; set; }
     }
 
     private sealed class TitleDto

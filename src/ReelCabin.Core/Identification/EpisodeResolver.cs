@@ -5,6 +5,16 @@ using ReelCabin.Core.Parsing;
 
 namespace ReelCabin.Core.Identification;
 
+/// <summary>The episodes a file holds, ordered by number.</summary>
+/// <param name="Part">
+/// Set when the file is one part of its single episode ("Bender's Big Score. Part 2" of a film TMDB lists whole): the
+/// episode is in several files, and this is the one with that number. Null for a file that holds its episodes whole.
+/// </param>
+public sealed record EpisodeMatch(IReadOnlyList<EpisodeDetails> Episodes, int? Part = null)
+{
+    public static EpisodeMatch None { get; } = new([]);
+}
+
 /// <summary>
 /// Decides which TMDB episodes a file holds. TMDB's list is the reference: when the number in the file
 /// name and TMDB disagree, the episode title wins.
@@ -48,14 +58,14 @@ public static class EpisodeResolver
     /// the file's number: a release numbered differently from TMDB (Amazon's Futurama "S04E13 Bend Her" is
     /// TMDB's S05E13), a file of segments TMDB lists one by one (SpongeBob "A &amp; B &amp; C"), or one part of
     /// a story ("Imaginationland. Part 2" is TMDB's "Imaginationland, Episode II"). A number the title agrees
-    /// with is never replaced. When the title names another episode and none is found, the file gets no
-    /// episode (an empty list) rather than the wrong one; so does a part of a film TMDB lists whole ("Bender's
-    /// Big Score. Part 1"). Null means the episodes cannot be told: a number TMDB does not have with no title
-    /// found, or a title that fits several episodes equally.
+    /// with is never replaced. A part of a film TMDB lists whole ("Bender's Big Score. Part 1") is that episode
+    /// with its part number. When the title names another episode and none is found, the file gets no
+    /// episode (an empty list) rather than the wrong one. Null means the episodes cannot be told: a number TMDB
+    /// does not have with no title found, or a title that fits several episodes equally.
     /// <paramref name="season"/> returns null for a season the show does not have.
     /// <paramref name="seasonNumbers"/> is asked only when the other seasons are needed.
     /// </summary>
-    public static async Task<IReadOnlyList<EpisodeDetails>?> ResolveAsync(
+    public static async Task<EpisodeMatch?> ResolveAsync(
         ParsedMedia parsed, Func<int, Task<SeasonDetails?>> season, Func<Task<IReadOnlyList<int>>> seasonNumbers)
     {
         parsed = WithoutShowName(parsed);
@@ -76,20 +86,20 @@ public static class EpisodeResolver
                 : await ElsewhereAsync().ConfigureAwait(false);
         }
 
-        if (byTitle || !TitleDisagrees(parsed, episodes)) return episodes;
+        if (byTitle || !TitleDisagrees(parsed, episodes)) return new EpisodeMatch(episodes);
 
         // The title names another episode: that one, or none rather than the wrong one at the number.
-        return await ElsewhereAsync().ConfigureAwait(false) ?? [];
+        return await ElsewhereAsync().ConfigureAwait(false) ?? EpisodeMatch.None;
 
         // The title in the whole show: as it is, else segment by segment, else as one part of a story.
-        async Task<IReadOnlyList<EpisodeDetails>?> ElsewhereAsync()
+        async Task<EpisodeMatch?> ElsewhereAsync()
         {
             if (!HasTitles(parsed)) return null;
 
             var others = await OthersAsync().ConfigureAwait(false);
-            return ResolveAcrossSeasons(parsed, others)
-                   ?? ResolveSegments(parsed, own, others)
-                   ?? ResolvePart(parsed, own is null ? others : [own, .. others]);
+            return (ResolveAcrossSeasons(parsed, others) ?? ResolveSegments(parsed, own, others)) is { } found
+                ? new EpisodeMatch(found)
+                : ResolvePart(parsed, own is null ? others : [own, .. others]);
         }
 
         // Every season but the file's own: the specials, then the rest in TMDB's order.
@@ -222,10 +232,10 @@ public static class EpisodeResolver
     /// A file's "Story. Part N" in the whole show: the one episode with the same name and part number in any
     /// form ("Story (2)", "Story, Episode II"), or for part 1 the bare "Story" next to numbered later parts.
     /// When TMDB lists the story only whole and unnumbered (a film split into parts, like "Bender's Big
-    /// Score"), the part gets no episode (empty), so it keeps its own row with its own progress. Null when the
+    /// Score"), the file is that episode's part. Several such stories give no episode (empty). Null when the
     /// title is no part title or nothing fits.
     /// </summary>
-    private static IReadOnlyList<EpisodeDetails>? ResolvePart(ParsedMedia parsed, IReadOnlyList<SeasonDetails> show)
+    private static EpisodeMatch? ResolvePart(ParsedMedia parsed, IReadOnlyList<SeasonDetails> show)
     {
         if (Titles(parsed) is not [var title] || PartOf(title) is not { } part) return null;
 
@@ -236,11 +246,16 @@ public static class EpisodeResolver
             .ToList();
 
         var samePart = sameStory.Where(x => x.Name.Number == part.Number).Select(x => x.Episode).ToList();
-        if (samePart.Count > 0) return samePart.Count == 1 ? samePart : null;
+        if (samePart.Count > 0) return samePart.Count == 1 ? new EpisodeMatch(samePart) : null;
 
         var whole = sameStory.Where(x => x.Name.Number is null).Select(x => x.Episode).ToList();
-        if (part.Number == 1 && whole.Count == 1 && sameStory.Any(x => x.Name.Number > 1)) return whole;
-        return whole.Count > 0 ? [] : null;
+        if (part.Number == 1 && whole.Count == 1 && sameStory.Any(x => x.Name.Number > 1)) return new EpisodeMatch(whole);
+        return whole.Count switch
+        {
+            0 => null,
+            1 => new EpisodeMatch(whole, part.Number),
+            _ => EpisodeMatch.None,
+        };
     }
 
     /// <summary>A TMDB name split into its story and part number; the number is null for a name without one.</summary>

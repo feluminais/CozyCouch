@@ -498,7 +498,14 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         var seasons = d.Seasons.Select(season =>
         {
             var episodes = season.Episodes
-                .Select(e => Reuse(known, next, (TargetKind.Episode, e.EpisodeId), i => i.Refresh(e), () => EpisodeItem.Of(this, e)))
+                .Select(e =>
+                {
+                    var item = Reuse(known, next, (TargetKind.Episode, e.EpisodeId), i => i.Refresh(e), () => EpisodeItem.Of(this, e));
+                    item.Parts = (e.Parts ?? [])
+                        .Select(p => Reuse(known, next, (TargetKind.File, p.FileId), i => i.Refresh(p), () => EpisodeItem.Of(this, p)))
+                        .ToList();
+                    return item;
+                })
                 .ToList();
             return Reuse(known, next, (TargetKind.Season, season.Id), i => i.Refresh(season, episodes), () => new SeasonItem(this, season, episodes));
         }).ToList();
@@ -511,7 +518,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         OnPropertyChanged(nameof(HasSeasons));
         OnPropertyChanged(nameof(ShowFiles));
 
-        var rows = seasons.SelectMany(s => s.Episodes).Concat(files).Where(i => i.FileId is not null).ToList();
+        var rows = seasons.SelectMany(s => s.Episodes).SelectMany(e => e.Parts.Prepend(e)).Concat(files).Where(i => i.FileId is not null).ToList();
         _files = rows.GroupBy(i => i.FileId!.Value).Select(g => (g.Key, g.Any(i => i.IsWatched))).ToList();
         OnPropertyChanged(nameof(HideText));
         RaiseWatchedChanged();
@@ -831,7 +838,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         return item;
     }
 
-    // The list under the graph: the listed season's episodes, then the files that belong to no episode. Only one season's
+    // The list under the graph: the listed season's episodes, each with its parts, then the files that belong to no episode. Only one season's
     // rows exist at a time and every row has the same height, so the scroll bar does not move as the list scrolls.
     private void SyncRows(IReadOnlyList<EpisodeItem> files)
     {
@@ -841,7 +848,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             var at = Seasons.ToList().IndexOf(season);
             season.SetNeighbours(at > 0, at >= 0 && at < Seasons.Count - 1);
             SetRowRatings(season);
-            rows.AddRange(season.Episodes);
+            rows.AddRange(season.Episodes.SelectMany(e => e.Parts.Prepend(e)));
         }
 
         ListedSeason = _selected;
@@ -864,6 +871,9 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     internal Task SetWatchedAsync(int fileId, bool watched) =>
         EditAsync("change the watched state", () => _s.Library.SetWatched(fileId, watched));
+
+    internal Task SetWatchedAsync(IReadOnlyCollection<int> fileIds, bool watched) =>
+        EditAsync("change the watched state", () => _s.Library.SetTitleWatched(_titleId, fileIds, watched));
 
     internal Task ResetProgressAsync(int fileId) => EditAsync("reset the progress", () => _s.Library.ResetProgress(fileId));
 

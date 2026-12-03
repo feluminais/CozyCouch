@@ -607,17 +607,17 @@ public sealed class IdentificationService : IDisposable
         try
         {
             var fetched = new List<SeasonDetails>();
-            var episodes = await ResolveRuleEpisodesAsync(show, parsed, preferStored: true, fetched, run, ct).ConfigureAwait(false);
+            var match = await ResolveRuleEpisodesAsync(show, parsed, preferStored: true, fetched, run, ct).ConfigureAwait(false);
 
             // The file's own season came from storage and may be stale (a new episode, or a name TMDB has filled in
             // since): ask TMDB once more when it gave no episode. Other seasons the lookup fetched say nothing about that.
             var number = parsed.Season ?? 1;
-            if (episodes is not { Count: > 0 } && fetched.All(s => s.Season != number))
+            if (match is not { Episodes.Count: > 0 } && fetched.All(s => s.Season != number))
             {
-                episodes = await ResolveRuleEpisodesAsync(show, parsed, preferStored: false, fetched, run, ct).ConfigureAwait(false);
+                match = await ResolveRuleEpisodesAsync(show, parsed, preferStored: false, fetched, run, ct).ConfigureAwait(false);
             }
 
-            if (episodes is null)
+            if (match is null)
             {
                 var candidate = new SearchCandidate(
                     show.TmdbId!.Value, TitleKind.Show, show.Name, null, show.Year, 0, show.Rating, show.PosterPath, show.Overview);
@@ -625,11 +625,13 @@ public sealed class IdentificationService : IDisposable
             }
 
             // Other seasons read only to look a title up are not stored unless the file landed in one.
+            var episodes = match.Episodes;
             var keep = fetched.Where(s => s.Season == number || s.Season == 0 || episodes.Any(e => e.Season == s.Season)).ToList();
             var details = new TitleDetails(
                 show.TmdbId!.Value, TitleKind.Show, show.Name, show.Year, show.EndYear, show.Overview, show.Rating, show.PosterPath, null, [],
                 ImdbRating: show.ImdbRating, TmdbRating: show.TmdbRating, RatingFrom: show.RatingFrom);
-            return new Outcome(new IdentificationResult(IdentificationStatus.Matched, details, episodes, 1.0, [], "rule"), show.Id, keep);
+            return new Outcome(
+                new IdentificationResult(IdentificationStatus.Matched, details, episodes, 1.0, [], "rule", Part: match.Part), show.Id, keep);
         }
         catch (MetadataUnavailableException e)
         {
@@ -642,7 +644,7 @@ public sealed class IdentificationService : IDisposable
     /// <paramref name="preferStored"/> is set. The show's season list is asked of TMDB only when a title has
     /// to be looked up in the other seasons.
     /// </summary>
-    private Task<IReadOnlyList<EpisodeDetails>?> ResolveRuleEpisodesAsync(
+    private Task<EpisodeMatch?> ResolveRuleEpisodesAsync(
         TitleRow show, ParsedMedia parsed, bool preferStored, List<SeasonDetails> fetched, Run run, CancellationToken ct) =>
         EpisodeResolver.ResolveAsync(
             parsed,
@@ -710,7 +712,7 @@ public sealed class IdentificationService : IDisposable
             episodeIds.AddRange(_titles.EpisodeIds(titleId, result.Episodes.Select(e => (e.Season, e.Number))));
         }
 
-        _matches.SetMatch(file.Id, titleId, episodeIds, result.Confidence, result.Source, out var replaced);
+        _matches.SetMatch(file.Id, titleId, episodeIds, result.Confidence, result.Source, out var replaced, result.Part);
         run.Replaced += replaced;
     }
 

@@ -37,7 +37,7 @@ public sealed class SchemaV11Tests : IDisposable
             collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE
         );
         CREATE INDEX ix_collection_titles_collection ON collection_titles(collection_id);
-        PRAGMA user_version = 10;
+        ALTER TABLE file_episodes DROP COLUMN part; PRAGMA user_version = 10;
         """);
 
     // Two titles in one collection, and a second collection that never got a title.
@@ -64,7 +64,7 @@ public sealed class SchemaV11Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(15, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(16, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(["Crime", "Later"], connection.Query<string>("SELECT name FROM collections ORDER BY id"));
         Assert.Equal([(1L, 1L), (1L, 2L)],
             connection.Query<(long, long)>("SELECT collection_id, title_id FROM collection_titles ORDER BY title_id"));

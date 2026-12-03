@@ -64,19 +64,20 @@ public static class CorpusPipeline
     /// <summary>What identification stored for one file.</summary>
     /// <param name="Episodes">The linked episodes as (season, number) of <paramref name="Title"/>.</param>
     /// <param name="EpisodeTitles">The episode titles parsed from the name.</param>
+    /// <param name="Part">The file is this part of its episode; null when it holds the episode whole.</param>
     public sealed record IdentifiedFile(
         string RelPath, MediaKind ParsedKind, string Status, TitleRow? Title,
-        IReadOnlyList<(int Season, int Number)>? Episodes = null, IReadOnlyList<string>? EpisodeTitles = null);
+        IReadOnlyList<(int Season, int Number)>? Episodes = null, IReadOnlyList<string>? EpisodeTitles = null, int? Part = null);
 
     /// <summary>
-    /// Every TMDB episode linked to more than one file, one line each. No two files may share one: parts of a
-    /// film TMDB lists whole get no episode rather than all sharing the film's.
+    /// Every TMDB episode linked to more than one file, one line each. No two files may share one, except as
+    /// different parts of it: the parts of a film TMDB lists whole.
     /// </summary>
     public static IReadOnlyList<string> SharedEpisodes(IEnumerable<IdentifiedFile> files) =>
     [
         .. files
             .Where(f => f.Title is not null)
-            .SelectMany(f => (f.Episodes ?? []).Select(e => (Key: (f.Title!.Id, e.Season, e.Number), File: f)))
+            .SelectMany(f => (f.Episodes ?? []).Select(e => (Key: (f.Title!.Id, e.Season, e.Number, f.Part), File: f)))
             .GroupBy(x => x.Key, x => x.File)
             .Where(g => g.Count() > 1)
             .OrderBy(g => g.First().Title!.Name, StringComparer.Ordinal).ThenBy(g => g.Key.Season).ThenBy(g => g.Key.Number)
@@ -94,14 +95,14 @@ public static class CorpusPipeline
             .GroupBy(l => l.FileId)
             .ToDictionary(g => g.Key, g => (int)g.First().TitleId);
         var episodes = connection
-            .Query<(long FileId, int Season, int Number)>(
-                "SELECT fe.file_id, e.season, e.number FROM file_episodes fe JOIN episodes e ON e.id = fe.episode_id ORDER BY e.season, e.number")
-            .ToLookup(e => e.FileId, e => (e.Season, e.Number));
+            .Query<(long FileId, int Season, int Number, int? Part)>(
+                "SELECT fe.file_id, e.season, e.number, fe.part FROM file_episodes fe JOIN episodes e ON e.id = fe.episode_id ORDER BY e.season, e.number")
+            .ToLookup(e => e.FileId);
 
         return files
             .Select(f => new IdentifiedFile(
                 f.RelPath, f.Parsed.Kind, f.Status, links.TryGetValue(f.Id, out var titleId) ? titles.Get(titleId) : null,
-                [.. episodes[f.Id]], f.Parsed.EpisodeTitles))
+                [.. episodes[f.Id].Select(e => (e.Season, e.Number))], f.Parsed.EpisodeTitles, episodes[f.Id].FirstOrDefault().Part))
             .ToList();
     }
 
