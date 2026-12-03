@@ -381,6 +381,20 @@ public class MpvSessionTests
     }
 
     [Fact]
+    public async Task MpvNet_EndFileError_NamesMpvNet()
+    {
+        var mpvNet = new PlayerInfo(PlayerDetector.MpvNetId, "mpv.net", @"C:\Apps\mpv.net\mpvnet.exe", TracksProgress: true);
+        await using var session = new MpvSession(mpvNet, (_, _) => Task.FromResult<IMpvPipe?>(_pipe), _ => _process, _clock);
+        session.Event += _events.Add;
+        await session.StartAsync(@"C:\Videos\test.mp4", null, Ct);
+        await _pipe.WaitUntilReading();
+
+        await _pipe.FeedAsync("""{"event":"end-file","reason":"error","playlist_entry_id":1,"file_error":"loading failed"}""");
+
+        Assert.Equal([new PlaybackEvent.Failed("mpv.net could not open the file")], _events.All);
+    }
+
+    [Fact]
     public async Task Mpv_EndFileError_RaisesFailed()
     {
         await using var session = await StartConnectedAsync();

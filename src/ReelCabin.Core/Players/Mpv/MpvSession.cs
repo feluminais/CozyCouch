@@ -427,7 +427,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
                 _redirected = true;
                 break;
             case MpvMessage.EndFile { Reason: "error" }:
-                _pump.Raise(new PlaybackEvent.Failed("mpv could not open the file"));
+                _pump.Raise(new PlaybackEvent.Failed($"{_player.Name} could not open the file"));
                 break;
         }
     }
