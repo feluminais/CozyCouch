@@ -24,14 +24,24 @@ internal static class Playback
             if (Reachable(shared, viewer, id) is not { } file) return ApiResults.Error(ApiErrorCode.NotFound);
 
             // Spelled out field by field: ReachableFile holds the full path, which must never be serialised.
+            var onDisk = new FileInfo(file.FullPath);
             return ApiResults.Ok(new FileReply(
                 file.FileId, file.FileName, file.TitleName, file.EpisodeLabel, file.DurationS,
-                shared.Progress.Get(viewer.UserId, id), file.Missing || !File.Exists(file.FullPath)));
+                shared.Progress.Get(viewer.UserId, id), file.Missing || !onDisk.Exists,
+                onDisk.Exists ? onDisk.Length : null,
+                onDisk.Exists ? FileStreamResult.VersionOf(onDisk.Length, onDisk.LastWriteTimeUtc) : null));
         });
 
         api.MapGet("files/{id:int}/stream", (HttpContext context, int id) =>
         {
-            return Stream(context, id, shared, streams, watch);
+            return Stream(context, id, shared, streams, watch, isDownload: false);
+        });
+
+        api.MapGet("files/{id:int}/download", (HttpContext context, int id) =>
+        {
+            if (!DeviceAuth.Viewer(context).Account.CanDownload) return ApiResults.Error(ApiErrorCode.DownloadsOff);
+
+            return Stream(context, id, shared, streams, watch, isDownload: true);
         });
 
         api.MapPut("files/{id:int}/progress", async (HttpContext context, int id) =>
@@ -189,17 +199,20 @@ internal static class Playback
         double.IsFinite(entry.PositionS) && entry.PositionS is >= 0 and <= ProgressEntry.MaxSeconds
         && double.IsFinite(entry.DurationS) && entry.DurationS is >= 0 and <= ProgressEntry.MaxSeconds;
 
-    private static IResult Stream(HttpContext context, int id, SharedLibrary shared, StreamRegistry streams, StreamWatch watch)
+    private static IResult Stream(
+        HttpContext context, int id, SharedLibrary shared, StreamRegistry streams, StreamWatch watch, bool isDownload)
     {
         var who = DeviceAuth.Viewer(context);
         if (Reachable(shared, who.Viewer, id) is not { } file) return ApiResults.Error(ApiErrorCode.NotFound);
 
         FileStream? opened = null;
         long length;
+        string version;
         try
         {
             opened = FileStreamResult.OpenFile(file.FullPath);
             length = opened.Length;
+            version = FileStreamResult.VersionOf(length, File.GetLastWriteTimeUtc(opened.SafeFileHandle));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -213,7 +226,7 @@ internal static class Playback
         CancellationToken stop;
         try
         {
-            lease = streams.Open(who, file, context.RequestAborted, out stop);
+            lease = streams.Open(who, file, context.RequestAborted, out stop, isDownload);
         }
         catch (StreamRefusedException e)
         {
@@ -230,7 +243,7 @@ internal static class Playback
             if (!watch.Reachable(who.Account.Id, id)) return ApiResults.Error(ApiErrorCode.NotFound);
 
             started = true;
-            return new FileStreamResult(source, length, file.FullPath, streams, lease, stop);
+            return new FileStreamResult(source, length, version, file.FullPath, streams, lease, stop);
         }
         finally
         {

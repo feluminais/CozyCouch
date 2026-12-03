@@ -163,13 +163,14 @@ internal sealed class SharingWorld : IAsyncDisposable
     }
 
     /// <summary>A stream in the registry with nothing behind it, for what only counts them.</summary>
-    public StreamLease OpenStream()
+    public StreamLease OpenStream(bool isDownload = false)
     {
         var device = NewDevice().Device;
         var accounts = Services.GetRequiredService<AccountStore>();
         var account = accounts.Get(device.UserId)!;
         var who = new RequestViewer(accounts.ViewerOf(account), account, device);
-        var lease = Streams.Open(who, new ReachableFile(1, 1, "unused", "Movie.mkv", "Movie", null, null, false), CancellationToken.None, out _);
+        var lease = Streams.Open(
+            who, new ReachableFile(1, 1, "unused", "Movie.mkv", "Movie", null, null, false), CancellationToken.None, out _, isDownload);
         _disposables.Add(lease);
         return lease;
     }

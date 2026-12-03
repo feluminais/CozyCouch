@@ -23,19 +23,23 @@ public sealed class SchemaV11Tests : IDisposable
     /// Turns an open current-schema database into what a v10 file looked like: a title in one collection at most, and
     /// no watchlist titles in collections.
     /// </summary>
-    internal static void DowngradeToV10(SqliteConnection connection) => connection.Execute(
-        """
-        DROP TABLE IF EXISTS title_order;
-        DROP TABLE IF EXISTS collection_saved;
-        ALTER TABLE collections DROP COLUMN position;
-        DROP TABLE IF EXISTS collection_titles;
-        CREATE TABLE collection_titles (
-            title_id      INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
-            collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE
-        );
-        CREATE INDEX ix_collection_titles_collection ON collection_titles(collection_id);
-        PRAGMA user_version = 10;
-        """);
+    internal static void DowngradeToV10(SqliteConnection connection)
+    {
+        SchemaV14Tests.DowngradeToV13(connection);
+        connection.Execute(
+            """
+            DROP TABLE IF EXISTS title_order;
+            DROP TABLE IF EXISTS collection_saved;
+            ALTER TABLE collections DROP COLUMN position;
+            DROP TABLE IF EXISTS collection_titles;
+            CREATE TABLE collection_titles (
+                title_id      INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
+                collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE
+            );
+            CREATE INDEX ix_collection_titles_collection ON collection_titles(collection_id);
+            PRAGMA user_version = 10;
+            """);
+    }
 
     // Two titles in one collection, and a second collection that never got a title.
     private void MakeV10File()
@@ -61,7 +65,7 @@ public sealed class SchemaV11Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(13, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(14, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(["Crime", "Later"], connection.Query<string>("SELECT name FROM collections ORDER BY id"));
         Assert.Equal([(1L, 1L), (1L, 2L)],
             connection.Query<(long, long)>("SELECT collection_id, title_id FROM collection_titles ORDER BY title_id"));

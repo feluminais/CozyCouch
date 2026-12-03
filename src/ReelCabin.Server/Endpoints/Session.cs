@@ -13,7 +13,10 @@ internal static class Session
     public static void Map(IEndpointRouteBuilder api, AccountService service, AccountStore accounts)
     {
         api.MapGet("me", (HttpContext context) =>
-            ApiResults.Ok(new MeReply(DeviceAuth.Viewer(context).Account.Name, accounts.Get(LibraryDatabase.OwnerId)!.Name)));
+        {
+            var account = DeviceAuth.Viewer(context).Account;
+            return ApiResults.Ok(new MeReply(account.Name, accounts.Get(LibraryDatabase.OwnerId)!.Name, account.CanDownload));
+        });
 
         api.MapPost("sign-out", (HttpContext context) =>
         {

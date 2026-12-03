@@ -45,4 +45,5 @@ public sealed class SessionReply
 
 /// <param name="Name">This account's name.</param>
 /// <param name="OwnerName">The owner's account name, which is who a viewer is told stopped a stream.</param>
-public sealed record MeReply(string Name, string OwnerName);
+/// <param name="CanDownload">Whether <c>files/{id}/download</c> serves this account. True from a server that doesn't send it.</param>
+public sealed record MeReply(string Name, string OwnerName, bool CanDownload = true);

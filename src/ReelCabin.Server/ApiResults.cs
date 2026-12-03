@@ -36,8 +36,8 @@ internal static class ApiResults
         ApiErrorCode.NotFound or ApiErrorCode.FileMissing => StatusCodes.Status404NotFound,
         ApiErrorCode.Unauthorized => StatusCodes.Status401Unauthorized,
         ApiErrorCode.InviteDead => StatusCodes.Status410Gone,
-        ApiErrorCode.WrongPassword or ApiErrorCode.WrongCode or ApiErrorCode.Disabled or ApiErrorCode.StreamStopped =>
-            StatusCodes.Status403Forbidden,
+        ApiErrorCode.WrongPassword or ApiErrorCode.WrongCode or ApiErrorCode.Disabled or ApiErrorCode.StreamStopped
+            or ApiErrorCode.DownloadsOff => StatusCodes.Status403Forbidden,
         ApiErrorCode.Locked or ApiErrorCode.TooManyStreams => StatusCodes.Status429TooManyRequests,
         ApiErrorCode.DriveUnavailable or ApiErrorCode.Busy => StatusCodes.Status503ServiceUnavailable,
         ApiErrorCode.TooLarge => StatusCodes.Status413PayloadTooLarge,

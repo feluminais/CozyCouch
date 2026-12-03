@@ -48,7 +48,7 @@ public sealed class LibraryNewerException(long found, int supported)
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 13;
+    private const int CurrentVersion = 14;
     private const string SchemaResource = "Schema.sql";
 
     // SQLite's primary result codes that say whose problem a failed open is.
@@ -224,6 +224,7 @@ public sealed class LibraryDatabase
             if (version < 11) MigrateToV11(connection);
             if (version < 12) MigrateToV12(connection);
             if (version < 13) MigrateToV13(connection);
+            if (version < 14) MigrateToV14(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -577,6 +578,10 @@ public sealed class LibraryDatabase
             position INTEGER NOT NULL
         );
         """);
+
+    // To v14: a switch for downloads on each account. Every account keeps the downloads it had. Same text as Schema.sql.
+    private static void MigrateToV14(SqliteConnection connection) => Execute(connection,
+        "ALTER TABLE users ADD COLUMN can_download INTEGER NOT NULL DEFAULT 1");
 
     private static long ReadVersion(SqliteConnection connection)
     {

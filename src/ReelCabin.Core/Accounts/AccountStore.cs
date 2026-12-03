@@ -19,7 +19,7 @@ public sealed class AccountStore(LibraryDatabase db, TimeProvider? time = null)
 
     private const string Select =
         "SELECT id AS Id, name AS Name, role AS Role, disabled AS Disabled, password_hash IS NOT NULL AS HasPassword, " +
-        "all_folders AS AllFolders, created_at AS CreatedAt, last_seen AS LastSeen FROM users";
+        "all_folders AS AllFolders, created_at AS CreatedAt, last_seen AS LastSeen, can_download AS CanDownload FROM users";
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -118,6 +118,15 @@ public sealed class AccountStore(LibraryDatabase db, TimeProvider? time = null)
         transaction.Commit();
     }
 
+    /// <exception cref="InvalidOperationException">The account is the owner, who can always download.</exception>
+    public void SetCanDownload(int id, bool allowed)
+    {
+        RefuseOwner(id, "The owner can always download.");
+
+        using var connection = db.Open();
+        connection.Execute("UPDATE users SET can_download = @allowed WHERE id = @id", new { id, allowed = allowed ? 1 : 0 });
+    }
+
     /// <summary>
     /// Takes the caller's transaction, which must also revoke the devices. Internal so disabling can't skip that:
     /// outside callers go through <see cref="AccountService"/>.
@@ -204,10 +213,11 @@ public sealed class AccountStore(LibraryDatabase db, TimeProvider? time = null)
         public long AllFolders { get; set; }
         public string CreatedAt { get; set; } = "";
         public string? LastSeen { get; set; }
+        public long CanDownload { get; set; }
 
         public Account ToAccount(Dictionary<int, List<int>> folders) => new(
             (int)Id, Name, Role == "owner" ? AccountRole.Owner : AccountRole.Viewer, Disabled != 0, HasPassword != 0,
             AllFolders != 0 ? null : folders.GetValueOrDefault((int)Id) ?? [],
-            ParseTime(CreatedAt), LastSeen is null ? null : ParseTime(LastSeen));
+            ParseTime(CreatedAt), LastSeen is null ? null : ParseTime(LastSeen), CanDownload != 0);
     }
 }

@@ -66,6 +66,19 @@ public sealed class SessionEndpointTests
     }
 
     [Fact]
+    public async Task Me_SaysWhetherDownloadsAreAllowed()
+    {
+        await using var world = await World.StartAsync();
+
+        var on = await (await world.GetMeAsync(world.Phone.Token)).Content.ReadFromJsonAsync<MeReply>(ApiJson.Options, Ct);
+        world.Fixture.Service.SetCanDownload(world.Sam.Id, false);
+        var off = await (await world.GetMeAsync(world.Phone.Token)).Content.ReadFromJsonAsync<MeReply>(ApiJson.Options, Ct);
+
+        Assert.True(on!.CanDownload);
+        Assert.False(off!.CanDownload);
+    }
+
+    [Fact]
     public async Task SignOut_RevokesThisDevice()
     {
         await using var world = await World.StartAsync();

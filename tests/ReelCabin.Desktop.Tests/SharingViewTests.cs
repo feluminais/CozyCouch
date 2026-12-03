@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -48,7 +49,7 @@ public sealed class SharingViewTests
     private static List<string?> Actions(Window window, PersonRow row)
     {
         var view = window.GetVisualDescendants().OfType<ContentControl>().Single(c => ReferenceEquals(c.Content, row.Detail));
-        var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b is not CheckBox && b.IsEffectivelyVisible).ToList();
+        var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b is not ToggleButton && b.IsEffectivelyVisible).ToList();
         var more = buttons.Single(b => b.Classes.Contains("more"));
         var offered = buttons.Where(b => b != more).Select(b => b.Content as string).ToList();
         offered.AddRange(MoreMenu.Open(more).Select(i => i.Header as string));

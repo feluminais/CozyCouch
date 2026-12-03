@@ -33,6 +33,9 @@ public enum ApiErrorCode
 
     /// <summary>The new password is one a guesser tries early. Sent as <see cref="ApiErrorBody.TooEasy"/> says.</summary>
     PasswordTooEasy,
+
+    /// <summary>The owner turned downloads off for this account. Streaming still works.</summary>
+    DownloadsOff,
 }
 
 /// <param name="Code">Required, because an enum left out would read as its first member.</param>

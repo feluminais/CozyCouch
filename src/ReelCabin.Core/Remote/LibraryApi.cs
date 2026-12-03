@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ReelCabin.Core.Storage;
 
 namespace ReelCabin.Core.Remote;
@@ -16,4 +17,24 @@ public sealed record TitleWatchedRequest(bool? Watched, IReadOnlyList<int>? File
 /// <param name="DurationS">Null until the file has been played or probed.</param>
 /// <param name="Saved">This account's progress; null when it hasn't played the file.</param>
 /// <param name="Missing">The file isn't on disk right now.</param>
-public sealed record FileReply(int FileId, string FileName, string Title, string? EpisodeLabel, double? DurationS, Progress? Saved, bool Missing);
+/// <param name="SizeBytes">Null when the file isn't on disk, and from a server that doesn't send it.</param>
+/// <param name="Version">
+/// The file's size and last write time, as <c>"{size:x}-{lastWriteUtcTicks:x}"</c>: the stream sends it as its ETag, so a
+/// download can tell whether the bytes it kept are still this file's. Null as <paramref name="SizeBytes"/> is.
+/// </param>
+public sealed record FileReply(
+    int FileId, string FileName, string Title, string? EpisodeLabel, double? DurationS, Progress? Saved, bool Missing,
+    long? SizeBytes = null, string? Version = null);
+
+/// <summary>Sent by name, so a kind keeps its meaning if the list changes.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ExtraKind>))]
+public enum ExtraKind
+{
+    Subtitle,
+    Audio,
+}
+
+/// <summary>A subtitle or audio file beside a video, which a player can load with it.</summary>
+/// <param name="N">Its place in the video's list, which <c>files/{id}/extras/{n}</c> serves.</param>
+/// <param name="Name">The file's name alone.</param>
+public sealed record ExtraReply(int N, ExtraKind Kind, string Name, long SizeBytes);

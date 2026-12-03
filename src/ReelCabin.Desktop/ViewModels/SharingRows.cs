@@ -23,7 +23,7 @@ public sealed partial class WatchingRow(StreamSession session) : ObservableObjec
     /// <summary>Stop has been pressed, so another press has nothing to do.</summary>
     internal bool Stopping { get; set; }
 
-    /// <summary>"12:05 of 1:30:00", or "12:05" while the length isn't known.</summary>
+    /// <summary>"12:05 of 1:30:00", "12:05" while the length isn't known, or "Downloading".</summary>
     [ObservableProperty]
     public partial string Position { get; private set; } = "";
 
@@ -33,7 +33,9 @@ public sealed partial class WatchingRow(StreamSession session) : ObservableObjec
 
     internal void Apply(StreamSession now)
     {
-        Position = now.DurationS > 0 ? $"{TimeText.Format(now.PositionS)} of {TimeText.Format(now.DurationS)}" : TimeText.Format(now.PositionS);
+        Position = now.IsDownload ? "Downloading"
+            : now.DurationS > 0 ? $"{TimeText.Format(now.PositionS)} of {TimeText.Format(now.DurationS)}"
+            : TimeText.Format(now.PositionS);
         Speed = string.Create(CultureInfo.InvariantCulture, $"{now.MbitPerSecond:0.0} Mbit/s");
     }
 }
@@ -115,8 +117,9 @@ public sealed partial class PersonRow(int id, AccountRole role) : ObservableObje
     }
 }
 
-/// <summary>An open row: which folders the person sees and which devices they've signed in on.</summary>
-public sealed partial class PersonDetail(PersonRow row, Action<PersonDetail> foldersChanged) : ObservableObject
+/// <summary>An open row: which folders the person sees, whether they may download, and which devices they've signed in on.</summary>
+public sealed partial class PersonDetail(PersonRow row, Action<PersonDetail> foldersChanged, Action<PersonDetail> canDownloadChanged)
+    : ObservableObject
 {
     private bool _applying;
 
@@ -130,6 +133,10 @@ public sealed partial class PersonDetail(PersonRow row, Action<PersonDetail> fol
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNoFolders))]
     public partial bool AllFolders { get; set; }
+
+    /// <summary>Off, the person's devices can stream files but not download them.</summary>
+    [ObservableProperty]
+    public partial bool CanDownload { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNoDevices))]
@@ -146,12 +153,16 @@ public sealed partial class PersonDetail(PersonRow row, Action<PersonDetail> fol
     internal IReadOnlyCollection<int>? ChosenFolders =>
         AllFolders ? null : Folders.Where(f => f.IsChecked).Select(f => f.Id).ToList();
 
-    /// <summary>Takes what the library says. A choice the owner just made isn't here yet: the caller holds this until it lands.</summary>
-    internal void ApplyFolders(Account account, IReadOnlyList<FolderRow> folders)
+    /// <summary>
+    /// Takes what the library and the account say. A choice the owner just made isn't here yet: the caller holds this until
+    /// it lands.
+    /// </summary>
+    internal void ApplyAccess(Account account, IReadOnlyList<FolderRow> folders)
     {
         _applying = true;
         try
         {
+            CanDownload = account.CanDownload;
             AllFolders = account.FolderIds is null;
             var shown = Folders.ToDictionary(f => f.Id);
             var choices = folders.Select(folder =>
@@ -199,6 +210,11 @@ public sealed partial class PersonDetail(PersonRow row, Action<PersonDetail> fol
         // Leaving "All folders" starts from everything ticked, so nothing vanishes until the owner unticks it.
         foreach (var folder in Folders) folder.Show(true);
         foldersChanged(this);
+    }
+
+    partial void OnCanDownloadChanged(bool value)
+    {
+        if (!_applying) canDownloadChanged(this);
     }
 
     private void OnChoiceChanged()

@@ -75,6 +75,10 @@ public sealed class AccountService(
         AccessChanged?.Invoke(userId);
     }
 
+    /// <summary>Off, the person's devices can still stream. A download request already under way isn't cut.</summary>
+    /// <exception cref="InvalidOperationException">The account is the owner.</exception>
+    public void SetCanDownload(int userId, bool allowed) => accounts.SetCanDownload(userId, allowed);
+
     /// <summary>Ends one device's session. It isn't a ban: the person can sign back in with their password.</summary>
     public void SignOutDevice(int deviceId)
     {

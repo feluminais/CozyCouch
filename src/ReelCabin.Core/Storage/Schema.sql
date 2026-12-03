@@ -84,6 +84,7 @@ CREATE INDEX ix_match_rules_title ON match_rules(title_id);
 
 -- The accounts that can sign in. Row 1 is the owner, the person at this PC: no sign-in locally, and a password only
 -- if they want to sign in from another PC. all_folders = 0 limits the account to its user_folders rows.
+-- can_download = 0 lets the account's devices stream files and nothing more.
 CREATE TABLE users (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     name          TEXT    NOT NULL UNIQUE COLLATE NOCASE,
@@ -92,7 +93,8 @@ CREATE TABLE users (
     disabled      INTEGER NOT NULL DEFAULT 0,
     all_folders   INTEGER NOT NULL DEFAULT 1,
     created_at    TEXT    NOT NULL,
-    last_seen     TEXT
+    last_seen     TEXT,
+    can_download  INTEGER NOT NULL DEFAULT 1
 );
 INSERT INTO users(id, name, role, created_at) VALUES (1, 'Owner', 'owner', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 

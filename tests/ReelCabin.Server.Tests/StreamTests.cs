@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -77,10 +78,12 @@ public sealed class StreamTests
             return world;
         }
 
-        public Task<HttpResponseMessage> StreamAsync(string? range = null, int? fileId = null, HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
+        public Task<HttpResponseMessage> StreamAsync(
+            string? range = null, int? fileId = null, HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead, string? ifRange = null)
         {
             var request = Fixture.Request("GET", $"{_base}/api/v1/files/{fileId ?? File}/stream", Token);
             if (range is not null) request.Headers.TryAddWithoutValidation("Range", range);
+            if (ifRange is not null) request.Headers.TryAddWithoutValidation("If-Range", ifRange);
             return Client.SendAsync(request, completion, Ct);
         }
 
@@ -200,6 +203,82 @@ public sealed class StreamTests
         Assert.Equal(SmallSize, response.Content.Headers.ContentLength);
         Assert.Contains("bytes", response.Headers.AcceptRanges);
         Assert.Equal(Pattern(SmallSize), await response.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    // ---- Versions ----
+
+    [Fact]
+    public async Task Stream_SendsTheETag()
+    {
+        await using var world = await World.OnTestHostAsync();
+
+        var response = await world.StreamAsync("bytes=0-99");
+
+        Assert.Equal(HttpStatusCode.PartialContent, response.StatusCode);
+        Assert.Equal(new EntityTagHeaderValue($"\"{VersionOf(world.FilePath)}\""), response.Headers.ETag);
+    }
+
+    [Fact]
+    public async Task Range_WithAStaleIfRange_SendsTheWholeFile()
+    {
+        await using var world = await World.OnTestHostAsync();
+
+        var stale = await world.StreamAsync("bytes=0-99", ifRange: "\"1000-0\"");
+        var current = await world.StreamAsync("bytes=0-99", ifRange: $"\"{VersionOf(world.FilePath)}\"");
+
+        Assert.Equal(HttpStatusCode.OK, stale.StatusCode);
+        Assert.Equal(Pattern(SmallSize), await stale.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal(HttpStatusCode.PartialContent, current.StatusCode);
+        Assert.Equal(Pattern(SmallSize)[..100], await current.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    [Fact]
+    public async Task FileReply_CarriesSizeAndVersion()
+    {
+        await using var world = await World.OnTestHostAsync();
+
+        var reply = await (await world.GetFileAsync(world.File)).Content.ReadFromJsonAsync<FileReply>(ApiJson.Options, Ct);
+        var written = File.GetLastWriteTimeUtc(world.FilePath).Ticks.ToString("x", CultureInfo.InvariantCulture);
+
+        Assert.Equal(SmallSize, reply!.SizeBytes);
+        Assert.Equal($"1000-{written}", reply.Version);
+        Assert.Equal($"\"{reply.Version}\"", (await world.StreamAsync()).Headers.ETag?.Tag);
+
+        File.Delete(world.FilePath);
+        var gone = await (await world.GetFileAsync(world.File)).Content.ReadFromJsonAsync<FileReply>(ApiJson.Options, Ct);
+        Assert.Null(gone!.SizeBytes);
+        Assert.Null(gone.Version);
+    }
+
+    [Fact]
+    public async Task Version_ChangesWhenTheFileDoes()
+    {
+        await using var world = await World.OnTestHostAsync();
+        var before = await VersionFromReplyAsync(world);
+
+        await File.WriteAllBytesAsync(world.FilePath, [.. Pattern(SmallSize).Reverse()], Ct);
+        File.SetLastWriteTimeUtc(world.FilePath, File.GetLastWriteTimeUtc(world.FilePath).AddMinutes(1));
+        var rewritten = await VersionFromReplyAsync(world);
+
+        await File.AppendAllTextAsync(world.FilePath, "more", Ct);
+        File.SetLastWriteTimeUtc(world.FilePath, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var grown = await VersionFromReplyAsync(world);
+
+        Assert.Equal(3, new[] { before, rewritten, grown }.Distinct(StringComparer.Ordinal).Count());
+        Assert.StartsWith("1004-", grown, StringComparison.Ordinal);
+        Assert.Equal($"\"{grown}\"", (await world.StreamAsync()).Headers.ETag?.Tag);
+    }
+
+    private static async Task<string> VersionFromReplyAsync(World world)
+    {
+        var reply = await (await world.GetFileAsync(world.File)).Content.ReadFromJsonAsync<FileReply>(ApiJson.Options, Ct);
+        return reply!.Version!;
+    }
+
+    private static string VersionOf(string path)
+    {
+        var info = new FileInfo(path);
+        return string.Create(CultureInfo.InvariantCulture, $"{info.Length:x}-{info.LastWriteTimeUtc.Ticks:x}");
     }
 
     // ---- The file changes while it streams ----

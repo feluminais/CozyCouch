@@ -85,6 +85,8 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <ToggleSwitch IsChecked="{Binding CanDownload}" OnContent="Can download" OffContent="Can download"
+                                  AutomationProperties.Name="Can download" Margin="0,4,0,0" />
                 </StackPanel>
 
                 <StackPanel Spacing="4" IsVisible="{Binding ShowsDevices}">

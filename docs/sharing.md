@@ -49,6 +49,10 @@ They browse, search and play from your library, and their progress is their own.
 out, and signing back in takes the password. If your router gives this PC a new address, their PC finds it again on the
 same network.
 
+Each person's row on the Sharing page has a **Can download** switch under their folders. It starts on, and lets their
+devices save a copy of a file to watch later. With it off they can still play everything they see. A download shows in
+**Watching now** as "Downloading" and counts as one of the person's streams.
+
 Without internet they can still browse, play and keep their progress. This PC fetches posters and episode pictures ahead
 of time, for the seasons it already knows. Searching outside your library needs internet.
 Files that a symbolic link or junction brings into a folder are skipped, and the Sharing page counts them. Replacing your

@@ -88,7 +88,7 @@ public sealed partial class SharingViewModel : PageViewModel
     private ITimer? _reloadTimer;
     private volatile bool _open;
     private int _statusQueued;
-    private int _folderWrites;
+    private int _accessWrites;
     private bool _acting;
     private bool _applying;
     private bool _fieldsFilled;
@@ -351,7 +351,7 @@ public sealed partial class SharingViewModel : PageViewModel
 
         foreach (var row in wanted.Where(row => row is { Detail: not null, Account: not null }))
         {
-            if (_folderWrites == 0) row.Detail!.ApplyFolders(row.Account!, data.Folders);
+            if (_accessWrites == 0) row.Detail!.ApplyAccess(row.Account!, data.Folders);
             if (data.Devices.TryGetValue(row.Id, out var devices) && row.Detail!.ApplyDevices(devices, DeviceText)) removed ??= new RemovedRow(row);
         }
 
@@ -775,32 +775,39 @@ public sealed partial class SharingViewModel : PageViewModel
 
     private PersonDetail NewDetail(PersonRow row)
     {
-        var detail = new PersonDetail(row, OnFoldersChosen);
-        if (row.Account is { } account) detail.ApplyFolders(account, _folders);
+        var detail = new PersonDetail(row, OnFoldersChosen, OnCanDownloadChosen);
+        if (row.Account is { } account) detail.ApplyAccess(account, _folders);
         return detail;
     }
 
     // Applied at once, on each tick. A reload already under way read the old choice, so it's dropped.
     private void OnFoldersChosen(PersonDetail detail)
     {
-        _query.Discard();
-        _folderWrites++;
-        _ = WriteFoldersAsync(detail.Row, detail.ChosenFolders);
+        var folders = detail.ChosenFolders;
+        _ = WriteAccessAsync(detail.Row, () => _s.Accounts.SetFolders(detail.Row.Id, folders), "Couldn't change the folders.");
     }
 
-    private async Task WriteFoldersAsync(PersonRow row, IReadOnlyCollection<int>? folders)
+    private void OnCanDownloadChosen(PersonDetail detail)
     {
+        var allowed = detail.CanDownload;
+        _ = WriteAccessAsync(detail.Row, () => _s.Accounts.SetCanDownload(detail.Row.Id, allowed), "Couldn't change downloads.");
+    }
+
+    private async Task WriteAccessAsync(PersonRow row, Action write, string failure)
+    {
+        _query.Discard();
+        _accessWrites++;
         try
         {
-            await InTurnAsync(() => _s.Accounts.SetFolders(row.Id, folders));
+            await InTurnAsync(write);
         }
         catch (Exception e)
         {
-            Report(e, "Couldn't change the folders.");
+            Report(e, failure);
             row.Message = ActionFailed;
         }
 
-        if (--_folderWrites == 0) await RefreshAsync();
+        if (--_accessWrites == 0) await RefreshAsync();
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]

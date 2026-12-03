@@ -181,6 +181,7 @@ public sealed class SharingServer(
 
         var watch = new StreamWatch(streams, service, accounts, devices, library);
         Playback.Map(api, library, streams, watch, log);
+        Extras.Map(api, library);
         var events = new EventHub(service, streams, library.Owner, parties, _time);
         Events.Map(api, events, watch, app.Lifetime.ApplicationStopping);
         Parties.Map(api, parties);

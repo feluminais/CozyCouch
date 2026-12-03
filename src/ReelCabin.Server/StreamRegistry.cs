@@ -7,9 +7,10 @@ namespace ReelCabin.Server;
 
 /// <summary>One row of Watching now.</summary>
 /// <param name="StartedAt">In UTC.</param>
+/// <param name="IsDownload">The device is saving the file to keep, so it has no position.</param>
 public sealed record StreamSession(
     Guid Id, int UserId, string UserName, int DeviceId, string DeviceName,
-    int FileId, string Title, double PositionS, double DurationS, double MbitPerSecond, DateTime StartedAt);
+    int FileId, string Title, double PositionS, double DurationS, double MbitPerSecond, DateTime StartedAt, bool IsDownload = false);
 
 /// <summary>A stream that may not start. <see cref="Code"/> is what the client is told.</summary>
 public sealed class StreamRefusedException(ApiErrorCode code) : Exception($"The stream was refused: {code}.")
@@ -34,10 +35,10 @@ public sealed class StreamLease(Guid session, CancellationTokenSource stop, Acti
 }
 
 /// <summary>
-/// The live playbacks. A player opens overlapping requests and reconnects on every seek, so a session is one device
-/// playing one file, whatever number of requests that takes. It ends after <see cref="Quiet"/> with no bytes and no
-/// heartbeat, and a request still open ends with it: a stalled client could hold its socket forever, keeping the PC
-/// awake for nobody.
+/// The live playbacks and downloads. A player opens overlapping requests and reconnects on every seek, so a session is
+/// one device playing or downloading one file, whatever number of requests that takes. A download counts toward the
+/// account's limit as a playback does. A session ends after <see cref="Quiet"/> with no bytes and no heartbeat, and a
+/// request still open ends with it: a stalled client could hold its socket forever, keeping the PC awake for nobody.
 /// </summary>
 /// <param name="time">The clock.</param>
 /// <param name="sleep">Held while any session exists.</param>
@@ -90,8 +91,10 @@ public sealed partial class StreamRegistry(TimeProvider time, ISleepBlocker slee
     /// <param name="file">What they asked for, already checked with <see cref="ViewerAccess"/>.</param>
     /// <param name="requestAborted">The request's own token.</param>
     /// <param name="stop">Fires when the session ends or this request is aborted. Live until the lease is disposed.</param>
+    /// <param name="isDownload">A download, which is a session of its own beside a playback of the same file.</param>
     /// <exception cref="StreamRefusedException">The owner stopped this stream a moment ago, or the account is at its limit.</exception>
-    public StreamLease Open(RequestViewer who, ReachableFile file, CancellationToken requestAborted, out CancellationToken stop)
+    public StreamLease Open(
+        RequestViewer who, ReachableFile file, CancellationToken requestAborted, out CancellationToken stop, bool isDownload = false)
     {
         ArgumentNullException.ThrowIfNull(who);
         ArgumentNullException.ThrowIfNull(file);
@@ -103,7 +106,7 @@ public sealed partial class StreamRegistry(TimeProvider time, ISleepBlocker slee
             var now = time.GetTimestamp();
             if (IsBlocked(who.Device.Id, file.FileId)) throw new StreamRefusedException(ApiErrorCode.StreamStopped);
 
-            var live = Find(who.Device.Id, file.FileId);
+            var live = Find(who.Device.Id, file.FileId, isDownload);
             var account = _live.Values.Where(other => other.UserId == who.Account.Id).ToList();
             if (account.Sum(other => other.OpenRequests) >= MaxRequestsPerAccount
                 || (live is null ? account.Count >= MaxPerAccount : live.OpenRequests >= MaxRequestsPerSession))
@@ -113,7 +116,7 @@ public sealed partial class StreamRegistry(TimeProvider time, ISleepBlocker slee
 
             if (live is null)
             {
-                live = new Live(who, file, time.GetUtcNow().UtcDateTime, now);
+                live = new Live(who, file, isDownload, time.GetUtcNow().UtcDateTime, now);
                 Add(live);
                 started = live.ToSession(time, now);
             }
@@ -161,7 +164,7 @@ public sealed partial class StreamRegistry(TimeProvider time, ISleepBlocker slee
     {
         lock (_gate)
         {
-            if (Find(deviceId, fileId) is not { } live) return;
+            if (Find(deviceId, fileId, isDownload: false) is not { } live) return;
 
             live.LastActivity = time.GetTimestamp();
             live.PositionS = positionS;
@@ -337,8 +340,8 @@ public sealed partial class StreamRegistry(TimeProvider time, ISleepBlocker slee
         _expiry = null;
     }
 
-    private Live? Find(int deviceId, int fileId) =>
-        _live.Values.FirstOrDefault(live => live.DeviceId == deviceId && live.FileId == fileId);
+    private Live? Find(int deviceId, int fileId, bool isDownload) =>
+        _live.Values.FirstOrDefault(live => live.DeviceId == deviceId && live.FileId == fileId && live.IsDownload == isDownload);
 
     private bool IsBlocked(int deviceId, int fileId)
     {
@@ -355,7 +358,7 @@ public sealed partial class StreamRegistry(TimeProvider time, ISleepBlocker slee
     }
 
     /// <summary>A session's state. <see cref="_gate"/> guards every field that changes.</summary>
-    private sealed class Live(RequestViewer who, ReachableFile file, DateTime startedAt, long started)
+    private sealed class Live(RequestViewer who, ReachableFile file, bool isDownload, DateTime startedAt, long started)
     {
         public Guid Id { get; } = Guid.NewGuid();
 
@@ -364,6 +367,8 @@ public sealed partial class StreamRegistry(TimeProvider time, ISleepBlocker slee
         public int DeviceId { get; } = who.Device.Id;
 
         public int FileId { get; } = file.FileId;
+
+        public bool IsDownload { get; } = isDownload;
 
         public CancellationTokenSource Stop { get; } = new();
 
@@ -396,7 +401,7 @@ public sealed partial class StreamRegistry(TimeProvider time, ISleepBlocker slee
             var seconds = Math.Clamp(time.GetElapsedTime(started, now).TotalSeconds, 1, RateWindow.TotalSeconds);
             return new StreamSession(
                 Id, UserId, who.Account.Name, DeviceId, who.Device.Name, FileId, file.Title,
-                PositionS, DurationS, SentBytes * 8 / 1_000_000.0 / seconds, startedAt);
+                PositionS, DurationS, SentBytes * 8 / 1_000_000.0 / seconds, startedAt, IsDownload);
         }
     }
 }

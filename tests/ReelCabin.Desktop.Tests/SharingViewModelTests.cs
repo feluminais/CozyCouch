@@ -345,6 +345,18 @@ public sealed class SharingViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task WatchingNow_ADownload_SaysDownloading()
+    {
+        await using var world = new SharingWorld();
+        var page = Open(world);
+
+        world.OpenStream(isDownload: true);
+
+        await Ui.WaitUntil(() => page.Watching.Count == 1);
+        Assert.Equal("Downloading", page.Watching[0].Position);
+    }
+
+    [AvaloniaFact]
     public async Task WatchingNow_RegistryBurst_RefreshesOnceASecond()
     {
         await using var world = new SharingWorld();
@@ -743,6 +755,29 @@ public sealed class SharingViewModelTests
         await Ui.WaitUntil(() => People(world).Get(anna.Id)!.FolderIds is { Count: 0 });
         await Ui.WaitUntil(() => row.Access == "No folders");
         Assert.All(row.Detail.Folders, folder => Assert.False(folder.IsChecked));
+    }
+
+    [AvaloniaFact]
+    public async Task CanDownload_LoadsAndSaves()
+    {
+        await using var world = new SharingWorld();
+        var anna = world.Accounts.AddPerson("Anna", null);
+        var sam = world.Accounts.AddPerson("Sam", null);
+        world.Accounts.SetCanDownload(sam.Id, false);
+        var page = await OpenLoaded(world);
+        var annaRow = await OpenRow(page, "Anna");
+        var samRow = await OpenRow(page, "Sam");
+
+        Assert.True(annaRow.Detail!.CanDownload);
+        Assert.False(samRow.Detail!.CanDownload);
+
+        annaRow.Detail.CanDownload = false;
+        samRow.Detail.CanDownload = true;
+        await Ui.WaitUntil(() => !People(world).Get(anna.Id)!.CanDownload && People(world).Get(sam.Id)!.CanDownload);
+
+        await page.RefreshAsync();
+        Assert.False(annaRow.Detail.CanDownload);
+        Assert.True(samRow.Detail.CanDownload);
     }
 
     [AvaloniaFact]

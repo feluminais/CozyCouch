@@ -1,6 +1,8 @@
+using System.Globalization;
 using ReelCabin.Core.Remote;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
+using Microsoft.Net.Http.Headers;
 
 namespace ReelCabin.Server;
 
@@ -14,11 +16,13 @@ namespace ReelCabin.Server;
 /// The file's length, read at open. Pinned, because a torrent client may be appending, and sending more than the headers
 /// promised breaks the response.
 /// </param>
+/// <param name="version">The file's <see cref="VersionOf"/> as opened, sent as the ETag.</param>
 /// <param name="path">Where the file should still be.</param>
 /// <param name="streams">Told of every byte sent.</param>
 /// <param name="lease">The request's place in its session. This takes it over.</param>
 /// <param name="stop">Ends the response.</param>
-internal sealed class FileStreamResult(FileStream file, long length, string path, StreamRegistry streams, StreamLease lease, CancellationToken stop) : IResult
+internal sealed class FileStreamResult(
+    FileStream file, long length, string version, string path, StreamRegistry streams, StreamLease lease, CancellationToken stop) : IResult
 {
     private const int BufferBytes = 1024 * 1024;
 
@@ -30,6 +34,13 @@ internal sealed class FileStreamResult(FileStream file, long length, string path
     public static FileStream OpenFile(string path) => new(
         path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, BufferBytes,
         FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    /// <summary>
+    /// What <see cref="FileReply.Version"/> and the ETag carry. A file rewritten in place changes its time, and one a
+    /// torrent client is still filling changes its size, so bytes kept from an older version are never joined to newer ones.
+    /// </summary>
+    public static string VersionOf(long size, DateTime lastWriteUtc) =>
+        string.Create(CultureInfo.InvariantCulture, $"{size:x}-{lastWriteUtc.Ticks:x}");
 
     /// <summary>What to tell a client about a file that can't be opened.</summary>
     public static ApiErrorCode ProblemWith(string path) =>
@@ -44,7 +55,10 @@ internal sealed class FileStreamResult(FileStream file, long length, string path
             // A paused player stops reading, and that is no reason to drop it. The session's quiet limit ends a dead one.
             if (context.Features.Get<IHttpMinResponseDataRateFeature>() is { } rate) rate.MinDataRate = null;
 
-            await Results.Stream(body, enableRangeProcessing: true).ExecuteAsync(context);
+            // With the tag, the framework answers If-Range and If-Match: a range asked for under an older version gets the
+            // whole file, and a request that insists on one gets 412.
+            var tag = new EntityTagHeaderValue($"\"{version}\"");
+            await Results.Stream(body, entityTag: tag, enableRangeProcessing: true).ExecuteAsync(context);
         }
     }
 
