@@ -62,7 +62,7 @@ public sealed class LabLibrary : IDisposable
     public PlaybackService NewPlayback(LabCopy copy, EventLog log, List<IPlayerSession>? made = null)
     {
         var settings = new SettingsStore(Path.Combine(_dir, $"settings-{Interlocked.Increment(ref _members)}.json"));
-        settings.Save(new AppSettings { DefaultPlayerId = copy.Id });
+        settings.Save(new AppSettings { DefaultPlayerId = copy.Player.Id });
         var source = new LocalPlaybackSource(new FileStore(_db), Progress);
         return new PlaybackService(source, source, new PlayerDetector(_ => true, () => [], _hub), settings, _hub, _ =>
         {

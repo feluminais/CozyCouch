@@ -80,6 +80,9 @@ public sealed class FollowFlowTests : RealPlayerTests
             case "kodi":
                 attach = () => KodiSession.CreateAttached();
                 return copy.StartAlone("-p", copy.Video);
+            case PlayerLab.StoreKodi:
+                attach = () => KodiSession.CreateAttached();
+                return copy.StartAlone(copy.Video);
             case var id when StoreApp.ById(id) is { } app:
                 // The app names the file by its title, which the library turns back into the file.
                 var title = Path.GetFileNameWithoutExtension(copy.Video);
