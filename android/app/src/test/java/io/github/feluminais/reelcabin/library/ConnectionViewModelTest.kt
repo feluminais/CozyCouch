@@ -32,6 +32,16 @@ class ConnectionViewModelTest {
         assertEquals(Frame.Pages(banner = null), frameAfter(retrying, ConnectionState.Connected, serverVersion = 1))
     }
 
+    // The server ends the session as it takes the sign-out, and may say so before it answers.
+    @Test
+    fun SigningOut_KeepsThePages_ThroughTheServersSignedOut_ThenLeaves() {
+        val pages = Frame.Pages(banner = null)
+
+        assertEquals(pages, frameAfter(pages, ConnectionState.SignedOut, serverVersion = 1, SignOutProgress.SigningOut))
+        assertEquals(Frame.Left, frameAfter(pages, ConnectionState.SignedOut, serverVersion = 1, SignOutProgress.SignedOut))
+        assertEquals(Frame.Left, frameAfter(Frame.Left, ConnectionState.Connecting, serverVersion = 1))
+    }
+
     @Test
     fun VersionMismatch_SaysWhichSideIsBehind() {
         val older = ConnectionMonitor.API_VERSION - 1

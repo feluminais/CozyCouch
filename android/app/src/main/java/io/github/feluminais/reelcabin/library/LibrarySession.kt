@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,20 +44,29 @@ public class LibrarySession(
     )
     public val monitor: ConnectionMonitor = ConnectionMonitor(api)
     public val library: LibraryRepository = LibraryRepository(api, monitor, scope)
-    public val signOut: SignOut = SignOut(api, monitor, account)
-    public val images: ImageLoader = images(api)
+    public val signOut: SignOut = SignOut(api, monitor, account, scope)
+
+    // Made when a poster is first shown.
+    private val loader = lazy { images(api) }
+    public val images: ImageLoader by loader
 
     override val viewModelStore: ViewModelStore = ViewModelStore()
 
+    /** The monitor's watch, which ends once this phone has signed out here: nothing it hears can matter after. */
+    internal val watching: Job = scope.launch { monitor.run() }
+
     init {
-        scope.launch { monitor.run() }
+        scope.launch {
+            signOut.progress.first { it == SignOutProgress.SignedOut }
+            watching.cancel()
+        }
     }
 
     /** On the main thread: its view models end there. */
     public fun close() {
         viewModelStore.clear()
         scope.cancel()
-        images.shutdown()
+        if (loader.isInitialized()) loader.value.shutdown()
     }
 }
 

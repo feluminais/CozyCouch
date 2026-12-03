@@ -69,14 +69,15 @@ class SettingsViewModelTest {
     fun SignOut_ClearsTokenAndConnection() = runTest(main) {
         val test = joined()
         test.routes.on("sign-out") { MockResponse().setResponseCode(204) }
-        val vm = settings(test)
+        val signOut = signOut(test)
+        val vm = settings(test, signOut)
         val events = mutableListOf<SettingsEvent>()
         backgroundScope.launch { vm.events.collect { events += it } }
 
         vm.onSignOut()
-        eventually { events.isNotEmpty() }
+        signOut.progress.first { it == SignOutProgress.SignedOut }
 
-        assertEquals(listOf<SettingsEvent>(SettingsEvent.SignedOut), events)
+        assertEquals(emptyList(), events)
         assertNull(tokens.read())
         assertNull(connections.read())
         val told = test.routes.last("sign-out")
@@ -104,8 +105,9 @@ class SettingsViewModelTest {
         return TestLibrary(this).also(libraries::add)
     }
 
-    private fun settings(test: TestLibrary): SettingsViewModel {
-        val account = Account(connections, tokens, main)
-        return SettingsViewModel(account, preferences, SignOut(test.api, test.monitor, account))
-    }
+    private fun TestScope.settings(test: TestLibrary, signOut: SignOut = signOut(test)): SettingsViewModel =
+        SettingsViewModel(Account(connections, tokens, main), preferences, signOut)
+
+    private fun TestScope.signOut(test: TestLibrary): SignOut =
+        SignOut(test.api, test.monitor, Account(connections, tokens, main), backgroundScope)
 }

@@ -26,9 +26,6 @@ public data class SettingsState(
 )
 
 public sealed interface SettingsEvent {
-    /** The token and the saved connection are gone: Connect comes next. */
-    public data object SignedOut : SettingsEvent
-
     /** App-private storage refused; the phone is still signed in. */
     public data object SignOutFailed : SettingsEvent
 
@@ -74,9 +71,10 @@ public class SettingsViewModel(
         if (_state.value.signingOut) return
         _state.update { it.copy(signingOut = true) }
         viewModelScope.launch {
-            val event = if (signOut() is Outcome.Ok) SettingsEvent.SignedOut else SettingsEvent.SignOutFailed
+            // Success ends the session, which the pages hear from SignOut.progress whether or not this screen is still up.
+            val failed = signOut() is Outcome.Err
             _state.update { it.copy(signingOut = false) }
-            _events.tryEmit(event)
+            if (failed) _events.tryEmit(SettingsEvent.SignOutFailed)
         }
     }
 

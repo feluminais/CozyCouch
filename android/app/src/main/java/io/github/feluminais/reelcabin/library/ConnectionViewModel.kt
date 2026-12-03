@@ -28,12 +28,12 @@ public sealed interface Frame {
 
     /** [retrying]: a retry is on its way, and the screen stays until it is answered. */
     public data class Covered(val lost: Lost, val retrying: Boolean) : Frame
+
+    /** Signed out on this phone, from any screen: Connect comes next. */
+    public data object Left : Frame
 }
 
 public sealed interface ConnectionEvent {
-    /** Signed out here: Connect comes next. */
-    public data object Left : ConnectionEvent
-
     /** App-private storage refused, so the phone is still signed in. */
     public data object SignOutFailed : ConnectionEvent
 }
@@ -50,8 +50,8 @@ public class ConnectionViewModel(private val monitor: ConnectionMonitor, private
 
     init {
         viewModelScope.launch {
-            combine(monitor.state, monitor.serverVersion, ::Pair).collect { (state, version) ->
-                _frame.value = frameAfter(_frame.value, state, version)
+            combine(monitor.state, monitor.serverVersion, signOut.progress, ::Triple).collect { (state, version, progress) ->
+                _frame.value = frameAfter(_frame.value, state, version, progress)
             }
         }
     }
@@ -64,7 +64,8 @@ public class ConnectionViewModel(private val monitor: ConnectionMonitor, private
         if (leaving) return
         leaving = true
         viewModelScope.launch {
-            _events.tryEmit(if (signOut() is Outcome.Ok) ConnectionEvent.Left else ConnectionEvent.SignOutFailed)
+            // Success shows as Frame.Left, which outlives any screen.
+            if (signOut() is Outcome.Err) _events.tryEmit(ConnectionEvent.SignOutFailed)
             leaving = false
         }
     }
@@ -80,15 +81,30 @@ public class ConnectionViewModel(private val monitor: ConnectionMonitor, private
  * The frame for [state], given the one before. A state that waits for the viewer replaces the pages, and stays through
  * a retry until the next state arrives; a link that is down puts a banner over them.
  *
+ * While this phone signs out, the frame stays as it was: the server ends the session as it takes the sign-out, and its
+ * signed-out event can arrive before its answer. Once signed out, nothing else counts.
+ *
  * Keep in step with ConnectionPanelViewModel.Sync in ConnectionPanelViewModel.cs: which states cover the pages, and
  * that a cover lasts through a retry.
  */
-internal fun frameAfter(previous: Frame, state: ConnectionState, serverVersion: Int?): Frame = when (state) {
+internal fun frameAfter(
+    previous: Frame,
+    state: ConnectionState,
+    serverVersion: Int?,
+    signOut: SignOutProgress = SignOutProgress.SignedIn,
+): Frame = when {
+    signOut == SignOutProgress.SignedOut -> Frame.Left
+    signOut == SignOutProgress.SigningOut || previous == Frame.Left -> previous
+    else -> frameFor(previous, state, serverVersion)
+}
+
+private fun frameFor(previous: Frame, state: ConnectionState, serverVersion: Int?): Frame = when (state) {
     ConnectionState.Connected -> Frame.Pages(banner = null)
     ConnectionState.Unreachable -> Frame.Pages(Banner.Unreachable)
     ConnectionState.Connecting -> when (previous) {
         is Frame.Covered -> previous.copy(retrying = true)
         is Frame.Pages -> Frame.Pages(if (previous.banner == null) null else Banner.Connecting)
+        Frame.Left -> previous
     }
     ConnectionState.SignedOut -> Frame.Covered(Lost.SignedOut, retrying = false)
     ConnectionState.IdentityChanged -> Frame.Covered(Lost.IdentityChanged, retrying = false)

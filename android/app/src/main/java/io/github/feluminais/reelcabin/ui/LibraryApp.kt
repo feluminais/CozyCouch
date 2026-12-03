@@ -86,8 +86,8 @@ private enum class Tab(val route: Any, val label: Int, val icon: ImageVector) {
 }
 
 /**
- * The library of the server this phone has joined. [onLeave] runs once the phone has signed out, or finds it has no
- * saved connection; Connect comes next.
+ * The library of the server this phone has joined. [onLeave] runs once the phone has signed out, from Settings or a
+ * screen that covers the pages, or finds it has no saved connection; Connect comes next.
  */
 @Composable
 public fun LibraryApp(sessions: Sessions, onLeave: () -> Unit, modifier: Modifier = Modifier) {
@@ -121,7 +121,6 @@ private fun SessionPages(session: LibrarySession, onLeave: () -> Unit, modifier:
     LaunchedEffect(connection) {
         connection.events.collect { event ->
             when (event) {
-                ConnectionEvent.Left -> leave()
                 ConnectionEvent.SignOutFailed -> snackbars.showSnackbar(signOutFailed)
             }
         }
@@ -129,7 +128,11 @@ private fun SessionPages(session: LibrarySession, onLeave: () -> Unit, modifier:
 
     when (val shown = frame) {
         is Frame.Covered -> CoveredScreen(shown, snackbars, connection::onRetry, connection::onSignOut, modifier)
-        is Frame.Pages -> Pages(navController, session, shown.banner, connection::onRetry, onLeave, modifier)
+        is Frame.Pages -> Pages(navController, session, shown.banner, connection::onRetry, modifier)
+        Frame.Left -> {
+            LaunchedEffect(shown) { leave() }
+            PageLoading(modifier)
+        }
     }
 }
 
@@ -139,7 +142,6 @@ private fun Pages(
     session: LibrarySession,
     banner: Banner?,
     onRetry: () -> Unit,
-    onLeave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val entry by navController.currentBackStackEntryAsState()
@@ -164,7 +166,7 @@ private fun Pages(
                 .padding(padding)
                 .consumeWindowInsets(padding),
         ) {
-            tabs(navController, session, onLeave)
+            tabs(navController, session)
             composable<SearchRoute> {
                 val search: SearchViewModel = viewModel(factory = SearchViewModel.factory(session.library))
                 val query by search.query.collectAsStateWithLifecycle()
@@ -205,7 +207,7 @@ private fun Pages(
     }
 }
 
-private fun NavGraphBuilder.tabs(navController: NavHostController, session: LibrarySession, onLeave: () -> Unit) {
+private fun NavGraphBuilder.tabs(navController: NavHostController, session: LibrarySession) {
     val open: (Int) -> Unit = { navController.navigate(TitleRoute(it)) }
     val search: () -> Unit = { navController.navigate(SearchRoute) }
     composable<HomeRoute> {
@@ -245,13 +247,11 @@ private fun NavGraphBuilder.tabs(navController: NavHostController, session: Libr
             viewModel(factory = SettingsViewModel.factory(session.account, session.preferences, session.signOut))
         val state by settings.state.collectAsStateWithLifecycle()
         val snackbars = remember { SnackbarHostState() }
-        val leave by rememberUpdatedState(onLeave)
         val signOutFailed = stringResource(R.string.connection_sign_out_failed)
         val notSaved = stringResource(R.string.settings_player_not_saved)
         LaunchedEffect(settings) {
             settings.events.collect { event ->
                 when (event) {
-                    SettingsEvent.SignedOut -> leave()
                     SettingsEvent.SignOutFailed -> snackbars.showSnackbar(signOutFailed)
                     SettingsEvent.NotSaved -> snackbars.showSnackbar(notSaved)
                 }
