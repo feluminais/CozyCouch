@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.connect.AndroidLocalNetwork
 import io.github.feluminais.reelcabin.connect.ConnectEvent
+import io.github.feluminais.reelcabin.connect.ConnectMessage
 import io.github.feluminais.reelcabin.connect.ConnectStep
 import io.github.feluminais.reelcabin.connect.ConnectViewModel
 import io.github.feluminais.reelcabin.connect.Form
@@ -121,7 +122,15 @@ public fun ConnectScreen(viewModel: ConnectViewModel, modifier: Modifier = Modif
                         )
                     }
                     notice?.let { NoticeView(noticeText(it.message, serverName)) }
-                    Actions(step, notice, busy, canGoBack, onContinue = viewModel::onContinue, onBack = viewModel::onBack)
+                    Actions(
+                        step,
+                        notice,
+                        busy,
+                        canGoBack,
+                        onContinue = viewModel::onContinue,
+                        onBack = viewModel::onBack,
+                        onDeleteDownloads = viewModel::onDeleteDownloads,
+                    )
                 }
             }
         }
@@ -189,15 +198,19 @@ private fun Actions(
     canGoBack: Boolean,
     onContinue: () -> Unit,
     onBack: () -> Unit,
+    onDeleteDownloads: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Another account's downloads go before this one is saved: the main button deletes them.
+    val deletes = notice?.message == ConnectMessage.OtherDownloads || notice?.message == ConnectMessage.NotDeleted
     val label = when {
+        deletes -> R.string.connect_delete_downloads
         notice?.canRetry == true -> R.string.connect_retry
         step == ConnectStep.Start || step == ConnectStep.Code -> R.string.connect_continue
         else -> R.string.connect_connect
     }
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
         if (canGoBack) TextButton(onClick = onBack, enabled = !busy) { Text(stringResource(R.string.connect_back)) }
-        Button(onClick = onContinue, enabled = !busy) { Text(stringResource(label)) }
+        Button(onClick = if (deletes) onDeleteDownloads else onContinue, enabled = !busy) { Text(stringResource(label)) }
     }
 }

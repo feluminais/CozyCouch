@@ -3,6 +3,8 @@ package io.github.feluminais.reelcabin.external
 import android.app.Activity
 import android.content.Intent
 import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.downloads.LocalDownloads
+import io.github.feluminais.reelcabin.downloads.LocalVideo
 import io.github.feluminais.reelcabin.library.PlayerChoice
 import io.github.feluminais.reelcabin.library.Preferences
 import io.github.feluminais.reelcabin.library.TestLibrary
@@ -341,6 +343,29 @@ class ExternalPlaybackViewModelTest {
         assertNull(vm.state.value.asking)
     }
 
+    // A downloaded file goes over as a content URI that grants reading it for this one start; no stream is handed out.
+    @Test
+    fun DownloadedFile_GoesToTheOtherPlayerAsAContentUri() = runTest(main) {
+        val world = world(saved = progress(600.0))
+        preferences.setAnotherPlayer(MPV.packageName)
+        val video = folder.newFile("7.mkv")
+        val subtitle = folder.newFile("7-0.srt")
+        val local = LocalDownloads { if (it == FILE_ID) LocalVideo(video, "The Wire", "S01E02", listOf(subtitle)) else null }
+        val vm = world.viewModel(local = local)
+        val events = events(vm)
+
+        vm.onPlay(TITLE_ID, FILE_ID)
+
+        val start = started(events)
+        assertEquals("content://files/7.mkv", start.url)
+        assertEquals(listOf("content://files/7-0.srt"), start.subtitleUrls)
+        assertEquals("The Wire S01E02", start.title)
+        assertEquals(emptyList(), streams.handedOut)
+        assertEquals(0, world.test.routes.count("files/$FILE_ID"))
+
+        vm.onReturned(Activity.RESULT_OK, null)
+    }
+
     // The file is read from the server first, so a start can arrive on another thread.
     private fun TestScope.events(vm: ExternalPlaybackViewModel): List<ExternalEvent> {
         val events = CopyOnWriteArrayList<ExternalEvent>()
@@ -366,7 +391,18 @@ class ExternalPlaybackViewModelTest {
         fun viewModel(
             urls: StreamUrls = streams,
             results: (String, Int, Intent?) -> ExternalResult = ExternalResults::read,
-        ) = ExternalPlaybackViewModel(test.library, urls, outbox, preferences, installed, results, io = main)
+            local: LocalDownloads = LocalDownloads { null },
+        ) = ExternalPlaybackViewModel(
+            test.library,
+            urls,
+            outbox,
+            preferences,
+            installed,
+            local,
+            contentUri = { "content://files/${it.name}" },
+            results = results,
+            io = main,
+        )
     }
 
     private fun file(saved: Progress?) = FileReply(

@@ -3,6 +3,7 @@ package io.github.feluminais.reelcabin.library
 import io.github.feluminais.reelcabin.connect.Account
 import io.github.feluminais.reelcabin.core.Log
 import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.downloads.StoredDownloads
 import io.github.feluminais.reelcabin.net.Api
 import io.github.feluminais.reelcabin.net.ConnectionMonitor
 import io.github.feluminais.reelcabin.net.apiCall
@@ -21,6 +22,9 @@ public enum class SignOutProgress { SignedIn, SigningOut, SignedOut }
  * Ends this phone's session: the server is told when it can still hear it, then the token and the saved connection go,
  * so the next screen is Connect. A server that can't be told keeps its side of the session, which its owner can end.
  *
+ * Signing out from Settings deletes the downloads too, once the token is gone; the screen asks first. Sign in from the
+ * screen the server's sign-out leads to keeps them, locked for the same account.
+ *
  * It runs in [scope], the session's, so a screen that is left meanwhile can't stop it half-way. Its [progress] lives as
  * long as the session, so whoever shows the pages hears that it ended even if the screen that asked is gone.
  *
@@ -30,16 +34,17 @@ public class SignOut(
     private val api: Api,
     private val monitor: ConnectionMonitor,
     private val account: Account,
+    private val downloads: StoredDownloads,
     private val scope: CoroutineScope,
 ) {
     private val gate = Mutex()
     private val _progress = MutableStateFlow(SignOutProgress.SignedIn)
     public val progress: StateFlow<SignOutProgress> = _progress.asStateFlow()
 
-    public suspend operator fun invoke(): Outcome<Unit> = scope.async { once() }.await()
+    public suspend operator fun invoke(deleteDownloads: Boolean = false): Outcome<Unit> = scope.async { once(deleteDownloads) }.await()
 
     // A second ask waits for the first, then finds it done.
-    private suspend fun once(): Outcome<Unit> = gate.withLock {
+    private suspend fun once(deleteDownloads: Boolean): Outcome<Unit> = gate.withLock {
         if (_progress.value == SignOutProgress.SignedOut) return@withLock Outcome.Ok(Unit)
         // Set before the server hears it: the server's own signed-out event can arrive before its answer.
         _progress.value = SignOutProgress.SigningOut
@@ -49,7 +54,13 @@ public class SignOut(
                 val told = apiCall { api.send<Unit>("POST", SIGN_OUT) }
                 if (told is Outcome.Err) Log.w(TAG, "The server wasn't told: ${told.error.javaClass.simpleName}")
             }
-            account.signOut().also { if (it is Outcome.Ok) _progress.value = SignOutProgress.SignedOut }
+            val signedOut = account.signOut()
+            if (signedOut is Outcome.Ok) {
+                // Signed out even when a file stays: its row stays too, so the next account to sign in is asked to delete it.
+                if (deleteDownloads && downloads.removeAll() is Outcome.Err) Log.w(TAG, "A download couldn't be deleted.")
+                _progress.value = SignOutProgress.SignedOut
+            }
+            signedOut
         } finally {
             if (_progress.value == SignOutProgress.SigningOut) _progress.value = SignOutProgress.SignedIn
         }

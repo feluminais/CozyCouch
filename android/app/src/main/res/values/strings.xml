@@ -72,6 +72,10 @@
     <string name="connect_save_failed">Couldn\'t save this connection</string>
     <string name="connect_save_failed_step">Free up space on the phone. Then tap Retry.</string>
     <string name="connect_failed">Couldn\'t connect</string>
+    <string name="connect_other_downloads">This phone has downloads from another account</string>
+    <string name="connect_other_downloads_step">Delete them to sign in with this account.</string>
+    <string name="connect_not_deleted">Couldn\'t delete the downloads</string>
+    <string name="connect_delete_downloads">Delete downloads</string>
 
     <!-- Library: tabs and bars -->
     <string name="tab_home">Home</string>
@@ -155,6 +159,26 @@
     <string name="external_no">No</string>
     <string name="external_not_opened">Couldn\'t open %1$s</string>
 
+    <!-- Downloads -->
+    <string name="downloads_download">Download</string>
+    <string name="downloads_season">Download season</string>
+    <string name="downloads_delete">Delete download</string>
+    <string name="downloads_queued">Waiting to download</string>
+    <string name="downloads_running">Downloading, %1$d%%</string>
+    <string name="downloads_paused">Paused until the server answers</string>
+    <string name="downloads_done">Downloaded</string>
+    <string name="downloads_locked">Sign in again to play this</string>
+    <string name="downloads_off">Downloads are off for this account</string>
+    <string name="downloads_no_space">Not enough space on the phone</string>
+    <string name="downloads_storage">The phone couldn\'t save this file</string>
+    <string name="downloads_failed">Couldn\'t download this file</string>
+    <string name="downloads_not_removed">Couldn\'t delete the download</string>
+
+    <!-- Download notification -->
+    <string name="downloads_channel">Downloads</string>
+    <string name="downloads_notification">Downloading %1$s</string>
+    <string name="downloads_notification_starting">Getting ready to download</string>
+
     <!-- Playback notification -->
     <string name="playback_channel">Playback</string>
     <string name="playback_notification">Playing from the shared library</string>
@@ -169,5 +193,7 @@
     <string name="settings_account">Account</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_sign_out_question">Sign out of %1$s?</string>
+    <string name="settings_sign_out_downloads_question">Delete downloads and sign out?</string>
+    <string name="settings_sign_out_downloads">Delete downloads and sign out</string>
     <string name="settings_cancel">Cancel</string>
 </resources>

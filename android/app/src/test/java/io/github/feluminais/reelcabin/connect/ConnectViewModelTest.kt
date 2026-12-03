@@ -2,6 +2,12 @@ package io.github.feluminais.reelcabin.connect
 
 import io.github.feluminais.reelcabin.core.AppError
 import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.downloads.DownloadState
+import io.github.feluminais.reelcabin.downloads.DownloadsRepository
+import io.github.feluminais.reelcabin.downloads.FakeDownloadDb
+import io.github.feluminais.reelcabin.downloads.Owner
+import io.github.feluminais.reelcabin.downloads.bytes
+import io.github.feluminais.reelcabin.downloads.download
 import io.github.feluminais.reelcabin.net.ApiErrorCode
 import io.github.feluminais.reelcabin.net.FakeFinder
 import io.github.feluminais.reelcabin.net.ServerEndpoint
@@ -13,6 +19,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -258,11 +265,67 @@ class ConnectViewModelTest {
         assertEquals(listOf<String?>(null), joiner.passwords)
     }
 
-    private fun viewModel(
+    // Signed out by the server, then back as the same account on the same server: the downloads play again.
+    @Test
+    fun SameAccountAgain_Unlocks() = runTest(main) {
+        val kept = downloadsFolder().resolve("7.mkv").apply { writeBytes(bytes(1000)) }
+        val db = FakeDownloadDb(
+            download(fileId = 7, state = DownloadState.Locked, doneBytes = 1000, owner = ANNA, localName = kept.name),
+            download(fileId = 8, state = DownloadState.Locked, doneBytes = 300, owner = ANNA),
+        )
+        val downloads = repository(db)
+        val vm = viewModel(FakeJoiner(redeemed = Outcome.Ok(joined("Anna"))), downloads = downloads)
+        vm.onOpened()
+
+        vm.onInviteChanged(invite(listOf("media.example.net:47880")))
+        vm.onContinue()
+
+        assertEquals(ConnectStep.Connected, vm.step.value)
+        assertEquals(listOf(DownloadState.Done, DownloadState.Paused), db.now.map { it.state })
+        assertEquals(kept, downloads.localFile(7))
+    }
+
+    @Test
+    fun OtherAccount_MustDeleteFirst() = runTest(main) {
+        val kept = downloadsFolder().resolve("7.mkv").apply { writeBytes(bytes(1000)) }
+        val db = FakeDownloadDb(download(fileId = 7, state = DownloadState.Locked, doneBytes = 1000, owner = ANNA, localName = kept.name))
+        val vm = viewModel(FakeJoiner(redeemed = Outcome.Ok(joined("Bob"))), downloads = repository(db))
+        vm.onOpened()
+
+        vm.onInviteChanged(invite(listOf("media.example.net:47880")))
+        vm.onContinue()
+
+        assertEquals(Notice(ConnectMessage.OtherDownloads), vm.notice.value)
+        assertEquals(ConnectStep.Start, vm.step.value)
+        assertNull(connections.read())
+        assertTrue(kept.exists())
+        // Spent, the invite can't be sent again; only deleting goes on.
+        vm.onBack()
+        vm.onContinue()
+        assertEquals(ConnectStep.Start, vm.step.value)
+
+        vm.onDeleteDownloads()
+
+        vm.step.first { it == ConnectStep.Connected }
+        assertEquals(Connected("Library", "Bob"), vm.connected.value)
+        assertEquals(emptyList(), db.now)
+        assertFalse(kept.exists())
+    }
+
+    private fun TestScope.viewModel(
         joiner: Joiner = FakeJoiner(),
         finder: ServerFinder = NearbyFinder(),
         localNetwork: LocalNetworkAccess = FakeLocalNetwork(needsAsking = false),
-    ) = ConnectViewModel(Account(connections, tokens, main), joiner, finder, localNetwork, "Pixel 9")
+        downloads: DownloadsRepository = repository(FakeDownloadDb()),
+    ) = ConnectViewModel(Account(connections, tokens, main), joiner, finder, localNetwork, downloads, "Pixel 9")
+
+    private fun TestScope.repository(db: FakeDownloadDb) =
+        DownloadsRepository(db, downloadsFolder(), freeBytes = { 0 }, start = {}, scope = backgroundScope)
+
+    private fun downloadsFolder() = folder.root.resolve("downloads").apply { mkdirs() }
+
+    private fun joined(accountName: String) =
+        Joined(ServerEndpoint("Library", listOf("media.example.net:47880"), PRINT), "token-1", accountName)
 
     private fun nearby(name: String?, address: String = "192.168.1.20:47880") = FoundServer(address, PRINT, name, 1)
 
@@ -309,5 +372,6 @@ class ConnectViewModelTest {
 
     private companion object {
         const val PRINT = "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34"
+        val ANNA = Owner("Anna", PRINT)
     }
 }

@@ -1,11 +1,19 @@
 package io.github.feluminais.reelcabin.player
 
+import io.github.feluminais.reelcabin.downloads.DownloadState
+import io.github.feluminais.reelcabin.downloads.DownloadsRepository
+import io.github.feluminais.reelcabin.downloads.DownloadsViewModel
+import io.github.feluminais.reelcabin.downloads.FakeDownloadDb
+import io.github.feluminais.reelcabin.downloads.LocalDownloads
+import io.github.feluminais.reelcabin.downloads.bytes
+import io.github.feluminais.reelcabin.downloads.source
 import io.github.feluminais.reelcabin.library.TestLibrary
 import io.github.feluminais.reelcabin.library.eventually
 import io.github.feluminais.reelcabin.library.json
 import io.github.feluminais.reelcabin.net.ApiErrorCode
 import io.github.feluminais.reelcabin.net.ApiJson
 import io.github.feluminais.reelcabin.net.FileReply
+import io.github.feluminais.reelcabin.net.MeReply
 import io.github.feluminais.reelcabin.net.NextReply
 import io.github.feluminais.reelcabin.net.Progress
 import io.github.feluminais.reelcabin.net.ProgressEntry
@@ -24,6 +32,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
+import okio.Buffer
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -32,6 +41,7 @@ import org.junit.rules.TemporaryFolder
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // setMain and UnconfinedTestDispatcher are the test library's way to run viewModelScope; both are still marked experimental.
@@ -147,17 +157,83 @@ class PlayerViewModelTest {
         assertEquals(null, vm.state.value.nextFileId)
     }
 
-    private fun TestScope.world(saved: Progress?): World {
+    @Test
+    fun Offline_ListsAndPlaysTheLocalFile() = runTest(main) {
+        val world = world(saved = null, extras = SUBTITLE)
+        val downloads = downloaded(world)
+        // The server is gone: nothing below may need it.
+        world.test.server.shutdown()
+
+        val list = DownloadsViewModel(downloads, source(world.test.api), notifications = { false }, io = main)
+        val listed = list.state.first { it.titles.isNotEmpty() }.titles.single()
+        assertEquals("The Wire", listed.name)
+        assertEquals(DownloadState.Done, listed.files.single().state)
+
+        val vm = world.viewModel(downloads)
+        val opened = player.opened.filterNotNull().first()
+
+        assertEquals(folder.root.resolve("downloads/$FILE_ID.mkv").path, opened.url)
+        assertEquals(listOf(folder.root.resolve("downloads/$FILE_ID-0.srt").path), opened.subtitleUrls)
+        assertEquals(emptyList(), streams.handedOut)
+        assertEquals("The Wire", vm.state.value.title)
+        assertEquals("S01E02", vm.state.value.episode)
+    }
+
+    @Test
+    fun OfflineProgress_GoesToTheOutbox() = runTest(main) {
+        val world = world(saved = null, sends = false)
+        val downloads = downloaded(world)
+        // The server can't take the first send, and takes the second.
+        world.test.routes.on(PROGRESS) { MockResponse().setResponseCode(BUSY).setBody("""{"code":"Busy"}""") }
+            .on(PROGRESS) { MockResponse().setResponseCode(NO_CONTENT) }
+        world.viewModel(downloads)
+        player.opened.filterNotNull().first()
+
+        player.emit(PlayerState(playing = true, positionS = 1234.0, durationS = DURATION))
+        player.emit(PlayerState(playing = false, positionS = 1236.5, durationS = DURATION))
+        eventually { world.outbox.waiting(FILE_ID)?.positionS == 1236.5 }
+
+        world.outbox.flush()
+        assertEquals(1236.5, world.outbox.waiting(FILE_ID)?.positionS)
+
+        world.outbox.flush()
+        assertNull(world.outbox.waiting(FILE_ID))
+        val sent = ApiJson.decodeFromString<ProgressEntry>(world.test.routes.last(PROGRESS).body.readUtf8())
+        assertEquals(1236.5, sent.positionS)
+        assertEquals(emptyList(), streams.handedOut)
+    }
+
+    /** The file and its subtitle downloaded while the server was there. */
+    private suspend fun TestScope.downloaded(world: World): DownloadsRepository {
+        val content = bytes(SIZE)
+        world.test.routes.on("me") { json(MeReply("Anna", "Owner")) }
+            .on("files/$FILE_ID/download") { MockResponse().setHeader("ETag", "\"$VERSION\"").setBody(Buffer().write(content)) }
+            .on("files/$FILE_ID/extras/0") { MockResponse().setBody(SUBTITLE_TEXT) }
+        val downloads = DownloadsRepository(
+            FakeDownloadDb(),
+            folder.root.resolve("downloads"),
+            freeBytes = { FREE },
+            start = {},
+            scope = backgroundScope,
+        )
+        assertNull(downloads.enqueue(source(world.test.api), TITLE_ID, listOf(FILE_ID)))
+        downloads.runQueue(source(world.test.api))
+        downloads.all.first { it.singleOrNull()?.state == DownloadState.Done }
+        return downloads
+    }
+
+    private fun TestScope.world(saved: Progress?, extras: String = "[]", sends: Boolean = true): World {
         val test = TestLibrary(this).also(libraries::add)
         test.routes.on("files/$FILE_ID") { json(file(saved)) }
-            .on("files/$FILE_ID/extras") { json("[]") }
-            .on(PROGRESS) { MockResponse().setResponseCode(NO_CONTENT) }
+            .on("files/$FILE_ID/extras") { json(extras) }
             .on("files/$FILE_ID/watched") { MockResponse().setResponseCode(NO_CONTENT) }
+        if (sends) test.routes.on(PROGRESS) { MockResponse().setResponseCode(NO_CONTENT) }
         return World(test, ProgressOutbox(test.api, folder.root.resolve("progress.json")) { NOW })
     }
 
     private inner class World(val test: TestLibrary, val outbox: ProgressOutbox) {
-        fun viewModel() = PlayerViewModel(test.library, streams, outbox, player, TITLE_ID, FILE_ID, io = main)
+        fun viewModel(downloads: LocalDownloads = LocalDownloads { null }) =
+            PlayerViewModel(test.library, streams, outbox, player, TITLE_ID, FILE_ID, downloads, io = main)
     }
 
     private fun file(saved: Progress?) = FileReply(
@@ -168,8 +244,8 @@ class PlayerViewModelTest {
         durationS = DURATION,
         saved = saved,
         missing = false,
-        sizeBytes = 1_000_000,
-        version = "f4240-8dd31d0f0c4a000",
+        sizeBytes = SIZE.toLong(),
+        version = VERSION,
     )
 
     private fun progress(positionS: Double, watched: Boolean) =
@@ -234,6 +310,12 @@ class PlayerViewModelTest {
         const val DURATION = 6120.0
         const val PROGRESS = "files/$FILE_ID/progress"
         const val NO_CONTENT = 204
+        const val BUSY = 503
+        const val SIZE = 1_000_000
+        const val VERSION = "f4240-8dd31d0f0c4a000"
+        const val FREE = 1L shl 40
+        const val SUBTITLE = """[{"n":0,"kind":"Subtitle","name":"The Wire S01E02.en.srt","sizeBytes":30}]"""
+        const val SUBTITLE_TEXT = "1\n00:00:01,000 --> 00:00:02,000\nHello\n"
         val NOW: Instant = Instant.parse("2026-12-03T18:30:00Z")
     }
 }

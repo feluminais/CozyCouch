@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the downloads folder: its files are named by id, so a URI says nothing of the library's paths. -->
+<paths>
+    <files-path name="downloads" path="downloads/" />
+</paths>

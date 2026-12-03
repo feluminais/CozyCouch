@@ -5,7 +5,13 @@ import io.github.feluminais.reelcabin.connect.Account
 import io.github.feluminais.reelcabin.connect.ConnectionStore
 import io.github.feluminais.reelcabin.connect.Joined
 import io.github.feluminais.reelcabin.connect.MemoryTokenStore
+import io.github.feluminais.reelcabin.connect.SavedConnection
 import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.downloads.DownloadState
+import io.github.feluminais.reelcabin.downloads.DownloadsRepository
+import io.github.feluminais.reelcabin.downloads.FakeDownloadDb
+import io.github.feluminais.reelcabin.downloads.bytes
+import io.github.feluminais.reelcabin.downloads.download
 import io.github.feluminais.reelcabin.net.ConnectionState
 import io.github.feluminais.reelcabin.net.FakeFinder
 import io.github.feluminais.reelcabin.net.Routes
@@ -20,6 +26,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -30,6 +37,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -74,16 +82,13 @@ class LibrarySessionTest {
                 runBlocking { eventually { session.monitor.state.value == ConnectionState.SignedOut } }
                 MockResponse().setResponseCode(NO_CONTENT)
             }
-        val progressFile = folder.root.resolve("progress.json")
-        session = LibrarySession(saved, account, preferences, FakeFinder(), backgroundScope, progressFile, playing = {}) {
-            error("No posters here.")
-        }
+        session = session(saved, account, noDownloads())
         // In the session's store, as LibraryApp makes them, so closing the session ends them.
         val connection: ConnectionViewModel =
             ViewModelProvider(session, ConnectionViewModel.factory(session.monitor, session.signOut))[ConnectionViewModel::class.java]
         val settings: SettingsViewModel = ViewModelProvider(
             session,
-            SettingsViewModel.factory(account, preferences, session.signOut) { emptyList() },
+            SettingsViewModel.factory(account, preferences, session.signOut, session.downloads.all) { emptyList() },
         )[SettingsViewModel::class.java]
         val frames = mutableListOf<Frame>()
         backgroundScope.launch { connection.frame.collect { frames += it } }
@@ -102,6 +107,52 @@ class LibrarySessionTest {
         // What LibraryApp's onLeave does next.
         session.close()
     }
+
+    // The server signed this phone out: the files stay, locked, for the same account to sign in again.
+    @Test
+    fun RemoteSignOut_LocksNotDeletes() = runTest(main) {
+        val account = Account(connections, tokens, main)
+        val endpoint = ServerEndpoint("Anna's PC", listOf(server.address), TestCertificate.fingerprint)
+        account.save(Joined(endpoint, TestLibrary.TOKEN, "Anna"), "Pixel 9")
+        val saved = checkNotNull((account.saved() as Outcome.Ok).value)
+        routes.on("ping") { ping() }.on("events") { openEvents("event: signed-out\n\n") }
+        val dir = folder.newFolder("downloads")
+        val kept = dir.resolve("7.mkv").apply { writeBytes(bytes(1000)) }
+        val db = FakeDownloadDb(
+            download(fileId = 7, state = DownloadState.Done, doneBytes = 1000, localName = kept.name),
+            download(fileId = 8, state = DownloadState.Paused, doneBytes = 300),
+        )
+        val downloads = repository(db, dir)
+        val session = session(saved, account, downloads)
+        val connection: ConnectionViewModel =
+            ViewModelProvider(session, ConnectionViewModel.factory(session.monitor, session.signOut))[ConnectionViewModel::class.java]
+
+        session.monitor.state.first { it == ConnectionState.SignedOut }
+        eventually { db.now.all { it.state == DownloadState.Locked } }
+
+        assertTrue(kept.exists())
+        assertNull(downloads.localFile(7))
+
+        // Sign in, on the screen that covers the pages, leads to Connect and keeps them.
+        connection.onSignOut()
+        connection.frame.first { it == Frame.Left }
+
+        assertTrue(kept.exists())
+        assertEquals(listOf(DownloadState.Locked, DownloadState.Locked), db.now.map { it.state })
+        session.close()
+    }
+
+    private fun TestScope.session(saved: SavedConnection, account: Account, downloads: DownloadsRepository): LibrarySession {
+        val progress = folder.root.resolve("progress.json")
+        return LibrarySession(saved, account, preferences, FakeFinder(), backgroundScope, progress, downloads, playing = {}) {
+            error("No posters here.")
+        }
+    }
+
+    private fun TestScope.repository(db: FakeDownloadDb, dir: File) =
+        DownloadsRepository(db, dir, freeBytes = { 0 }, start = {}, scope = backgroundScope)
+
+    private fun TestScope.noDownloads() = repository(FakeDownloadDb(), folder.root.resolve("none"))
 
     private companion object {
         const val EVENT_DELAY_MS = 1500L

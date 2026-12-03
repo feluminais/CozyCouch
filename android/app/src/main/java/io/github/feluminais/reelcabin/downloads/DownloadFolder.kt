@@ -1,0 +1,158 @@
+package io.github.feluminais.reelcabin.downloads
+
+import io.github.feluminais.reelcabin.core.Log
+import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.core.ioCall
+import io.github.feluminais.reelcabin.library.Poster
+import io.github.feluminais.reelcabin.library.posterBytes
+import io.github.feluminais.reelcabin.net.Api
+import io.github.feluminais.reelcabin.net.ApiJson
+import io.github.feluminais.reelcabin.net.ExtraKind
+import io.github.feluminais.reelcabin.net.ExtraReply
+import io.github.feluminais.reelcabin.net.TitleDetailsView
+import io.github.feluminais.reelcabin.net.apiCall
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import java.io.File
+import java.io.IOException
+import java.util.Locale
+
+/** The title a download belongs to, as saved beside it; either part is null when it couldn't be saved. */
+public data class SavedTitle(val details: TitleDetailsView?, val poster: File?)
+
+/** A subtitle or audio file kept beside a video: [local] is its name in the downloads folder. */
+@Serializable
+internal data class SavedExtra(val n: Int, val kind: ExtraKind, val local: String)
+
+/** Where one file's download lives in the downloads folder: every name starts with the file's id. */
+internal class DownloadNames(private val dir: File, private val fileId: Int) {
+    val part: File get() = File(dir, "$fileId.part")
+    val version: File get() = File(dir, "$fileId.version")
+    val extras: File get() = File(dir, "$fileId.extras.json")
+
+    /** The whole video, named by its id and the extension of its name on the server. */
+    fun video(fileName: String): File = File(dir, "$fileId${extensionOf(fileName)}")
+
+    fun extra(n: Int, name: String): File = File(dir, "$fileId-$n${extensionOf(name)}")
+
+    /** The part with its stamp, so the next run starts from zero. */
+    fun clear() {
+        part.delete()
+        version.delete()
+    }
+
+    fun all(): List<File> =
+        dir.listFiles { file -> file.name == "$fileId" || file.name.startsWith("$fileId.") || file.name.startsWith("$fileId-") }
+            .orEmpty()
+            .toList()
+}
+
+/**
+ * The downloads folder in app-private storage: each video with its extras, and each title's details and poster under
+ * `titles/`. Names hold ids only, nothing from the server's paths. Everything here touches the disk on [io].
+ */
+internal class DownloadFolder(private val dir: File, private val io: CoroutineDispatcher) {
+    private val titles = File(dir, "titles")
+
+    fun names(fileId: Int): DownloadNames = DownloadNames(dir, fileId)
+
+    /** The video's subtitle and audio files. One that can't be fetched is left out, and the video plays without it. */
+    suspend fun keepExtras(api: Api, fileId: Int) {
+        val extras = (apiCall { api.get<List<ExtraReply>>("files/$fileId/extras") } as? Outcome.Ok)?.value ?: return
+        val names = names(fileId)
+        val kept = extras.mapNotNull { extra ->
+            val file = names.extra(extra.n, extra.name)
+            if (fetch(api, "files/$fileId/extras/${extra.n}", file)) SavedExtra(extra.n, extra.kind, file.name) else null
+        }
+        ioCall { withContext(io) { names.extras.writeText(ApiJson.encodeToString(kept)) } }
+    }
+
+    /** The title's details and poster, for the Downloads page with no connection. Kept as they were when they can't be read. */
+    suspend fun keepTitle(api: Api, titleId: Int) {
+        val details = (apiCall { api.get<TitleDetailsView>("titles/$titleId") } as? Outcome.Ok)?.value ?: return
+        ioCall { withContext(io) { write(detailsFile(titleId), ApiJson.encodeToString(details).encodeToByteArray()) } }
+        val poster = Poster.of(details.posterPath) ?: return
+        val bytes = (apiCall { api.posterBytes(poster) } as? Outcome.Ok)?.value ?: return
+        ioCall { withContext(io) { write(posterFile(titleId), bytes) } }
+    }
+
+    fun extras(fileId: Int): List<SavedExtra> = read(names(fileId).extras) { ApiJson.decodeFromString<List<SavedExtra>>(it) }.orEmpty()
+
+    fun subtitles(fileId: Int): List<File> =
+        extras(fileId).filter { it.kind == ExtraKind.Subtitle }.map { File(dir, it.local) }.filter(File::isFile)
+
+    fun title(titleId: Int): SavedTitle = SavedTitle(
+        read(detailsFile(titleId)) { ApiJson.decodeFromString<TitleDetailsView>(it) },
+        posterFile(titleId).takeIf(File::isFile),
+    )
+
+    /** @throws IOException a file stayed. */
+    fun delete(fileId: Int) {
+        names(fileId).all().forEach(::deleteFile)
+    }
+
+    /** @throws IOException a file stayed. */
+    fun deleteTitle(titleId: Int) {
+        deleteFile(detailsFile(titleId))
+        deleteFile(posterFile(titleId))
+    }
+
+    /** @throws IOException a file stayed. */
+    fun deleteAll() {
+        if (dir.exists() && !dir.deleteRecursively()) throw IOException("A download couldn't be deleted.")
+    }
+
+    // The body is read to the end here; a dropped connection or a full disk leaves no file.
+    private suspend fun fetch(api: Api, route: String, file: File): Boolean {
+        val response = (apiCall { api.openStream(route, null, null) } as? Outcome.Ok)?.value ?: return false
+        val kept = ioCall {
+            withContext(io) {
+                response.use { write(file, checkNotNull(it.body).bytes()) }
+            }
+        }
+        return kept is Outcome.Ok
+    }
+
+    private fun detailsFile(titleId: Int) = File(titles, "$titleId.json")
+
+    private fun posterFile(titleId: Int) = File(titles, "$titleId.poster")
+
+    private fun write(file: File, bytes: ByteArray) {
+        file.parentFile?.mkdirs()
+        file.writeBytes(bytes)
+    }
+
+    private fun <T> read(file: File, decode: (String) -> T): T? {
+        if (!file.isFile) return null
+        return try {
+            decode(file.readText())
+        } catch (e: IOException) {
+            Log.w(TAG, "A saved file can't be read: ${Log.kinds(e)}")
+            null
+        } catch (e: SerializationException) {
+            Log.w(TAG, "A saved file can't be understood: ${Log.kinds(e)}")
+            null
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "A saved file can't be understood: ${Log.kinds(e)}")
+            null
+        }
+    }
+
+    private fun deleteFile(file: File) {
+        if (file.exists() && !file.delete()) throw IOException("A download couldn't be deleted.")
+    }
+
+    private companion object {
+        const val TAG = "Downloads"
+    }
+}
+
+/** ".mkv" from "The Wire S01E02.mkv"; nothing when the name has no plain extension. */
+internal fun extensionOf(name: String): String {
+    val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    return if (EXTENSION.matches(extension)) ".$extension" else ""
+}
+
+private val EXTENSION = Regex("[a-z0-9]{1,8}")

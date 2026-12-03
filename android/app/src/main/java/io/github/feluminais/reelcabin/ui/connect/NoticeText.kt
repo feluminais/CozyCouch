@@ -106,5 +106,13 @@ internal fun noticeText(message: ConnectMessage, serverName: String?): NoticeTex
         stringResource(R.string.connect_save_failed),
         listOf(stringResource(R.string.connect_save_failed_step)),
     )
+    ConnectMessage.OtherDownloads -> NoticeText(
+        stringResource(R.string.connect_other_downloads),
+        listOf(stringResource(R.string.connect_other_downloads_step)),
+    )
+    ConnectMessage.NotDeleted -> NoticeText(
+        stringResource(R.string.connect_not_deleted),
+        listOf(stringResource(R.string.connect_step_try_again)),
+    )
     ConnectMessage.Failed -> NoticeText(stringResource(R.string.connect_failed), listOf(stringResource(R.string.connect_step_try_again)))
 }

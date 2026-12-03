@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.feluminais.reelcabin.connect.ConnectStep
 import io.github.feluminais.reelcabin.connect.ConnectViewModel
 import io.github.feluminais.reelcabin.ui.ConnectScreen
+import io.github.feluminais.reelcabin.ui.DownloadAccess
 import io.github.feluminais.reelcabin.ui.LibraryApp
 import io.github.feluminais.reelcabin.ui.theme.ReelCabinTheme
 
@@ -27,6 +28,7 @@ public class MainActivity : ComponentActivity() {
                 if (step == ConnectStep.Connected) {
                     LibraryApp(
                         container.sessions,
+                        DownloadAccess(container.notifications, container::contentUri),
                         onLeave = {
                             container.sessions.close()
                             connect.onLeft()

@@ -98,9 +98,15 @@ public fun SettingsScreen(
         }
 
         if (confirming) {
+            // With downloads on the phone, the question says they go too.
+            val question = if (state.hasDownloads) {
+                stringResource(R.string.settings_sign_out_downloads_question)
+            } else {
+                stringResource(R.string.settings_sign_out_question, state.serverName)
+            }
             AlertDialog(
                 onDismissRequest = { confirming = false },
-                title = { Text(stringResource(R.string.settings_sign_out_question, state.serverName)) },
+                title = { Text(question) },
                 confirmButton = {
                     TextButton(
                         onClick = {
@@ -108,7 +114,7 @@ public fun SettingsScreen(
                             onSignOut()
                         },
                     ) {
-                        Text(stringResource(R.string.settings_sign_out))
+                        Text(stringResource(if (state.hasDownloads) R.string.settings_sign_out_downloads else R.string.settings_sign_out))
                     }
                 },
                 dismissButton = {

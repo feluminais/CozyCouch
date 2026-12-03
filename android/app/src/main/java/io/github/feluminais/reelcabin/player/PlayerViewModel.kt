@@ -8,6 +8,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.feluminais.reelcabin.core.AppError
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.core.ioCall
+import io.github.feluminais.reelcabin.downloads.LocalDownloads
+import io.github.feluminais.reelcabin.downloads.LocalVideo
 import io.github.feluminais.reelcabin.library.LibraryRepository
 import io.github.feluminais.reelcabin.net.ApiErrorCode
 import io.github.feluminais.reelcabin.net.ExtraKind
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.abs
 
 /** Why the player closed, for the screen to say. */
@@ -40,9 +43,11 @@ public data class PlayerScreenState(
 )
 
 /**
- * Plays one file through the stream proxy and keeps its progress: it resumes where the viewer stopped unless the file
+ * Plays one file, from the phone when it was downloaded and through the stream proxy when not, and keeps its progress: it resumes where the viewer stopped unless the file
  * was watched, saves the place every 10 s of playing, on a pause, when the screen is left and at the end, and marks the
  * file watched at 90%. A stream that fails closes the player with its reason and never counts as the end.
+ *
+ * A downloaded file plays with no connection. Its place then goes to the outbox, which sends it when the server is back.
  *
  * @param output where the screen hands the picture, when the player draws one.
  */
@@ -53,6 +58,7 @@ public class PlayerViewModel(
     private val player: Player,
     private val titleId: Int,
     private val fileId: Int,
+    private val downloads: LocalDownloads,
     public val output: VideoOutput? = null,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel(), PlaybackActions {
@@ -113,6 +119,8 @@ public class PlayerViewModel(
     }
 
     private suspend fun start() {
+        val local = (ioCall { withContext(io) { downloads.local(fileId) } } as? Outcome.Ok)?.value
+        if (local != null) return startLocal(local)
         val file = when (val outcome = library.file(fileId)) {
             is Outcome.Err -> return close(problemOf(outcome.error))
             is Outcome.Ok -> outcome.value ?: return close(PlayerProblem.NotShared)
@@ -124,12 +132,23 @@ public class PlayerViewModel(
             is Outcome.Ok -> handed.value
         }
 
-        durationS = file.durationS ?: 0.0
+        play(file.title, file.episodeLabel, file, checkNotNull(video), subtitles)
+    }
+
+    // The server's saved place is asked for only while it can answer; with no connection the outbox's place is the last.
+    private suspend fun startLocal(local: LocalVideo) {
+        val file = if (library.connected) (library.file(fileId) as? Outcome.Ok)?.value else null
+        video = local.file.path
+        play(local.title, local.episodeLabel, file, local.file.path, local.subtitles.map(File::getPath))
+    }
+
+    private fun play(title: String, episode: String?, file: FileReply?, url: String, subtitles: List<String>) {
+        durationS = file?.durationS ?: 0.0
         val startS = resumeAt(file, outbox.waiting(fileId))
         savedAtS = startS
-        _state.value = PlayerScreenState(title = file.title, episode = file.episodeLabel, loading = false)
+        _state.value = PlayerScreenState(title = title, episode = episode, loading = false)
         viewModelScope.launch { player.state.collect(::onPlayback) }
-        player.open(checkNotNull(video), startS, paused = false, subtitleUrls = subtitles)
+        player.open(url, startS, paused = false, subtitleUrls = subtitles)
     }
 
     /** The video's URL, kept in [video], and those of its subtitle files. */
@@ -200,20 +219,21 @@ public class PlayerViewModel(
             outbox: ProgressOutbox,
             titleId: Int,
             fileId: Int,
+            downloads: LocalDownloads,
             makePlayer: () -> MpvPlayer,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val player = makePlayer()
-                PlayerViewModel(library, streams, outbox, player, titleId, fileId, output = player)
+                PlayerViewModel(library, streams, outbox, player, titleId, fileId, downloads, output = player)
             }
         }
     }
 }
 
 /** Where to start: the saved place, the newer one waiting to be sent if there is one, or the start once watched. */
-internal fun resumeAt(file: FileReply, waiting: PendingProgress?): Double {
-    val watched = waiting?.watched ?: file.saved?.watched ?: false
-    return if (watched) 0.0 else waiting?.positionS ?: file.saved?.positionS ?: 0.0
+internal fun resumeAt(file: FileReply?, waiting: PendingProgress?): Double {
+    val watched = waiting?.watched ?: file?.saved?.watched ?: false
+    return if (watched) 0.0 else waiting?.positionS ?: file?.saved?.positionS ?: 0.0
 }
 
 internal fun problemOf(error: AppError): PlayerProblem = when (error) {

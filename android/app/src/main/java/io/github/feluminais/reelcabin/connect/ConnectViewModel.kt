@@ -7,6 +7,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.feluminais.reelcabin.core.AppError
 import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.downloads.Owner
+import io.github.feluminais.reelcabin.downloads.StoredDownloads
 import io.github.feluminais.reelcabin.net.ApiErrorCode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -57,6 +59,8 @@ public enum class ConnectMessage {
     WrongPassword,
     Refused,
     SaveFailed,
+    OtherDownloads,
+    NotDeleted,
     Failed,
 }
 
@@ -91,6 +95,9 @@ public sealed interface ConnectEvent {
  * Joining a server: a nearby one with the 6-digit code it shows, or any one with a pasted invite. Both end in a
  * redeem, which saves the connection. A password stays in its field only until the server has answered.
  *
+ * Downloads kept for another account, or from another server, are deleted before the new one is saved; the same account
+ * on the same server gets back the ones the server's sign-out locked.
+ *
  * @param deviceName what the server's owner sees this phone called.
  */
 public class ConnectViewModel(
@@ -98,6 +105,7 @@ public class ConnectViewModel(
     private val joiner: Joiner,
     private val finder: ServerFinder,
     private val localNetwork: LocalNetworkAccess,
+    private val downloads: StoredDownloads,
     private val deviceName: String,
 ) : ViewModel() {
     private val _step = MutableStateFlow(ConnectStep.Loading)
@@ -255,6 +263,18 @@ public class ConnectViewModel(
         }
     }
 
+    /** The answer to [ConnectMessage.OtherDownloads]: deletes them, then saves the account the server let in. */
+    public fun onDeleteDownloads() {
+        val saving = joined ?: return
+        if (_busy.value) return
+        _notice.value = null
+        _busy.value = true
+        viewModelScope.launch {
+            if (downloads.removeAll() is Outcome.Err) say(ConnectMessage.NotDeleted) else save(saving)
+            _busy.value = false
+        }
+    }
+
     /** Back from a step to the one before. A spent code leaves only the way back to the start. */
     public fun onBack() {
         if (_busy.value || joined != null) return
@@ -348,9 +368,12 @@ public class ConnectViewModel(
     private suspend fun save(redeemed: Joined) {
         clearPasswords()
         joined = redeemed
+        val owner = Owner(redeemed.accountName, redeemed.endpoint.fingerprint)
+        if (downloads.owner()?.same(owner) == false) return say(ConnectMessage.OtherDownloads)
         when (account.save(redeemed, deviceName)) {
             is Outcome.Ok -> {
                 joined = null
+                downloads.unlock(owner)
                 forget()
                 _connected.value = Connected(redeemed.endpoint.serverName, redeemed.accountName)
                 _step.value = ConnectStep.Connected
@@ -442,9 +465,10 @@ public class ConnectViewModel(
             joiner: Joiner,
             finder: ServerFinder,
             localNetwork: LocalNetworkAccess,
+            downloads: StoredDownloads,
             deviceName: String,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { ConnectViewModel(account, joiner, finder, localNetwork, deviceName) }
+            initializer { ConnectViewModel(account, joiner, finder, localNetwork, downloads, deviceName) }
         }
     }
 }

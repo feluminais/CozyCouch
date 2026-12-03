@@ -7,8 +7,12 @@ import io.github.feluminais.reelcabin.connect.Account
 import io.github.feluminais.reelcabin.connect.SavedConnection
 import io.github.feluminais.reelcabin.connect.ServerFinder
 import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.downloads.DownloadSource
+import io.github.feluminais.reelcabin.downloads.DownloadsRepository
+import io.github.feluminais.reelcabin.downloads.Owner
 import io.github.feluminais.reelcabin.net.Api
 import io.github.feluminais.reelcabin.net.ConnectionMonitor
+import io.github.feluminais.reelcabin.net.ConnectionState
 import io.github.feluminais.reelcabin.net.ServerLocator
 import io.github.feluminais.reelcabin.player.ProgressOutbox
 import io.github.feluminais.reelcabin.player.StreamProxy
@@ -16,6 +20,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -29,6 +35,7 @@ import java.time.Instant
  *
  * @param parent the app's scope; the session runs in a child of it.
  * @param progressFile the outbox of this server's progress, which outlives the session until the server has it.
+ * @param downloads the app's downloads: they go on when the server is back, and lock when it signs this phone out.
  * @param playing told true when something starts streaming and false when the last stream is let go.
  * @param images makes the poster loader for this session's [Api].
  */
@@ -39,6 +46,7 @@ public class LibrarySession(
     finder: ServerFinder,
     parent: CoroutineScope,
     progressFile: File,
+    public val downloads: DownloadsRepository,
     playing: (Boolean) -> Unit,
     images: (Api) -> ImageLoader,
 ) : ViewModelStoreOwner {
@@ -52,9 +60,10 @@ public class LibrarySession(
     )
     public val monitor: ConnectionMonitor = ConnectionMonitor(api)
     public val library: LibraryRepository = LibraryRepository(api, monitor, scope)
-    public val signOut: SignOut = SignOut(api, monitor, account, scope)
+    public val signOut: SignOut = SignOut(api, monitor, account, downloads, scope)
     public val streams: StreamProxy = StreamProxy(api, onListening = playing)
     public val progress: ProgressOutbox = ProgressOutbox(api, progressFile, Instant::now)
+    public val downloadSource: DownloadSource = DownloadSource(api, Owner(connection.accountName, fingerprint))
 
     // Made when a poster is first shown.
     private val loader = lazy { images(api) }
@@ -71,7 +80,27 @@ public class LibrarySession(
             watching.cancel()
         }
         scope.launch { progress.run(monitor.state) }
+        scope.launch { followDownloads() }
     }
+
+    // Signed out by the server, not from this phone: the files stay, locked until the same account signs in again.
+    private suspend fun followDownloads() {
+        combine(monitor.state, signOut.progress) { state, signing ->
+            when {
+                state == ConnectionState.SignedOut && signing == SignOutProgress.SignedIn -> DownloadsTurn.Lock
+                state == ConnectionState.Connected -> DownloadsTurn.Resume
+                else -> null
+            }
+        }.distinctUntilChanged().collect { turn ->
+            when (turn) {
+                DownloadsTurn.Lock -> downloads.lock()
+                DownloadsTurn.Resume -> downloads.resume(downloadSource.owner)
+                null -> Unit
+            }
+        }
+    }
+
+    private enum class DownloadsTurn { Lock, Resume }
 
     /** On the main thread: its view models end there. */
     public fun close() {

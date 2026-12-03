@@ -2,6 +2,8 @@ package io.github.feluminais.reelcabin
 
 import android.content.Context
 import android.os.Build
+import android.os.storage.StorageManager
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModelProvider
 import io.github.feluminais.reelcabin.connect.Account
 import io.github.feluminais.reelcabin.connect.AndroidLocalNetwork
@@ -10,6 +12,11 @@ import io.github.feluminais.reelcabin.connect.ConnectionStore
 import io.github.feluminais.reelcabin.connect.KeystoreTokenStore
 import io.github.feluminais.reelcabin.connect.ServerJoiner
 import io.github.feluminais.reelcabin.connect.UdpServerFinder
+import io.github.feluminais.reelcabin.core.Log
+import io.github.feluminais.reelcabin.downloads.DownloadDatabase
+import io.github.feluminais.reelcabin.downloads.DownloadWork
+import io.github.feluminais.reelcabin.downloads.DownloadsRepository
+import io.github.feluminais.reelcabin.downloads.NotificationAccess
 import io.github.feluminais.reelcabin.library.LibrarySession
 import io.github.feluminais.reelcabin.library.Preferences
 import io.github.feluminais.reelcabin.library.Sessions
@@ -20,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 
 /** Builds what the app is made of, once, and hands each screen what it needs. */
@@ -38,17 +46,45 @@ public class AppContainer(context: Context) {
 
     private val preferences = Preferences(File(app.filesDir, "preferences.json"))
 
+    // In app-private storage, which no other app reads and no backup copies. Another player reads a file by a content URI.
+    private val downloadsDir = File(app.filesDir, "downloads")
+
+    /** Kept across sessions: a server's sign-out locks them; signing out in Settings, or another account signing in, deletes them. */
+    public val downloads: DownloadsRepository = DownloadsRepository(
+        DownloadDatabase.open(app).downloads(),
+        downloadsDir,
+        freeBytes = ::freeBytes,
+        start = { bytes -> DownloadWork.start(app, bytes) },
+        scope = scope,
+    )
+
+    // What the phone can give the downloads folder, counting cached data it would clear. Unknown counts as nothing.
+    private fun freeBytes(): Long {
+        val storage = app.getSystemService(StorageManager::class.java)
+        return try {
+            storage.getAllocatableBytes(storage.getUuidForPath(app.filesDir))
+        } catch (e: IOException) {
+            Log.w("Downloads", "The free space couldn't be read: ${Log.kinds(e)}")
+            0
+        }
+    }
+
+    /** Whether to ask for the notification a download shows. */
+    public val notifications: () -> Boolean = NotificationAccess(app)::needsAsking
+
+    /** The content URI another player reads a downloaded file by, for as long as the intent that carries it. */
+    public fun contentUri(file: File): String = FileProvider.getUriForFile(app, "${app.packageName}.files", file).toString()
+
     // One for every session's loader: two caches on one folder would corrupt it.
     private val posters by lazy { posterDiskCache(app) }
 
     public val sessions: Sessions = Sessions(account) { saved ->
         // One outbox per server, so progress kept for a library left behind never goes to another.
         val progress = File(app.filesDir, "progress/${saved.endpoint.fingerprint.lowercase(Locale.ROOT)}.json")
-        LibrarySession(saved, account, preferences, finder, scope, progress, playing = { PlaybackService.hold(app, it) }) { api ->
-            posterLoader(app, api, posters)
-        }
+        val playing = { on: Boolean -> PlaybackService.hold(app, on) }
+        LibrarySession(saved, account, preferences, finder, scope, progress, downloads, playing) { api -> posterLoader(app, api, posters) }
     }
 
     public fun connectViewModels(): ViewModelProvider.Factory =
-        ConnectViewModel.factory(account, ServerJoiner(finder, scope), finder, AndroidLocalNetwork(app), Build.MODEL)
+        ConnectViewModel.factory(account, ServerJoiner(finder, scope), finder, AndroidLocalNetwork(app), downloads, Build.MODEL)
 }

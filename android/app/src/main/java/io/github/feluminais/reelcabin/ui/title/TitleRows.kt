@@ -29,9 +29,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import io.github.feluminais.reelcabin.R
+import io.github.feluminais.reelcabin.downloads.Download
 import io.github.feluminais.reelcabin.library.FileStatus
 import io.github.feluminais.reelcabin.net.SeasonView
 import io.github.feluminais.reelcabin.net.TitleDetailsView
+import io.github.feluminais.reelcabin.ui.downloads.DownloadButton
+import io.github.feluminais.reelcabin.ui.downloads.downloadText
 import io.github.feluminais.reelcabin.ui.library.PosterImage
 import io.github.feluminais.reelcabin.ui.library.statusText
 import io.github.feluminais.reelcabin.ui.library.yearsText
@@ -73,7 +76,8 @@ internal fun SeasonChips(seasons: List<SeasonView>, picked: Int?, onPick: (Int) 
 
 /**
  * An episode or a file: its name, what it says about the file, and its watched mark when there is a file to mark.
- * [onPlay] adds a play button and [onOpenElsewhere] an Open in another player button; null leaves it out.
+ * [onPlay] adds a play button, [onOpenElsewhere] an Open in another player button and [onDownload] a download button
+ * that shows how [download] goes; null leaves it out.
  */
 @Composable
 internal fun FileRow(
@@ -85,6 +89,8 @@ internal fun FileRow(
     modifier: Modifier = Modifier,
     onPlay: ((fileId: Int) -> Unit)? = null,
     onOpenElsewhere: ((fileId: Int) -> Unit)? = null,
+    download: Download? = null,
+    onDownload: ((fileId: Int) -> Unit)? = null,
 ) {
     Row(
         modifier
@@ -98,6 +104,9 @@ internal fun FileRow(
             statusText(status)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            download?.let {
+                Text(downloadText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (fileId != null) {
             val label = stringResource(R.string.title_watched)
@@ -106,6 +115,7 @@ internal fun FileRow(
                 onCheckedChange = { onWatchedChange(fileId, it) },
                 modifier = Modifier.semantics { contentDescription = label },
             )
+            if (onDownload != null && status != FileStatus.Missing) DownloadButton(download, onDownload = { onDownload(fileId) })
             if (onOpenElsewhere != null && status != FileStatus.Missing) {
                 IconButton(onClick = { onOpenElsewhere(fileId) }) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.external_open))

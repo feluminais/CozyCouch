@@ -1,6 +1,10 @@
 package io.github.feluminais.reelcabin.ui
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -46,6 +50,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import io.github.feluminais.reelcabin.R
+import io.github.feluminais.reelcabin.downloads.DownloadProblem
+import io.github.feluminais.reelcabin.downloads.DownloadsEvent
+import io.github.feluminais.reelcabin.downloads.DownloadsViewModel
 import io.github.feluminais.reelcabin.external.ExternalPlaybackViewModel
 import io.github.feluminais.reelcabin.external.ExternalPlayers
 import io.github.feluminais.reelcabin.library.Banner
@@ -64,8 +71,10 @@ import io.github.feluminais.reelcabin.library.TitleEvent
 import io.github.feluminais.reelcabin.library.TitleViewModel
 import io.github.feluminais.reelcabin.player.MpvPlayer
 import io.github.feluminais.reelcabin.player.PlayerViewModel
+import io.github.feluminais.reelcabin.ui.downloads.problemText
 import io.github.feluminais.reelcabin.ui.library.PageLoading
 import kotlinx.serialization.Serializable
+import java.io.File
 
 @Serializable internal data object HomeRoute
 
@@ -96,12 +105,15 @@ private enum class Tab(val route: Any, val label: Int, val icon: ImageVector) {
     }
 }
 
+/** What the pages need from the phone for downloads: when to ask for notifications, and how another player reads a file. */
+public class DownloadAccess(public val notifications: () -> Boolean, public val contentUri: (File) -> String)
+
 /**
  * The library of the server this phone has joined. [onLeave] runs once the phone has signed out, from Settings or a
  * screen that covers the pages, or finds it has no saved connection; Connect comes next.
  */
 @Composable
-public fun LibraryApp(sessions: Sessions, onLeave: () -> Unit, modifier: Modifier = Modifier) {
+public fun LibraryApp(sessions: Sessions, access: DownloadAccess, onLeave: () -> Unit, modifier: Modifier = Modifier) {
     val opened by produceState<Opened?>(null, sessions) { value = Opened(sessions.current()) }
     val session = opened?.session
     when {
@@ -113,7 +125,7 @@ public fun LibraryApp(sessions: Sessions, onLeave: () -> Unit, modifier: Modifie
         }
         // The session owns the view models, so they end with it rather than with this screen.
         else -> key(session) {
-            CompositionLocalProvider(LocalViewModelStoreOwner provides session) { SessionPages(session, onLeave, modifier) }
+            CompositionLocalProvider(LocalViewModelStoreOwner provides session) { SessionPages(session, access, onLeave, modifier) }
         }
     }
 }
@@ -121,7 +133,7 @@ public fun LibraryApp(sessions: Sessions, onLeave: () -> Unit, modifier: Modifie
 private class Opened(val session: LibrarySession?)
 
 @Composable
-private fun SessionPages(session: LibrarySession, onLeave: () -> Unit, modifier: Modifier = Modifier) {
+private fun SessionPages(session: LibrarySession, access: DownloadAccess, onLeave: () -> Unit, modifier: Modifier = Modifier) {
     val connection: ConnectionViewModel = viewModel(factory = ConnectionViewModel.factory(session.monitor, session.signOut))
     val frame by connection.frame.collectAsStateWithLifecycle()
     // Kept here, so a covered page that clears returns to where the viewer was.
@@ -139,7 +151,7 @@ private fun SessionPages(session: LibrarySession, onLeave: () -> Unit, modifier:
 
     when (val shown = frame) {
         is Frame.Covered -> CoveredScreen(shown, snackbars, connection::onRetry, connection::onSignOut, modifier)
-        is Frame.Pages -> Pages(navController, session, shown.banner, connection::onRetry, modifier)
+        is Frame.Pages -> Pages(navController, session, access, shown.banner, connection::onRetry, modifier)
         Frame.Left -> {
             LaunchedEffect(shown) { leave() }
             PageLoading(modifier)
@@ -151,6 +163,7 @@ private fun SessionPages(session: LibrarySession, onLeave: () -> Unit, modifier:
 private fun Pages(
     navController: NavHostController,
     session: LibrarySession,
+    access: DownloadAccess,
     banner: Banner?,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
@@ -161,9 +174,20 @@ private fun Pages(
     val players = remember(context) { ExternalPlayers(context) }
     // The session's, so a page that hands a file over and the answer that comes back share it.
     val external: ExternalPlaybackViewModel = viewModel(
-        factory = ExternalPlaybackViewModel.factory(session.library, session.streams, session.progress, session.preferences, players),
+        factory = ExternalPlaybackViewModel.factory(
+            session.library,
+            session.streams,
+            session.progress,
+            session.preferences,
+            players,
+            session.downloads,
+            access.contentUri,
+        ),
     )
+    val downloads: DownloadsViewModel =
+        viewModel(factory = DownloadsViewModel.factory(session.downloads, session.downloadSource, access.notifications))
     val snackbars = remember { SnackbarHostState() }
+    DownloadEvents(downloads, snackbars)
     ExternalPlayback(
         external,
         players,
@@ -192,7 +216,7 @@ private fun Pages(
                 .padding(padding)
                 .consumeWindowInsets(padding),
         ) {
-            tabs(navController, session, players)
+            tabs(navController, session, players, Shared(external, downloads))
             composable<SearchRoute> {
                 val search: SearchViewModel = viewModel(factory = SearchViewModel.factory(session.library))
                 val query by search.query.collectAsStateWithLifecycle()
@@ -207,7 +231,7 @@ private fun Pages(
                 )
             }
             composable<TitleRoute> { backStackEntry ->
-                TitlePage(navController, session, external, backStackEntry.toRoute<TitleRoute>().id)
+                TitlePage(navController, session, Shared(external, downloads), backStackEntry.toRoute<TitleRoute>().id)
             }
             composable<PlayerRoute> { backStackEntry -> PlayerPage(navController, session, external, backStackEntry.toRoute()) }
         }
@@ -215,12 +239,13 @@ private fun Pages(
 }
 
 @Composable
-private fun TitlePage(navController: NavHostController, session: LibrarySession, external: ExternalPlaybackViewModel, id: Int) {
+private fun TitlePage(navController: NavHostController, session: LibrarySession, shared: Shared, id: Int) {
     val title: TitleViewModel = viewModel(factory = TitleViewModel.factory(session.library, id, session.progress.pending))
     val state by title.state.collectAsStateWithLifecycle()
     // Back from the player: the page reads where the film stopped.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { title.onShown() }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { title.onHidden() }
+    val byFile by shared.downloads.byFile.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     val notSaved = stringResource(R.string.title_mark_not_saved)
     LaunchedEffect(title) {
@@ -238,8 +263,10 @@ private fun TitlePage(navController: NavHostController, session: LibrarySession,
         onWatchedChange = title::onWatchedChanged,
         onRetry = title::onRetry,
         onBack = { navController.navigateUp() },
-        onPlay = { fileId -> external.onPlay(id, fileId) },
-        onOpenElsewhere = { fileId -> external.onOpenElsewhere(id, fileId) },
+        onPlay = { fileId -> shared.external.onPlay(id, fileId) },
+        onOpenElsewhere = { fileId -> shared.external.onOpenElsewhere(id, fileId) },
+        downloads = byFile,
+        onDownload = { fileIds -> shared.downloads.onDownload(id, fileIds) },
     )
 }
 
@@ -247,9 +274,14 @@ private fun TitlePage(navController: NavHostController, session: LibrarySession,
 private fun PlayerPage(navController: NavHostController, session: LibrarySession, external: ExternalPlaybackViewModel, route: PlayerRoute) {
     val context = LocalContext.current.applicationContext
     val player: PlayerViewModel = viewModel(
-        factory = PlayerViewModel.factory(session.library, session.streams, session.progress, route.titleId, route.fileId) {
-            MpvPlayer(context)
-        },
+        factory = PlayerViewModel.factory(
+            session.library,
+            session.streams,
+            session.progress,
+            route.titleId,
+            route.fileId,
+            session.downloads,
+        ) { MpvPlayer(context) },
     )
     val state by player.state.collectAsStateWithLifecycle()
     val playback by player.playback.collectAsStateWithLifecycle()
@@ -276,7 +308,31 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
     )
 }
 
-private fun NavGraphBuilder.tabs(navController: NavHostController, session: LibrarySession, players: ExternalPlayers) {
+/** The view models the pages share, in the session's store. */
+private class Shared(val external: ExternalPlaybackViewModel, val downloads: DownloadsViewModel)
+
+/** Says what came of a download asked for, and asks for the notification permission once the first is queued. */
+@Composable
+private fun DownloadEvents(downloads: DownloadsViewModel, snackbars: SnackbarHostState) {
+    val problems = DownloadProblem.entries.associateWith { problemText(it) }
+    val notRemoved = stringResource(R.string.downloads_not_removed)
+    // The answer changes nothing: without the permission the download runs with its notification out of sight.
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(downloads) {
+        downloads.events.collect { event ->
+            when (event) {
+                is DownloadsEvent.Refused -> snackbars.showSnackbar(problems.getValue(event.problem))
+                // Sent only on Android 13 and newer, where the permission exists.
+                DownloadsEvent.AskNotifications -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                DownloadsEvent.NotRemoved -> snackbars.showSnackbar(notRemoved)
+            }
+        }
+    }
+}
+
+private fun NavGraphBuilder.tabs(navController: NavHostController, session: LibrarySession, players: ExternalPlayers, shared: Shared) {
     val open: (Int) -> Unit = { navController.navigate(TitleRoute(it)) }
     val search: () -> Unit = { navController.navigate(SearchRoute) }
     composable<HomeRoute> {
@@ -310,10 +366,20 @@ private fun NavGraphBuilder.tabs(navController: NavHostController, session: Libr
             onRetry = shows::onRetry,
         )
     }
-    composable<DownloadsRoute> { DownloadsScreen() }
+    composable<DownloadsRoute> {
+        val state by shared.downloads.state.collectAsStateWithLifecycle()
+        DownloadsScreen(
+            state,
+            session.images,
+            onPlay = shared.external::onPlay,
+            onRetry = shared.downloads::onRetry,
+            onRemove = shared.downloads::onRemove,
+        )
+    }
     composable<SettingsRoute> {
-        val settings: SettingsViewModel =
-            viewModel(factory = SettingsViewModel.factory(session.account, session.preferences, session.signOut, players))
+        val settings: SettingsViewModel = viewModel(
+            factory = SettingsViewModel.factory(session.account, session.preferences, session.signOut, session.downloads.all, players),
+        )
         val state by settings.state.collectAsStateWithLifecycle()
         val snackbars = remember { SnackbarHostState() }
         val signOutFailed = stringResource(R.string.connection_sign_out_failed)

@@ -8,6 +8,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.core.ioCall
+import io.github.feluminais.reelcabin.downloads.LocalDownloads
+import io.github.feluminais.reelcabin.downloads.LocalVideo
 import io.github.feluminais.reelcabin.library.LibraryRepository
 import io.github.feluminais.reelcabin.library.PlayerChoice
 import io.github.feluminais.reelcabin.library.Preferences
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /** The players to choose from; [builtIn] puts this app's own player first. */
 public data class PlayerPick(val players: List<ExternalPlayer>, val builtIn: Boolean)
@@ -68,6 +71,9 @@ public sealed interface ExternalEvent {
  * "Did you finish?", which stays in [state] until Yes or No. A stream that failed meanwhile is shown, and the player's
  * end then never counts as watched.
  *
+ * A downloaded file goes over as a content URI that lets the player read it, with no stream and no connection.
+ *
+ * @param contentUri the content URI another app may read [File] by.
  * @param results reads a player's answer; [ExternalResults.read] outside tests.
  */
 public class ExternalPlaybackViewModel(
@@ -76,6 +82,8 @@ public class ExternalPlaybackViewModel(
     private val outbox: ProgressOutbox,
     private val preferences: Preferences,
     private val players: InstalledPlayers,
+    private val local: LocalDownloads,
+    private val contentUri: (File) -> String,
     private val results: (packageName: String, resultCode: Int, data: Intent?) -> ExternalResult = ExternalResults::read,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
@@ -195,6 +203,8 @@ public class ExternalPlaybackViewModel(
     }
 
     private suspend fun start(wanted: Request, player: ExternalPlayer) {
+        val video = (ioCall { withContext(io) { local.local(wanted.fileId) } } as? Outcome.Ok)?.value
+        if (video != null) return startLocal(wanted, player, video)
         val file = when (val outcome = library.file(wanted.fileId)) {
             is Outcome.Err -> return problem(problemOf(outcome.error))
             is Outcome.Ok -> outcome.value ?: return problem(PlayerProblem.NotShared)
@@ -214,6 +224,15 @@ public class ExternalPlaybackViewModel(
         _events.tryEmit(ExternalEvent.Start(player, urls.first(), title, startS, urls.drop(1)))
     }
 
+    // The player's answer is saved as for a stream; with no duration from it, the place is saved without one.
+    private fun startLocal(wanted: Request, player: ExternalPlayer, video: LocalVideo) {
+        letGo()
+        val startS = wanted.startS ?: resumeAt(null, outbox.waiting(wanted.fileId))
+        handed = Handed(wanted.fileId, player, emptyList(), 0.0)
+        val title = listOfNotNull(video.title, video.episodeLabel).joinToString(" ")
+        _events.tryEmit(ExternalEvent.Start(player, contentUri(video.file), title, startS, video.subtitles.map(contentUri)))
+    }
+
     /** The video's URL first, then those of its subtitle files, each added as it is handed out. */
     private fun handOut(file: FileReply, extras: List<ExtraReply>, urls: MutableList<String>) {
         urls += streams.urlFor(file.fileId, file.fileName)
@@ -231,8 +250,9 @@ public class ExternalPlaybackViewModel(
 
     private class Request(val titleId: Int, val fileId: Int, val startS: Double?, val keepsChoice: Boolean)
 
+    // [urls] are the stream URLs handed out; a downloaded file has none.
     private class Handed(val fileId: Int, val player: ExternalPlayer, val urls: List<String>, val durationS: Double) {
-        val video: String = urls.first()
+        val video: String? = urls.firstOrNull()
 
         // Why its stream failed, once it has.
         var failure: PlayerProblem? = null
@@ -245,8 +265,10 @@ public class ExternalPlaybackViewModel(
             outbox: ProgressOutbox,
             preferences: Preferences,
             players: InstalledPlayers,
+            local: LocalDownloads,
+            contentUri: (File) -> String,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { ExternalPlaybackViewModel(library, streams, outbox, preferences, players) }
+            initializer { ExternalPlaybackViewModel(library, streams, outbox, preferences, players, local, contentUri) }
         }
     }
 }

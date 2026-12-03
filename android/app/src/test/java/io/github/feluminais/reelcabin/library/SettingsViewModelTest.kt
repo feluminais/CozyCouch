@@ -5,6 +5,11 @@ import io.github.feluminais.reelcabin.connect.ConnectionStore
 import io.github.feluminais.reelcabin.connect.Joined
 import io.github.feluminais.reelcabin.connect.MemoryTokenStore
 import io.github.feluminais.reelcabin.core.AppError
+import io.github.feluminais.reelcabin.downloads.DownloadState
+import io.github.feluminais.reelcabin.downloads.DownloadsRepository
+import io.github.feluminais.reelcabin.downloads.FakeDownloadDb
+import io.github.feluminais.reelcabin.downloads.bytes
+import io.github.feluminais.reelcabin.downloads.download
 import io.github.feluminais.reelcabin.external.ExternalPlayer
 import io.github.feluminais.reelcabin.net.ServerEndpoint
 import io.github.feluminais.reelcabin.net.TestCertificate
@@ -24,7 +29,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 // setMain and UnconfinedTestDispatcher are the test library's way to run viewModelScope; both are still marked experimental.
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -121,6 +128,29 @@ class SettingsViewModelTest {
         assertEquals("Bearer ${TestLibrary.TOKEN}", told.getHeader("Authorization"))
     }
 
+    // The screen asks "Delete downloads and sign out?" first; the answer Yes is onSignOut.
+    @Test
+    fun SignOutHere_DeletesAfterConfirming() = runTest(main) {
+        val test = joined()
+        test.routes.on("sign-out") { MockResponse().setResponseCode(204) }
+        val kept = folder.newFolder("downloads").resolve("7.mkv").apply { writeBytes(bytes(1000)) }
+        val db = FakeDownloadDb(download(state = DownloadState.Done, doneBytes = 1000, localName = kept.name))
+        val downloads = DownloadsRepository(db, kept.parentFile!!, freeBytes = { 0 }, start = {}, scope = backgroundScope)
+        val signOut = signOut(test, downloads)
+        val vm = settings(test, signOut, downloads)
+
+        assertTrue(vm.state.first { it.accountName.isNotEmpty() && it.hasDownloads }.hasDownloads)
+        assertTrue(kept.exists())
+
+        vm.onSignOut()
+        signOut.progress.first { it == SignOutProgress.SignedOut }
+
+        assertEquals(emptyList(), db.now)
+        assertFalse(kept.exists())
+        assertNull(tokens.read())
+        assertNull(connections.read())
+    }
+
     // A server that signed this phone out, or shows another certificate, isn't told anything.
     @Test
     fun SignOut_AfterTheServerSignedUsOut_TellsItNothing() = runTest(main) {
@@ -141,11 +171,18 @@ class SettingsViewModelTest {
         return TestLibrary(this).also(libraries::add)
     }
 
-    private fun TestScope.settings(test: TestLibrary, signOut: SignOut = signOut(test)): SettingsViewModel =
-        SettingsViewModel(Account(connections, tokens, main), preferences, signOut, { listOf(VLC, MPV) }, io = main)
+    private fun TestScope.settings(
+        test: TestLibrary,
+        signOut: SignOut = signOut(test),
+        downloads: DownloadsRepository = noDownloads(),
+    ): SettingsViewModel =
+        SettingsViewModel(Account(connections, tokens, main), preferences, signOut, downloads.all, { listOf(VLC, MPV) }, io = main)
 
-    private fun TestScope.signOut(test: TestLibrary): SignOut =
-        SignOut(test.api, test.monitor, Account(connections, tokens, main), backgroundScope)
+    private fun TestScope.signOut(test: TestLibrary, downloads: DownloadsRepository = noDownloads()): SignOut =
+        SignOut(test.api, test.monitor, Account(connections, tokens, main), downloads, backgroundScope)
+
+    private fun TestScope.noDownloads() =
+        DownloadsRepository(FakeDownloadDb(), folder.root.resolve("none"), freeBytes = { 0 }, start = {}, scope = backgroundScope)
 
     private companion object {
         val VLC = ExternalPlayer("org.videolan.vlc", "VLC")

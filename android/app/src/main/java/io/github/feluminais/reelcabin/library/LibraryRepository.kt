@@ -80,6 +80,10 @@ public class LibraryRepository(private val api: Api, private val monitor: Connec
         }
     }
 
+    /** The server answered last time it was asked; a call now likely gets through. */
+    public val connected: Boolean
+        get() = monitor.state.value == ConnectionState.Connected
+
     public suspend fun continueWatching(): Outcome<List<ContinueItem>> =
         kept(lastContinue, Unit) { api.get<List<ContinueItem>>("continue?limit=$ROW_LIMIT") }
 

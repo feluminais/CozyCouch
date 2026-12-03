@@ -24,6 +24,10 @@ okhttp = "4.12.0"
 bouncycastle = "1.87"
 # GPL-3.0-or-later, mpv 0.41 and FFmpeg 8.1. 1.1.0 declares minCompileSdk 37: it moves with compileSdk.
 libmpv = "1.0.0"
+# The newest stable Room. Its compiler runs under KSP; 2.8 needs compileSdk 34 or newer.
+room = "2.8.5"
+# From 2.3 on, KSP is versioned apart from Kotlin and runs beside AGP 9's built-in Kotlin.
+ksp = "2.3.15"
 junit = "4.13.2"
 # detekt 1.23.x is the newest stable line. Its bundled compiler predates Kotlin 2.3, so type resolution stays off.
 detekt = "1.23.7"
@@ -51,6 +55,8 @@ okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.
 okhttp-tls = { module = "com.squareup.okhttp3:okhttp-tls", version.ref = "okhttp" }
 bouncycastle-prov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 libmpv = { module = "dev.jdtech.mpv:libmpv", version.ref = "libmpv" }
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 detekt-formatting = { module = "io.gitlab.arturbosch.detekt:detekt-formatting", version.ref = "detekt" }
@@ -60,4 +66,5 @@ detekt-compose-rules = { module = "io.nlopez.compose.rules:detekt", version.ref 
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }

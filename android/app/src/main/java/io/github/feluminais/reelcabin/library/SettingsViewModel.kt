@@ -8,10 +8,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.feluminais.reelcabin.connect.Account
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.core.ioCall
+import io.github.feluminais.reelcabin.downloads.Download
 import io.github.feluminais.reelcabin.external.ExternalPlayer
 import io.github.feluminais.reelcabin.external.InstalledPlayers
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,6 +27,7 @@ import kotlinx.coroutines.withContext
 /**
  * [address] is the first the phone tries. Empty text until the saved connection has been read. [anotherPlayer]: the name
  * of the app that plays files for Another player, while it is installed. [picking]: the apps to choose that one from.
+ * [hasDownloads]: signing out deletes downloads, so the screen asks first.
  */
 public data class SettingsState(
     val player: PlayerChoice = PlayerChoice.BuiltIn,
@@ -34,6 +37,7 @@ public data class SettingsState(
     val address: String = "",
     val accountName: String = "",
     val signingOut: Boolean = false,
+    val hasDownloads: Boolean = false,
 )
 
 public sealed interface SettingsEvent {
@@ -44,11 +48,12 @@ public sealed interface SettingsEvent {
     public data object NotSaved : SettingsEvent
 }
 
-/** Settings: the player choice, the server and account this phone is signed in to, and Sign out. */
+/** Settings: the player choice, the server and account this phone is signed in to, and Sign out, which deletes downloads. */
 public class SettingsViewModel(
     private val account: Account,
     private val preferences: Preferences,
     private val signOut: SignOut,
+    downloads: Flow<List<Download>>,
     private val players: InstalledPlayers,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
@@ -59,6 +64,7 @@ public class SettingsViewModel(
     public val events: SharedFlow<SettingsEvent> = _events.asSharedFlow()
 
     init {
+        viewModelScope.launch { downloads.collect { rows -> _state.update { it.copy(hasDownloads = rows.isNotEmpty()) } } }
         viewModelScope.launch {
             val player = (preferences.player() as? Outcome.Ok)?.value ?: PlayerChoice.BuiltIn
             val another = (preferences.anotherPlayer() as? Outcome.Ok)?.value
@@ -107,7 +113,7 @@ public class SettingsViewModel(
         _state.update { it.copy(signingOut = true) }
         viewModelScope.launch {
             // Success ends the session, which the pages hear from SignOut.progress whether or not this screen is still up.
-            val failed = signOut() is Outcome.Err
+            val failed = signOut(deleteDownloads = true) is Outcome.Err
             _state.update { it.copy(signingOut = false) }
             if (failed) _events.tryEmit(SettingsEvent.SignOutFailed)
         }
@@ -122,7 +128,10 @@ public class SettingsViewModel(
             account: Account,
             preferences: Preferences,
             signOut: SignOut,
+            downloads: Flow<List<Download>>,
             players: InstalledPlayers,
-        ): ViewModelProvider.Factory = viewModelFactory { initializer { SettingsViewModel(account, preferences, signOut, players) } }
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { SettingsViewModel(account, preferences, signOut, downloads, players) }
+        }
     }
 }
