@@ -31,6 +31,13 @@ public interface IMetadataProvider
     /// </summary>
     Task<SeasonDetails> GetSeasonWithOverviewsAsync(int showTmdbId, int season, CancellationToken ct) => GetSeasonAsync(showTmdbId, season, ct);
 
+    /// <summary>
+    /// <see cref="GetSeasonWithOverviewsAsync"/>, with IMDb's scores as OMDb's API has them beside the IMDb pack's,
+    /// from a provider that keeps both.
+    /// </summary>
+    Task<SeasonDetails> GetSeasonWithOmdbScoresAsync(int showTmdbId, int season, CancellationToken ct) =>
+        GetSeasonWithOverviewsAsync(showTmdbId, season, ct);
+
     /// <summary>An episode's description by the episode's own IMDb id; null from a source that has none.</summary>
     Task<string?> GetEpisodeOverviewAsync(string episodeImdbId, CancellationToken ct) => Task.FromResult<string?>(null);
 

@@ -60,6 +60,13 @@ public interface ISearchService
     /// </summary>
     Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct);
 
+    /// <summary>
+    /// The same season. With <paramref name="omdbScores"/> it also carries IMDb's scores as OMDb's API has them beside
+    /// the IMDb pack's (<see cref="EpisodeDetails.OmdbScore"/>), which is one OMDb request for a season the pack rates.
+    /// </summary>
+    Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, bool omdbScores, CancellationToken ct) =>
+        GetOnlineSeasonAsync(tmdbId, season, ct);
+
     /// <summary>A person's movies and shows, or why TMDB cannot give them (nothing at all, for a viewer).</summary>
     Task<OnlineAnswer<PersonCredits>> GetPersonCreditsAsync(int personId, CancellationToken ct) =>
         Task.FromResult(new OnlineAnswer<PersonCredits>(null));

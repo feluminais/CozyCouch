@@ -244,19 +244,129 @@ public class EpisodeGraphSourceTests
 
         Assert.Equal(offered, graph.SourceOptions.Select(o => o.Label));
         Assert.All(before, option => Assert.Contains(option, graph.SourceOptions)); // the same objects: the picker keeps its focus
-        Assert.True(graph.ShowSourcePicker);
     }
 
+    // The switches in Settings say what cards and the Auto view show. The graph still offers every source.
     [AvaloniaTheory]
-    [InlineData(true, true, new[] { "Auto", "IMDb", "TMDB", "IMDb pack" }, true)]
-    [InlineData(false, true, new[] { "Auto", "IMDb", "IMDb pack" }, true)]
-    [InlineData(true, false, new[] { "Auto", "TMDB" }, false)]
-    public void ASourceTurnedOff_IsNotOffered(bool tmdb, bool imdb, string[] offered, bool picker)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void ASourceWhoseRatingsAreSwitchedOff_IsStillOffered(bool tmdb, bool imdb)
     {
         var graph = Graph(ratings: new RatingVisibility { Tmdb = tmdb, Imdb = imdb });
 
-        Assert.Equal(offered, graph.SourceOptions.Select(o => o.Label));
-        Assert.Equal(picker, graph.ShowSourcePicker);
+        Assert.Equal(["Auto", "IMDb", "TMDB", "IMDb pack"], graph.SourceOptions.Select(o => o.Label));
+    }
+
+    [AvaloniaFact]
+    public async Task APickedSource_ShowsItsScores_WithItsRatingsSwitchedOff()
+    {
+        AddSeason();
+        var graph = Graph(ratings: new RatingVisibility { Imdb = false });
+        graph.Source = GridRatings.ImdbPack;
+        await graph.LoadAsync();
+
+        Assert.Equal(GridRatings.ImdbPack, graph.ShownSource);
+        Assert.Equal([8.0, null, null], Cells(graph));
+        Assert.Equal("Not in the IMDb pack", graph.Seasons[0].Episodes[1].RatingNote);
+        // The rows under the graph follow the switches, as cards do.
+        Assert.All(graph.RatingsForSeason(1).Values, row => Assert.DoesNotContain(row, r => r.Source == RatingSource.Imdb));
+
+        graph.Source = GridRatings.Auto;
+        Assert.Equal([7.0, 6.0, 5.0], Cells(graph));
+        Assert.All(graph.Seasons[0].Episodes, e => Assert.DoesNotContain(e.Ratings!, r => r.Source == RatingSource.Imdb));
+    }
+
+    [AvaloniaFact]
+    public void WithBothSwitchesOff_APickedSourceShowsNothing()
+    {
+        AddSeason();
+        var graph = Graph(ratings: new RatingVisibility { Tmdb = false, Imdb = false });
+        graph.Source = GridRatings.ImdbPack;
+
+        Assert.False(graph.ShowModes);
+    }
+
+    // The pack answers a season it rates, so OMDb's own scores are asked for only while the IMDb view is shown.
+    private void AddSeasonWithOmdbScores()
+    {
+        AddSeason();
+        var plain = _t.Search.Seasons[(2190, 1)];
+        _t.Search.SeasonsWithOmdb[(2190, 1)] = plain with
+        {
+            Episodes = [plain.Episodes[0] with { OmdbRating = 8.3, OmdbVotes = 500 }, plain.Episodes[1], plain.Episodes[2]],
+        };
+    }
+
+    [AvaloniaFact]
+    public async Task PickingImdb_AsksForOmdbsScores_AndShowsThemWhereThePackLeads()
+    {
+        AddSeasonWithOmdbScores();
+        var graph = Graph();
+        await graph.LoadAsync();
+        Assert.Empty(_t.Search.OmdbScoreRequests); // Auto costs OMDb nothing
+
+        graph.PickSourceCommand.Execute(graph.SourceOptions.Single(o => o.Value == GridRatings.Imdb));
+        await Ui.WaitUntil(() => !graph.IsLoading && Cells(graph)[0] is not null);
+
+        Assert.Equal([(2190, 1)], _t.Search.OmdbScoreRequests);
+        Assert.Equal([8.3, 9.0, null], Cells(graph));
+        Assert.Equal(500, graph.Seasons[0].Episodes[0].VoteCount);
+        graph.Card.Show(graph.Seasons[0].Episodes[0]);
+        Assert.Equal(["TMDB API", "OMDb API"], graph.Card.Ratings.Select(r => r.Origin));
+
+        graph.Source = GridRatings.ImdbPack;
+        Assert.Equal([8.0, null, null], Cells(graph));
+        graph.Card.Show(graph.Seasons[0].Episodes[0]);
+        Assert.Equal(["TMDB API", "IMDb pack"], graph.Card.Ratings.Select(r => r.Origin));
+
+        graph.Source = GridRatings.Imdb;
+        Assert.Equal([8.3, 9.0, null], Cells(graph));
+        Assert.Single(_t.Search.OmdbScoreRequests); // the seasons here already came with them
+    }
+
+    [AvaloniaFact]
+    public async Task AGraphOpenedOnImdb_AsksForOmdbsScoresWithEachSeason()
+    {
+        AddSeasonWithOmdbScores();
+        var graph = Graph();
+        graph.Source = GridRatings.Imdb;
+        await graph.LoadAsync();
+
+        Assert.Equal([(2190, 1)], _t.Search.SeasonRequests);
+        Assert.Equal([(2190, 1)], _t.Search.OmdbScoreRequests);
+        Assert.Equal([8.3, 9.0, null], Cells(graph));
+    }
+
+    [AvaloniaFact]
+    public async Task ImdbChosenInSettings_AsksForOmdbsScoresOfTheSeasonsAlreadyHere()
+    {
+        AddSeasonWithOmdbScores();
+        var graph = Graph();
+        graph.Follow(GridSources.All, GridRatings.Auto, dataRevision: 0);
+        await graph.LoadAsync();
+
+        graph.Follow(GridSources.All, GridRatings.Imdb, dataRevision: 0);
+        await Ui.WaitUntil(() => !graph.IsLoading && Cells(graph)[0] is not null);
+
+        Assert.Equal([(2190, 1)], _t.Search.OmdbScoreRequests);
+        Assert.Equal([8.3, 9.0, null], Cells(graph));
+    }
+
+    [AvaloniaFact]
+    public async Task OmdbScoresThatDidNotCome_AreReported_WithImdbRatingsSwitchedOff()
+    {
+        AddSeason();
+        _t.Search.SeasonsWithOmdb[(2190, 1)] = _t.Search.Seasons[(2190, 1)] with { RatingsIssue = SeasonRatingsIssue.ImdbUnavailable };
+        var graph = Graph(ratings: new RatingVisibility { Imdb = false });
+        graph.Source = GridRatings.Imdb;
+        await graph.LoadAsync();
+
+        Assert.Equal("Some ratings didn't load", graph.Status);
+        Assert.True(graph.CanRetry);
+        var entry = Assert.Single(_hub.Recent);
+        Assert.Equal("Couldn't load every episode rating for South Park.", entry.Message);
+        Assert.Equal("Season 1 came without IMDb ratings.", entry.Hint);
     }
 
     [AvaloniaFact]

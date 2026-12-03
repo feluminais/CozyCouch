@@ -2,7 +2,8 @@ namespace ReelCabin.Core.Metadata.Imdb;
 
 /// <summary>
 /// Where IMDb ratings come from: the file loaded on this PC first, which costs nothing, then OMDb for what the file
-/// has no rating for, while an OMDb key is set. A season the file knows any episode of is answered from the file alone.
+/// has no rating for, while an OMDb key is set. A season the file knows any episode of is answered from the file alone;
+/// <see cref="GetOmdbSeasonAsync"/> asks OMDb for that season all the same.
 /// </summary>
 public sealed class ImdbRatings(ImdbDataset data, IRatingLookup omdb, Func<bool> hasOmdbKey) : IRatingLookup
 {
@@ -20,4 +21,7 @@ public sealed class ImdbRatings(ImdbDataset data, IRatingLookup omdb, Func<bool>
 
         return await omdb.GetSeasonAsync(showImdbId, season, ct).ConfigureAwait(false);
     }
+
+    public async Task<IReadOnlyDictionary<int, ImdbRating>?> GetOmdbSeasonAsync(string showImdbId, int season, CancellationToken ct) =>
+        hasOmdbKey() ? await omdb.GetSeasonAsync(showImdbId, season, ct).ConfigureAwait(false) : null;
 }
