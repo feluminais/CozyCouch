@@ -48,7 +48,7 @@ public sealed class LibraryNewerException(long found, int supported)
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 14;
+    private const int CurrentVersion = 15;
     private const string SchemaResource = "Schema.sql";
 
     // SQLite's primary result codes that say whose problem a failed open is.
@@ -225,6 +225,7 @@ public sealed class LibraryDatabase
             if (version < 12) MigrateToV12(connection);
             if (version < 13) MigrateToV13(connection);
             if (version < 14) MigrateToV14(connection);
+            if (version < 15) MigrateToV15(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -600,6 +601,10 @@ public sealed class LibraryDatabase
             PRIMARY KEY (kind, key, source)
         );
         """);
+
+    // To v15: a picture for a collection's tile. No collection has one yet.
+    private static void MigrateToV15(SqliteConnection connection) =>
+        Execute(connection, "ALTER TABLE collections ADD COLUMN poster_path TEXT;");
 
     private static long ReadVersion(SqliteConnection connection)
     {

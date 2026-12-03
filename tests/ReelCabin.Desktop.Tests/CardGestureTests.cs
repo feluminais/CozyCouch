@@ -552,7 +552,29 @@ public class CardGestureTests
         var tile = Assert.IsType<CollectionTileViewModel>(page.Items.Single());
         await Ui.WaitUntil(() => tile.Previews.All(p => p.PosterLocalPath is not null));
         Assert.Equal(["/p1.jpg", "/p2.jpg", "/p3.jpg", "/p4.jpg"], asked.Distinct().Order(StringComparer.Ordinal)); // never a fifth
-        Assert.Equal(4, view.GetVisualDescendants().OfType<PosterImage>().Count());
+        Assert.Equal(4, view.GetVisualDescendants().OfType<PosterImage>().Count(p => p.IsEffectivelyVisible));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task ATileWithAPhoto_ShowsOnlyThePhoto()
+    {
+        for (var i = 1; i <= 6; i++) _world.Library.TitleCards.Add(FakeLibrary.Card(i, $"Film {i}", poster: $"/p{i}.jpg"));
+        _world.AddCollection(1, "Set", 1, 2, 3, 4, 5, 6);
+        _world.Library.SetCollectionImage(1, [1]);
+        var asked = new List<string>();
+        var page = new CollectionsViewModel(
+            _world.Library, _world.Watchlist, _world.Hub, Posters.Local(asked), _world.Opened.Add, (_, _) => { }, _world.Menu);
+        await page.RefreshAsync();
+        var view = new CollectionsView { DataContext = page };
+
+        var window = Show(view);
+
+        var tile = Assert.IsType<CollectionTileViewModel>(page.Items.Single());
+        await Ui.WaitUntil(() => tile.Photo!.PosterLocalPath is not null);
+        Assert.Equal([tile.Photo!.PosterPath], asked.Distinct());
+        var shown = Assert.Single(view.GetVisualDescendants().OfType<PosterImage>(), p => p.IsEffectivelyVisible);
+        Assert.Equal(tile.Photo.PosterLocalPath, shown.LocalPath);
         window.Close();
     }
 
