@@ -132,7 +132,7 @@ public sealed partial class LocalLibrary
 
                 // The cards are newest first, and the sort keeps that order among equal places.
                 var titles = cards.Where(card => places.ContainsKey(card.TitleId)).OrderBy(card => places[card.TitleId]).ToList();
-                return new CollectionView(c.Id, c.Name, titles, saved);
+                return new CollectionView(c.Id, c.Name, titles, saved) { PosterPath = c.PosterPath };
             })
             .ToList();
     }

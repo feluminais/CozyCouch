@@ -158,6 +158,8 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
 
     public void DeleteCollection(int collectionId) => throw new NotSupportedException();
 
+    public void SetCollectionImage(int collectionId, byte[]? png) => throw new NotSupportedException();
+
     public void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
 
     public void RemoveFromCollection(int collectionId, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();

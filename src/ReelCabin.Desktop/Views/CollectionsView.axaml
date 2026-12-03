@@ -98,6 +98,8 @@
                     </ItemsRepeater>
                 </StackPanel>
             </ScrollViewer>
+
+            <views:DragOverlay x:Name="Overlay" />
         </Panel>
     </DockPanel>
 </UserControl>

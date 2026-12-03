@@ -9,11 +9,13 @@ public sealed class CollectionTileViewModel : PosterItemViewModel
 
     private readonly Action<CollectionTileViewModel> _open;
 
-    private CollectionTileViewModel(TileSource source, IReadOnlyList<PosterCardViewModel> previews, Action<CollectionTileViewModel> open)
+    private CollectionTileViewModel(
+        TileSource source, PosterCardViewModel? photo, IReadOnlyList<PosterCardViewModel> previews, Action<CollectionTileViewModel> open)
         : base(source, $"c{source.Id}", source.Name)
     {
         Id = source.Id;
         Count = source.Count;
+        Photo = photo;
         Previews = previews;
         _open = open;
     }
@@ -24,10 +26,17 @@ public sealed class CollectionTileViewModel : PosterItemViewModel
 
     public string CountText => Plural.Of(Count, "title");
 
+    /// <summary>The photo chosen for the tile, which it shows in place of the previews; null when there is none.</summary>
+    public PosterCardViewModel? Photo { get; }
+
+    public bool HasPhoto => Photo is not null;
+
     /// <summary>Cards of their own for the first titles that have a poster, so the tile asks for pictures on its own.</summary>
     public IReadOnlyList<PosterCardViewModel> Previews { get; }
 
-    public override bool IsLookingForPoster => Previews.Any(p => p.IsLookingForPoster);
+    private IEnumerable<PosterCardViewModel> Pictures => Photo is null ? Previews : [Photo];
+
+    public override bool IsLookingForPoster => Pictures.Any(p => p.IsLookingForPoster);
 
     /// <param name="saved">Its watchlist titles, which count and lend their posters after the library's.</param>
     /// <param name="previous">The tile this collection had before, or null: an unchanged one is kept.</param>
@@ -36,31 +45,31 @@ public sealed class CollectionTileViewModel : PosterItemViewModel
         IReadOnlyList<WatchlistEntry>? saved = null, CollectionTileViewModel? previous = null)
     {
         saved ??= [];
-        var shown = collection.Titles.Where(t => t.PosterPath is not null)
+        var photo = collection.PosterPath is { } path ? PosterCardViewModel.Picture(path, collection.Name, loader) : null;
+        var shown = photo is not null ? [] : collection.Titles.Where(t => t.PosterPath is not null)
             .Select(t => PosterCardViewModel.For(t, loader, _ => { }))
             .Concat(saved.Where(e => e.PosterPath is not null).Select(e => PosterCardViewModel.For(e, loader, _ => { }, _ => { })))
             .Take(PreviewCount).ToList();
         var source = new TileSource(
-            collection.Id, collection.Name, collection.Titles.Count + saved.Count, string.Join('|', shown.Select(c => c.PosterPath)));
+            collection.Id, collection.Name, collection.Titles.Count + saved.Count, collection.PosterPath ?? string.Join('|', shown.Select(c => c.PosterPath)));
         if (previous is not null && previous.Source.Equals(source)) return previous;
 
-        var previews = shown;
-        foreach (var card in previews)
+        foreach (var card in photo is null ? shown : [photo])
         {
-            if (previous?.Previews.FirstOrDefault(p => p.PosterPath == card.PosterPath) is { } old) card.Inherit(old);
+            if (previous?.Pictures.FirstOrDefault(p => p.PosterPath == card.PosterPath) is { } old) card.Inherit(old);
         }
 
-        return new CollectionTileViewModel(source, previews, open);
+        return new CollectionTileViewModel(source, photo, shown, open);
     }
 
     public override void RequestPoster()
     {
-        foreach (var preview in Previews) preview.RequestPoster();
+        foreach (var picture in Pictures) picture.RequestPoster();
     }
 
     public override void CancelPoster()
     {
-        foreach (var preview in Previews) preview.CancelPoster();
+        foreach (var picture in Pictures) picture.CancelPoster();
     }
 
     protected override void OnOpen() => _open(this);
