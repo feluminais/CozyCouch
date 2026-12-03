@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -20,6 +22,30 @@ val versions: File = rootProject.file("gradle/libs.versions.toml")
 // The thresholds the server judges watch-together members by, which PartyRules.kt copies.
 val partyRules: File = rootProject.projectDir.resolve("../src/ReelCabin.Core/Party/PartyRules.cs").canonicalFile
 
+// Empty when the file is absent.
+fun readProperties(file: RegularFile): Properties = Properties().apply {
+    providers.fileContents(file).asText.orNull?.let { load(it.reader()) }
+}
+
+// In a file of its own so scripts/release-android.ps1 can raise both numbers.
+val appVersion: Properties = readProperties(layout.projectDirectory.file("version.properties"))
+
+// The release key: four values from android/local.properties, which git ignores, each overridden by an environment
+// variable of the same name. The keystore stays with its owner, outside the repository.
+val signingKeys = listOf("RELEASE_KEYSTORE_PATH", "RELEASE_STORE_PASSWORD", "RELEASE_KEY_ALIAS", "RELEASE_KEY_PASSWORD")
+val localProperties: Properties = readProperties(rootProject.layout.projectDirectory.file("local.properties"))
+val signing: Map<String, String> = signingKeys.mapNotNull { key ->
+    (providers.environmentVariable(key).orNull ?: localProperties.getProperty(key))
+        ?.takeIf { it.isNotBlank() }
+        ?.let { key to it }
+}.toMap()
+
+// Release builds give one APK per phone ABI: libmpv brings four ABIs, which would make one APK about four times the
+// size. Debug builds keep all four, x86 and x86_64 included, for emulators.
+val buildsForPhones: Boolean = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true) || it.contains("R8check", ignoreCase = true)
+}
+
 extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
     namespace = "io.github.feluminais.reelcabin"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -28,13 +54,23 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
         applicationId = "io.github.feluminais.reelcabin"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        // Up by one with every APK, never reused: Android skips an update whose code it already has.
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersion.getProperty("versionCode").toInt()
+        versionName = appVersion.getProperty("versionName")
     }
 
     buildFeatures {
         compose = true
+    }
+
+    signingConfigs {
+        if (signing.keys.containsAll(signingKeys)) {
+            create("release") {
+                storeFile = rootProject.file(signing.getValue("RELEASE_KEYSTORE_PATH"))
+                storePassword = signing.getValue("RELEASE_STORE_PASSWORD")
+                keyAlias = signing.getValue("RELEASE_KEY_ALIAS")
+                keyPassword = signing.getValue("RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -42,6 +78,26 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Without the release key there is no signing config here, and checkReleaseSigning stops the build.
+            signingConfig = signingConfigs.findByName("release")
+        }
+        // The release build signed with the debug key, to check R8's output on a machine without the release key.
+        // Its own application id keeps it from ever updating the real app.
+        create("r8check") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".r8check"
+            matchingFallbacks += "release"
+            proguardFiles("r8check-rules.pro")
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = buildsForPhones
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
         }
     }
 
@@ -92,6 +148,24 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
         )
     }
 }
+
+// A release build without the release key stops here rather than falling back to the debug key: an APK signed with
+// another key can't update the installed app.
+val checkReleaseSigning = tasks.register("checkReleaseSigning") {
+    group = "verification"
+    description = "Fails when a release signing value is missing."
+    val missing = signingKeys - signing.keys
+    val wanted = signingKeys
+    doLast {
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Release signing needs ${wanted.joinToString()} in android/local.properties or as environment " +
+                    "variables of the same names. Missing: ${missing.joinToString()}.",
+            )
+        }
+    }
+}
+tasks.named { it == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseSigning) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
