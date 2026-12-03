@@ -119,15 +119,22 @@ public sealed class LocalLibraryTests : IDisposable
     private static string Utc(int hour, int minute = 0) =>
         new DateTime(2026, 10, 27, hour, minute, 0, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture);
 
-    private void Played(int fileId, double position, double duration, bool watched, int hour, int minute = 0) =>
-        Sql(
+    /// <summary>A play stored as the progress store does: a finished file also marks what it holds watched.</summary>
+    private void Played(int fileId, double position, double duration, bool watched, int hour, int minute = 0)
+    {
+        using var conn = _db.Open();
+        using var transaction = conn.BeginTransaction();
+        conn.Execute(
             """
             INSERT INTO progress(user_id, file_id, position_s, duration_s, watched, last_played)
             VALUES (1, @fileId, @position, @duration, @watched, @at)
             ON CONFLICT(user_id, file_id) DO UPDATE SET position_s = excluded.position_s, duration_s = excluded.duration_s,
                 watched = excluded.watched, last_played = excluded.last_played
             """,
-            new { fileId, position, duration, watched = watched ? 1 : 0, at = Utc(hour, minute) });
+            new { fileId, position, duration, watched = watched ? 1 : 0, at = Utc(hour, minute) }, transaction);
+        if (watched) WatchHistory.Mark(conn, transaction, LibraryDatabase.OwnerId, [fileId], Utc(hour, minute));
+        transaction.Commit();
+    }
 
     private void SeenAt(int fileId, int hour) =>
         Sql("UPDATE files SET first_seen = @at WHERE id = @fileId", new { fileId, at = Utc(hour) });

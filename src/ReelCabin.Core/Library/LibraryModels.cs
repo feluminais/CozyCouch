@@ -10,7 +10,7 @@ namespace ReelCabin.Core.Library;
 /// <param name="Missing">Every file of the title is missing from disk.</param>
 /// <param name="DateAdded">When the most recently added file of the title was first seen, in UTC.</param>
 /// <param name="Facts">Genres and people, for the filters; null until fetched.</param>
-/// <param name="Watched">A watched movie, or a show marked watched or with every file watched.</param>
+/// <param name="Watched">A watched movie, or a show marked watched or with every aired episode watched (every file, when no aired episode is known).</param>
 /// <param name="TmdbId">Null for a title TMDB does not know.</param>
 /// <param name="State">What can be done with the title from its card.</param>
 /// <param name="Rating">The rating shown first; <see cref="RatingFrom"/> says whose it is.</param>
@@ -134,7 +134,7 @@ public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IR
 /// <param name="EpisodeId">The target id for <see cref="TargetKind.Episode"/> edits.</param>
 /// <param name="FileId">The file that holds the episode; null when the library has no file for it.</param>
 /// <param name="Watched">
-/// A file that holds the episode is watched (one file can hold several episodes); for an episode in parts, every part is.
+/// The viewer watched the episode, whether or not a file holds it now (for an episode in parts, every part was watched).
 /// </param>
 /// <param name="CanRemove">Every file of the episode is missing from a folder the last scan could read.</param>
 /// <param name="Parts">

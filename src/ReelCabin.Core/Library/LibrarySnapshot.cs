@@ -90,12 +90,18 @@ internal sealed class LibrarySnapshot
         Dictionary<(TargetKind, int), OverrideRow> overrides,
         Dictionary<int, DateTime> continueDismissed,
         Dictionary<int, DateTime> markedShows,
+        HashSet<int> watchedEpisodes,
+        HashSet<int> watchedMovies,
+        Dictionary<int, HashSet<int>> airedEpisodes,
         bool seesHidden)
     {
         Library = library;
         SeesHidden = seesHidden;
         ContinueDismissed = continueDismissed;
         MarkedShows = markedShows;
+        WatchedEpisodes = watchedEpisodes;
+        WatchedMovies = watchedMovies;
+        AiredEpisodes = airedEpisodes;
         Folders = folders;
         Files = files;
         FileCountByFolder = fileCountByFolder;
@@ -148,6 +154,15 @@ internal sealed class LibrarySnapshot
 
     /// <summary>Shows marked watched as a whole, with when each was marked. Their episodes keep their own progress.</summary>
     public Dictionary<int, DateTime> MarkedShows { get; }
+
+    /// <summary>The episodes the viewer watched, with or without a file now.</summary>
+    public HashSet<int> WatchedEpisodes { get; }
+
+    /// <summary>The movies the viewer watched.</summary>
+    public HashSet<int> WatchedMovies { get; }
+
+    /// <summary>Per show, its regular episodes (season above 0) whose air date has passed.</summary>
+    public Dictionary<int, HashSet<int>> AiredEpisodes { get; }
 
     public string? NameOverride(TargetKind kind, int id) =>
         _overrides.TryGetValue((kind, id), out var row) ? row.DisplayName : null;
@@ -208,13 +223,29 @@ internal sealed class LibrarySnapshot
                                                          "FROM continue_dismissed WHERE user_id = @UserId", new { viewer.UserId })
             .ToDictionary(r => (int)r.TitleId, r => ParseTime(r.PlayedAt));
 
-        var markedShows = connection.Query<MarkedDto>("SELECT w.title_id AS TitleId, w.watched_at AS MarkedAt " +
-                                                      "FROM title_watched w JOIN titles t ON t.id = w.title_id " +
-                                                      "WHERE w.user_id = @UserId AND t.kind = 'show'", new { viewer.UserId })
-            .ToDictionary(r => (int)r.TitleId, r => ParseTime(r.MarkedAt));
+        var markedShows = new Dictionary<int, DateTime>();
+        var watchedMovies = new HashSet<int>();
+        foreach (var row in connection.Query<MarkedDto>(
+                     "SELECT w.title_id AS TitleId, t.kind AS Kind, w.watched_at AS MarkedAt " +
+                     "FROM title_watched w JOIN titles t ON t.id = w.title_id WHERE w.user_id = @UserId", new { viewer.UserId }))
+        {
+            if (row.Kind == "show") markedShows[(int)row.TitleId] = ParseTime(row.MarkedAt);
+            else watchedMovies.Add((int)row.TitleId);
+        }
+
+        var watchedEpisodes = connection.Query<int>(
+            "SELECT episode_id FROM episode_watched WHERE user_id = @UserId", new { viewer.UserId }).ToHashSet();
+
+        var airedEpisodes = new Dictionary<int, HashSet<int>>();
+        foreach (var (titleId, episodeId) in connection.Query<(int, int)>(
+                     "SELECT title_id, id FROM episodes WHERE season > 0 AND air_date IS NOT NULL AND air_date <= date('now')"))
+        {
+            if (!airedEpisodes.TryGetValue(titleId, out var set)) airedEpisodes[titleId] = set = [];
+            set.Add(episodeId);
+        }
 
         return new LibrarySnapshot(library, folders, files, fileCountByFolder, titleCountByFolder, titles, overrides,
-            dismissed, markedShows, viewer.SeesHidden);
+            dismissed, markedShows, watchedEpisodes, watchedMovies, airedEpisodes, viewer.SeesHidden);
     }
 
     private static bool IsHiddenByTitleSeasonOrEpisode(FileEntry file, Dictionary<(TargetKind, int), OverrideRow> overrides)
@@ -266,6 +297,7 @@ internal sealed class LibrarySnapshot
     private sealed class MarkedDto
     {
         public long TitleId { get; set; }
+        public string Kind { get; set; } = "";
         public string MarkedAt { get; set; } = "";
     }
 }
