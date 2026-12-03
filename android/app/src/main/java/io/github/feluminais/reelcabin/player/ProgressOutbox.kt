@@ -12,6 +12,7 @@ import io.github.feluminais.reelcabin.net.WatchedRequest
 import io.github.feluminais.reelcabin.net.apiCall
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -53,6 +54,7 @@ public class ProgressOutbox(private val api: Api, private val file: File, privat
     private val gate = Any()
     private val entries = LinkedHashMap<Int, PendingProgress>()
     private val sending = Mutex()
+    private val _pending = MutableStateFlow<Map<Int, PendingProgress>>(emptyMap())
 
     // Only that something changed matters, and one signal covers any number of changes.
     private val changes = Channel<Unit>(Channel.CONFLATED)
@@ -85,6 +87,13 @@ public class ProgressOutbox(private val api: Api, private val file: File, privat
         }
         changes.trySend(Unit)
     }
+
+    /** Everything that hasn't reached the server, by file, as it changes. Reading it reads the file first. */
+    public val pending: StateFlow<Map<Int, PendingProgress>>
+        get() {
+            synchronized(gate) { readFile() }
+            return _pending
+        }
 
     /** What hasn't reached the server for this file, or null. A replay can start before the send. */
     public fun waiting(fileId: Int): PendingProgress? = synchronized(gate) {
@@ -155,6 +164,7 @@ public class ProgressOutbox(private val api: Api, private val file: File, privat
                 }
             }
             read = true
+            _pending.value = entries.toMap()
         } catch (e: IOException) {
             if (!readFailed) Log.w(TAG, "The saved progress can't be opened yet: ${e.javaClass.simpleName}")
             readFailed = true
@@ -167,8 +177,9 @@ public class ProgressOutbox(private val api: Api, private val file: File, privat
         }
     }
 
-    // Called under the gate. Still owed until it works: the next change, flush or start tries again.
+    // Called under the gate after every change. Still owed until it works: the next change, flush or start tries again.
     private fun write() {
+        _pending.value = entries.toMap()
         unwritten = true
         if (!read) return
         try {

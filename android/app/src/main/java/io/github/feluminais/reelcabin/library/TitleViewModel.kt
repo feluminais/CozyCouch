@@ -9,6 +9,7 @@ import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.net.EpisodeRow
 import io.github.feluminais.reelcabin.net.SeasonView
 import io.github.feluminais.reelcabin.net.TitleDetailsView
+import io.github.feluminais.reelcabin.player.PendingProgress
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,8 +42,17 @@ public sealed interface TitleEvent {
     public data object MarkNotSaved : TitleEvent
 }
 
-/** One title: its seasons and episodes, or its files, each with whether it was watched. */
-public class TitleViewModel(private val library: LibraryRepository, private val titleId: Int) : ViewModel() {
+/**
+ * One title: its seasons and episodes, or its files, each with whether it was watched and where it stopped.
+ *
+ * @param waiting progress the server doesn't have yet, by file. It shows over the server's answer, so a film just
+ *   played shows where it stopped as the page comes back.
+ */
+public class TitleViewModel(
+    private val library: LibraryRepository,
+    private val titleId: Int,
+    private val waiting: StateFlow<Map<Int, PendingProgress>> = MutableStateFlow(emptyMap()),
+) : ViewModel() {
     private val _state = MutableStateFlow(TitleState())
     public val state: StateFlow<TitleState> = _state.asStateFlow()
 
@@ -53,9 +63,36 @@ public class TitleViewModel(private val library: LibraryRepository, private val 
     private var chosen: Int? = null
     private var loading: Job? = null
 
+    // The title as the server last sent it.
+    private var loaded: TitleDetailsView? = null
+    private var shown = false
+    private var shownBefore = false
+
     init {
         load()
         viewModelScope.launch { library.changed.collect { load() } }
+        viewModelScope.launch {
+            var before = waiting.value
+            waiting.collect { now ->
+                show()
+                // Once the server has a file's progress, it is the one to read, unless the player is over the page.
+                val sent = before.keys - now.keys
+                before = now
+                if (shown && loaded?.fileIds()?.any(sent::contains) == true) load()
+            }
+        }
+    }
+
+    /** The page came into view, as when the player over it closed. The first time, it is already loading. */
+    public fun onShown() {
+        shown = true
+        show()
+        if (shownBefore) load()
+        shownBefore = true
+    }
+
+    public fun onHidden() {
+        shown = false
     }
 
     public fun onRetry() {
@@ -69,7 +106,8 @@ public class TitleViewModel(private val library: LibraryRepository, private val 
 
     /** Shown at once, then sent; the title is read again either way. */
     public fun onWatchedChanged(fileId: Int, watched: Boolean) {
-        _state.update { it.copy(title = it.title?.marked(fileId, watched)) }
+        loaded = loaded?.marked(fileId, watched)
+        show()
         viewModelScope.launch {
             if (library.setWatched(fileId, watched) is Outcome.Err) _events.tryEmit(TitleEvent.MarkNotSaved)
             load()
@@ -84,20 +122,32 @@ public class TitleViewModel(private val library: LibraryRepository, private val 
                 is Outcome.Ok -> {
                     val title = outcome.value
                     if (title == null) {
+                        loaded = null
                         _state.value = TitleState(loading = false, gone = true)
                         return@launch
                     }
                     // With no answer, the season falls back to the first with a file.
                     val next = (library.next(titleId) as? Outcome.Ok)?.value
+                    loaded = title
                     _state.value = TitleState(title, seasonToList(title.seasons, chosen, next), loading = false)
+                    show()
                 }
             }
         }
     }
 
+    private fun show() {
+        val title = loaded ?: return
+        _state.update { it.copy(title = title.withWaiting(waiting.value)) }
+    }
+
     public companion object {
-        public fun factory(library: LibraryRepository, titleId: Int): ViewModelProvider.Factory = viewModelFactory {
-            initializer { TitleViewModel(library, titleId) }
+        public fun factory(
+            library: LibraryRepository,
+            titleId: Int,
+            waiting: StateFlow<Map<Int, PendingProgress>>,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { TitleViewModel(library, titleId, waiting) }
         }
     }
 }
@@ -115,6 +165,28 @@ internal fun seasonToList(seasons: List<SeasonView>, chosen: Int?, nextFileId: I
             ?: seasons.firstOrNull { season -> season.episodes.any { it.fileId != null } }
             ?: seasons.firstOrNull()
         )?.number
+
+private fun TitleDetailsView.fileIds(): Set<Int> =
+    seasons.flatMap { season -> season.episodes.mapNotNull { it.fileId } }.toSet() + files.map { it.fileId }
+
+/** Each file's progress that hasn't reached the server, over what the server said. */
+private fun TitleDetailsView.withWaiting(waiting: Map<Int, PendingProgress>): TitleDetailsView {
+    if (waiting.isEmpty()) return this
+    return copy(
+        seasons = seasons.map { season ->
+            season.copy(
+                episodes = season.episodes.map { episode ->
+                    val entry = episode.fileId?.let(waiting::get) ?: return@map episode
+                    episode.copy(positionS = entry.positionS ?: episode.positionS, watched = entry.watched ?: episode.watched)
+                },
+            )
+        },
+        files = files.map { file ->
+            val entry = waiting[file.fileId] ?: return@map file
+            file.copy(positionS = entry.positionS ?: file.positionS, watched = entry.watched ?: file.watched)
+        },
+    )
+}
 
 private fun TitleDetailsView.marked(fileId: Int, watched: Boolean): TitleDetailsView = copy(
     seasons = seasons.map { season ->

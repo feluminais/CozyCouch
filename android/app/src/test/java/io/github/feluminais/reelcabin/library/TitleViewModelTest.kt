@@ -6,6 +6,7 @@ import io.github.feluminais.reelcabin.net.SeasonView
 import io.github.feluminais.reelcabin.net.TitleDetailsView
 import io.github.feluminais.reelcabin.net.TitleKind
 import io.github.feluminais.reelcabin.net.notFound
+import io.github.feluminais.reelcabin.player.ProgressOutbox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -16,13 +17,20 @@ import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 // setMain and UnconfinedTestDispatcher are the test library's way to run viewModelScope; both are still marked experimental.
 @OptIn(ExperimentalCoroutinesApi::class)
 class TitleViewModelTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private val main = UnconfinedTestDispatcher()
     private val libraries = mutableListOf<TestLibrary>()
 
@@ -81,6 +89,36 @@ class TitleViewModelTest {
         assertTrue(vm.state.value.episodes.single().watched)
         eventually { test.routes.count("files/11/watched") == 1 }
         assertEquals("""{"watched":true}""", test.routes.last("files/11/watched").body.readUtf8())
+    }
+
+    // Back from the player, the page shows where it stopped before the server has it, and reads the server again once
+    // the outbox has sent it.
+    @Test
+    fun BackFromThePlayer_ShowsThePositionJustSaved() = runTest(main) {
+        val test = TestLibrary(this).also(libraries::add)
+        val onServer = AtomicReference(1.0)
+        test.routes.on("titles/7") { json(show(season(1, episode(1, 1, fileId = 11).copy(positionS = onServer.get())))) }
+            .on("titles/7/next") { json(NextReply(11)) }
+            .on("files/11/progress") { MockResponse().setResponseCode(204) }
+        val outbox = ProgressOutbox(test.api, folder.root.resolve("progress.json")) { Instant.parse("2026-12-03T18:30:00Z") }
+        val vm = TitleViewModel(test.library, 7, outbox.pending)
+        vm.state.first { !it.loading }
+        vm.onShown()
+        vm.onHidden() // the player opens over the page
+
+        outbox.save(11, positionS = 26.0, durationS = 3600.0) // as the player closes
+        vm.onShown()
+
+        assertEquals(26.0, vm.state.value.episodes.single().positionS)
+        eventually { test.routes.count("titles/7") == 2 }
+        assertEquals(26.0, vm.state.value.episodes.single().positionS)
+
+        onServer.set(26.0)
+        outbox.flush()
+
+        eventually { test.routes.count("titles/7") == 3 && !vm.state.value.loading }
+        assertEquals(null, outbox.waiting(11))
+        assertEquals(26.0, vm.state.value.episodes.single().positionS)
     }
 
     @Test

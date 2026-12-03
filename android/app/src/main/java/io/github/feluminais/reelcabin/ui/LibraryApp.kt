@@ -190,8 +190,11 @@ private fun Pages(
             }
             composable<TitleRoute> { backStackEntry ->
                 val id = backStackEntry.toRoute<TitleRoute>().id
-                val title: TitleViewModel = viewModel(factory = TitleViewModel.factory(session.library, id))
+                val title: TitleViewModel = viewModel(factory = TitleViewModel.factory(session.library, id, session.progress.pending))
                 val state by title.state.collectAsStateWithLifecycle()
+                // Back from the player: the page reads where the film stopped.
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { title.onShown() }
+                LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { title.onHidden() }
                 val snackbars = remember { SnackbarHostState() }
                 val notSaved = stringResource(R.string.title_mark_not_saved)
                 LaunchedEffect(title) {

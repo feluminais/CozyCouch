@@ -42,8 +42,10 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
     @Volatile
     private var loaded = false
 
-    // Whether mpv holds a surface. Main thread only, as are attach, detach and close.
+    // Whether mpv holds a surface, and the video track playing when it last gave one back. Main thread only, as are
+    // attach, detach and close.
     private var attached = false
+    private var video: String? = null
 
     // The surface's height and how much of its bottom the controls cover, for where subtitles go.
     private var heightPx = 0
@@ -132,7 +134,7 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
 
     override fun attach(surface: Surface) {
         val lib = mpv ?: return
-        SurfaceOf(lib).handOver(surface)
+        SurfaceOf(lib).handOver(surface, video)
         attached = true
     }
 
@@ -151,7 +153,7 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
     override fun detach() {
         val lib = mpv ?: return
         if (!attached) return
-        SurfaceOf(lib).takeBack()
+        video = SurfaceOf(lib).takeBack()
         attached = false
     }
 
@@ -165,6 +167,8 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
         }
 
         override fun setPropertyString(name: String, value: String) = lib.setPropertyString(name, value)
+
+        override fun getPropertyString(name: String): String? = lib.getPropertyString(name)
     }
 
     private fun setUp(lib: MPVLib) {
@@ -249,26 +253,37 @@ internal interface SurfaceCalls<S> {
     fun setOptionString(name: String, value: String)
 
     fun setPropertyString(name: String, value: String)
+
+    fun getPropertyString(name: String): String?
 }
 
-/** The surface is in place before mpv is told to draw on it. */
-internal fun <S> SurfaceCalls<S>.handOver(surface: S) {
+/**
+ * The surface is in place before mpv is told to draw on it. Then the [video] track that [takeBack] gave back is picked
+ * again: mpv drops the video track when its output goes, so without it the sound plays on over a black picture.
+ */
+internal fun <S> SurfaceCalls<S>.handOver(surface: S, video: String?) {
     attachSurface(surface)
     setOptionString("force-window", "yes")
     setPropertyString("vo", VIDEO_OUTPUT)
+    if (video != null) setPropertyString(VID, video)
 }
 
 /**
  * The surface goes before the video output. With a MediaCodec decoder running, `vo=null` first makes mpv reopen the
  * decoder on the surface it still holds, and the detach then waits on mpv for good, on the main thread.
+ *
+ * @return the video track playing until now, read while it still is, or null when there is none.
  */
-internal fun SurfaceCalls<*>.takeBack() {
+internal fun SurfaceCalls<*>.takeBack(): String? {
+    val video = getPropertyString(VID)?.takeUnless { it == "no" }
     setOptionString("force-window", "no")
     detachSurface()
     setPropertyString("vo", "null")
+    return video
 }
 
 private const val VIDEO_OUTPUT = "gpu"
+private const val VID = "vid"
 
 /** mpv's `track-list` read as one JSON value. Asking for a field a track lacks, such as its language, logs an error. */
 internal fun tracksOf(trackList: String?): List<Track> {

@@ -42,24 +42,46 @@ class MpvPlayerTest {
     // waiting on mpv for good: the surface goes first, and vo changes only once the surface is set either way.
     @Test
     fun Surface_IsTakenBackBeforeTheOutputIsSwitchedOff() {
-        val mpv = RecordedSurfaceCalls()
+        val mpv = RecordedSurfaceCalls(vid = "1")
 
-        mpv.takeBack()
+        val video = mpv.takeBack()
 
-        assertEquals(listOf("force-window=no", "detachSurface", "vo=null"), mpv.calls)
+        // The video track is read while it still holds: once the output is gone, mpv drops it and vid reads "no".
+        assertEquals(listOf("vid?", "force-window=no", "detachSurface", "vo=null"), mpv.calls)
+        assertEquals("1", video)
     }
 
     @Test
-    fun Surface_IsHandedOverBeforeTheOutputIsSwitchedOn() {
+    fun Surface_IsHandedOverBeforeTheOutputIsSwitchedOn_ThenTheVideoTrackComesBack() {
         val mpv = RecordedSurfaceCalls()
 
-        mpv.handOver("surface")
+        mpv.handOver("surface", video = "2")
 
-        assertEquals(listOf("attachSurface(surface)", "force-window=yes", "vo=gpu"), mpv.calls)
+        assertEquals(listOf("attachSurface(surface)", "force-window=yes", "vo=gpu", "vid=2"), mpv.calls)
     }
 
-    private class RecordedSurfaceCalls : SurfaceCalls<String> {
+    // An audio-only file, or a surface taken back before anything played, has no video track to bring back.
+    @Test
+    fun NoVideoTrack_NoneIsSelectedOnTheWayBack() {
+        val mpv = RecordedSurfaceCalls(vid = "no")
+
+        val video = mpv.takeBack()
+        mpv.handOver("surface", video)
+
+        assertEquals(null, video)
+        assertEquals(
+            listOf("vid?", "force-window=no", "detachSurface", "vo=null", "attachSurface(surface)", "force-window=yes", "vo=gpu"),
+            mpv.calls,
+        )
+    }
+
+    private class RecordedSurfaceCalls(private val vid: String? = null) : SurfaceCalls<String> {
         val calls = mutableListOf<String>()
+
+        override fun getPropertyString(name: String): String? {
+            calls += "$name?"
+            return if (name == "vid") vid else null
+        }
 
         override fun attachSurface(surface: String) {
             calls += "attachSurface($surface)"
