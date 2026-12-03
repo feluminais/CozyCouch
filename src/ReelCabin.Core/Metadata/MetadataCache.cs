@@ -19,7 +19,7 @@ public sealed record CacheRefresh(TitleDetails Details, IReadOnlyList<SeasonDeta
 /// The cache stores the TMDB and the IMDb rating side by side and says which one leads when it hands a model out, by
 /// <paramref name="source"/>, so switching needs no fetch. IMDb ratings are fetched while <paramref name="imdbWanted"/>
 /// says so (an OMDb key is set); a title cached before that is completed with an IMDb-only request the next time it is
-/// read. A title read from OMDb itself (a negative id) comes with its IMDb rating and needs no second request.
+/// read. A title OMDb answered (<see cref="TitleDetails.AnsweredBy"/>) comes with its IMDb rating and needs no second request.
 /// A stored season in which OMDb left out the score of an episode TMDB has votes for is asked for again when it is
 /// read: a day after the last answer while one of those episodes is new, a week after it otherwise. That is one OMDb
 /// request per such season, made as background work, and none for a while after one failed.
@@ -174,14 +174,14 @@ public sealed class MetadataCache(
     }
 
     /// <summary>
-    /// The season with each episode's description. A show read from OMDb lists its episodes without one, so each
+    /// The season with each episode's description. A season OMDb answered lists its episodes without one, so each
     /// missing description costs a request; they are stored, so this happens once per episode. When OMDb stops
     /// answering, the season comes back with the descriptions it has.
     /// </summary>
     public async Task<SeasonDetails> GetSeasonWithOverviewsAsync(int showTmdbId, int season, CancellationToken ct)
     {
         var details = await GetSeasonAsync(showTmdbId, season, ct).ConfigureAwait(false);
-        if (details.RatingsIssue is not null || !ImdbKeys.IsImdbKey(showTmdbId)
+        if (details.RatingsIssue is not null
             || details.Episodes.All(e => e.Overview is not null || e.ImdbId is null)) return details;
 
         var scope = ScopeOf(showTmdbId, TitleKind.Show);
@@ -295,7 +295,7 @@ public sealed class MetadataCache(
         foreach (var title in store.AllTitles(CacheScope.Library))
         {
             var details = title.Details;
-            if (details.ImdbId is not { } imdbId || ImdbKeys.IsImdbKey(details.TmdbId)) continue;
+            if (details.ImdbId is not { } imdbId || details.AnsweredBy(TitleSource.Omdb)) continue;
 
             if (data.Title(imdbId) is { } rating && (details.ImdbRating != rating.Value || details.ImdbVotes != rating.Votes))
             {
@@ -332,7 +332,7 @@ public sealed class MetadataCache(
         var missing = new List<(int, TitleKind, int?)>();
         foreach (var title in store.AllTitles(CacheScope.Library))
         {
-            if (title.Details.ImdbId is null || ImdbKeys.IsImdbKey(title.Details.TmdbId)) continue;
+            if (title.Details.ImdbId is null || title.Details.AnsweredBy(TitleSource.Omdb)) continue;
 
             if (title.ImdbFetchedAt is null) missing.Add((title.Details.TmdbId, title.Details.Kind, null));
             if (title.Details.Kind != TitleKind.Show) continue;
@@ -458,7 +458,7 @@ public sealed class MetadataCache(
         int tmdbId, TitleKind kind, CachedTitle? old, CancellationToken ct)
     {
         var details = await inner.GetTitleAsync(tmdbId, kind, ct).ConfigureAwait(false);
-        if (ImdbKeys.IsImdbKey(tmdbId)) return (details, _clock.GetUtcNow()); // OMDb sent the IMDb rating with the title
+        if (details.AnsweredBy(TitleSource.Omdb)) return (details, _clock.GetUtcNow()); // OMDb sent the IMDb rating with the title
 
         var (rating, looked) = await LookUpAsync(details.ImdbId, details.Name, ct).ConfigureAwait(false);
         if (looked) return (details with { ImdbRating = rating?.Value, ImdbVotes = rating?.Votes ?? 0 }, _clock.GetUtcNow());
@@ -473,7 +473,7 @@ public sealed class MetadataCache(
         int showTmdbId, int season, TitleDetails? show, CachedSeason? old, CancellationToken ct)
     {
         var details = await inner.GetSeasonAsync(showTmdbId, season, ct).ConfigureAwait(false);
-        if (ImdbKeys.IsImdbKey(showTmdbId))
+        if (details.AnsweredBy(TitleSource.Omdb, showTmdbId))
             return (WithImdb(details, found: null, old?.Details), _clock.GetUtcNow(), details);
 
         var (found, issue) = await LookUpSeasonAsync(show, season, ct).ConfigureAwait(false);
@@ -510,7 +510,7 @@ public sealed class MetadataCache(
     // A fresh title cached before the source became IMDb gets its IMDb rating without asking TMDB again.
     private async Task<CachedTitle> CompleteImdbAsync(CacheScope scope, CachedTitle entry, CancellationToken ct)
     {
-        if (!ImdbOn || entry.ImdbFetchedAt is not null || entry.Details.ImdbId is null || ImdbKeys.IsImdbKey(entry.Details.TmdbId)) return entry;
+        if (!ImdbOn || entry.ImdbFetchedAt is not null || entry.Details.ImdbId is null || entry.Details.AnsweredBy(TitleSource.Omdb)) return entry;
 
         var (rating, looked) = await LookUpAsync(entry.Details.ImdbId, entry.Details.Name, ct).ConfigureAwait(false);
         if (!looked) return entry;
@@ -526,7 +526,7 @@ public sealed class MetadataCache(
     private async Task<CachedSeason> CompleteImdbAsync(CacheScope scope, int showTmdbId, CachedSeason entry, CachedTitle? title,
         CancellationToken ct)
     {
-        if (!ImdbOn || ImdbKeys.IsImdbKey(showTmdbId) || title?.Details.ImdbId is not { } imdbId) return entry;
+        if (!ImdbOn || entry.Details.AnsweredBy(TitleSource.Omdb, showTmdbId) || title?.Details.ImdbId is not { } imdbId) return entry;
 
         IReadOnlyDictionary<int, ImdbRating>? found;
         if (entry.ImdbFetchedAt is { } checkedAt)

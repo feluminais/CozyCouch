@@ -109,7 +109,7 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
                 ImdbRating: rating?.Value, ImdbId: Text(e.ImdbId)));
         }
 
-        return new SeasonDetails(season, episodes);
+        return new SeasonDetails(season, episodes) { From = TitleSource.Omdb };
     }
 
     public async Task<string?> GetEpisodeOverviewAsync(string episodeImdbId, CancellationToken ct)
@@ -258,7 +258,8 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
             ImdbId: Text(t.ImdbId),
             ImdbRating: rating?.Value,
             ImdbVotes: rating?.Votes ?? 0,
-            Facts: new TitleFacts(Names(t.Genre).ToList(), People(t.Actors), People(people), LanguageOf(t.Language), runtime));
+            Facts: new TitleFacts(Names(t.Genre).ToList(), People(t.Actors), People(people), LanguageOf(t.Language), runtime),
+            From: TitleSource.Omdb);
     }
 
     private static TitleKind? KindOf(string? type) => type?.ToUpperInvariant() switch

@@ -122,7 +122,8 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource
                 Ongoing: false, ImdbId: NullIfEmpty(movie.ImdbId),
                 Facts: FactsOf(movie.Genres, movie.Credits?.Cast,
                     movie.Credits?.Crew?.Where(c => c.Job == "Director").Select(c => (c.Id, c.Name)),
-                    movie.OriginalLanguage, movie.Runtime));
+                    movie.OriginalLanguage, movie.Runtime),
+                From: TitleSource.Tmdb);
         }
 
         var show = await GetAsync<TmdbTvDetails>($"/3/tv/{id}",
@@ -136,7 +137,8 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource
             runtime, (show.Seasons ?? []).Select(s => s.SeasonNumber).ToList(),
             Ongoing: !ended, ImdbId: NullIfEmpty(show.ExternalIds?.ImdbId),
             Facts: FactsOf(show.Genres, show.AggregateCredits?.Cast, show.CreatedBy?.Select(c => (c.Id, c.Name)),
-                show.OriginalLanguage, runtime));
+                show.OriginalLanguage, runtime),
+            From: TitleSource.Tmdb);
     }
 
     public async Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct)
@@ -149,7 +151,7 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource
                 e.Runtime is > 0 ? e.Runtime : null, ParseDate(e.AirDate),
                 NullIfEmpty(e.Overview), RatingOf(e.VoteAverage, e.VoteCount), e.VoteCount, NullIfEmpty(e.StillPath)))
             .ToList();
-        return new SeasonDetails(dto.SeasonNumber, episodes);
+        return new SeasonDetails(dto.SeasonNumber, episodes) { From = TitleSource.Tmdb };
     }
 
     /// <summary>English posters and the ones without a language, in TMDB's order.</summary>
