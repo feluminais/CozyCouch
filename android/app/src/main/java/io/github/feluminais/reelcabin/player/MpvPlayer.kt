@@ -42,6 +42,9 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
     @Volatile
     private var loaded = false
 
+    // Whether mpv holds a surface. Main thread only, as are attach, detach and close.
+    private var attached = false
+
     // The surface's height and how much of its bottom the controls cover, for where subtitles go.
     private var heightPx = 0
     private var coveredPx = 0
@@ -118,17 +121,19 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
         if (id == null) mpv?.setPropertyString("sid", "no") else mpv?.setPropertyInt("sid", id)
     }
 
+    // A surface still held is taken back first, in the order that can't hang, so destroy has no decoder on it to wait for.
     override fun close() {
         val lib = synchronized(gate) { mpv.also { mpv = null } } ?: return
+        if (attached) SurfaceOf(lib).takeBack()
+        attached = false
         lib.removeObserver(events)
         lib.destroy()
     }
 
     override fun attach(surface: Surface) {
         val lib = mpv ?: return
-        lib.attachSurface(surface)
-        lib.setOptionString("force-window", "yes")
-        lib.setPropertyString("vo", VIDEO_OUTPUT)
+        SurfaceOf(lib).handOver(surface)
+        attached = true
     }
 
     override fun resize(width: Int, height: Int) {
@@ -145,9 +150,21 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
     // mpv keeps the file open with no surface, so the picture comes back where it was when the screen returns.
     override fun detach() {
         val lib = mpv ?: return
-        lib.setPropertyString("vo", "null")
-        lib.setOptionString("force-window", "no")
-        lib.detachSurface()
+        if (!attached) return
+        SurfaceOf(lib).takeBack()
+        attached = false
+    }
+
+    private class SurfaceOf(private val lib: MPVLib) : SurfaceCalls<Surface> {
+        override fun attachSurface(surface: Surface) = lib.attachSurface(surface)
+
+        override fun detachSurface() = lib.detachSurface()
+
+        override fun setOptionString(name: String, value: String) {
+            lib.setOptionString(name, value)
+        }
+
+        override fun setPropertyString(name: String, value: String) = lib.setPropertyString(name, value)
     }
 
     private fun setUp(lib: MPVLib) {
@@ -180,7 +197,6 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
     }
 
     private companion object {
-        const val VIDEO_OUTPUT = "gpu"
         const val TIME_POS = "time-pos"
         const val DURATION = "duration"
         const val PAUSE = "pause"
@@ -223,6 +239,36 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
         fun seconds(value: Double): String = String.format(Locale.ROOT, "%.3f", value.coerceAtLeast(0.0))
     }
 }
+
+/** The libmpv calls that hand mpv a surface or take it back. */
+internal interface SurfaceCalls<S> {
+    fun attachSurface(surface: S)
+
+    fun detachSurface()
+
+    fun setOptionString(name: String, value: String)
+
+    fun setPropertyString(name: String, value: String)
+}
+
+/** The surface is in place before mpv is told to draw on it. */
+internal fun <S> SurfaceCalls<S>.handOver(surface: S) {
+    attachSurface(surface)
+    setOptionString("force-window", "yes")
+    setPropertyString("vo", VIDEO_OUTPUT)
+}
+
+/**
+ * The surface goes before the video output. With a MediaCodec decoder running, `vo=null` first makes mpv reopen the
+ * decoder on the surface it still holds, and the detach then waits on mpv for good, on the main thread.
+ */
+internal fun SurfaceCalls<*>.takeBack() {
+    setOptionString("force-window", "no")
+    detachSurface()
+    setPropertyString("vo", "null")
+}
+
+private const val VIDEO_OUTPUT = "gpu"
 
 /** mpv's `track-list` read as one JSON value. Asking for a field a track lacks, such as its language, logs an error. */
 internal fun tracksOf(trackList: String?): List<Track> {

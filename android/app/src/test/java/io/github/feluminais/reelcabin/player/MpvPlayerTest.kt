@@ -38,6 +38,46 @@ class MpvPlayerTest {
         assertEquals(emptyList(), tracksOf("""[{"id":3,"type":"data"}]"""))
     }
 
+    // With a MediaCodec decoder running, switching vo to null while mpv still holds the surface leaves the main thread
+    // waiting on mpv for good: the surface goes first, and vo changes only once the surface is set either way.
+    @Test
+    fun Surface_IsTakenBackBeforeTheOutputIsSwitchedOff() {
+        val mpv = RecordedSurfaceCalls()
+
+        mpv.takeBack()
+
+        assertEquals(listOf("force-window=no", "detachSurface", "vo=null"), mpv.calls)
+    }
+
+    @Test
+    fun Surface_IsHandedOverBeforeTheOutputIsSwitchedOn() {
+        val mpv = RecordedSurfaceCalls()
+
+        mpv.handOver("surface")
+
+        assertEquals(listOf("attachSurface(surface)", "force-window=yes", "vo=gpu"), mpv.calls)
+    }
+
+    private class RecordedSurfaceCalls : SurfaceCalls<String> {
+        val calls = mutableListOf<String>()
+
+        override fun attachSurface(surface: String) {
+            calls += "attachSurface($surface)"
+        }
+
+        override fun detachSurface() {
+            calls += "detachSurface"
+        }
+
+        override fun setOptionString(name: String, value: String) {
+            calls += "$name=$value"
+        }
+
+        override fun setPropertyString(name: String, value: String) {
+            calls += "$name=$value"
+        }
+    }
+
     // Margins are in mpv's scaled pixels, 720 to the window's height, so a strip covering a quarter of a 1080 px
     // surface puts the subtitles 180 scaled pixels higher than mpv's own 22.
     @Test
