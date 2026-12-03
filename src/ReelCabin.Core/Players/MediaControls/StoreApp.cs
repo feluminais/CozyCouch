@@ -4,8 +4,9 @@ using System.Runtime.InteropServices;
 namespace ReelCabin.Core.Players.MediaControls;
 
 /// <summary>
-/// A player from the Microsoft Store that ReelCabin opens files in and talks to through Windows media controls. It
-/// has no exe to start with switches and no interface of its own.
+/// A player from the Microsoft Store. It has no exe to start with switches: Windows starts it by its app id. The ones in
+/// <see cref="All"/> have no interface of their own, and ReelCabin opens files in them and talks to them through
+/// Windows media controls; <see cref="Kodi"/> is driven as the Kodi from kodi.tv is.
 /// </summary>
 /// <param name="Id">The player id, as in <see cref="PlayerInfo.Id"/>.</param>
 /// <param name="AppId">The app user model id: what Windows activates and what names the app's media controls.</param>
@@ -18,15 +19,25 @@ public sealed record StoreApp(string Id, string Name, string AppId, string Proce
     public static readonly StoreApp MoviesAndTv =
         new("movies-tv", "Movies & TV", "Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo", "Video.UI");
 
+    public static readonly StoreApp Kodi =
+        new(PlayerDetector.KodiId, "Kodi", "XBMCFoundation.Kodi_4n2hpmxwrvr6p!Kodi", "kodi");
+
+    /// <summary>The store apps driven through Windows media controls.</summary>
     public static IReadOnlyList<StoreApp> All { get; } = [MediaPlayer, MoviesAndTv];
+
+    private const string AppsFolder = @"shell:AppsFolder\";
 
     /// <summary>The package family: the part of <see cref="AppId"/> before the <c>!</c>.</summary>
     public string Family => AppId[..AppId.IndexOf('!', StringComparison.Ordinal)];
 
     /// <summary>What stands in for an exe path: the app's place in the shell's Applications folder.</summary>
-    public string ShellPath => @"shell:AppsFolder\" + AppId;
+    public string ShellPath => AppsFolder + AppId;
 
     public static StoreApp? ById(string playerId) => All.FirstOrDefault(app => app.Id == playerId);
+
+    /// <summary>The app id in a <see cref="ShellPath"/>; null for any other path.</summary>
+    public static string? AppIdOf(string path) =>
+        path.StartsWith(AppsFolder, StringComparison.OrdinalIgnoreCase) && path.Length > AppsFolder.Length ? path[AppsFolder.Length..] : null;
 }
 
 /// <summary>What a session needs from Windows to run a <see cref="StoreApp"/>.</summary>
@@ -79,6 +90,23 @@ public sealed partial class StoreAppHost : IStoreAppHost
         }
     }
 
+    /// <summary>
+    /// Starts the app by its app id, or brings it up when it is open, and gives back its process. Throws
+    /// <see cref="InvalidOperationException"/> when Windows cannot do it.
+    /// </summary>
+    public static Process Start(string appId)
+    {
+        try
+        {
+            Marshal.ThrowExceptionForHR(Activation().ActivateApplication(appId, null, 0, out var processId));
+            return Process.GetProcessById((int)processId);
+        }
+        catch (Exception e) when (e is COMException or ArgumentException or InvalidCastException)
+        {
+            throw new InvalidOperationException(e.Message, e);
+        }
+    }
+
     public IPlayerProcess OpenFile(StoreApp app, string path)
     {
         nint item = 0;
@@ -88,8 +116,7 @@ public sealed partial class StoreAppHost : IStoreAppHost
             Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(path, 0, ShellItemId, out item));
             Marshal.ThrowExceptionForHR(SHCreateShellItemArrayFromShellItem(item, ShellItemArrayId, out items));
 
-            var activation = (IApplicationActivationManager)Activator.CreateInstance(Type.GetTypeFromCLSID(ActivationManagerId, throwOnError: true)!)!;
-            Marshal.ThrowExceptionForHR(activation.ActivateForFile(app.AppId, items, "open", out var processId));
+            Marshal.ThrowExceptionForHR(Activation().ActivateForFile(app.AppId, items, "open", out var processId));
             return new StoreAppProcess(Process.GetProcessById((int)processId));
         }
         catch (Exception e) when (e is COMException or ArgumentException or FileNotFoundException or DirectoryNotFoundException or InvalidCastException)
@@ -102,6 +129,9 @@ public sealed partial class StoreAppHost : IStoreAppHost
             if (item != 0) Marshal.Release(item);
         }
     }
+
+    private static IApplicationActivationManager Activation() =>
+        (IApplicationActivationManager)Activator.CreateInstance(Type.GetTypeFromCLSID(ActivationManagerId, throwOnError: true)!)!;
 
     [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int SHCreateItemFromParsingName(string path, nint bindContext, in Guid interfaceId, out nint item);

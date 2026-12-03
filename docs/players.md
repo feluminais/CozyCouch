@@ -12,6 +12,7 @@ default or browse to any `.exe`, and resumes from where you stopped.
 | VLC | Yes | Yes | Yes | With its web interface and password set | Yes | 3.0.24, 2026-12-03 |
 | PotPlayer | Yes | Yes | Yes | Yes | Yes | 26.10.21, 2026-12-03 |
 | Kodi | Yes | Yes | Yes | Yes | Yes | 21.3, 2026-12-03 |
+| Kodi from the Microsoft Store | Yes | Yes | Yes | Yes | Yes | 21.90.952.0, 2026-12-04 |
 | Media Player | Files on this PC | Yes | Yes | Yes | Files on this PC | 11.2609.11.0, 2026-12-03 |
 | Movies & TV | Files on this PC | Yes | Yes | Yes | Files on this PC | 10.26091.10011.0, 2026-12-03 |
 | Any other program | Yes | No | No | No | No | |
@@ -33,8 +34,8 @@ How ReelCabin talks to each player it starts:
 | Kodi | JSON-RPC on port 9090 of this PC. Default settings work. |
 | Media Player, Movies & TV | Windows media controls, on Windows 10 1809 and later |
 
-Players are found in the standard install folders, the registry's uninstall entries and `PATH`; Media Player and Movies
-& TV are found among the installed Microsoft Store apps. You install the player yourself. When none is found,
+Players are found in the standard install folders, the registry's uninstall entries and `PATH`; Media Player, Movies
+& TV and Kodi from the Microsoft Store are found among the installed Microsoft Store apps. You install the player yourself. When none is found,
 **Settings** and the activity panel say so.
 
 Position is saved every few seconds, on pause, at the end of the stream and when the player closes. A file counts as
@@ -51,8 +52,7 @@ that it reported no progress, and ReelCabin asks whether you finished.
 - **Kodi** gets the file through its remote control on port 9090. "Could not connect to Kodi" a minute after it
   started means the port did not answer: turn on *Allow remote control from applications on this system* under
   *Settings › Services › Control*, and close any other program that uses port 9090.
-- **Kodi from the Microsoft Store** is not detected. ReelCabin finds the Kodi that the installer from kodi.tv puts on
-  the PC.
+- **Kodi from the Microsoft Store** is used when the Kodi from kodi.tv is not installed.
 - **Media Player and Movies & TV** play files that are on this PC. A file from someone else's
   [shared library](sharing.md) is a stream, and these two fail with "Media Player can only play files on this PC".
   An app that is open takes the file, and is left open and paused when ReelCabin stops playing.

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using ReelCabin.Core.Players;
 using ReelCabin.Core.Players.Kodi;
+using ReelCabin.Core.Players.MediaControls;
 
 namespace ReelCabin.Core.Tests.Players;
 
@@ -23,17 +24,17 @@ public class KodiSessionTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private KodiSession Create(bool attached = false)
+    private KodiSession Create(bool attached = false, PlayerInfo? player = null, Func<string, bool>? folderExists = null)
     {
         var session = new KodiSession(
-            Player,
+            player ?? Player,
             _ => Task.FromResult<IKodiLink?>(_kodiOpen ? _kodi : null),
             psi =>
             {
                 _startInfo = psi;
                 return _process;
             },
-            folder => _portable && folder == @"C:\Program Files\Kodi\portable_data",
+            folderExists ?? (folder => _portable && folder == @"C:\Program Files\Kodi\portable_data"),
             _clock,
             pollInterval: Fast,
             attached: attached);
@@ -103,6 +104,19 @@ public class KodiSessionTests
         await session.StartAsync(File, null, Ct);
 
         Assert.Equal(["-p"], _startInfo!.ArgumentList);
+    }
+
+    [Fact]
+    public async Task StoreKodi_IsStartedByItsAppId_NeverInPortableMode()
+    {
+        _kodiOpen = false;
+        var store = new PlayerInfo(PlayerDetector.KodiId, "Kodi", StoreApp.Kodi.ShellPath, TracksProgress: true);
+        await using var session = Create(player: store, folderExists: _ => true);
+
+        await session.StartAsync(File, null, Ct);
+
+        Assert.Equal(StoreApp.Kodi.ShellPath, _startInfo!.FileName);
+        Assert.Empty(_startInfo.ArgumentList);
     }
 
     [Fact]

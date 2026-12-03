@@ -6,6 +6,7 @@ using Avalonia.Data.Converters;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using ReelCabin.Core.Players.MediaControls;
 
 namespace ReelCabin.Desktop;
 
@@ -18,8 +19,6 @@ public static partial class PlayerIcons
 {
     /// <summary>The side of <c>Image.playerIcon</c>, in device-independent pixels.</summary>
     public const int DrawnSize = 20;
-
-    private const string AppsFolder = @"shell:AppsFolder\";
 
     private static readonly ConcurrentDictionary<(string Path, int Pixels, bool Light), Bitmap?> Cache = new();
 
@@ -42,8 +41,8 @@ public static partial class PlayerIcons
     public static readonly IValueConverter FromPath = new FuncValueConverter<string?, Bitmap?>(For);
 
     private static Bitmap? Load(string path, int pixels, bool lightTheme) =>
-        path.StartsWith(AppsFolder, StringComparison.OrdinalIgnoreCase)
-            ? StoreLogo(path[AppsFolder.Length..], pixels, lightTheme) ?? ShellImage(path, pixels)
+        StoreApp.AppIdOf(path) is { } appId
+            ? StoreLogo(appId, pixels, lightTheme) ?? ShellImage(path, pixels)
             : ShellImage(path, pixels);
 
     private static Bitmap? StoreLogo(string appId, int pixels, bool lightTheme)

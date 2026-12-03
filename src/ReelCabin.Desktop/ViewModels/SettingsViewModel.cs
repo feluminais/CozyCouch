@@ -438,7 +438,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     public partial IReadOnlyList<PlayerInfo> Players { get; private set; } = [];
 
     /// <summary>Where a player was found: its program file, or that it is a Microsoft Store app.</summary>
-    public static string PlaceOf(PlayerInfo player) => StoreApp.ById(player.Id) is null ? player.ExePath : "Microsoft Store app";
+    public static string PlaceOf(PlayerInfo player) => StoreApp.AppIdOf(player.ExePath) is null ? player.ExePath : "Microsoft Store app";
 
     /// <summary><see cref="PlaceOf"/> for bindings.</summary>
     public static readonly IValueConverter PlayerPlace = new FuncValueConverter<PlayerInfo?, string>(p => p is null ? "" : PlaceOf(p));
