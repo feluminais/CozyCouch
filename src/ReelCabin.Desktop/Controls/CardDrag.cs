@@ -44,6 +44,8 @@ public sealed class CardDrag
     private const double WheelStep = 50;
     // The panel the copy is raised on: its edge around the card.
     private const double PictureEdge = 8;
+    // How far above the pointer the copy rises over a target.
+    private const double OntoLift = 16;
 
     private readonly Control _view;
     private readonly Func<PosterItemViewModel, IReadOnlyList<PosterItemViewModel>> _carried;
@@ -257,8 +259,12 @@ public sealed class CardDrag
 
         if (_picture is not null && _view.TranslatePoint(_at, _layer) is { } at)
         {
-            Canvas.SetLeft(_picture, at.X - _grab.X - PictureEdge - 1);
-            Canvas.SetTop(_picture, at.Y - _grab.Y - PictureEdge - 1);
+            // Over a target the copy rises above the pointer, so the target's name stays in sight.
+            var (left, top) = _place is DropOnto
+                ? (at.X - (_picture.Bounds.Width / 2), at.Y - _picture.Bounds.Height - OntoLift)
+                : (at.X - _grab.X - PictureEdge - 1, at.Y - _grab.Y - PictureEdge - 1);
+            Canvas.SetLeft(_picture, left);
+            Canvas.SetTop(_picture, top);
         }
 
         if (_mark is null) return;

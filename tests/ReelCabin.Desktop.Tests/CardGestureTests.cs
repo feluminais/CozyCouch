@@ -660,7 +660,12 @@ public class CardGestureTests
         StartDrag(window, Poster(view, "Film 002"));
         var names = Overlay(view, "DropStrip").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
         Assert.Equal(["Drop on a collection to add", "Remove from this collection", "New collection", "Later"], names);
-        DropAt(window, Middle(StripEntry(view, "Later"), window));
+        var later = StripEntry(view, "Later");
+        window.MouseMove(Middle(later, window), RawInputModifiers.LeftMouseButton);
+        Settle(window);
+        // The copy rises above the pointer, leaving the name it is over in sight.
+        Assert.True(Picture(window).Bounds.Bottom < later.TranslatePoint(default, window)!.Value.Y);
+        DropAt(window, Middle(later, window));
         await Ui.WaitUntil(() => _world.Library.Edits.Contains("add:2:2"));
         Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("remove:", StringComparison.Ordinal));
 
