@@ -1,0 +1,11 @@
+{
+  "canPlay": true,
+  "resumes": true,
+  "anyWatched": true,
+  "allWatched": false,
+  "onDisk": true,
+  "hiddenByEdit": false,
+  "showMarkedWatched": true,
+  "hiddenFiles": true,
+  "canRemoveMissing": true
+}

@@ -1,0 +1,17 @@
+{
+  "season": 1,
+  "number": 2,
+  "name": "The Detail",
+  "runtimeMin": 60,
+  "airDate": "2002-06-09",
+  "overview": "Kima looks into a lead.",
+  "rating": 8.1,
+  "voteCount": 1200,
+  "stillPath": "/still.jpg",
+  "imdbRating": 8.4,
+  "imdbVotes": 9000,
+  "tmdbRating": 8.1,
+  "ratingFrom": "Imdb",
+  "imdbId": "tt0749454",
+  "imdbFrom": 1
+}

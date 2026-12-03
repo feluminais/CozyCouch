@@ -1,0 +1,10 @@
+{
+  "session": "session-id",
+  "round2": {
+    "a": "a",
+    "proof": [
+      "v",
+      "r"
+    ]
+  }
+}

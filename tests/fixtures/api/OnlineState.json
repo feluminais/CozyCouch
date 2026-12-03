@@ -1,0 +1,9 @@
+{
+  "Ok": 0,
+  "Offline": 1,
+  "NoKey": 2,
+  "KeyRejected": 3,
+  "TooShort": 4,
+  "Limited": 5,
+  "Failed": 6
+}

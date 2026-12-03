@@ -1,0 +1,21 @@
+{
+  "NotFound": "NotFound",
+  "Unauthorized": "Unauthorized",
+  "InviteDead": "InviteDead",
+  "WrongPassword": "WrongPassword",
+  "Locked": "Locked",
+  "Disabled": "Disabled",
+  "PasswordTooShort": "PasswordTooShort",
+  "FileMissing": "FileMissing",
+  "DriveUnavailable": "DriveUnavailable",
+  "StreamStopped": "StreamStopped",
+  "TooManyStreams": "TooManyStreams",
+  "TooLarge": "TooLarge",
+  "VersionMismatch": "VersionMismatch",
+  "BadRequest": "BadRequest",
+  "Busy": "Busy",
+  "WrongCode": "WrongCode",
+  "Unreachable": "Unreachable",
+  "PasswordTooEasy": "PasswordTooEasy",
+  "DownloadsOff": "DownloadsOff"
+}

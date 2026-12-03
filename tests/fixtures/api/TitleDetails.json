@@ -1,0 +1,42 @@
+{
+  "tmdbId": 1438,
+  "kind": 1,
+  "name": "The Wire",
+  "year": 2002,
+  "endYear": 2008,
+  "overview": "Baltimore.",
+  "rating": 9.3,
+  "posterPath": "/wire.jpg",
+  "runtimeMin": 60,
+  "seasonNumbers": [
+    1,
+    2
+  ],
+  "ongoing": false,
+  "imdbId": "tt0306414",
+  "imdbRating": 9.3,
+  "imdbVotes": 400000,
+  "fetchedAt": "2026-12-02T18:30:00\u002B00:00",
+  "facts": {
+    "genres": [
+      "Crime",
+      "Drama"
+    ],
+    "cast": [
+      {
+        "id": 1158,
+        "name": "Al Pacino"
+      }
+    ],
+    "directors": [
+      {
+        "id": 10,
+        "name": "Michael Mann"
+      }
+    ],
+    "language": "en",
+    "runtimeMin": 170
+  },
+  "tmdbRating": 8.6,
+  "ratingFrom": "Imdb"
+}

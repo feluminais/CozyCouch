@@ -1,0 +1,29 @@
+{
+  "titleId": 7,
+  "fileId": 12,
+  "kind": 1,
+  "titleName": "The Wire",
+  "episodeLabel": "S01E02",
+  "episodeName": "The Detail",
+  "posterPath": "/wire.jpg",
+  "positionS": 600.25,
+  "durationS": 3480,
+  "isNext": true,
+  "missing": false,
+  "lastPlayed": "2026-12-02T18:30:00Z",
+  "state": {
+    "canPlay": true,
+    "resumes": true,
+    "anyWatched": true,
+    "allWatched": false,
+    "onDisk": true,
+    "hiddenByEdit": false,
+    "showMarkedWatched": true,
+    "hiddenFiles": true,
+    "canRemoveMissing": true
+  },
+  "rating": 9.3,
+  "ratingFrom": "Imdb",
+  "tmdbRating": 8.6,
+  "imdbRating": 9.3
+}

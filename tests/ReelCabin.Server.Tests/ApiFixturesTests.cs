@@ -1,0 +1,199 @@
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using ReelCabin.Core.Library;
+using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Party;
+using ReelCabin.Core.Remote;
+using ReelCabin.Core.Settings;
+using ReelCabin.Core.Storage;
+
+namespace ReelCabin.Server.Tests;
+
+/// <summary>
+/// The JSON of every type the API sends or takes, as files another client's tests can read: tests/fixtures/api/&lt;Type&gt;.json.
+/// A record's file is one sample with every member filled in. An enum's file maps each name to what is sent for it.
+/// With REELCABIN_WRITE_FIXTURES=1 the files are written instead of compared.
+/// </summary>
+public sealed class ApiFixturesTests
+{
+    private static readonly DateTime When = new(2026, 12, 2, 18, 30, 0, DateTimeKind.Utc);
+    private static readonly DateTimeOffset WhenOffset = new(When);
+
+    // The files whose every type is part of the API.
+    private static readonly string[] ApiSources = ["src/ReelCabin.Core/Remote/*Api.cs", "src/ReelCabin.Core/Party/PartyModels.cs"];
+
+    // What the routes send or take from outside those files: errors, progress, and the library and search replies.
+    private static readonly Type[] OtherRoots =
+    [
+        typeof(ApiErrorBody), typeof(ProgressEntry), typeof(ContinueItem), typeof(TitleCard), typeof(TitleDetailsView),
+        typeof(SearchResults), typeof(TitleDetails), typeof(SeasonDetails),
+    ];
+
+    private static readonly CardState Card = new(true, true, true, false, true, false, true, true, true);
+
+    private static readonly TitleFacts Facts = new(["Crime", "Drama"], [new PersonRef(1158, "Al Pacino")], [new PersonRef(10, "Michael Mann")], "en", 170);
+
+    private static readonly SearchCandidate Candidate = new(
+        949, TitleKind.Movie, "Heat", "Heat", 1995, 52.5, 8.3, "/heat.jpg", "A thief and a detective.", 7000, 8.3, 7.9, RatingSource.Imdb);
+
+    private static readonly TitleCard Card1 = new(
+        7, TitleKind.Movie, "Heat", 1995, null, "/heat.jpg", 8.3, false, false, false, When, Facts, true, 949, Card, RatingSource.Imdb, 7.9, 8.3);
+
+    private static readonly object[] Samples =
+    [
+        // Core/Remote/*Api.cs
+        new NextReply(12),
+        new WatchedRequest(true),
+        new TitleWatchedRequest(true, [12, 13]),
+        new FileReply(12, "Heat (1995).mkv", "Heat", "S01E02", 6120.5, new Progress(12, 600.25, 6120.5, false, When), false, 4_294_967_296, "100000000-8dd31d0f0c4a000"),
+        new ExtraReply(0, ExtraKind.Subtitle, "Heat (1995).en.srt", 98_304),
+        new PingReply(ApiVersion.Current),
+        new RedeemRequest { Code = "invite-code", Password = "correct horse battery", DeviceName = "Pixel 8" },
+        new SignInRequest { Name = "Anna", Password = "correct horse battery", DeviceName = "Pixel 8" },
+        new ChangePasswordRequest { Current = "correct horse battery", Next = "a different long one" },
+        new SessionReply { Token = "device-token", Name = "Anna" },
+        new MeReply("Anna", "Owner", false),
+        new PairRound1Request(new PairRound1("gx1", "gx2", ["v1", "r1"], ["v2", "r2"])),
+        new PairRound1Reply("session-id", new PairRound1("gx3", "gx4", ["v3", "r3"], ["v4", "r4"])),
+        new PairRound2Request("session-id", new PairRound2("a", ["v", "r"])),
+        new PairRound2Reply(new PairRound2("b", ["v", "r"])),
+        new PairConfirmRequest("session-id", "tag"),
+        new PairConfirmReply { Tag = "tag", Invite = "invite-string" },
+        new PairRound1("gx1", "gx2", ["v1", "r1"], ["v2", "r2"]),
+        new PairRound2("a", ["v", "r"]),
+
+        // Core/Party/PartyModels.cs
+        new PartyMember(3, "Anna", MemberState.Playing, true),
+        new PartyState(
+            "room-id", 12, 7, "Heat", PartyControl.HostOnly, true, true, 600.25, 1_796_236_200_000, 5, "Sam", false,
+            [new PartyMember(3, "Anna", MemberState.Playing, true), new PartyMember(0, "Owner", MemberState.Buffering, false)],
+            3, 1_796_236_200_500, true),
+        new PartySummary("room-id", 12, 7, "Heat", "Anna", 2),
+        new PartyCommand(PartyCommandKind.Seek, 610.5, 5),
+        new PartyStatus(MemberState.Ready, 600.25),
+        new CreatePartyRequest(12),
+        new PartyControlRequest(PartyControl.Anyone),
+
+        // Errors and progress
+        new ApiErrorBody(ApiErrorCode.NotFound, true, new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb, WhenOffset)),
+        new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb, WhenOffset),
+        new ProgressEntry(600.25, 6120.5, true, WhenOffset),
+        new Progress(12, 600.25, 6120.5, false, When),
+
+        // The library and search replies
+        new ContinueItem(7, 12, TitleKind.Show, "The Wire", "S01E02", "The Detail", "/wire.jpg", 600.25, 3480, true, false, When, Card, 9.3, RatingSource.Imdb, 8.6, 9.3),
+        Card1,
+        Card,
+        Facts,
+        new PersonRef(1158, "Al Pacino"),
+        new TitleDetailsView(
+            7, TitleKind.Show, "The Wire", 1438, 2002, 2008, "Baltimore.", 9.3, "/wire.jpg", false, false, false,
+            [new SeasonView(7001, 1, "Season 1", false, [new EpisodeRow(40, 1, 2, "The Detail", "2002-06-09", 60, false, 12, true, 600.25, 3480, false, true)])],
+            [new FileView(13, "Extra.mkv", "Extra.mkv", false, true, 30.5, 900, false, true)],
+            WhenOffset, 8.6, 9.3, RatingSource.Imdb, true, true, true),
+        new SeasonView(7001, 1, "Season 1", false, [new EpisodeRow(40, 1, 2, "The Detail", "2002-06-09", 60, false, 12, true, 600.25, 3480, false, true)]),
+        new EpisodeRow(40, 1, 2, "The Detail", "2002-06-09", 60, false, 12, true, 600.25, 3480, false, true),
+        new FileView(13, "Extra.mkv", "Extra.mkv", false, true, 30.5, 900, false, true),
+        new SearchResults(
+            [Card1], [new OnlineResult(Candidate, 7)], OnlineState.Ok, [new PersonCandidate(1158, "Al Pacino", "Acting")],
+            new MetadataProblem(UnavailableReason.Offline, ApiService.Omdb, WhenOffset)),
+        new OnlineResult(Candidate, 7),
+        Candidate,
+        new PersonCandidate(1158, "Al Pacino", "Acting"),
+        new TitleDetails(
+            1438, TitleKind.Show, "The Wire", 2002, 2008, "Baltimore.", 9.3, "/wire.jpg", 60, [1, 2], false, "tt0306414", 9.3, 400_000,
+            WhenOffset, Facts, 8.6, RatingSource.Imdb),
+        new SeasonDetails(1, [Episode()]) { ShowImdbId = "tt0306414", RatingsIssue = SeasonRatingsIssue.ImdbUnavailable },
+        Episode(),
+    ];
+
+    private static JsonSerializerOptions FileOptions { get; } = new() { WriteIndented = true, NewLine = "\n" };
+
+    [Fact]
+    public void EveryApiTypeHasAFixture_AndMatchesIt()
+    {
+        var types = ApiTypes();
+        var samples = Samples.ToDictionary(sample => sample.GetType());
+        Assert.Equal(types.Count, types.Select(type => type.Name).Distinct(StringComparer.Ordinal).Count());
+        Assert.Empty(types.Where(type => !type.IsEnum && !samples.ContainsKey(type)).Select(type => type.Name));
+        Assert.Empty(samples.Keys.Where(type => !types.Contains(type)).Select(type => type.Name));
+
+        var expected = types.ToDictionary(type => type.Name, type => FixtureOf(type, samples), StringComparer.Ordinal);
+        var folder = Path.Combine(RepoRoot(), "tests", "fixtures", "api");
+        if (Environment.GetEnvironmentVariable("REELCABIN_WRITE_FIXTURES") == "1")
+        {
+            Directory.CreateDirectory(folder);
+            foreach (var stale in Directory.GetFiles(folder, "*.json").Where(path => !expected.ContainsKey(Path.GetFileNameWithoutExtension(path))))
+                File.Delete(stale);
+            foreach (var (name, json) in expected) File.WriteAllText(Path.Combine(folder, name + ".json"), json.ToJsonString(FileOptions) + "\n");
+            return;
+        }
+
+        Assert.Equal(
+            expected.Keys.Order(StringComparer.Ordinal),
+            Directory.GetFiles(folder, "*.json").Select(path => Path.GetFileNameWithoutExtension(path)).Order(StringComparer.Ordinal));
+        foreach (var (name, json) in expected)
+        {
+            var onDisk = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, name + ".json")));
+            Assert.True(JsonNode.DeepEquals(json, onDisk), $"{name}.json is out of date. Run with REELCABIN_WRITE_FIXTURES=1 to write it.");
+        }
+    }
+
+    private static EpisodeDetails Episode() => new(
+        1, 2, "The Detail", 60, new DateOnly(2002, 6, 9), "Kima looks into a lead.", 8.1, 1200, "/still.jpg", 8.4, 9000, 8.1,
+        RatingSource.Imdb, "tt0749454", ImdbOrigin.File);
+
+    private static JsonNode FixtureOf(Type type, Dictionary<Type, object> samples)
+    {
+        if (!type.IsEnum) return JsonSerializer.SerializeToNode(samples[type], type, ApiJson.Options)!;
+
+        var names = new JsonObject();
+        foreach (var value in Enum.GetValues(type)) names[value.ToString()!] = JsonSerializer.SerializeToNode(value, type, ApiJson.Options);
+        return names;
+    }
+
+    // The types named in the API's own files and the other roots, with every type of ours their JSON carries.
+    private static HashSet<Type> ApiTypes()
+    {
+        var core = typeof(ApiJson).Assembly;
+        var root = RepoRoot();
+        var declared = ApiSources
+            .SelectMany(pattern => Directory.GetFiles(Path.Combine(root, Path.GetDirectoryName(pattern)!), Path.GetFileName(pattern)))
+            .SelectMany(path => Regex.Matches(
+                File.ReadAllText(path), @"^public (sealed )?(record|class|enum) (?<name>\w+)", RegexOptions.Multiline | RegexOptions.ExplicitCapture,
+                TimeSpan.FromSeconds(1)))
+            .Select(match => core.GetTypes().Single(type => type.Name == match.Groups["name"].Value && type.IsPublic));
+
+        var found = new HashSet<Type>();
+        var waiting = new Queue<Type>(declared.Concat(OtherRoots));
+        while (waiting.TryDequeue(out var type))
+        {
+            if (!found.Add(type) || type.IsEnum) continue;
+
+            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (property.GetCustomAttribute<JsonIgnoreAttribute>() is { Condition: JsonIgnoreCondition.Always }) continue;
+                foreach (var inner in OursIn(property.PropertyType)) waiting.Enqueue(inner);
+            }
+        }
+
+        return found;
+    }
+
+    private static IEnumerable<Type> OursIn(Type type)
+    {
+        if (type.IsArray) return OursIn(type.GetElementType()!);
+        if (type.IsGenericType) return type.GetGenericArguments().SelectMany(OursIn);
+        return type.Namespace?.StartsWith("ReelCabin.", StringComparison.Ordinal) == true ? [type] : [];
+    }
+
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(dir.FullName, "ReelCabin.sln"))) dir = dir.Parent ?? throw new DirectoryNotFoundException("ReelCabin.sln is above no test folder.");
+        return dir.FullName;
+    }
+}

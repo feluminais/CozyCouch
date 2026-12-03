@@ -1,0 +1,59 @@
+{
+  "titleId": 7,
+  "kind": 1,
+  "name": "The Wire",
+  "tmdbId": 1438,
+  "year": 2002,
+  "endYear": 2008,
+  "overview": "Baltimore.",
+  "rating": 9.3,
+  "posterPath": "/wire.jpg",
+  "offline": false,
+  "hidden": false,
+  "missing": false,
+  "seasons": [
+    {
+      "id": 7001,
+      "number": 1,
+      "name": "Season 1",
+      "hidden": false,
+      "episodes": [
+        {
+          "episodeId": 40,
+          "season": 1,
+          "number": 2,
+          "name": "The Detail",
+          "airDate": "2002-06-09",
+          "runtimeMin": 60,
+          "hidden": false,
+          "fileId": 12,
+          "watched": true,
+          "positionS": 600.25,
+          "durationS": 3480,
+          "missing": false,
+          "canRemove": true
+        }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "fileId": 13,
+      "name": "Extra.mkv",
+      "relPath": "Extra.mkv",
+      "hidden": false,
+      "watched": true,
+      "positionS": 30.5,
+      "durationS": 900,
+      "missing": false,
+      "canRemove": true
+    }
+  ],
+  "updatedAt": "2026-12-02T18:30:00\u002B00:00",
+  "tmdbRating": 8.6,
+  "imdbRating": 9.3,
+  "ratingFrom": "Imdb",
+  "pickedByHand": true,
+  "showMarkedWatched": true,
+  "canRemoveMissing": true
+}

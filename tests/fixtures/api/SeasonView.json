@@ -1,0 +1,23 @@
+{
+  "id": 7001,
+  "number": 1,
+  "name": "Season 1",
+  "hidden": false,
+  "episodes": [
+    {
+      "episodeId": 40,
+      "season": 1,
+      "number": 2,
+      "name": "The Detail",
+      "airDate": "2002-06-09",
+      "runtimeMin": 60,
+      "hidden": false,
+      "fileId": 12,
+      "watched": true,
+      "positionS": 600.25,
+      "durationS": 3480,
+      "missing": false,
+      "canRemove": true
+    }
+  ]
+}

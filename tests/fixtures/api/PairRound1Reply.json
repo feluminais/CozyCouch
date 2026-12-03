@@ -1,0 +1,15 @@
+{
+  "session": "session-id",
+  "round1": {
+    "gx1": "gx3",
+    "gx2": "gx4",
+    "proof1": [
+      "v3",
+      "r3"
+    ],
+    "proof2": [
+      "v4",
+      "r4"
+    ]
+  }
+}

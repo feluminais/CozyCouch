@@ -1,0 +1,31 @@
+{
+  "id": "room-id",
+  "fileId": 12,
+  "titleId": 7,
+  "title": "Heat",
+  "control": "HostOnly",
+  "started": true,
+  "playing": true,
+  "positionS": 600.25,
+  "atMs": 1796236200000,
+  "seq": 5,
+  "waitingFor": "Sam",
+  "ended": false,
+  "members": [
+    {
+      "id": 3,
+      "name": "Anna",
+      "state": "Playing",
+      "isHost": true
+    },
+    {
+      "id": 0,
+      "name": "Owner",
+      "state": "Buffering",
+      "isHost": false
+    }
+  ],
+  "you": 3,
+  "nowMs": 1796236200500,
+  "canMoveOn": true
+}
