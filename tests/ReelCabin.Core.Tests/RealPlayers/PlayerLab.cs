@@ -51,6 +51,10 @@ public static class PlayerLab
 
     private static readonly string[] RunsOnce = ["kodi", .. StoreApp.All.Select(app => app.Id)];
 
+    // These say that they play or pause as it happens. The others say it when their session asks: PotPlayer and the
+    // store apps every half second, VLC every five.
+    private static readonly string[] SaysWhenItPlays = ["mpc-hc", "mpc-be", "mpv", "mpv.net", "kodi"];
+
     /// <summary>One row per build in the lab; a single empty row, which <see cref="Open"/> skips, when there is none.</summary>
     public static TheoryData<string, string> Copies()
     {
@@ -80,6 +84,27 @@ public static class PlayerLab
                 if (all[i].Id == all[j].Id && RunsOnce.Contains(all[i].Id)) continue;
                 var (first, second) = (builds.Contains(all[i]), builds.Contains(all[j]));
                 if (namedOnly ? first && second : first || second) rows.Add(all[i].Id, all[i].Version, all[j].Id, all[j].Version);
+            }
+        }
+
+        if (rows.Count == 0) rows.Add("", "", "", "");
+        return rows;
+    }
+
+    /// <summary>
+    /// One room for each build that says by itself when it plays or pauses, with that build as the guest. The host is
+    /// the same build, or the first other one for a build that runs once per PC.
+    /// </summary>
+    public static TheoryData<string, string, string, string> RoomsWithAGuestThatSaysWhenItPlays()
+    {
+        var builds = Builds();
+        var hosts = builds.Any(b => StoreApp.ById(b.Id) is not null) ? builds : AllBuilds();
+        var rows = new TheoryData<string, string, string, string>();
+        foreach (var guest in builds.Where(b => SaysWhenItPlays.Contains(b.Id)))
+        {
+            foreach (var host in RunsOnce.Contains(guest.Id) ? hosts.Where(b => !RunsOnce.Contains(b.Id)).Take(1) : [guest])
+            {
+                rows.Add(host.Id, host.Version, guest.Id, guest.Version);
             }
         }
 

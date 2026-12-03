@@ -45,6 +45,10 @@ public sealed class PartySession : IAsyncDisposable
     private volatile bool _outOfSync;
     private volatile bool _opening;
     private int _playerEnded;
+
+    // The player said it plays, or pauses, since the last tick read these.
+    private int _playerPlayed;
+    private int _playerPaused;
     private int _refreshQueued;
 
     // The file the playback service last said plays, or NothingPlays; heard while opening too.
@@ -192,9 +196,16 @@ public sealed class PartySession : IAsyncDisposable
                 return;
             }
 
+            // Read before the snapshot is taken: what the player said after it belongs to the next tick.
+            var played = Interlocked.Exchange(ref _playerPlayed, 0) == 1;
+            var paused = Interlocked.Exchange(ref _playerPaused, 0) == 1;
             var snapshot = await SnapshotAsync();
             if (Interlocked.Exchange(ref _playerEnded, 0) == 1)
                 _reconciler.PlayerEnded();
+            if (played)
+                _reconciler.PlayerShowed(playing: true);
+            if (paused)
+                _reconciler.PlayerShowed(playing: false);
 
             foreach (var action in _reconciler.Step(state, snapshot, _clock.NowMs))
             {
@@ -345,8 +356,21 @@ public sealed class PartySession : IAsyncDisposable
         _playerFileId = fileId;
         _onPlayerEvent = e =>
         {
-            if (e is PlaybackEvent.Ended && ReferenceEquals(Volatile.Read(ref _player), player))
-                Interlocked.Exchange(ref _playerEnded, 1);
+            if (!ReferenceEquals(Volatile.Read(ref _player), player))
+                return;
+
+            switch (e)
+            {
+                case PlaybackEvent.Ended:
+                    Interlocked.Exchange(ref _playerEnded, 1);
+                    break;
+                case PlaybackEvent.Playing:
+                    Interlocked.Exchange(ref _playerPlayed, 1);
+                    break;
+                case PlaybackEvent.Paused:
+                    Interlocked.Exchange(ref _playerPaused, 1);
+                    break;
+            }
         };
         player.Event += _onPlayerEvent;
         return true;
@@ -362,6 +386,8 @@ public sealed class PartySession : IAsyncDisposable
         _onPlayerEvent = null;
         _playerFileId = null;
         Interlocked.Exchange(ref _playerEnded, 0);
+        Interlocked.Exchange(ref _playerPlayed, 0);
+        Interlocked.Exchange(ref _playerPaused, 0);
     }
 
     // Called with _gate held. Null when there is no player, it can't say, or it is gone.

@@ -29,6 +29,11 @@ public abstract record PartyAction
 /// room, or is undone when they may not make it. Anything else follows the room. A player that sits on this app's seek
 /// before it runs on, as MPC-HC can on a stream, is seeked that much further ahead next time the room is playing.
 /// <para>
+/// A step looks at the player once, so a player that took this app's Play and was paused by hand before the next step
+/// is paused at both. <see cref="PlayerShowed"/> says what the player did in between, and that pause is then a person's
+/// move like one a step has seen.
+/// </para>
+/// <para>
 /// A flip to paused is acted on a step late: a player at the end of the file shows paused just before it says it ended.
 /// From <see cref="PlayerEnded"/> on, the player is left alone until it plays on or the room moves to another file.
 /// </para>
@@ -55,6 +60,10 @@ public sealed class PartyReconciler
     // The player flipped to paused at the last step and that flip waits for this one.
     private bool _pauseHeld;
 
+    // The player said it plays, or pauses, since the last step that took its snapshot as the one to compare with.
+    private bool _playedSince;
+    private bool _pausedSince;
+
     // How long the player last sat on this app's seek before it ran on, capped at SeekGap. Kept across files: it belongs
     // to the player and the stream it reads.
     private double _seekDelayS;
@@ -78,6 +87,7 @@ public sealed class PartyReconciler
             // What the player did while it couldn't say is nobody's move.
             _last = null;
             _pauseHeld = false;
+            (_playedSince, _pausedSince) = (false, false);
             _playingSince.Clear();
             Reported = _ended ? MemberState.Ended : MemberState.Loading;
             return [];
@@ -91,7 +101,11 @@ public sealed class PartyReconciler
         {
             var predictedS = last.Position.TotalSeconds + (last.Playing ? (serverNowMs - _lastAtMs) / 1000.0 : 0);
             var moved = Math.Abs(nowS - predictedS) > PartyRules.DriftLimit.TotalSeconds;
-            flipped = last.Playing != now.Playing && !Recent(now.Playing ? _playSentMs : _pauseSentMs, serverNowMs, PartyRules.EchoWindow);
+
+            // Out of step with the room at both looks, and in step in between: a hand undid what the player had taken.
+            var undone = last.Playing == now.Playing && now.Playing != RoomPlays(state) && (now.Playing ? _pausedSince : _playedSince);
+            flipped = (last.Playing != now.Playing || undone)
+                && !Recent(now.Playing ? _playSentMs : _pauseSentMs, serverNowMs, PartyRules.EchoWindow);
 
             // Further than playing and whole-second positions take it: the player jumped.
             leapt = Math.Abs(nowS - predictedS) > PartyRules.PositionStep.TotalSeconds;
@@ -123,6 +137,7 @@ public sealed class PartyReconciler
             _pauseHeld = false;
         _last = now;
         _lastAtMs = serverNowMs;
+        (_playedSince, _pausedSince) = (false, false);
 
         if (state.Ended || _ended)
             return [];
@@ -138,6 +153,15 @@ public sealed class PartyReconciler
     {
         _ended = true;
         _endedJustNow = true;
+    }
+
+    /// <summary>The player said it plays, or pauses, since the last step.</summary>
+    public void PlayerShowed(bool playing)
+    {
+        if (playing)
+            _playedSince = true;
+        else
+            _pausedSince = true;
     }
 
     /// <summary>Where the room's playback is at <paramref name="nowMs"/>, in seconds.</summary>
@@ -278,6 +302,7 @@ public sealed class PartyReconciler
         _ended = false;
         _endedJustNow = false;
         _pauseHeld = false;
+        (_playedSince, _pausedSince) = (false, false);
         _playingSince.Clear();
     }
 
