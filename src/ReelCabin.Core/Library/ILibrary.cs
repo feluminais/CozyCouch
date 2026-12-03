@@ -56,6 +56,12 @@ public interface ILibrary
     /// <summary>Files in the owner's folders that a link brings in from elsewhere, which sharing leaves out.</summary>
     int FilesBehindLinks() => 0;
 
+    /// <summary>
+    /// The shows identified with TMDB that have files linked to no episode ("Other files" on their pages), by name.
+    /// Hidden files, hidden shows and files missing from disk are not counted. Empty for a library read from another PC.
+    /// </summary>
+    IReadOnlyList<ShowLooseFiles> ShowsWithLooseFiles() => [];
+
     /// <summary>Instant, offline search over the titles in the library.</summary>
     IReadOnlyList<TitleCard> SearchLocal(string query, int limit);
 

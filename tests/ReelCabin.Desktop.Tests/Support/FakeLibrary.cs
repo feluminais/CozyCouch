@@ -250,6 +250,11 @@ internal sealed class FakeLibrary : ILibrary
     /// <summary>Moves the file to the title for <paramref name="tmdbId"/> (made on first use); a title left with no file goes away.</summary>
     public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => MoveAsync("fix", fileId, tmdbId, kind);
 
+    /// <summary>What <see cref="ShowsWithLooseFiles"/> answers; null makes it throw.</summary>
+    public IReadOnlyList<ShowLooseFiles>? LooseFiles { get; set; } = [];
+
+    public IReadOnlyList<ShowLooseFiles> ShowsWithLooseFiles() => LooseFiles ?? throw new InvalidOperationException("The library is closed.");
+
     /// <summary>The same move, logged as "fixfile".</summary>
     public Task FixFileMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => MoveAsync("fixfile", fileId, tmdbId, kind);
 

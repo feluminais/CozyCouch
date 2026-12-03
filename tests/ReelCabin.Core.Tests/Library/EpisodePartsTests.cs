@@ -245,4 +245,24 @@ public sealed class EpisodePartsTests : IDisposable
         Assert.Throws<ArgumentOutOfRangeException>(() => _library.SetEpisode(file, Episode(1, 1), part: 0));
         Assert.Single(_library.Title(_show)!.Files);
     }
+
+    [Fact]
+    public async Task ShowsWithLooseFiles_CountsTheFilesWithNoEpisode_ThatAreOnDiskAndNotHidden()
+    {
+        await Film();
+        Assert.Empty(_library.ShowsWithLooseFiles());
+
+        var first = await Loose("Extra A.mkv");
+        var second = await Loose("Extra B.mkv");
+        await Loose("Extra C.mkv");
+        Assert.Equal([new ShowLooseFiles(_show, "Futurama", 3)], _library.ShowsWithLooseFiles());
+
+        System.IO.File.Delete(Path.Combine(_root.Root, "Extra C.mkv"));
+        await _scanner.ScanAsync(_folder, Ct);
+        _library.SetHidden(TargetKind.File, first, true);
+        Assert.Equal([new ShowLooseFiles(_show, "Futurama", 1)], _library.ShowsWithLooseFiles());
+
+        _library.SetEpisode(second, Episode(1, 1), part: null);
+        Assert.Empty(_library.ShowsWithLooseFiles());
+    }
 }
