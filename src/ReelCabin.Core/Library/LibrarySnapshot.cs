@@ -208,8 +208,9 @@ internal sealed class LibrarySnapshot
                                                          "FROM continue_dismissed WHERE user_id = @UserId", new { viewer.UserId })
             .ToDictionary(r => (int)r.TitleId, r => ParseTime(r.PlayedAt));
 
-        var markedShows = connection.Query<MarkedDto>("SELECT title_id AS TitleId, marked_at AS MarkedAt " +
-                                                      "FROM show_watched WHERE user_id = @UserId", new { viewer.UserId })
+        var markedShows = connection.Query<MarkedDto>("SELECT w.title_id AS TitleId, w.watched_at AS MarkedAt " +
+                                                      "FROM title_watched w JOIN titles t ON t.id = w.title_id " +
+                                                      "WHERE w.user_id = @UserId AND t.kind = 'show'", new { viewer.UserId })
             .ToDictionary(r => (int)r.TitleId, r => ParseTime(r.MarkedAt));
 
         return new LibrarySnapshot(library, folders, files, fileCountByFolder, titleCountByFolder, titles, overrides,

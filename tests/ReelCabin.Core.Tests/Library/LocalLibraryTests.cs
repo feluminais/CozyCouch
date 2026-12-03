@@ -1232,7 +1232,7 @@ public sealed class LocalLibraryTests : IDisposable
         Assert.Throws<ArgumentException>(() => _library.SetShowWatched(99999, true));
         Assert.Throws<ArgumentException>(() => _library.SetShowEpisodesWatched(movie, true));
 
-        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM show_watched"));
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM title_watched"));
         Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM progress"));
         Assert.Equal(changedBefore, _changed);
     }

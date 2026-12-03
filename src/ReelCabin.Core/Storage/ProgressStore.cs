@@ -83,8 +83,8 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
         {
             // A show already marked keeps the time of its mark.
             var sql = watched
-                ? "INSERT INTO show_watched(user_id, title_id, marked_at) VALUES (@userId, @titleId, @now) ON CONFLICT DO NOTHING"
-                : "DELETE FROM show_watched WHERE user_id = @userId AND title_id = @titleId";
+                ? "INSERT INTO title_watched(user_id, title_id, watched_at) VALUES (@userId, @titleId, @now) ON CONFLICT DO NOTHING"
+                : "DELETE FROM title_watched WHERE user_id = @userId AND title_id = @titleId";
             var now = Now();
             connection.Execute(sql, showIds.Select(titleId => new { userId, titleId, now }), transaction);
         }

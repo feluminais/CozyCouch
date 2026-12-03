@@ -155,7 +155,7 @@ public sealed class ProgressStoreTests : IDisposable
     {
         using var connection = _db.Open();
         return connection.ExecuteScalar<string?>(
-            "SELECT marked_at FROM show_watched WHERE user_id = @Owner AND title_id = @titleId", new { Owner, titleId });
+            "SELECT watched_at FROM title_watched WHERE user_id = @Owner AND title_id = @titleId", new { Owner, titleId });
     }
 
     [Fact]

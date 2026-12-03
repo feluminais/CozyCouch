@@ -57,11 +57,11 @@ public sealed class SchemaV10Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(16, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(17, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("Dark", connection.ExecuteScalar<string>("SELECT name FROM titles"));
         Assert.Equal((2600.0, 1L), connection.QuerySingle<(double, long)>("SELECT position_s, watched FROM progress"));
         Assert.Equal(9.5, connection.ExecuteScalar<double>("SELECT rating FROM episode_ratings"));
-        Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM show_watched")); // no show starts out marked
+        Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM title_watched")); // no show starts out marked
         Assert.True(File.Exists(BackupPath));
     }
 
@@ -76,9 +76,9 @@ public sealed class SchemaV10Tests : IDisposable
         new ProgressStore(db).SetShowWatched(LibraryDatabase.OwnerId, titleId, true);
 
         using var again = db.Open();
-        Assert.NotNull(again.ExecuteScalar<string>("SELECT marked_at FROM show_watched WHERE user_id = 1 AND title_id = @titleId", new { titleId }));
+        Assert.NotNull(again.ExecuteScalar<string>("SELECT watched_at FROM title_watched WHERE user_id = 1 AND title_id = @titleId", new { titleId }));
         again.Execute("DELETE FROM titles WHERE id = @titleId", new { titleId });
-        Assert.Equal(0, again.ExecuteScalar<int>("SELECT COUNT(*) FROM show_watched"));
+        Assert.Equal(0, again.ExecuteScalar<int>("SELECT COUNT(*) FROM title_watched"));
     }
 
     [Fact]
