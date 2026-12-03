@@ -3,16 +3,26 @@
 ReelCabin detects MPC-HC, MPC-BE, mpv and VLC, lets you pick a default or browse to any `.exe`, and resumes from where you
 stopped.
 
-| Player | Started from ReelCabin | Opened by you |
-| --- | --- | --- |
-| MPC-HC | Live, in slave mode through its remote-control messages. Default settings work. | Live, with its web interface on |
-| MPC-BE | Live, the same way as MPC-HC, which it is a fork of | Live, with its web interface on |
-| mpv | Live, through JSON IPC over a named pipe | Live, with `input-ipc-server` set |
-| VLC | Live, through its web interface on localhost | Live, with its web interface and Lua password set |
-| Any other program | Opens the file, then asks whether you finished when it closes | Not followed |
+| Player | Play from ReelCabin | Resume | Progress saved while you watch | Followed when you open it yourself | Watch together | Tested with |
+| --- | --- | --- | --- | --- | --- | --- |
+| MPC-HC | Yes | Yes | Yes | With its web interface on | Yes | 2.8.5, 2026-12-03 |
+| MPC-BE | Yes | Yes | Yes | With its web interface on | Yes | 1.9.3, 2026-12-03 |
+| mpv | Yes | Yes | Yes | With `input-ipc-server` set | Yes | 0.42.0, 2026-12-03 |
+| VLC | Yes | Yes | Yes | With its web interface and password set | Yes | 3.0.24, 2026-12-03 |
+| Any other program | Yes | No | No | No | No | |
 
-Live means position is saved while you watch. [Following a player you opened yourself](#following-a-player-you-opened-yourself)
-has the setup.
+**Tested with** is the newest version the tests have run against the real player, and the day they passed.
+[Following a player you opened yourself](#following-a-player-you-opened-yourself) has the setup for
+**Followed when you open it yourself**.
+
+How ReelCabin talks to each player it starts:
+
+| Player | Through |
+| --- | --- |
+| MPC-HC | Its remote-control messages (slave mode). Default settings work. |
+| MPC-BE | The same messages as MPC-HC, which it is a fork of |
+| mpv | JSON IPC over a named pipe |
+| VLC | Its web interface on localhost |
 
 Players are found in the standard install folders, the registry's uninstall entries and `PATH`. You install the player
 yourself. When none is found, **Settings** and the activity panel say so.
