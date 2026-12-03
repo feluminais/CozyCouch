@@ -1,31 +1,70 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Data.Converters;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Styling;
 
 namespace ReelCabin.Desktop;
 
 /// <summary>
-/// A player's own icon, as Windows shows it for the program: from the exe of an installed player, or from the Start menu
-/// entry of a Microsoft Store app (<c>shell:AppsFolder\…</c>).
+/// A player's own icon: from the exe of an installed player, as Windows shows it for the program, or the logo a
+/// Microsoft Store app (<c>shell:AppsFolder\…</c>) ships, which unlike the shell's picture of it has no plate behind
+/// it. Either is made at the pixels it is drawn at on this screen, so nothing rescales it into a blur.
 /// </summary>
 public static partial class PlayerIcons
 {
-    // Drawn at 20 px; 32 keeps it sharp at 150% scaling.
-    private const int Size = 32;
+    /// <summary>The side of <c>Image.playerIcon</c>, in device-independent pixels.</summary>
+    public const int DrawnSize = 20;
 
-    private static readonly ConcurrentDictionary<string, Bitmap?> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private const string AppsFolder = @"shell:AppsFolder\";
+
+    private static readonly ConcurrentDictionary<(string Path, int Pixels, bool Light), Bitmap?> Cache = new();
 
     /// <summary>The icon of the program at <paramref name="path"/>, or null when Windows gives none.</summary>
-    public static Bitmap? For(string? path) =>
-        string.IsNullOrWhiteSpace(path) || !OperatingSystem.IsWindows() ? null : Cache.GetOrAdd(path, Load);
+    public static Bitmap? For(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !OperatingSystem.IsWindows()) return null;
+
+        var app = Application.Current;
+        var scaling = (app?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow?.RenderScaling ?? 1;
+        return Cache.GetOrAdd(
+            (path.ToUpperInvariant(), PixelsAt(scaling), app?.ActualThemeVariant == ThemeVariant.Light),
+            key => Load(path, key.Pixels, key.Light));
+    }
+
+    /// <summary>How many screen pixels the icon covers at a display scaling (1.5 for 150%).</summary>
+    public static int PixelsAt(double scaling) => Math.Max(DrawnSize, (int)Math.Ceiling((DrawnSize * scaling) - 0.01));
 
     /// <summary>A program path to its icon, for bindings.</summary>
     public static readonly IValueConverter FromPath = new FuncValueConverter<string?, Bitmap?>(For);
 
-    private static Bitmap? Load(string path)
+    private static Bitmap? Load(string path, int pixels, bool lightTheme) =>
+        path.StartsWith(AppsFolder, StringComparison.OrdinalIgnoreCase)
+            ? StoreLogo(path[AppsFolder.Length..], pixels, lightTheme) ?? ShellImage(path, pixels)
+            : ShellImage(path, pixels);
+
+    private static Bitmap? StoreLogo(string appId, int pixels, bool lightTheme)
+    {
+        if (StoreAppLogo.PathFor(appId, pixels, lightTheme) is not { } file) return null;
+
+        try
+        {
+            using var stream = File.OpenRead(file);
+            var logo = new Bitmap(stream);
+            if (logo.PixelSize.Width == pixels && logo.PixelSize.Height == pixels) return logo;
+
+            using (logo) return logo.CreateScaledBitmap(new PixelSize(pixels, pixels), BitmapInterpolationMode.HighQuality);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static Bitmap? ShellImage(string path, int pixels)
     {
         nint item = 0, bitmap = 0;
         try
@@ -34,7 +73,7 @@ public static partial class PlayerIcons
             if (SHCreateItemFromParsingName(path, 0, factoryId, out item) != 0 || item == 0) return null;
 
             var factory = (IShellItemImageFactory)Marshal.GetObjectForIUnknown(item);
-            if (factory.GetImage(new NativeSize(Size, Size), IconOnly | BiggerSizeOk, out bitmap) != 0 || bitmap == 0) return null;
+            if (factory.GetImage(new NativeSize(pixels, pixels), IconOnly, out bitmap) != 0 || bitmap == 0) return null;
 
             return ToBitmap(bitmap);
         }
@@ -88,7 +127,6 @@ public static partial class PlayerIcons
     }
 
     private const int IconOnly = 0x4;
-    private const int BiggerSizeOk = 0x1;
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct NativeSize(int Cx, int Cy);
