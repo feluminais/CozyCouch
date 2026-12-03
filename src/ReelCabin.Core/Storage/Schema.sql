@@ -241,7 +241,8 @@ CREATE TABLE recent_searches (
 CREATE TABLE collections (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     name     TEXT    NOT NULL,
-    position INTEGER NOT NULL DEFAULT 0 -- its place among the collections; equal places go by name
+    position INTEGER NOT NULL DEFAULT 0, -- its place among the collections; equal places go by name
+    poster_path TEXT -- a picture from this PC kept as its tile ("/customposter….png"); null shows its titles' posters
 );
 
 -- A title can be in several collections. position is its place in the collection, counted together with

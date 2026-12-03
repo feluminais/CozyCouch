@@ -60,6 +60,9 @@ public sealed record CardState(
 public sealed record CollectionView(int Id, string Name, IReadOnlyList<TitleCard> Titles, IReadOnlyList<SavedRef>? Saved = null)
 {
     public IReadOnlyList<SavedRef> Saved { get; init; } = Saved ?? [];
+
+    /// <summary>The picture its tile shows; null shows its titles' posters.</summary>
+    public string? PosterPath { get; init; }
 }
 
 /// <summary>A watchlist title, by its TMDB id.</summary>

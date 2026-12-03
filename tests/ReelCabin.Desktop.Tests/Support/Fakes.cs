@@ -194,12 +194,28 @@ internal sealed class FakeSearch : ISearchService
     /// <summary>Answers GetOnlineSeasonAsync instead of <see cref="Seasons"/>; a test can hold a season open.</summary>
     public Func<int, int, CancellationToken, Task<SeasonDetails?>>? OnSeason { get; set; }
 
-    public async Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct)
+    /// <summary>The seasons as they come when OMDb's scores are asked for too; one that is not here comes from <see cref="Seasons"/>.</summary>
+    public Dictionary<(int TmdbId, int Season), SeasonDetails> SeasonsWithOmdb { get; } = [];
+
+    /// <summary>The GetOnlineSeasonAsync calls that asked for OMDb's scores, in order.</summary>
+    public List<(int TmdbId, int Season)> OmdbScoreRequests { get; } = [];
+
+    public Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct) =>
+        GetOnlineSeasonAsync(tmdbId, season, omdbScores: false, ct);
+
+    public async Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, bool omdbScores, CancellationToken ct)
     {
-        lock (SeasonRequests) SeasonRequests.Add((tmdbId, season));
+        lock (SeasonRequests)
+        {
+            SeasonRequests.Add((tmdbId, season));
+            if (omdbScores) OmdbScoreRequests.Add((tmdbId, season));
+        }
+
         if (OnSeason is not null) return Answer(await OnSeason(tmdbId, season, ct));
 
         ct.ThrowIfCancellationRequested();
+        if (omdbScores && SeasonsWithOmdb.TryGetValue((tmdbId, season), out var withOmdb)) return Answer(withOmdb);
+
         return Answer(Seasons.TryGetValue((tmdbId, season), out var hit) ? hit : null);
     }
 

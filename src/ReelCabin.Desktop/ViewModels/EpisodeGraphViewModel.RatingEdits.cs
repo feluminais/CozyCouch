@@ -79,7 +79,7 @@ public sealed partial class EpisodeGraphViewModel
     // The sources whose ratings this graph shows, IMDb first. A show read from OMDb has no TMDB rating to show.
     private RatingSource[] ShownSources() =>
         new[] { RatingSource.Imdb, RatingSource.Tmdb }
-            .Where(s => _visible.Allows(s) && (s == RatingSource.Imdb || _tmdbRated))
+            .Where(s => _shown.Allows(s) && (s == RatingSource.Imdb || _tmdbRated))
             .ToArray();
 
     // The source a missing rating is reported for: the one whose rating leads on this graph.
@@ -211,9 +211,9 @@ public sealed partial class EpisodeGraphViewModel
         var tmdbEdited = _manualRatings.TryGetValue(new EpisodeRatingKey(season, episode, RatingSource.Tmdb), out var tmdb);
         var imdbEdited = _manualRatings.TryGetValue(new EpisodeRatingKey(season, episode, RatingSource.Imdb), out var imdb);
         if (!tmdbEdited && !imdbEdited)
-            return details is null ? [] : _visible.Shown(RatingProjection.Of(details.Rating, details.RatingFrom, details.TmdbValue, details.ImdbRating));
+            return details is null ? [] : _shown.Shown(RatingProjection.Of(details.Rating, details.RatingFrom, details.TmdbValue, details.ImdbRating));
 
-        return _visible.Shown(RatingProjection.Both(tmdbEdited ? tmdb : details?.TmdbValue, imdbEdited ? imdb : details?.ImdbRating, LeadRating)
+        return _shown.Shown(RatingProjection.Both(tmdbEdited ? tmdb : details?.TmdbValue, imdbEdited ? imdb : details?.ImdbRating, LeadRating)
             .Select(r => r with { IsEdited = r.Source == RatingSource.Imdb ? imdbEdited : tmdbEdited }));
     }
 

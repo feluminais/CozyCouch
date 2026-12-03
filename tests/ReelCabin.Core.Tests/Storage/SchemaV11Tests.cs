@@ -25,6 +25,7 @@ public sealed class SchemaV11Tests : IDisposable
     /// </summary>
     internal static void DowngradeToV10(SqliteConnection connection) => connection.Execute(
         """
+        ALTER TABLE collections DROP COLUMN poster_path;
         DROP TABLE IF EXISTS title_ids;
         DROP TABLE IF EXISTS source_answers;
         DROP TABLE IF EXISTS title_order;
@@ -63,7 +64,7 @@ public sealed class SchemaV11Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(14, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(15, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(["Crime", "Later"], connection.Query<string>("SELECT name FROM collections ORDER BY id"));
         Assert.Equal([(1L, 1L), (1L, 2L)],
             connection.Query<(long, long)>("SELECT collection_id, title_id FROM collection_titles ORDER BY title_id"));

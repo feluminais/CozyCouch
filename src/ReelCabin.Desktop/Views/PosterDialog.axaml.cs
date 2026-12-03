@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Threading;
 using ReelCabin.Desktop.Controls;
 using ReelCabin.Desktop.ViewModels;
+using SkiaSharp;
 
 namespace ReelCabin.Desktop.Views;
 
@@ -53,7 +54,7 @@ public partial class PosterDialog : Window
 
             // The drop's data is read before the handler returns; the picture is then made into a PNG off this thread.
             var dropped = PictureInput.FromDropAsync(e.DataTransfer);
-            _ = picker.DropAsync(() => dropped);
+            _ = picker.DropAsync(() => dropped, PlaceAsync);
             e.Handled = true;
         });
 
@@ -92,12 +93,21 @@ public partial class PosterDialog : Window
         };
     }
 
+    // The photo editor, as for a picked file: the poster it makes, or null when cancelled.
+    private async Task<byte[]?> PlaceAsync(SKBitmap photo)
+    {
+        var editor = new PhotoEditorViewModel(photo);
+        if (!await new PhotoEditorDialog(editor).ShowDialog<bool>(this)) return null;
+
+        return await Task.Run(editor.ToPng);
+    }
+
     private void OnKey(PosterPickerViewModel picker, KeyEventArgs e)
     {
         var paste = Avalonia.Application.Current?.PlatformSettings?.HotkeyConfiguration.Paste ?? [new KeyGesture(Key.V, KeyModifiers.Control)];
         if (paste.Any(g => g.Matches(e)))
         {
-            if (Clipboard is { } clipboard) _ = picker.PasteAsync(() => PictureInput.FromClipboardAsync(clipboard));
+            if (Clipboard is { } clipboard) _ = picker.PasteAsync(() => PictureInput.FromClipboardAsync(clipboard), PlaceAsync);
             e.Handled = true;
         }
         else if (picker.IsUploadOpen && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Escape or Key.Back)

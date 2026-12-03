@@ -5,6 +5,7 @@ using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
+using SkiaSharp;
 
 namespace ReelCabin.Desktop.Tests;
 
@@ -38,7 +39,7 @@ public class CardMenuTests
         var (_, card) = await One(State());
 
         Assert.Equal(
-            ["Open", "Play", "Mark watched", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Delete from disk"],
+            ["Open", "Play", "Mark watched", "Open in File Explorer", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Delete from disk"],
             card.MenuEntries().Headers());
         Assert.True(card.MenuEntries().Entry("Delete from disk").IsDanger);
     }
@@ -123,7 +124,7 @@ public class CardMenuTests
     [AvaloniaFact]
     public async Task AViewer_GetsNoEntryThatEdits()
     {
-        _world.Capabilities = AppCapabilities.Local with { CanEditLibrary = false };
+        _world.Capabilities = AppCapabilities.Local with { CanEditLibrary = false, ManagesFolders = false };
         _world.Library.Continue.Add(FakeLibrary.Resume(2, "Klaus"));
         var (_, card) = await One(State(any: true));
         var home = await _world.Home();
@@ -144,7 +145,7 @@ public class CardMenuTests
         var card = home.ContinueWatching[0];
 
         Assert.Equal(
-            ["Open", "Resume", "Mark episode watched", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Remove from list", "Delete from disk"],
+            ["Open", "Resume", "Mark episode watched", "Open in File Explorer", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Remove from list", "Delete from disk"],
             card.MenuEntries().Headers());
 
         await card.MenuEntries().Choose("Mark episode watched");
@@ -550,19 +551,32 @@ public class CardMenuTests
     }
 
     [AvaloniaFact]
-    public async Task APasteOrADrop_KeepsThePicture_OrOpensTheUploadMenuToSayWhyNot()
+    public async Task APasteOrADrop_KeepsThePlacedPicture_OrOpensTheUploadMenuToSayWhyNot()
     {
         var picker = Picker(Chosen());
         var closed = 0;
         picker.CloseRequested += () => closed++;
+        static Task<SKBitmap?> Photo() => Task.FromResult<SKBitmap?>(new SKBitmap(20, 30));
+        var placed = new List<SKBitmap>();
+        Func<SKBitmap, Task<byte[]?>> Place(byte[]? poster) => photo =>
+        {
+            placed.Add(photo);
+            return Task.FromResult(poster);
+        };
 
-        await picker.PasteAsync(() => Task.FromResult<byte[]?>(null));
+        await picker.PasteAsync(() => Task.FromResult<SKBitmap?>(null), Place([1]));
         Assert.True(picker.IsUploadOpen);
         Assert.Equal("The clipboard has no picture", picker.UploadMessage);
+        Assert.Empty(placed);
 
         picker.CloseUpload();
+        await picker.DropAsync(Photo, Place(null)); // the editor cancelled
+        Assert.Single(placed);
+        Assert.False(picker.IsUploadOpen);
+        Assert.Empty(_world.Library.Edits);
+
         _world.Library.EditFailure = new IOException("No room.");
-        await picker.DropAsync(() => Task.FromResult<byte[]?>([1, 2]));
+        await picker.DropAsync(Photo, Place([1, 2]));
         Assert.True(picker.IsUploadOpen);
         Assert.Equal("Couldn't change the poster: No room.", picker.UploadMessage);
         Assert.Equal(0, closed);
@@ -571,9 +585,10 @@ public class CardMenuTests
         picker.OpenUploadCommand.Execute(null);
         Assert.Null(picker.UploadMessage); // a fresh menu has nothing to say
 
-        await picker.PasteAsync(() => Task.FromResult<byte[]?>([1, 2, 3, 4]));
+        await picker.PasteAsync(Photo, Place([1, 2, 3, 4]));
         Assert.Equal(["posterimage:1:4"], _world.Library.Edits);
         Assert.Equal(1, closed);
+        Assert.All(placed, photo => Assert.Equal(IntPtr.Zero, photo.Handle)); // each photo is let go once placed
     }
 
     [AvaloniaFact]

@@ -24,19 +24,22 @@
                 <!-- Every line trims, so rows keep one height as the list scrolls. -->
                 <DataTemplate x:DataType="vm:EditedRatingRow">
                     <Border Classes="listRow">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <StackPanel Spacing="2">
-                                <TextBlock Text="{Binding Show}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Classes="muted" Text="{Binding Episode}" TextTrimming="CharacterEllipsis" />
-                                <StackPanel Orientation="Horizontal" Spacing="16">
-                                    <TextBlock Text="{Binding EditedScore}" />
-                                    <TextBlock Text="{Binding ProviderScore}" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{Binding Show}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Classes="muted" Text="{Binding Episode}" TextTrimming="CharacterEllipsis" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding Provider}" VerticalAlignment="Center" />
+                                <TextBox x:Name="DraftBox" Text="{Binding Draft}" Width="64" MaxLength="4" VerticalAlignment="Center"
+                                         AutomationProperties.Name="{Binding Provider, StringFormat='Edited {0} rating'}"
+                                         IsEnabled="{Binding $parent[views:EditedRatingsView].((vm:EditedRatingsViewModel)DataContext).CanEdit}"
+                                         KeyDown="OnDraftKeyDown" LostFocus="OnDraftLostFocus" />
+                                <Button x:Name="ResetButton" Content="{Binding ResetLabel}" VerticalAlignment="Center"
+                                        CommandParameter="{Binding}" Click="OnReset"
+                                        Command="{Binding $parent[views:EditedRatingsView].((vm:EditedRatingsViewModel)DataContext).ResetCommand}" />
                             </StackPanel>
-                            <Button Grid.Column="1" Content="{Binding UseLabel}" VerticalAlignment="Center" CommandParameter="{Binding}"
-                                    IsVisible="{Binding HasProviderRating}" Click="OnUseProviderRating"
-                                    Command="{Binding $parent[views:EditedRatingsView].((vm:EditedRatingsViewModel)DataContext).UseProviderRatingCommand}" />
-                        </Grid>
+                            <TextBlock Classes="muted" Text="{Binding SourceLine}" TextTrimming="CharacterEllipsis"
+                                       IsVisible="{Binding HasSources}" />
+                        </StackPanel>
                     </Border>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>

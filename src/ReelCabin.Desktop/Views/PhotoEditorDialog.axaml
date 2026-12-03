@@ -1,0 +1,65 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ReelCabin.Desktop.ViewModels"
+        x:Class="ReelCabin.Desktop.Views.PhotoEditorDialog"
+        x:DataType="vm:PhotoEditorViewModel"
+        Title="Edit poster"
+        Width="600" SizeToContent="Height" CanResize="False"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+    <StackPanel Margin="24,4,24,24" Spacing="20">
+        <Grid ColumnDefinitions="Auto,24,*">
+            <StackPanel Spacing="8">
+                <!-- The poster as it will be kept; dragging moves the photo, the wheel zooms. -->
+                <Border x:Name="Frame" Width="260" Height="390" ClipToBounds="True" Cursor="SizeAll" Focusable="True"
+                        BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" CornerRadius="6"
+                        AutomationProperties.Name="Poster preview">
+                    <Image x:Name="Preview" Stretch="Fill" />
+                </Border>
+                <TextBlock Classes="muted" Text="Drag to move the photo" HorizontalAlignment="Center" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Spacing="8">
+                <TextBlock Text="Zoom" FontWeight="SemiBold" />
+                <Slider x:Name="ZoomSlider" Minimum="{Binding MinZoom}" Maximum="{Binding MaxZoom}" Value="{Binding Zoom}"
+                        AutomationProperties.Name="Zoom" />
+
+                <TextBlock Text="Background" FontWeight="SemiBold" Margin="0,12,0,0" />
+                <RadioButton x:Name="ColourChoice" GroupName="Fill" Content="Colour" IsChecked="{Binding IsColour}" />
+                <!-- Dimmed while the blurred photo fills the background; a click on one goes back to a colour. -->
+                <ItemsControl x:Name="SwatchList" ItemsSource="{Binding Swatches}" Margin="28,0,0,4" Classes.off="{Binding IsBlur}">
+                    <ItemsControl.Styles>
+                        <Style Selector="ItemsControl.off">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Style>
+                    </ItemsControl.Styles>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PhotoSwatch">
+                            <Button Padding="0" Margin="0,0,4,4" CornerRadius="17" Background="Transparent" BorderThickness="0"
+                                    ToolTip.Tip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+                                <Panel Width="34" Height="34">
+                                    <Ellipse Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" IsVisible="{Binding IsSelected}" />
+                                    <Ellipse Margin="5" Stroke="{DynamicResource DividerBrush}" StrokeThickness="1">
+                                        <Ellipse.Fill>
+                                            <SolidColorBrush Color="{Binding Colour}" />
+                                        </Ellipse.Fill>
+                                    </Ellipse>
+                                </Panel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <RadioButton x:Name="BlurChoice" GroupName="Fill" Content="Blurred photo" IsChecked="{Binding IsBlur}" />
+            </StackPanel>
+        </Grid>
+
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button x:Name="CancelButton" Content="Cancel" MinWidth="88" HorizontalContentAlignment="Center" IsCancel="True" />
+            <Button x:Name="SaveButton" Content="Save" MinWidth="88" HorizontalContentAlignment="Center" Classes="accent" IsDefault="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

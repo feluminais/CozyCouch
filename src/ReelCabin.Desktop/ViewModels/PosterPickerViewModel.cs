@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
+using SkiaSharp;
 
 namespace ReelCabin.Desktop.ViewModels;
 
@@ -165,17 +166,31 @@ public sealed partial class PosterPickerViewModel : ObservableObject
     public void CloseUpload() => IsUploadOpen = false;
 
     [RelayCommand(CanExecute = nameof(IsIdle))]
-    private Task ChooseFileAsync() => UsePictureAsync(_pickImage, whenNone: null);
+    private Task ChooseFileAsync() => UsePictureAsync(_pickImage);
 
-    /// <summary>Keeps the picture on the clipboard; with none there, the Upload menu says so.</summary>
-    public Task PasteAsync(Func<Task<byte[]?>> read) => UsePictureAsync(read, "The clipboard has no picture");
+    /// <summary>
+    /// Keeps the picture on the clipboard as <paramref name="place"/> places it (null: cancelled); with none there,
+    /// the Upload menu says so.
+    /// </summary>
+    public Task PasteAsync(Func<Task<SKBitmap?>> read, Func<SKBitmap, Task<byte[]?>> place) =>
+        UsePictureAsync(() => PlaceAsync(read, place, "The clipboard has no picture"));
 
-    /// <summary>Keeps the picture dropped on the dialog.</summary>
-    public Task DropAsync(Func<Task<byte[]?>> read) => UsePictureAsync(read, "That isn't a picture");
+    /// <summary>Keeps the picture dropped on the dialog as <paramref name="place"/> places it (null: cancelled).</summary>
+    public Task DropAsync(Func<Task<SKBitmap?>> read, Func<SKBitmap, Task<byte[]?>> place) =>
+        UsePictureAsync(() => PlaceAsync(read, place, "That isn't a picture"));
 
-    // Reads the picture and keeps it as the poster. A problem shows in the Upload menu, opened for it.
-    // whenNone: what to say when no picture came back; null when that only means the viewer cancelled.
-    private async Task UsePictureAsync(Func<Task<byte[]?>> read, string? whenNone)
+    private async Task<byte[]?> PlaceAsync(Func<Task<SKBitmap?>> read, Func<SKBitmap, Task<byte[]?>> place, string none)
+    {
+        using var photo = await read();
+        if (photo is not null) return await place(photo);
+
+        SayInUpload(none);
+        return null;
+    }
+
+    // Reads the picture and keeps it as the poster; null from read means there is nothing to keep (cancelled, or
+    // already said why). A problem shows in the Upload menu, opened for it.
+    private async Task UsePictureAsync(Func<Task<byte[]?>> read)
     {
         if (IsBusy) return;
 
@@ -197,11 +212,7 @@ public sealed partial class PosterPickerViewModel : ObservableObject
             IsBusy = false;
         }
 
-        if (picture is null)
-        {
-            if (whenNone is not null) SayInUpload(whenNone);
-            return;
-        }
+        if (picture is null) return;
 
         if (await ApplyAsync(() => _library.SetPosterImage(_state.TitleId, picture)) is { } failed) SayInUpload(failed);
     }

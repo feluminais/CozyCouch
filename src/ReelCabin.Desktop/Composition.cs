@@ -274,13 +274,14 @@ public static class Composition
             sp.GetRequiredService<PlayerDetector>(),
             sp.GetRequiredService<SettingsStore>(),
             sp.GetRequiredService<ActivityHub>(),
-            PlayerSessionFactory.Create));
+            player => PlayerSessionFactory.Create(player, sp.GetRequiredService<FileStore>().PathByName)));
         services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<PlaybackService>());
         services.AddSingleton(sp =>
         {
             var playback = sp.GetRequiredService<PlaybackService>();
             return new PlayerWatcher(
-                sp.GetRequiredService<SettingsStore>(), playback.AttachAsync, () => playback.CurrentPlayer, hub: sp.GetRequiredService<ActivityHub>());
+                sp.GetRequiredService<SettingsStore>(), playback.AttachAsync, () => playback.CurrentPlayer, hub: sp.GetRequiredService<ActivityHub>(),
+                findByTitle: sp.GetRequiredService<FileStore>().PathByName);
         });
 
         AddSharing(services, paths);
@@ -422,7 +423,9 @@ public static class Composition
                     ? () => sp.GetRequiredService<GuideViewModel>().OpenAt(GuidePage.Keys)
                     : null,
                 sp.GetService<EpisodeRatingStore>() is { } edits && sp.GetService<MetadataCache>() is { } metadata
-                    ? new EditedRatingsViewModel(edits, metadata, sp.GetRequiredService<ActivityHub>())
+                    ? new EditedRatingsViewModel(edits, metadata, sp.GetRequiredService<ActivityHub>(),
+                        () => sp.GetRequiredService<RatingSwitches>().Sources, sp.GetService<ImdbDataset>(),
+                        sp.GetService<OmdbClient>(), sp.GetService<SourceAnswerStore>())
                     : null,
                 sp.GetService<AppHost>() is { } host ? host.RetryKeys : null,
                 capabilities.Connection is null ? FollowChecks.ThisPc : null,

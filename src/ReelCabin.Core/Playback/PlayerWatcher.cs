@@ -1,8 +1,11 @@
 using System.Diagnostics;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.Kodi;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Players.MpcHc;
 using ReelCabin.Core.Players.Mpv;
+using ReelCabin.Core.Players.PotPlayer;
 using ReelCabin.Core.Players.Vlc;
 using ReelCabin.Core.Settings;
 
@@ -11,9 +14,10 @@ namespace ReelCabin.Core.Playback;
 /// <summary>
 /// Looks every few seconds for a player the viewer started without ReelCabin, and hands the one it finds to the
 /// playback service, so an episode watched that way keeps its progress too. It only looks while nothing is followed
-/// and <see cref="AppSettings.FollowOtherPlayers"/> is on. A player is found only if it was set up to listen: mpv
-/// with <c>input-ipc-server=\\.\pipe\reelcabin-mpv</c> in its <c>mpv.conf</c>, VLC and MPC-HC with their web
-/// interfaces on and the ports (and for VLC the password) from the settings.
+/// and <see cref="AppSettings.FollowOtherPlayers"/> is on. mpv, VLC and MPC-HC are found only if they were set up to
+/// listen: mpv with <c>input-ipc-server=\\.\pipe\reelcabin-mpv</c> in its <c>mpv.conf</c>, VLC and MPC-HC with their
+/// web interfaces on and the ports (and for VLC the password) from the settings. PotPlayer, Kodi and the Microsoft
+/// Store players are found as they come.
 /// </summary>
 public sealed class PlayerWatcher : IAsyncDisposable
 {
@@ -42,7 +46,11 @@ public sealed class PlayerWatcher : IAsyncDisposable
     /// <param name="settings">Read on every look, so a change takes effect at once.</param>
     /// <param name="attach">Hands a session to the playback service; false when it did not attach.</param>
     /// <param name="currentPlayer">The name of the player the playback service follows now, or null when none.</param>
-    /// <param name="probes">The players to look for, in order (default mpv, then VLC).</param>
+    /// <param name="probes">The players to look for, in order (default <see cref="DefaultProbes"/>).</param>
+    /// <param name="findByTitle">
+    /// The path of the library file a Microsoft Store player's title stands for. With it, and no
+    /// <paramref name="probes"/>, those players are looked for after the default ones.
+    /// </param>
     /// <param name="interval">How often to look (default 3 s).</param>
     /// <param name="hub">Told when a look fails for a reason nobody planned for.</param>
     public PlayerWatcher(
@@ -51,29 +59,38 @@ public sealed class PlayerWatcher : IAsyncDisposable
         Func<string?> currentPlayer,
         IReadOnlyList<Probe>? probes = null,
         TimeSpan? interval = null,
-        ActivityHub? hub = null)
+        ActivityHub? hub = null,
+        Func<string, string?>? findByTitle = null)
     {
         _hub = hub;
         _settings = settings;
         _attach = attach;
         _currentPlayer = currentPlayer;
-        _probes = probes ?? DefaultProbes;
+        _probes = probes ?? (findByTitle is null ? DefaultProbes : [.. DefaultProbes, .. StoreAppProbes(findByTitle)]);
         _interval = interval ?? DefaultInterval;
     }
 
     /// <summary>
-    /// mpv on its fixed pipe (including the original name); VLC on its web interface, when VLC runs and a password is set; MPC-HC or MPC-BE on its
-    /// web interface, when one of them runs.
+    /// mpv or mpv.net on its fixed pipe (including the original name); VLC on its web interface, when VLC runs and a password is set; MPC-HC or MPC-BE on its
+    /// web interface, when one of them runs; PotPlayer through its window, when it runs; Kodi on its JSON-RPC port, when
+    /// it runs.
     /// </summary>
     public static IReadOnlyList<Probe> DefaultProbes { get; } =
     [
-        _ => MpvSession.CreateAttached(MpvPipeName),
-        _ => MpvSession.CreateAttached(LegacyMpvPipeName),
+        _ => MpvSession.CreateAttached(MpvPipeName, RunningMpvNet()),
+        _ => MpvSession.CreateAttached(LegacyMpvPipeName, RunningMpvNet()),
         s => !string.IsNullOrEmpty(s.VlcWebPassword) && IsRunning("vlc")
             ? VlcSession.CreateAttached(s.VlcWebPort, s.VlcWebPassword)
             : null,
         s => RunningMpc() is { } name ? MpcHcWebSession.CreateAttached(name, s.MpcWebPort) : null,
+        _ => IsRunning("PotPlayerMini64") || IsRunning("PotPlayerMini") ? PotPlayerSession.CreateAttached() : null,
+        _ => IsRunning("kodi") ? KodiSession.CreateAttached() : null,
     ];
+
+    // A Microsoft Store player names its file by a title, so it can be followed only with the library to look the title up in.
+    private static IEnumerable<Probe> StoreAppProbes(Func<string, string?> findByTitle) =>
+        StoreApp.All.Select<StoreApp, Probe>(app =>
+            _ => StoreAppHost.Instance.IsRunning(app) ? MediaControlsSession.CreateAttached(app, findByTitle) : null);
 
     /// <summary>
     /// For the Settings page: what VLC's web interface says to this port and password right now. Null when VLC is not
@@ -174,6 +191,9 @@ public sealed class PlayerWatcher : IAsyncDisposable
                 FailedKey);
         }
     }
+
+    // mpv.net listens on the same pipe as mpv, so the name shown is the one of the program that runs.
+    private static bool RunningMpvNet() => !IsRunning("mpv") && IsRunning("mpvnet");
 
     // Only a running player is tried, so nothing else on the web interface's port is asked.
     private static string? RunningMpc() =>

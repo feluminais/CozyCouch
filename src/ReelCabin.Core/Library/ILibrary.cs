@@ -112,6 +112,9 @@ public interface ILibrary
     /// </summary>
     IReadOnlyList<int> FileIdsOf(int titleId);
 
+    /// <summary>Where these files are on this PC's disk, missing ones included; empty for a library on another PC.</summary>
+    IReadOnlyList<string> FilePaths(IReadOnlyCollection<int> fileIds) => [];
+
     /// <summary>
     /// The file is not a movie or show: it leaves the lists and is not identified again, until
     /// <see cref="RestoreNotMedia"/>. <see cref="Folders"/> lists the files marked so.
@@ -148,6 +151,12 @@ public interface ILibrary
 
     /// <summary>Removes the collection. Its titles stay in the library and no file is touched.</summary>
     void DeleteCollection(int collectionId);
+
+    /// <summary>
+    /// Keeps a copy of the picture (PNG) in the app's data and shows it as the collection's tile; null goes back to
+    /// its titles' posters.
+    /// </summary>
+    void SetCollectionImage(int collectionId, byte[]? png);
 
     /// <summary>Adds the titles to the collection. They stay in the other collections they are in.</summary>
     void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds);
