@@ -245,12 +245,12 @@ public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISe
     }
 
     /// <summary>
-    /// What a drag that starts on this item moves: the item, or every selected card of its group when it is one of
-    /// several selected. Nothing when the order can't change now.
+    /// What a drag that starts on this item carries: the item, or every selected card of its group when it is one of
+    /// several selected. Nothing while titles are being added. In the Name sort it can be dropped only on the strip.
     /// </summary>
     public IReadOnlyList<PosterItemViewModel> Carried(PosterItemViewModel item)
     {
-        if (!CanReorder || GroupOf(item) is not { } group) return [];
+        if (!IsLoaded || IsAdding || GroupOf(item) is not { } group) return [];
 
         return item is PosterCardViewModel card && Selection.Count > 1 && Selection.Contains(card)
             ? group.Where(i => i is PosterCardViewModel c && Selection.Contains(c)).ToList()
@@ -309,6 +309,32 @@ public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISe
                 _hub.Log(ActivityLevel.Error, $"Couldn't store the new order: {e.Message}");
             }
         });
+    }
+
+    /// <summary>Over the cards while one is dragged in the Name sort; null in the custom sort.</summary>
+    public string? SortHint => CanReorder ? null : $"Choose Custom sorting to rearrange {(IsOpen ? "titles" : "collections")}";
+
+    /// <summary>
+    /// What titles dragged in an open collection can be dropped on: out of this collection, a new collection, then the
+    /// other collections by name. Tiles have none.
+    /// </summary>
+    public IReadOnlyList<DropTarget> DropTargets() => _openId is { } id
+        ?
+        [
+            new DropTarget(id, "Remove from this collection", Removes: true),
+            new DropTarget(null, "New collection"),
+            .. _collections.Where(c => c.Tile.Id != id).Select(c => new DropTarget(c.Tile.Id, c.Tile.Name)),
+        ]
+        : [];
+
+    /// <summary>Adds the dropped titles to the collection, or takes them out of the open one; a new one asks for its name first.</summary>
+    public Task DropOnAsync(DropTarget target, IReadOnlyList<PosterItemViewModel> items)
+    {
+        var cards = items.OfType<PosterCardViewModel>().ToList();
+        if (cards.Count == 0) return Task.CompletedTask;
+        if (target.Id is not { } id) return _menu.NewCollectionAsync(cards, this);
+
+        return _menu.SetMembershipAsync(id, cards, member: !target.Removes, this);
     }
 
     private BulkObservableCollection<PosterItemViewModel>? GroupOf(PosterItemViewModel item) =>

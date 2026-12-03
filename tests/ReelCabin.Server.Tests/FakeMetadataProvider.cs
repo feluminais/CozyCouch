@@ -25,6 +25,15 @@ public sealed class FakeMetadataProvider : IMetadataProvider
         Failure is not null ? throw Failure
         : Seasons.TryGetValue((showTmdbId, season), out var details) ? Task.FromResult(details) : throw new MetadataUnavailableException(UnavailableReason.Offline);
 
+    /// <summary>The seasons asked for with OMDb's scores beside the pack's.</summary>
+    public List<(int TmdbId, int Season)> OmdbScoreFetches { get; } = [];
+
+    public Task<SeasonDetails> GetSeasonWithOmdbScoresAsync(int showTmdbId, int season, CancellationToken ct)
+    {
+        OmdbScoreFetches.Add((showTmdbId, season));
+        return GetSeasonAsync(showTmdbId, season, ct);
+    }
+
     public Task<IReadOnlyList<SearchCandidate>> SearchAsync(string title, int? year, TitleKind kind, CancellationToken ct) =>
         throw new NotSupportedException();
 

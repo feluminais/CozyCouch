@@ -47,7 +47,7 @@ public sealed class SchemaV9Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(14, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(15, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(("Dark", 8.4), connection.QuerySingle<(string, double)>("SELECT name, tmdb_rating FROM titles"));
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM episode_ratings"));
         Assert.True(File.Exists(BackupPath));

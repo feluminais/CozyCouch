@@ -348,6 +348,9 @@ internal sealed class FakeLibrary : ILibrary
     /// <summary>The collections, as the id, the name and the ids of the member titles in <see cref="TitleCards"/>.</summary>
     public List<(int Id, string Name, int[] TitleIds)> CollectionRows { get; } = [];
 
+    /// <summary>The picture each collection's tile shows.</summary>
+    public Dictionary<int, string> CollectionPosters { get; } = [];
+
     /// <summary>The watchlist titles of each collection, by collection id.</summary>
     public Dictionary<int, List<SavedRef>> SavedRows { get; } = [];
 
@@ -365,7 +368,10 @@ internal sealed class FakeLibrary : ILibrary
             return CollectionRows
                 .Select(c => new CollectionView(c.Id, c.Name, TitleCards
                     .Where(t => c.TitleIds.Contains(t.TitleId) && (includeHidden || !t.Hidden))
-                    .OrderBy(t => Array.IndexOf(c.TitleIds, t.TitleId)).ToList(), SavedRows.GetValueOrDefault(c.Id)?.ToList()))
+                    .OrderBy(t => Array.IndexOf(c.TitleIds, t.TitleId)).ToList(), SavedRows.GetValueOrDefault(c.Id)?.ToList())
+                {
+                    PosterPath = CollectionPosters.GetValueOrDefault(c.Id),
+                })
                 .ToList(); // the rows and each row's ids are in the custom order
         }
     }
@@ -502,6 +508,18 @@ internal sealed class FakeLibrary : ILibrary
     public void SetPoster(int titleId, string? posterPath)
     {
         Log($"poster:{titleId}:{posterPath}");
+        RaiseChanged();
+    }
+
+    public void SetCollectionImage(int collectionId, byte[]? png)
+    {
+        Log($"collectionimage:{collectionId}:{png?.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}");
+        lock (CollectionRows)
+        {
+            if (png is null) CollectionPosters.Remove(collectionId);
+            else CollectionPosters[collectionId] = $"/customposter{collectionId:D32}.png";
+        }
+
         RaiseChanged();
     }
 

@@ -671,4 +671,47 @@ public sealed class CollectionTests : IDisposable
         Assert.Null(_library.Poster(999));
         Assert.False(Directory.Exists(Path.Combine(_dir, "posters")));
     }
+
+    [Fact]
+    public async Task ACollectionsPhoto_IsKept_ReplacedAndRemoved_WithItsFile()
+    {
+        var heat = await Movie("Heat", 1);
+        var id = _library.CreateCollection("Crime", [heat]);
+        Assert.Null(_library.Collections(includeHidden: false).Single().PosterPath);
+
+        _library.SetCollectionImage(id, [1, 2, 3]);
+
+        var path = _library.Collections(includeHidden: false).Single().PosterPath!;
+        Assert.True(CustomPosters.IsCustom(path));
+        var first = _posters.PathOf(path)!;
+        Assert.Equal([1, 2, 3], await System.IO.File.ReadAllBytesAsync(first, Ct));
+        Assert.NotEqual(path, Card(heat).PosterPath); // the title keeps its own poster
+
+        _library.SetCollectionImage(id, [4]);
+        var second = _posters.PathOf(_library.Collections(includeHidden: false).Single().PosterPath!)!;
+        Assert.False(System.IO.File.Exists(first));
+
+        _library.SetCollectionImage(id, null);
+        Assert.Null(_library.Collections(includeHidden: false).Single().PosterPath);
+        Assert.False(System.IO.File.Exists(second));
+    }
+
+    [Fact]
+    public async Task DeletingACollection_RemovesItsPhoto()
+    {
+        var id = _library.CreateCollection("Crime", [await Movie("Heat", 1)]);
+        _library.SetCollectionImage(id, [1]);
+        var file = _posters.PathOf(_library.Collections(includeHidden: false).Single().PosterPath!)!;
+
+        _library.DeleteCollection(id);
+
+        Assert.False(System.IO.File.Exists(file));
+    }
+
+    [Fact]
+    public void APhotoForAnUnknownCollection_IsRefused_AndKeepsNoCopy()
+    {
+        Assert.Throws<ArgumentException>(() => _library.SetCollectionImage(999, [1]));
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(_dir, "posters")));
+    }
 }

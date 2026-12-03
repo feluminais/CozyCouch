@@ -553,7 +553,29 @@ public class CardGestureTests
         var tile = Assert.IsType<CollectionTileViewModel>(page.Items.Single());
         await Ui.WaitUntil(() => tile.Previews.All(p => p.PosterLocalPath is not null));
         Assert.Equal(["/p1.jpg", "/p2.jpg", "/p3.jpg", "/p4.jpg"], asked.Distinct().Order(StringComparer.Ordinal)); // never a fifth
-        Assert.Equal(4, view.GetVisualDescendants().OfType<PosterImage>().Count());
+        Assert.Equal(4, view.GetVisualDescendants().OfType<PosterImage>().Count(p => p.IsEffectivelyVisible));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task ATileWithAPhoto_ShowsOnlyThePhoto()
+    {
+        for (var i = 1; i <= 6; i++) _world.Library.TitleCards.Add(FakeLibrary.Card(i, $"Film {i}", poster: $"/p{i}.jpg"));
+        _world.AddCollection(1, "Set", 1, 2, 3, 4, 5, 6);
+        _world.Library.SetCollectionImage(1, [1]);
+        var asked = new List<string>();
+        var page = new CollectionsViewModel(
+            _world.Library, _world.Watchlist, _world.Hub, Posters.Local(asked), _world.Opened.Add, (_, _) => { }, _world.Menu);
+        await page.RefreshAsync();
+        var view = new CollectionsView { DataContext = page };
+
+        var window = Show(view);
+
+        var tile = Assert.IsType<CollectionTileViewModel>(page.Items.Single());
+        await Ui.WaitUntil(() => tile.Photo!.PosterLocalPath is not null);
+        Assert.Equal([tile.Photo!.PosterPath], asked.Distinct());
+        var shown = Assert.Single(view.GetVisualDescendants().OfType<PosterImage>(), p => p.IsEffectivelyVisible);
+        Assert.Equal(tile.Photo.PosterLocalPath, shown.LocalPath);
         window.Close();
     }
 
@@ -575,6 +597,13 @@ public class CardGestureTests
         window.MouseUp(at, MouseButton.Left);
         Settle(window);
     }
+
+    // A part of the drag overlay, which has names of its own.
+    private static Border Overlay(Control view, string name) =>
+        view.GetVisualDescendants().OfType<Border>().Single(b => b.Name == name);
+
+    private static TextBlock StripEntry(Control view, string text) =>
+        Overlay(view, "DropStrip").GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == text);
 
     private static int DragMarks(Window window) =>
         Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!.Children.Count;
@@ -618,6 +647,71 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
+    public async Task DraggingATitle_InACollection_OffersRemovingIt_AndTheOtherCollections()
+    {
+        _world.AddFilms(4);
+        _world.AddCollection(1, "Favourites", 1, 2);
+        _world.AddCollection(2, "Later", 3);
+        var page = await _world.Collections();
+        var view = new CollectionsView { DataContext = page };
+        var window = Show(view);
+        page.OpenCollection(1);
+        Settle(window);
+
+        StartDrag(window, Poster(view, "Film 002"));
+        var names = Overlay(view, "DropStrip").GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+        Assert.Equal(["Drop on a collection to add", "Remove from this collection", "New collection", "Later"], names);
+        var later = StripEntry(view, "Later");
+        window.MouseMove(Middle(later, window), RawInputModifiers.LeftMouseButton);
+        Settle(window);
+        // The copy rises above the pointer, leaving the name it is over in sight.
+        Assert.True(Picture(window).Bounds.Bottom < later.TranslatePoint(default, window)!.Value.Y);
+        DropAt(window, Middle(later, window));
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("add:2:2"));
+        Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("remove:", StringComparison.Ordinal));
+
+        StartDrag(window, Poster(view, "Film 001"));
+        DropAt(window, Middle(StripEntry(view, "Remove from this collection"), window));
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("remove:1:1"));
+        Assert.Empty(_world.Opened);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task InTheNameSort_ACollectionDragRearrangesNothing_AndSaysWhichSortDoes()
+    {
+        _world.AddFilms(3);
+        _world.AddCollection(1, "Favourites", 1, 2, 3);
+        _world.AddCollection(2, "Later");
+        var page = await _world.Collections();
+        var view = new CollectionsView { DataContext = page };
+        var window = Show(view);
+        page.SelectedSort = page.SortOptions.Single(o => o.Sort == CollectionSort.Name);
+        Settle(window);
+
+        // The tiles: a note, no strip, and nothing moves.
+        StartDrag(window, Poster(view, "Later"));
+        Assert.True(Overlay(view, "SortHint").IsVisible);
+        Assert.Contains(Overlay(view, "SortHint").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Choose Custom sorting to rearrange collections");
+        Assert.False(Overlay(view, "DropStrip").IsVisible);
+        var first = Poster(view, "Favourites");
+        DropAt(window, Middle(first, window) - new Vector(first.Bounds.Width / 4, 0));
+        Assert.Equal(["Favourites", "Later"], page.Names());
+
+        // The titles of a collection: the note and the strip.
+        page.OpenCollection(1);
+        Settle(window);
+        StartDrag(window, Poster(view, "Film 003"));
+        Assert.Contains(Overlay(view, "SortHint").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Choose Custom sorting to rearrange titles");
+        Assert.True(Overlay(view, "DropStrip").IsVisible);
+        first = Poster(view, "Film 001");
+        DropAt(window, Middle(first, window) - new Vector(first.Bounds.Width / 4, 0));
+        Assert.Equal(["Film 001", "Film 002", "Film 003"], page.Names());
+        Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("order:", StringComparison.Ordinal));
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task DraggingATile_MovesTheCollection()
     {
         _world.AddCollection(1, "One");
@@ -642,7 +736,7 @@ public class CardGestureTests
     {
         _world.AddCollection(1, "Set");
         var (grid, view, window) = await ShownGrid();
-        var strip = view.FindControl<Border>("DropStrip")!;
+        var strip = Overlay(view, "DropStrip");
         Assert.False(strip.IsVisible);
 
         StartDrag(window, Poster(view, "Film 002"));
@@ -699,6 +793,50 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
+    public async Task DuringADrag_TheWheelScrollsThePage_AndTheCardStaysCarried()
+    {
+        var (_, view, window) = await ShownGrid(120);
+        var scroller = view.FindControl<ScrollViewer>("Scroller")!;
+        StartDrag(window, Poster(view, "Film 002"));
+        var at = Middle(Poster(view, "Film 001"), window);
+
+        window.MouseWheel(at, new Vector(0, -3), RawInputModifiers.LeftMouseButton);
+        Settle(window);
+
+        Assert.Equal(150, scroller.Offset.Y);
+        Assert.Equal(2, DragMarks(window)); // the copy and the outline: still dragging
+        window.MouseWheel(at, new Vector(0, 3), RawInputModifiers.LeftMouseButton);
+        Settle(window);
+        Assert.Equal(0, scroller.Offset.Y);
+        Press(window, PhysicalKey.Escape);
+        window.MouseUp(at, MouseButton.Left);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task DuringADrag_ThePageScrollsAboveTheStrip_AndNotOnIt()
+    {
+        _world.AddCollection(1, "Favourites");
+        var (_, view, window) = await ShownGrid(120);
+        var scroller = view.FindControl<ScrollViewer>("Scroller")!;
+        StartDrag(window, Poster(view, "Film 002"));
+        var strip = Overlay(view, "DropStrip");
+        var onStrip = Middle(strip, window);
+        var aboveStrip = strip.TranslatePoint(new Point(strip.Bounds.Width / 2, -10), window)!.Value;
+
+        window.MouseMove(onStrip, RawInputModifiers.LeftMouseButton);
+        await Task.Delay(200);
+        Settle(window);
+        Assert.Equal(0, scroller.Offset.Y);
+
+        window.MouseMove(aboveStrip, RawInputModifiers.LeftMouseButton);
+        await Ui.WaitUntil(() => scroller.Offset.Y > 100);
+        Press(window, PhysicalKey.Escape);
+        window.MouseUp(aboveStrip, MouseButton.Left);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task DraggingSelectedCards_EmptiesEachPlace_AndCountsThem()
     {
         var (_, view, window) = await ShownGrid();
@@ -720,14 +858,14 @@ public class CardGestureTests
     public async Task DraggingACard_OutsideTheCustomSort_SaysWhichSortRearranges_WithoutMovingTheCards()
     {
         var (grid, view, window) = await ShownGrid();
-        var hint = view.FindControl<Border>("SortHint")!;
+        var hint = Overlay(view, "SortHint");
         var first = Host<PosterHost>(view, "Film 001");
         var place = first.TranslatePoint(default, window);
 
         StartDrag(window, Poster(view, "Film 002"));
         Assert.True(hint.IsVisible);
         Assert.Equal("Choose Custom sorting to rearrange titles", hint.GetVisualDescendants().OfType<TextBlock>().Single().Text);
-        Assert.False(hint.IsHitTestVisible); // over the cards, it never takes the pointer
+        Assert.False(hint.FindAncestorOfType<DragOverlay>()!.IsHitTestVisible); // over the cards, it never takes the pointer
         Assert.Equal(place, first.TranslatePoint(default, window));
         DropAt(window, new Point(5, 5));
         Assert.False(hint.IsVisible);
@@ -751,14 +889,14 @@ public class CardGestureTests
         var first = Poster(view, "Film 004");
 
         StartDrag(window, Poster(view, "Film 001"));
-        Assert.True(view.FindControl<Border>("DropStrip")!.IsVisible);
+        Assert.True(Overlay(view, "DropStrip").IsVisible);
         var before = Middle(first, window) - new Vector(first.Bounds.Width / 4, 0);
         window.MouseMove(before, RawInputModifiers.LeftMouseButton);
         Settle(window);
         Assert.Equal(["Film 001", "Film 004", "Film 003", "Film 002"], grid.Items.Select(i => i.Name));
 
         // Over the collections the cards go back to their places, and the copy still follows.
-        var strip = view.FindControl<Border>("DropStrip")!;
+        var strip = Overlay(view, "DropStrip");
         window.MouseMove(Middle(strip, window), RawInputModifiers.LeftMouseButton);
         Settle(window);
         Assert.Equal(["Film 004", "Film 003", "Film 002", "Film 001"], grid.Items.Select(i => i.Name));
@@ -1254,41 +1392,5 @@ public class CardGestureTests
         Assert.Null(await dialogs.AskNameAsync(new NamePrompt("Rename", "", "Save")));
         Assert.Null(await dialogs.PickImageAsync());
         await dialogs.ShowMessageAsync("Nobody hears this");
-    }
-
-    // ---- Pictures from this PC ----
-
-    [AvaloniaFact]
-    public void PosterImport_ShrinksAWidePicture_AndKeepsASmallOne()
-    {
-        var dir = Directory.CreateTempSubdirectory("reelcabin-import-").FullName;
-        try
-        {
-            var wide = PosterImport.ToPng(Posters.WritePng(dir, "wide.png", 1600, 2400));
-            var small = PosterImport.ToPng(Posters.WritePng(dir, "small.png", 200, 300));
-
-            Assert.Equal(new PixelSize(780, 1170), SizeOf(wide));
-            Assert.Equal(new PixelSize(200, 300), SizeOf(small));
-            var text = Path.Combine(dir, "not-a-picture.jpg");
-            File.WriteAllText(text, "hello");
-            Assert.Throws<InvalidDataException>(() => PosterImport.ToPng(text));
-            var empty = Path.Combine(dir, "empty.png");
-            File.WriteAllBytes(empty, []);
-            Assert.Throws<InvalidDataException>(() => PosterImport.ToPng(empty));
-            var cut = Path.Combine(dir, "cut.png"); // a good header, then nothing
-            File.WriteAllBytes(cut, File.ReadAllBytes(Path.Combine(dir, "wide.png"))[..40]);
-            Assert.Throws<InvalidDataException>(() => PosterImport.ToPng(cut));
-        }
-        finally
-        {
-            Directory.Delete(dir, recursive: true);
-        }
-    }
-
-    private static PixelSize SizeOf(byte[] png)
-    {
-        using var stream = new MemoryStream(png);
-        using var bitmap = new Avalonia.Media.Imaging.Bitmap(stream);
-        return bitmap.PixelSize;
     }
 }

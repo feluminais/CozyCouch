@@ -6,7 +6,8 @@ using Microsoft.Data.Sqlite;
 namespace ReelCabin.Core.Storage;
 
 /// <param name="Position">Its place among the collections. Equal places go by name.</param>
-public sealed record CollectionRow(int Id, string Name, int Position = 0);
+/// <param name="PosterPath">The picture its tile shows, kept in <see cref="CustomPosters"/>; null shows its titles' posters.</param>
+public sealed record CollectionRow(int Id, string Name, int Position = 0, string? PosterPath = null);
 
 /// <summary>A library title in a collection.</summary>
 /// <param name="Position">Its place in the collection, counted together with the watchlist titles. Equal places go by name.</param>
@@ -32,8 +33,8 @@ public sealed class CollectionStore(LibraryDatabase db)
     public IReadOnlyList<CollectionRow> All()
     {
         using var connection = db.Open();
-        return connection.Query<Row>("SELECT id, name, position FROM collections ORDER BY id")
-            .Select(r => new CollectionRow((int)r.Id, r.Name, (int)r.Position))
+        return connection.Query<Row>("SELECT id, name, position, poster_path AS PosterPath FROM collections ORDER BY id")
+            .Select(r => new CollectionRow((int)r.Id, r.Name, (int)r.Position, r.PosterPath))
             .ToList();
     }
 
@@ -80,10 +81,25 @@ public sealed class CollectionStore(LibraryDatabase db)
     }
 
     /// <summary>Removes the collection. Its titles stay.</summary>
-    public void Delete(int id)
+    /// <returns>The picture its tile showed, which nothing shows any more; null when it had none.</returns>
+    public string? Delete(int id)
     {
         using var connection = db.Open();
-        connection.Execute("DELETE FROM collections WHERE id = @id", new { id });
+        return connection.ExecuteScalar<string?>("DELETE FROM collections WHERE id = @id RETURNING poster_path", new { id });
+    }
+
+    /// <summary>Sets the picture the collection's tile shows; null goes back to its titles' posters.</summary>
+    /// <returns>The picture it showed before, or null.</returns>
+    /// <exception cref="ArgumentException">There is no such collection.</exception>
+    public string? SetPoster(int id, string? posterPath)
+    {
+        using var connection = db.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        Require(connection, transaction, id);
+        var previous = connection.ExecuteScalar<string?>("SELECT poster_path FROM collections WHERE id = @id", new { id }, transaction);
+        connection.Execute("UPDATE collections SET poster_path = @posterPath WHERE id = @id", new { id, posterPath }, transaction);
+        transaction.Commit();
+        return previous;
     }
 
     /// <summary>Adds the titles to the collection. They stay in the other collections they are in.</summary>
@@ -243,6 +259,7 @@ public sealed class CollectionStore(LibraryDatabase db)
         public long Id { get; set; }
         public string Name { get; set; } = "";
         public long Position { get; set; }
+        public string? PosterPath { get; set; }
     }
 
     private sealed class MemberRow

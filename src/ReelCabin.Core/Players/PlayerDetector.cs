@@ -1,4 +1,5 @@
 using ReelCabin.Core.Activity;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Settings;
 using Microsoft.Win32;
 
@@ -8,6 +9,9 @@ namespace ReelCabin.Core.Players;
 public sealed class PlayerDetector
 {
     public const string CustomId = "custom";
+    public const string MpvNetId = "mpv.net";
+    public const string PotPlayerId = "potplayer";
+    public const string KodiId = "kodi";
 
     private const string MpcHcId = "mpc-hc";
 
@@ -23,28 +27,38 @@ public sealed class PlayerDetector
         new(MpcHcId, "MPC-HC", "MPC-HC", ["mpc-hc64.exe", "mpc-hc.exe"]),
         new("mpc-be", "MPC-BE", "MPC-BE", ["mpc-be64.exe", "mpc-be.exe"]),
         new("mpv", "mpv", "mpv", ["mpv.exe"]),
+        new(MpvNetId, "mpv.net", "mpv.net", ["mpvnet.exe"]),
         new("vlc", "VLC", "VLC", ["vlc.exe"]),
+        new(PotPlayerId, "PotPlayer", "PotPlayer", ["PotPlayerMini64.exe", "PotPlayerMini.exe"]),
+        new(KodiId, "Kodi", "Kodi", ["kodi.exe"]),
     ];
 
     private readonly Func<string, bool> _fileExists;
     private readonly Func<IEnumerable<(string DisplayName, string? InstallLocation)>> _uninstallEntries;
     private readonly ActivityHub _hub;
+    private readonly Func<StoreApp, bool> _storeAppInstalled;
 
+    /// <param name="storeAppInstalled">Whether a Microsoft Store player is installed (default: none is).</param>
     public PlayerDetector(
         Func<string, bool> fileExists,
         Func<IEnumerable<(string DisplayName, string? InstallLocation)>> uninstallEntries,
-        ActivityHub hub)
+        ActivityHub hub,
+        Func<StoreApp, bool>? storeAppInstalled = null)
     {
         _fileExists = fileExists;
         _uninstallEntries = uninstallEntries;
         _hub = hub;
+        _storeAppInstalled = storeAppInstalled ?? (_ => false);
     }
 
-    /// <summary>A detector wired to the real file system and the registry's Uninstall keys.</summary>
+    /// <summary>A detector wired to the real file system, the registry's Uninstall keys and the installed store apps.</summary>
     public static PlayerDetector CreateDefault(ActivityHub hub) =>
-        new(File.Exists, ReadUninstallEntries, hub);
+        new(File.Exists, ReadUninstallEntries, hub, StoreAppHost.Instance.IsInstalled);
 
-    /// <summary>Detected players, one per player id: known install paths first, then the registry, then PATH.</summary>
+    /// <summary>
+    /// Detected players, one per player id: known install paths first, then the registry, then PATH. The Microsoft
+    /// Store players come last, so a player the viewer installed is the one picked by default.
+    /// </summary>
     public IReadOnlyList<PlayerInfo> Detect()
     {
         var found = new List<PlayerInfo>();
@@ -58,13 +72,19 @@ public sealed class PlayerDetector
 
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        var localPrograms = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
         (string Id, string Path)[] knownPaths =
         [
             (MpcHcId, Path.Combine(programFiles, "MPC-HC", "mpc-hc64.exe")),
             (MpcHcId, Path.Combine(programFilesX86, "MPC-HC", "mpc-hc.exe")),
             ("mpc-be", Path.Combine(programFiles, "MPC-BE x64", "mpc-be64.exe")),
             ("mpv", Path.Combine(programFiles, "mpv", "mpv.exe")),
+            (MpvNetId, Path.Combine(programFiles, "mpv.net", "mpvnet.exe")),
+            (MpvNetId, Path.Combine(localPrograms, "mpv.net", "mpvnet.exe")),
             ("vlc", Path.Combine(programFiles, "VideoLAN", "VLC", "vlc.exe")),
+            (PotPlayerId, Path.Combine(programFiles, "DAUM", "PotPlayer", "PotPlayerMini64.exe")),
+            (PotPlayerId, Path.Combine(programFilesX86, "DAUM", "PotPlayer", "PotPlayerMini.exe")),
+            (KodiId, Path.Combine(programFiles, "Kodi", "kodi.exe")),
         ];
         foreach (var (id, path) in knownPaths)
         {
@@ -73,7 +93,10 @@ public sealed class PlayerDetector
 
         foreach (var (displayName, installLocation) in _uninstallEntries())
         {
-            var known = Players.FirstOrDefault(p => displayName.StartsWith(p.DisplayNamePrefix, StringComparison.OrdinalIgnoreCase));
+            // The longest prefix wins: "mpv.net" also starts with "mpv".
+            var known = Players
+                .Where(p => displayName.StartsWith(p.DisplayNamePrefix, StringComparison.OrdinalIgnoreCase))
+                .MaxBy(p => p.DisplayNamePrefix.Length);
             if (known is null || string.IsNullOrWhiteSpace(installLocation)) continue;
 
             foreach (var exe in known.ExeNames)
@@ -88,7 +111,9 @@ public sealed class PlayerDetector
         var onPath = FindOnPath("mpv.exe");
         if (onPath is not null) Add("mpv", onPath);
 
-        return found.OrderBy(p => Array.FindIndex(Players, k => k.Id == p.Id)).ToList();
+        var players = found.OrderBy(p => Array.FindIndex(Players, k => k.Id == p.Id)).ToList();
+        players.AddRange(StoreApp.All.Where(_storeAppInstalled).Select(app => new PlayerInfo(app.Id, app.Name, app.ShellPath, TracksProgress: true)));
+        return players;
     }
 
     /// <summary>Every player a file can be opened in: the detected ones, then the custom program when its path is set and exists.</summary>
@@ -128,7 +153,9 @@ public sealed class PlayerDetector
         var chosen = string.IsNullOrEmpty(settings.DefaultPlayerId) ? null : detected.FirstOrDefault(p => p.Id == settings.DefaultPlayerId);
         if (chosen is null && !string.IsNullOrEmpty(settings.DefaultPlayerId))
         {
-            var name = Players.FirstOrDefault(p => p.Id == settings.DefaultPlayerId)?.Name ?? settings.DefaultPlayerId;
+            var name = Players.FirstOrDefault(p => p.Id == settings.DefaultPlayerId)?.Name
+                ?? StoreApp.ById(settings.DefaultPlayerId)?.Name
+                ?? settings.DefaultPlayerId;
             _hub.Log(ActivityLevel.Warning, $"Player not found: {name}", "Choose another player in Settings", ChosenMissingKey);
         }
         else

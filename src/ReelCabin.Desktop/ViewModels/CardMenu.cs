@@ -154,19 +154,49 @@ public sealed class CardMenu
     }
 
     /// <summary>The menu of a collection's tile.</summary>
-    public IReadOnlyList<MenuEntry> ForCollection(CollectionTileViewModel tile, ICardPage page) => !CanEdit
-        ? []
-        :
-        [
-            new MenuEntry("Open", () =>
+    public IReadOnlyList<MenuEntry> ForCollection(CollectionTileViewModel tile, ICardPage page)
+    {
+        if (!CanEdit) return [];
+
+        var entries = new List<MenuEntry>
+        {
+            new("Open", () =>
             {
                 tile.OpenCommand.Execute(null);
                 return Task.CompletedTask;
             }),
             MenuEntry.Separator,
-            new MenuEntry("Rename", () => RenameCollectionAsync(tile.Id, tile.Name, [tile], page)),
-            new MenuEntry("Delete collection", () => DeleteCollectionAsync(tile.Id, tile.Name, [tile], page)) { IsDanger = true },
-        ];
+            new("Rename", () => RenameCollectionAsync(tile.Id, tile.Name, [tile], page)),
+            new("Choose photo", () => ChooseCollectionPhotoAsync(tile.Id, [tile], page)),
+        };
+        if (tile.HasPhoto)
+        {
+            entries.Add(new("Remove photo", () => EditAsync(
+                "remove the collection's photo", library => library.SetCollectionImage(tile.Id, null), [tile], page)));
+        }
+
+        entries.Add(new("Delete collection", () => DeleteCollectionAsync(tile.Id, tile.Name, [tile], page)) { IsDanger = true });
+        return entries;
+    }
+
+    /// <summary>A picture from this PC, placed in the photo editor, as the collection's tile.</summary>
+    public async Task ChooseCollectionPhotoAsync(int id, IReadOnlyList<PosterItemViewModel> items, ICardPage page)
+    {
+        byte[]? picture;
+        try
+        {
+            picture = await Dialogs.PickImage();
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Warning, $"Couldn't read the picture: {e.Message}");
+            // The app's own refusals say why in words; anything else is the system's.
+            await Dialogs.Message(e is InvalidDataException ? e.Message : "Couldn't read that picture. Choose a different file.");
+            return;
+        }
+
+        if (picture is not null) await EditAsync("change the collection's photo", library => library.SetCollectionImage(id, picture), items, page);
+    }
 
     public async Task RenameCollectionAsync(int id, string name, IReadOnlyList<PosterItemViewModel> items, ICardPage page)
     {

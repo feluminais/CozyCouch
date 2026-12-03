@@ -20,6 +20,9 @@ public sealed class FakeMetadataProvider : IMetadataProvider
     public List<(int TmdbId, TitleKind Kind)> TitleFetches { get; } = [];
     public List<(int Show, int Season)> SeasonFetches { get; } = [];
 
+    /// <summary>The seasons asked for with OMDb's scores beside the pack's.</summary>
+    public List<(int Show, int Season)> OmdbScoreFetches { get; } = [];
+
     /// <summary>When set, every call throws <see cref="MetadataUnavailableException"/> with this reason.</summary>
     public UnavailableReason? Unavailable { get; set; }
 
@@ -112,6 +115,12 @@ public sealed class FakeMetadataProvider : IMetadataProvider
         return _seasons.TryGetValue((showTmdbId, season), out var hit)
             ? Task.FromResult(hit)
             : throw new MetadataUnavailableException(UnavailableReason.ServerError, "TMDB answered 404.");
+    }
+
+    public Task<SeasonDetails> GetSeasonWithOmdbScoresAsync(int showTmdbId, int season, CancellationToken ct)
+    {
+        OmdbScoreFetches.Add((showTmdbId, season));
+        return GetSeasonAsync(showTmdbId, season, ct);
     }
 
     private void ThrowIfUnavailable()

@@ -346,6 +346,18 @@ public sealed class SearchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlineSeason_WithOmdbScores_AsksTheProviderForThem_WhateverWasKeptWithout()
+    {
+        _tmdb.OnSeason(1399, new SeasonDetails(2, [new EpisodeDetails(2, 1, "Pilot", null, null)]));
+
+        Assert.NotNull((await _service.GetOnlineSeasonAsync(1399, 2, Ct)).Value);
+        Assert.Empty(_tmdb.OmdbScoreFetches);
+
+        Assert.NotNull((await _service.GetOnlineSeasonAsync(1399, 2, omdbScores: true, Ct)).Value);
+        Assert.Equal([(1399, 2)], _tmdb.OmdbScoreFetches);
+    }
+
+    [Fact]
     public async Task OnlineSeason_IsAskedOnce_AndKept()
     {
         var season = new SeasonDetails(2, [new EpisodeDetails(2, 1, "Pilot", null, null, "Plot.", 8.4, 90, "/s.jpg")]);
@@ -464,6 +476,7 @@ public sealed class SearchServiceTests : IDisposable
         public int CreateCollection(string name, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
         public void RenameCollection(int collectionId, string name) => throw new NotSupportedException();
         public void DeleteCollection(int collectionId) => throw new NotSupportedException();
+        public void SetCollectionImage(int collectionId, byte[]? png) => throw new NotSupportedException();
         public void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
         public void RemoveFromCollection(int collectionId, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
         public void AddSavedToCollection(int collectionId, int tmdbId, TitleKind kind) => throw new NotSupportedException();

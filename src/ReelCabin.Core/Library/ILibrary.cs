@@ -152,6 +152,12 @@ public interface ILibrary
     /// <summary>Removes the collection. Its titles stay in the library and no file is touched.</summary>
     void DeleteCollection(int collectionId);
 
+    /// <summary>
+    /// Keeps a copy of the picture (PNG) in the app's data and shows it as the collection's tile; null goes back to
+    /// its titles' posters.
+    /// </summary>
+    void SetCollectionImage(int collectionId, byte[]? png);
+
     /// <summary>Adds the titles to the collection. They stay in the other collections they are in.</summary>
     void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds);
 

@@ -335,7 +335,26 @@ public sealed partial class LocalLibrary : ILibrary
 
     public void DeleteCollection(int collectionId)
     {
-        _collections.Delete(collectionId);
+        if (_collections.Delete(collectionId) is { } poster) _posters?.Delete(poster);
+        RaiseChanged();
+    }
+
+    public void SetCollectionImage(int collectionId, byte[]? png)
+    {
+        var posters = _posters ?? throw new InvalidOperationException("This library has nowhere to keep pictures.");
+        var path = png is null ? null : posters.Save(png);
+        string? previous;
+        try
+        {
+            previous = _collections.SetPoster(collectionId, path);
+        }
+        catch
+        {
+            if (path is not null) posters.Delete(path);
+            throw;
+        }
+
+        if (previous is not null) posters.Delete(previous);
         RaiseChanged();
     }
 

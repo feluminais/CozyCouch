@@ -675,6 +675,22 @@ public sealed class RemoteLibraryTests
         Assert.Null((await search.GetOnlineSeasonAsync(7, 2, Ct)).Value);
     }
 
+    [Fact]
+    public async Task Search_ASeasonWithOmdbScores_AsksTheOwnersProviderForThem()
+    {
+        await using var world = await World.StartAsync();
+        world.Fixture.Provider.Seasons[(7, 1)] = new SeasonDetails(1,
+            [new EpisodeDetails(1, 1, "Pilot", 45, null, ImdbRating: 8.4, ImdbFrom: ImdbOrigin.File) { OmdbRating = 8.5, OmdbVotes = 90 }]);
+        var search = new RemoteSearchService(world.Client);
+
+        Assert.NotNull((await search.GetOnlineSeasonAsync(7, 1, Ct)).Value);
+        Assert.Empty(world.Fixture.Provider.OmdbScoreFetches);
+
+        var season = (await search.GetOnlineSeasonAsync(7, 1, omdbScores: true, Ct)).Value; // the one kept without them does not answer
+        Assert.Equal([(7, 1)], world.Fixture.Provider.OmdbScoreFetches);
+        Assert.Equal(new ImdbRating(8.5, 90), season!.Episodes.Single().OmdbScore);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

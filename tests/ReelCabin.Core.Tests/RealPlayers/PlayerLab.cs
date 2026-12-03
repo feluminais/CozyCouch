@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.MediaControls;
+using Windows.Management.Deployment;
 
 namespace ReelCabin.Core.Tests.RealPlayers;
 
@@ -12,7 +14,9 @@ namespace ReelCabin.Core.Tests.RealPlayers;
 /// &lt;lab&gt;\video.mkv                 a video of 60 seconds
 /// &lt;lab&gt;\&lt;player id&gt;\&lt;version&gt;\   the unpacked build, its exe anywhere below
 /// </code>
-/// Player ids are mpc-hc, mpc-be, mpv and vlc. Several versions of one player sit side by side and each is tested.
+/// Player ids are mpc-hc, mpc-be, mpv, mpv.net, vlc, potplayer and kodi. Several versions of one player sit side by side and each is tested.
+/// The Microsoft Store players (media-player, movies-tv) have no build to unpack: with the lab set up, the ones
+/// installed on this PC are tested as they are, with the settings and the list of recent files the PC's user has.
 /// <c>REELCABIN_PLAYER_ONLY</c> narrows a run to one player (<c>vlc</c>) or one build (<c>vlc/3.0.24</c>).
 /// <code>
 /// dotnet test --project tests/ReelCabin.Core.Tests -- --filter-trait "Category=Players"
@@ -34,8 +38,13 @@ public static class PlayerLab
         ("mpc-hc", "MPC-HC", "mpc-hc64.exe"),
         ("mpc-be", "MPC-BE", "mpc-be64.exe"),
         ("mpv", "mpv", "mpv.exe"),
+        ("mpv.net", "mpv.net", "mpvnet.exe"),
         ("vlc", "VLC", "vlc.exe"),
+        ("potplayer", "PotPlayer", "PotPlayerMini64.exe"),
+        ("kodi", "Kodi", "kodi.exe"),
     ];
+
+    private static readonly string[] RunsOnce = ["kodi", .. StoreApp.All.Select(app => app.Id)];
 
     /// <summary>One row per build in the lab; a single empty row, which <see cref="Open"/> skips, when there is none.</summary>
     public static TheoryData<string, string> Copies()
@@ -46,7 +55,10 @@ public static class PlayerLab
         return rows;
     }
 
-    /// <summary>Every two builds that can share a room, a build with itself included.</summary>
+    /// <summary>
+    /// Every two builds that can share a room on one PC, a build with itself included. Kodi and the Microsoft Store
+    /// players run once per PC, so each is paired only with other players.
+    /// </summary>
     public static TheoryData<string, string, string, string> Pairs()
     {
         var builds = Builds();
@@ -56,6 +68,7 @@ public static class PlayerLab
         {
             for (var j = i; j < all.Count; j++)
             {
+                if (all[i].Id == all[j].Id && RunsOnce.Contains(all[i].Id)) continue;
                 if (builds.Contains(all[i]) || builds.Contains(all[j])) rows.Add(all[i].Id, all[i].Version, all[j].Id, all[j].Version);
             }
         }
@@ -75,6 +88,13 @@ public static class PlayerLab
         var root = Root()!;
         var video = Path.Combine(root, "video.mkv");
         Assert.True(File.Exists(video), $"{video} is missing");
+
+        if (StoreApp.ById(id) is { } app)
+        {
+            var installed = new LabCopy(id, version, new PlayerInfo(id, app.Name, app.ShellPath, TracksProgress: true), video);
+            Assert.True(installed.Running().Count == 0, $"{app.Name} is open; close it first");
+            return installed;
+        }
 
         var known = Known.Single(k => k.Id == id);
         var folder = Path.Combine(root, id, version);
@@ -119,7 +139,26 @@ public static class PlayerLab
             builds.AddRange(Directory.EnumerateDirectories(folder).Order(StringComparer.OrdinalIgnoreCase).Select(v => (known.Id, Path.GetFileName(v))));
         }
 
+        foreach (var app in StoreApp.All)
+        {
+            if (InstalledVersion(app) is { } version) builds.Add((app.Id, version));
+        }
+
         return builds;
+    }
+
+    // The version of the app's package for this user; null when it is not installed.
+    private static string? InstalledVersion(StoreApp app)
+    {
+        try
+        {
+            var version = new PackageManager().FindPackagesForUser(string.Empty, app.Family).FirstOrDefault()?.Id.Version;
+            return version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}" : null;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 }
 
@@ -130,10 +169,13 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
 {
     private string Folder => Path.GetDirectoryName(Player.ExePath)!;
 
+    private StoreApp? App => StoreApp.ById(Id);
+
     /// <summary>
     /// Writes the build's settings anew, in the place that makes it leave the PC's own player settings alone: an ini
-    /// beside the exe for MPC-HC and MPC-BE, <c>portable_config</c> for mpv, <c>portable</c> for VLC. Every test
-    /// starts from the player's defaults, with update checks and first-run questions off.
+    /// beside the exe for MPC-HC, MPC-BE and PotPlayer, <c>portable_config</c> for mpv and mpv.net, <c>portable</c> for VLC,
+    /// <c>portable_data</c> for Kodi. Every test starts from the player's defaults, with update checks and first-run
+    /// questions off. A Microsoft Store player has no settings to write: <see cref="PlayerLab.Open"/> never calls this for one.
     /// </summary>
     /// <param name="webPort">For MPC-HC and MPC-BE: turns the web interface on at this port, for localhost only.</param>
     public void ResetSettings(int? webPort = null)
@@ -161,7 +203,7 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
                     "LocalhostOnly=1",
                 ]);
                 break;
-            case "mpv":
+            case "mpv" or "mpv.net":
                 var mpvConfig = Directory.CreateDirectory(Path.Combine(Folder, "portable_config")).FullName;
                 File.WriteAllLines(Path.Combine(mpvConfig, "mpv.conf"),
                 [
@@ -182,6 +224,28 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
                     "metadata-network-access=0",
                 ]);
                 break;
+            case "potplayer":
+                // A settings file beside the exe, with something in it, is what PotPlayer uses in place of the registry.
+                File.WriteAllText(
+                    Path.Combine(Folder, Path.GetFileNameWithoutExtension(Player.ExePath) + ".ini"),
+                    "[Settings]\r\nCheckAutoUpdate=0\r\n",
+                    System.Text.Encoding.Unicode);
+                break;
+            case "kodi":
+                // The folder is what makes a session start this Kodi in portable mode. Kodi fills the rest in; a window
+                // in place of its full screen leaves the desktop in reach while the tests run.
+                var kodiData = Path.Combine(Folder, "portable_data");
+                if (Directory.Exists(kodiData)) Directory.Delete(kodiData, recursive: true);
+                File.WriteAllLines(Path.Combine(Directory.CreateDirectory(Path.Combine(kodiData, "userdata")).FullName, "guisettings.xml"),
+                [
+                    "<settings version=\"2\">",
+                    "    <setting id=\"videoscreen.screenmode\">WINDOW</setting>",
+                    "    <setting id=\"window.width\">960</setting>",
+                    "    <setting id=\"window.height\">540</setting>",
+                    "    <setting id=\"general.addonupdates\">2</setting>",
+                    "</settings>",
+                ]);
+                break;
             default:
                 throw new InvalidOperationException($"No settings are known for {Id}");
         }
@@ -190,6 +254,13 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
     /// <summary>Starts the build the way a viewer would, without the app; disposing the result ends it.</summary>
     public LabProcess StartAlone(params string[] arguments)
     {
+        if (App is { } app)
+        {
+            // Windows opens the file in the app, as a double click on the file does.
+            using var opened = StoreAppHost.Instance.OpenFile(app, arguments.Single());
+            return new LabProcess(Process.GetProcessById(opened.Id));
+        }
+
         var startInfo = new ProcessStartInfo(Player.ExePath) { UseShellExecute = false };
         foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
         return new LabProcess(Process.Start(startInfo) ?? throw new InvalidOperationException($"{Player.ExePath} did not start"));
@@ -198,6 +269,8 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
     /// <summary>The running processes of this build's exe. The caller disposes them.</summary>
     public List<Process> Running()
     {
+        if (App is { } app) return [.. Process.GetProcessesByName(app.ProcessName)];
+
         var found = new List<Process>();
         foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Player.ExePath)))
         {
@@ -216,6 +289,14 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
     {
         foreach (var process in Running())
         {
+            if (App is not null)
+            {
+                // A store app's window belongs to Windows' frame host.
+                using var storeProcess = new StoreAppProcess(process);
+                storeProcess.CloseMainWindow();
+                continue;
+            }
+
             using (process)
             {
                 var waited = Stopwatch.StartNew();

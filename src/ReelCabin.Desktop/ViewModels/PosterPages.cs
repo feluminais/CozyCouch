@@ -145,8 +145,11 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
     }
 }
 
-/// <summary>Where dragged cards can be dropped: a collection, or a new one when <paramref name="Id"/> is null.</summary>
-public sealed record DropTarget(int? Id, string Name);
+/// <summary>
+/// Where dragged cards can be dropped: a collection, or a new one when <paramref name="Id"/> is null. With
+/// <paramref name="Removes"/>, the drop takes them out of collection <paramref name="Id"/>.
+/// </summary>
+public sealed record DropTarget(int? Id, string Name, bool Removes = false);
 
 /// <summary>A sort the grid offers.</summary>
 public sealed record SortOption(TitleSort Sort, string Label);
@@ -251,6 +254,10 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
             }
         });
     }
+
+    /// <summary>Over the cards while one is dragged in a sort that can't be rearranged; null in the custom sort.</summary>
+    public string? SortHint =>
+        CanReorder || !SortOptions.Any(o => o.Sort == TitleSort.Custom) ? null : "Choose Custom sorting to rearrange titles";
 
     /// <summary>What dragged cards can be dropped on: a new collection, then every collection by name.</summary>
     public IReadOnlyList<DropTarget> DropTargets() =>
