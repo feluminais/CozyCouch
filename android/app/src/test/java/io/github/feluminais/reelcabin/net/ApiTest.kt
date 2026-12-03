@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Test
 import java.util.concurrent.Executors
@@ -39,10 +40,22 @@ class ApiTest {
     }
 
     @Test
-    fun Api_NoRoute_IsUnreachable() = runTest {
+    fun Api_NoRoute_IsUnreachable_WithNothingListening() = runTest {
         val api = testApi(backgroundScope, deadAddress(), deadAddress())
 
-        assertEquals(Outcome.Err(AppError.Unreachable), apiCall { api.get<PingReply>("ping") })
+        assertEquals(Outcome.Err(AppError.Unreachable(nothingListens = true)), apiCall { api.get<PingReply>("ping") })
+    }
+
+    // A server that took the connection and then said nothing may only be slow.
+    @Test
+    fun Api_ServerThatTimesOut_IsUnreachable_ButMayBeUp() = runTest {
+        val server = server()
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val client = PinnedClient.create(TestCertificate.fingerprint).newBuilder().readTimeout(300, TimeUnit.MILLISECONDS).build()
+        val endpoint = ServerEndpoint("Test library", listOf(server.address), TestCertificate.fingerprint)
+        val api = Api(endpoint, { null }, ServerLocator(FakeFinder(), TestCertificate.fingerprint, backgroundScope, reached = {}), client)
+
+        assertEquals(Outcome.Err(AppError.Unreachable(nothingListens = false)), apiCall { api.send<PingReply>("POST", "ping") })
     }
 
     @Test

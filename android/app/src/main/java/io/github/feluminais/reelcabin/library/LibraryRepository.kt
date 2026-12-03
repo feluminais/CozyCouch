@@ -117,7 +117,7 @@ public class LibraryRepository(private val api: Api, private val monitor: Connec
     private suspend fun <K, T> kept(answers: LastAnswers<K, T>, key: K, call: suspend () -> T): Outcome<T> =
         when (val outcome = told(apiCall { call() })) {
             is Outcome.Ok -> outcome.also { answers.keep(key, it.value) }
-            is Outcome.Err -> answers.get(key)?.takeIf { outcome.error == AppError.Unreachable }?.let { Outcome.Ok(it) } ?: outcome
+            is Outcome.Err -> answers.get(key)?.takeIf { outcome.error is AppError.Unreachable }?.let { Outcome.Ok(it) } ?: outcome
         }
 
     private fun <T> told(outcome: Outcome<T>): Outcome<T> {

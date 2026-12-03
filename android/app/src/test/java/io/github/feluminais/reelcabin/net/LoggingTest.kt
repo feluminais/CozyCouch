@@ -39,7 +39,7 @@ class LoggingTest {
 
         val outcome = apiCall { api.send<SessionReply>("POST", "invites/redeem", RedeemRequest("code", null, "Pixel 9")) }
 
-        assertEquals(Outcome.Err(AppError.Unreachable), outcome)
+        assertEquals(Outcome.Err(AppError.Unreachable()), outcome)
         assertLoggedWithout(MARKER)
     }
 

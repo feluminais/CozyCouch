@@ -158,7 +158,7 @@ class LibraryRepositoryTest {
         server.shutdown()
 
         assertEquals(first, library.recent())
-        assertEquals(Outcome.Err(AppError.Unreachable), library.continueWatching())
+        assertEquals(Outcome.Err(AppError.Unreachable(nothingListens = true)), library.continueWatching())
     }
 
     @Test

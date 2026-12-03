@@ -215,7 +215,8 @@ public class Api(
         // A dead address says nothing either way: away from home the home address is always dead, and waiting for it to
         // agree would keep anyone from hearing that the certificate was replaced.
         if (saved.wrongIdentity) throw IdentityChangedException()
-        throw ServerUnreachableException(saved.failure)
+        // No address took a connection: the one case ApiClient.cs reports as Unreachable, so the events learn of it.
+        throw ServerUnreachableException(saved.failure, nothingListens = true)
     }
 
     /** One pass over some addresses. A refusal by a server that answered is thrown. */

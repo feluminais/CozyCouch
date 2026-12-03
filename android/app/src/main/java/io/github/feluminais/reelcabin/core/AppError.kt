@@ -4,8 +4,11 @@ import io.github.feluminais.reelcabin.net.ApiErrorCode
 
 /** Why a call failed, in the terms a screen shows. */
 public sealed interface AppError {
-    /** No address answered in time. */
-    public data object Unreachable : AppError
+    /**
+     * No address answered in time. [nothingListens]: none even took a connection, so the server is off or gone; otherwise
+     * something answered and may only be slow.
+     */
+    public data class Unreachable(val nothingListens: Boolean = false) : AppError
 
     /** The server no longer takes this device's token. */
     public data object SignedOut : AppError

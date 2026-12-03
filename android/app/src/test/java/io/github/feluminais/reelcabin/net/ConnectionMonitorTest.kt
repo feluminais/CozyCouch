@@ -100,10 +100,37 @@ class ConnectionMonitorTest {
         monitor.state.first { it == ConnectionState.Connected }
 
         monitor.report(AppError.SignedOut)
-        monitor.report(AppError.Unreachable)
+        monitor.report(AppError.Unreachable(nothingListens = true))
 
         assertEquals(ConnectionState.SignedOut, monitor.state.value)
         realWait()
+        assertEquals(1, routes.count("events"))
+    }
+
+    // The events may not have noticed yet; the next try shows whether the server is back.
+    @Test
+    fun RequestFindingNothingListening_IsUnreachable_ThenRetries() = runTest {
+        routes.on("ping") { ping() }.on("events") { openEvents() }
+        val monitor = running()
+        monitor.state.first { it == ConnectionState.Connected }
+
+        monitor.report(AppError.Unreachable(nothingListens = true))
+
+        assertEquals(ConnectionState.Unreachable, monitor.state.value)
+        monitor.state.first { it == ConnectionState.Connected }
+        assertEquals(2, routes.count("events"))
+    }
+
+    @Test
+    fun RequestThatTimedOut_LeavesTheConnection() = runTest {
+        routes.on("ping") { ping() }.on("events") { openEvents() }
+        val monitor = running()
+        monitor.state.first { it == ConnectionState.Connected }
+
+        monitor.report(AppError.Unreachable(nothingListens = false))
+        realWait()
+
+        assertEquals(ConnectionState.Connected, monitor.state.value)
         assertEquals(1, routes.count("events"))
     }
 

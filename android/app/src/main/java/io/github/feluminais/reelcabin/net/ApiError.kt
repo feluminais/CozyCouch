@@ -8,8 +8,12 @@ import kotlin.coroutines.cancellation.CancellationException
 /** The server answered and refused, with [code] saying why. */
 public class ApiException(public val code: ApiErrorCode) : Exception("The server refused: $code.")
 
-/** No address gave a usable answer in time. */
-public class ServerUnreachableException(cause: Throwable? = null) : Exception("The server can't be reached.", cause)
+/**
+ * No address gave a usable answer in time. [nothingListens]: none even took a connection, which only a server that is
+ * off or gone does; a slow one, or one that answered with something unreadable, may still be there.
+ */
+public class ServerUnreachableException(cause: Throwable? = null, public val nothingListens: Boolean = false) :
+    Exception("The server can't be reached.", cause)
 
 /** An address showed another certificate than the pinned one, and none passed the pin. */
 public class IdentityChangedException : Exception("This server's identity changed.")
@@ -28,13 +32,13 @@ public suspend fun <T> apiCall(block: suspend () -> T): Outcome<T> =
             when (e.code) {
                 ApiErrorCode.Unauthorized -> AppError.SignedOut
                 ApiErrorCode.VersionMismatch -> AppError.VersionMismatch
-                ApiErrorCode.Unreachable -> AppError.Unreachable
+                ApiErrorCode.Unreachable -> AppError.Unreachable()
                 else -> AppError.Api(e.code)
             },
         )
     } catch (e: ServerUnreachableException) {
         Log.d(TAG, "Unreachable: ${Log.kinds(e.cause)}")
-        Outcome.Err(AppError.Unreachable)
+        Outcome.Err(AppError.Unreachable(e.nothingListens))
     } catch (_: IdentityChangedException) {
         Outcome.Err(AppError.IdentityChanged)
     } catch (e: Exception) {

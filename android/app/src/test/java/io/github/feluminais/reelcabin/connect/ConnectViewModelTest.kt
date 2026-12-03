@@ -277,8 +277,8 @@ class ConnectViewModelTest {
     }
 
     private class FakeJoiner(
-        private val paired: Outcome<InvitePayload> = Outcome.Err(AppError.Unreachable),
-        private val redeemed: Outcome<Joined> = Outcome.Err(AppError.Unreachable),
+        private val paired: Outcome<InvitePayload> = Outcome.Err(AppError.Unreachable()),
+        private val redeemed: Outcome<Joined> = Outcome.Err(AppError.Unreachable()),
     ) : Joiner {
         val pairs = mutableListOf<Pair<String, String>>()
         val passwords = mutableListOf<String?>()

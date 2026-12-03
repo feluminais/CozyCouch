@@ -16,7 +16,11 @@ class ApiErrorTest {
         assertEquals(Outcome.Err(AppError.SignedOut), apiCall { throw ApiException(ApiErrorCode.Unauthorized) })
         assertEquals(Outcome.Err(AppError.VersionMismatch), apiCall { throw ApiException(ApiErrorCode.VersionMismatch) })
         assertEquals(Outcome.Err(AppError.Api(ApiErrorCode.WrongCode)), apiCall { throw ApiException(ApiErrorCode.WrongCode) })
-        assertEquals(Outcome.Err(AppError.Unreachable), apiCall { throw ServerUnreachableException() })
+        assertEquals(Outcome.Err(AppError.Unreachable()), apiCall { throw ServerUnreachableException() })
+        assertEquals(
+            Outcome.Err(AppError.Unreachable(nothingListens = true)),
+            apiCall { throw ServerUnreachableException(nothingListens = true) },
+        )
         assertEquals(Outcome.Err(AppError.IdentityChanged), apiCall { throw IdentityChangedException() })
 
         val other = apiCall { error("a bug") }

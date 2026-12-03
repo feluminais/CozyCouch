@@ -364,7 +364,7 @@ public class ConnectViewModel(
         val step = _step.value
         val notice = when (error) {
             is AppError.Api -> refusal(error.code, step)
-            AppError.Unreachable -> {
+            is AppError.Unreachable -> {
                 // With no invite yet there is no server name to give.
                 val message = if (step == ConnectStep.Code && paired == null) ConnectMessage.NoNearbyAnswer else ConnectMessage.Unreachable
                 Notice(message, canRetry = true)
