@@ -8,6 +8,7 @@ namespace ReelCabin.Core.Players;
 public sealed class PlayerDetector
 {
     public const string CustomId = "custom";
+    public const string MpvNetId = "mpv.net";
 
     private const string MpcHcId = "mpc-hc";
 
@@ -23,6 +24,7 @@ public sealed class PlayerDetector
         new(MpcHcId, "MPC-HC", "MPC-HC", ["mpc-hc64.exe", "mpc-hc.exe"]),
         new("mpc-be", "MPC-BE", "MPC-BE", ["mpc-be64.exe", "mpc-be.exe"]),
         new("mpv", "mpv", "mpv", ["mpv.exe"]),
+        new(MpvNetId, "mpv.net", "mpv.net", ["mpvnet.exe"]),
         new("vlc", "VLC", "VLC", ["vlc.exe"]),
     ];
 
@@ -58,12 +60,15 @@ public sealed class PlayerDetector
 
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        var localPrograms = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
         (string Id, string Path)[] knownPaths =
         [
             (MpcHcId, Path.Combine(programFiles, "MPC-HC", "mpc-hc64.exe")),
             (MpcHcId, Path.Combine(programFilesX86, "MPC-HC", "mpc-hc.exe")),
             ("mpc-be", Path.Combine(programFiles, "MPC-BE x64", "mpc-be64.exe")),
             ("mpv", Path.Combine(programFiles, "mpv", "mpv.exe")),
+            (MpvNetId, Path.Combine(programFiles, "mpv.net", "mpvnet.exe")),
+            (MpvNetId, Path.Combine(localPrograms, "mpv.net", "mpvnet.exe")),
             ("vlc", Path.Combine(programFiles, "VideoLAN", "VLC", "vlc.exe")),
         ];
         foreach (var (id, path) in knownPaths)
@@ -73,7 +78,10 @@ public sealed class PlayerDetector
 
         foreach (var (displayName, installLocation) in _uninstallEntries())
         {
-            var known = Players.FirstOrDefault(p => displayName.StartsWith(p.DisplayNamePrefix, StringComparison.OrdinalIgnoreCase));
+            // The longest prefix wins: "mpv.net" also starts with "mpv".
+            var known = Players
+                .Where(p => displayName.StartsWith(p.DisplayNamePrefix, StringComparison.OrdinalIgnoreCase))
+                .MaxBy(p => p.DisplayNamePrefix.Length);
             if (known is null || string.IsNullOrWhiteSpace(installLocation)) continue;
 
             foreach (var exe in known.ExeNames)

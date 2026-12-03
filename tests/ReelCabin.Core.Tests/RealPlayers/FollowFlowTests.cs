@@ -55,9 +55,9 @@ public sealed class FollowFlowTests : RealPlayerTests
     {
         switch (copy.Id)
         {
-            case "mpv":
+            case "mpv" or "mpv.net":
                 var pipe = "reelcabin-lab-" + Guid.NewGuid().ToString("N");
-                attach = () => MpvSession.CreateAttached(pipe);
+                attach = () => MpvSession.CreateAttached(pipe, mpvNet: copy.Id == "mpv.net");
                 return copy.StartAlone(@"--input-ipc-server=\\.\pipe\" + pipe, copy.Video);
             case "vlc":
                 var vlcPort = PlayerLab.FreePort();

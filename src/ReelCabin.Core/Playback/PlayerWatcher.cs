@@ -62,13 +62,13 @@ public sealed class PlayerWatcher : IAsyncDisposable
     }
 
     /// <summary>
-    /// mpv on its fixed pipe (including the original name); VLC on its web interface, when VLC runs and a password is set; MPC-HC or MPC-BE on its
+    /// mpv or mpv.net on its fixed pipe (including the original name); VLC on its web interface, when VLC runs and a password is set; MPC-HC or MPC-BE on its
     /// web interface, when one of them runs.
     /// </summary>
     public static IReadOnlyList<Probe> DefaultProbes { get; } =
     [
-        _ => MpvSession.CreateAttached(MpvPipeName),
-        _ => MpvSession.CreateAttached(LegacyMpvPipeName),
+        _ => MpvSession.CreateAttached(MpvPipeName, RunningMpvNet()),
+        _ => MpvSession.CreateAttached(LegacyMpvPipeName, RunningMpvNet()),
         s => !string.IsNullOrEmpty(s.VlcWebPassword) && IsRunning("vlc")
             ? VlcSession.CreateAttached(s.VlcWebPort, s.VlcWebPassword)
             : null,
@@ -174,6 +174,9 @@ public sealed class PlayerWatcher : IAsyncDisposable
                 FailedKey);
         }
     }
+
+    // mpv.net listens on the same pipe as mpv, so the name shown is the one of the program that runs.
+    private static bool RunningMpvNet() => !IsRunning("mpv") && IsRunning("mpvnet");
 
     // Only a running player is tried, so nothing else on the web interface's port is asked.
     private static string? RunningMpc() =>

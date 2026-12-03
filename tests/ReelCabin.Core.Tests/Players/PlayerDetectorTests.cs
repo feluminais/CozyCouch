@@ -57,6 +57,22 @@ public class PlayerDetectorTests
     }
 
     [Fact]
+    public void FindsMpvNetFromUninstallRegistry_AsItself_NotAsMpv()
+    {
+        var installDir = Path.Combine("D:\\", "Apps", "mpv.net");
+        var detector = Create(
+            new ActivityHub(),
+            existing: [Path.Combine(installDir, "mpvnet.exe")],
+            entries: [("mpv.net", installDir)]);
+
+        var player = Assert.Single(detector.Detect());
+
+        Assert.Equal("mpv.net", player.Id);
+        Assert.Equal("mpv.net", player.Name);
+        Assert.Equal(Path.Combine(installDir, "mpvnet.exe"), player.ExePath);
+    }
+
+    [Fact]
     public void KnownPathWinsOverRegistryEntryForSamePlayer()
     {
         var registryDir = Path.Combine("D:\\", "Apps", "VLC");

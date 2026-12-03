@@ -12,7 +12,7 @@ namespace ReelCabin.Core.Tests.RealPlayers;
 /// &lt;lab&gt;\video.mkv                 a video of 60 seconds
 /// &lt;lab&gt;\&lt;player id&gt;\&lt;version&gt;\   the unpacked build, its exe anywhere below
 /// </code>
-/// Player ids are mpc-hc, mpc-be, mpv and vlc. Several versions of one player sit side by side and each is tested.
+/// Player ids are mpc-hc, mpc-be, mpv, mpv.net and vlc. Several versions of one player sit side by side and each is tested.
 /// <c>REELCABIN_PLAYER_ONLY</c> narrows a run to one player (<c>vlc</c>) or one build (<c>vlc/3.0.24</c>).
 /// <code>
 /// dotnet test --project tests/ReelCabin.Core.Tests -- --filter-trait "Category=Players"
@@ -34,6 +34,7 @@ public static class PlayerLab
         ("mpc-hc", "MPC-HC", "mpc-hc64.exe"),
         ("mpc-be", "MPC-BE", "mpc-be64.exe"),
         ("mpv", "mpv", "mpv.exe"),
+        ("mpv.net", "mpv.net", "mpvnet.exe"),
         ("vlc", "VLC", "vlc.exe"),
     ];
 
@@ -132,7 +133,7 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
 
     /// <summary>
     /// Writes the build's settings anew, in the place that makes it leave the PC's own player settings alone: an ini
-    /// beside the exe for MPC-HC and MPC-BE, <c>portable_config</c> for mpv, <c>portable</c> for VLC. Every test
+    /// beside the exe for MPC-HC and MPC-BE, <c>portable_config</c> for mpv and mpv.net, <c>portable</c> for VLC. Every test
     /// starts from the player's defaults, with update checks and first-run questions off.
     /// </summary>
     /// <param name="webPort">For MPC-HC and MPC-BE: turns the web interface on at this port, for localhost only.</param>
@@ -161,7 +162,7 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
                     "LocalhostOnly=1",
                 ]);
                 break;
-            case "mpv":
+            case "mpv" or "mpv.net":
                 var mpvConfig = Directory.CreateDirectory(Path.Combine(Folder, "portable_config")).FullName;
                 File.WriteAllLines(Path.Combine(mpvConfig, "mpv.conf"),
                 [
