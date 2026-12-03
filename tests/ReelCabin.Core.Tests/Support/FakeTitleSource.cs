@@ -4,7 +4,8 @@ namespace ReelCabin.Core.Tests.Support;
 
 /// <summary>
 /// In-memory <see cref="ITitleSource"/> standing in for TMDB or OMDb: it knows titles by the id the real one does, and
-/// answers the titles and seasons registered under that id. Every call is recorded.
+/// answers the titles and seasons registered under that id. Asked while it is off, it fails as the real one does
+/// without a key. Every call is recorded.
 /// </summary>
 public sealed class FakeTitleSource(TitleSource id) : ITitleSource
 {
@@ -48,7 +49,7 @@ public sealed class FakeTitleSource(TitleSource id) : ITitleSource
     public Task<TitleIds> ResolveAsync(TitleIds ids, CancellationToken ct)
     {
         Resolves.Add(ids);
-        if (Fails is not null) throw Fails;
+        ThrowIfItCannotAnswer();
 
         return Task.FromResult(ids.TmdbId is null && ids.ImdbId is not null && _finds.TryGetValue(ids.ImdbId, out var found)
             ? ids with { TmdbId = found }
@@ -58,7 +59,7 @@ public sealed class FakeTitleSource(TitleSource id) : ITitleSource
     public Task<TitleDetails> GetTitleAsync(TitleIds ids, CancellationToken ct)
     {
         TitleAsks.Add(ids);
-        if (Fails is not null) throw Fails;
+        ThrowIfItCannotAnswer();
 
         return Task.FromResult(OwnId(ids) is { } own && _titles.TryGetValue(own, out var title) ? title : throw NoSuch("title"));
     }
@@ -66,9 +67,20 @@ public sealed class FakeTitleSource(TitleSource id) : ITitleSource
     public Task<SeasonDetails> GetSeasonAsync(TitleIds ids, int season, CancellationToken ct)
     {
         SeasonAsks.Add((ids, season));
-        if (Fails is not null) throw Fails;
+        ThrowIfItCannotAnswer();
 
         return Task.FromResult(OwnId(ids) is { } own && _seasons.TryGetValue((own, season), out var found) ? found : throw NoSuch("season"));
+    }
+
+    private void ThrowIfItCannotAnswer()
+    {
+        if (!IsOn)
+        {
+            throw new MetadataUnavailableException(UnavailableReason.NoKey, $"No {id} key is set.",
+                service: id == TitleSource.Omdb ? ApiService.Omdb : ApiService.Tmdb);
+        }
+
+        if (Fails is not null) throw Fails;
     }
 
     private int? OwnId(TitleIds ids) => id == TitleSource.Omdb ? ImdbKeys.FromImdb(ids.ImdbId) : ids.TmdbId;

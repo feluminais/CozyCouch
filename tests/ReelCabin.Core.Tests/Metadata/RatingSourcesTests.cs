@@ -8,16 +8,35 @@ using Microsoft.Data.Sqlite;
 
 namespace ReelCabin.Core.Tests.Metadata;
 
-public sealed class MetadataSourcesTests
+public sealed class MetadataSourcesTests : IDisposable
 {
     private static readonly CancellationToken Ct = CancellationToken.None;
 
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "reelcabin-sources-" + Guid.NewGuid().ToString("N"));
     private readonly FakeMetadataProvider _tmdb = new();
     private readonly FakeMetadataProvider _omdb = new();
+    private readonly FakeTitleSource _tmdbTitles = new(TitleSource.Tmdb);
+    private readonly FakeTitleSource _omdbTitles = new(TitleSource.Omdb);
+    private readonly TitleIdStore _ids;
     private bool _tmdbKey;
     private bool _omdbKey;
 
-    private MetadataSources Sources => new(_tmdb, _omdb, () => _tmdbKey, () => _omdbKey);
+    public MetadataSourcesTests()
+    {
+        Directory.CreateDirectory(_dir);
+        _ids = new TitleIdStore(new LibraryDatabase(Path.Combine(_dir, "library.db")));
+    }
+
+    public void Dispose()
+    {
+        SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+    }
+
+    private MetadataSources Sources => new(_tmdb, _omdb, () => _tmdbKey, () => _omdbKey,
+        new TitleAssembler([_tmdbTitles, _omdbTitles], _ids), _ids);
+
+    private static SearchCandidate Candidate(int id, TitleKind kind) => new(id, kind, "Game of Thrones", null, 2011, 90, 8.4, null, null);
 
     [Theory]
     [InlineData(true, true, "tmdb")]
@@ -46,17 +65,46 @@ public sealed class MetadataSourcesTests
     }
 
     [Fact]
-    public async Task ATitle_IsAskedOfTheSourceItsIdBelongsTo_WhateverKeysAreSet()
+    public async Task ATitleAndASeason_AreReadThroughTheAssembler()
+    {
+        _tmdbTitles.OnTitle(new TitleDetails(1399, TitleKind.Show, "Game of Thrones", 2011, 2019, null, 8.4, null, 57, [1]))
+            .OnSeason(1399, new SeasonDetails(1, []));
+
+        var title = await Sources.GetTitleAsync(1399, TitleKind.Show, Ct);
+        var season = await Sources.GetSeasonAsync(1399, 1, Ct);
+
+        Assert.Equal((1399, 1), (title.TmdbId, season.Season));
+        Assert.Empty(_tmdb.TitleFetches);
+        Assert.Empty(_tmdb.SeasonFetches);
+    }
+
+    [Fact]
+    public async Task ASearchResult_ForATitleHeldUnderItsImdbKey_ComesBackUnderThatKey()
+    {
+        (_tmdbKey, _omdbKey) = (true, true);
+        _ids.Link(-944947, TitleKind.Show, 1399);
+        _tmdb.OnSearchAny("thrones", Candidate(1399, TitleKind.Show), Candidate(1399, TitleKind.Movie));
+        _tmdb.OnSearch("thrones", 2011, TitleKind.Show, Candidate(1399, TitleKind.Show), Candidate(60, TitleKind.Show));
+
+        var any = await Sources.SearchAnyAsync("thrones", Ct);
+        var everything = await Sources.SearchEverythingAsync("thrones", Ct);
+        var exact = await Sources.SearchAsync("thrones", 2011, TitleKind.Show, Ct);
+
+        Assert.Equal([-944947, 1399], any.Select(c => c.TmdbId));
+        Assert.Equal([-944947, 1399], everything.Titles.Select(c => c.TmdbId));
+        Assert.Equal([-944947, 60], exact.Select(c => c.TmdbId));
+    }
+
+    [Fact]
+    public async Task AnImdbIdTmdbFinds_ForATitleHeldUnderItsImdbKey_GivesThatKey()
     {
         (_tmdbKey, _omdbKey) = (true, false);
-        _tmdb.OnTitle(new TitleDetails(949, TitleKind.Movie, "Heat", 1995, null, null, 7.9, null, 170, []));
-        _omdb.OnTitle(new TitleDetails(-113277, TitleKind.Movie, "Heat", 1995, null, null, null, null, 170, []));
+        _ids.Link(-944947, TitleKind.Show, 1399);
+        _tmdb.OnImdb("tt0944947", 1399, TitleKind.Show).OnImdb("tt0113277", 949, TitleKind.Movie);
 
-        await Sources.GetTitleAsync(949, TitleKind.Movie, Ct);
-        await Sources.GetTitleAsync(-113277, TitleKind.Movie, Ct);
-
-        Assert.Equal([(949, TitleKind.Movie)], _tmdb.TitleFetches);
-        Assert.Equal([(-113277, TitleKind.Movie)], _omdb.TitleFetches);
+        Assert.Equal((-944947, TitleKind.Show), await Sources.FindByImdbIdAsync("tt0944947", Ct));
+        Assert.Equal((949, TitleKind.Movie), await Sources.FindByImdbIdAsync("tt0113277", Ct));
+        Assert.Null(await Sources.FindByImdbIdAsync("tt0000001", Ct));
     }
 
     [Fact]

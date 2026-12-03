@@ -1,39 +1,57 @@
+using ReelCabin.Core.Storage;
+
 namespace ReelCabin.Core.Metadata;
 
 /// <summary>
-/// Sends each question to the source that can answer it. A title is asked of the source its id belongs to (a negative
-/// id is OMDb's, see <see cref="ImdbKeys"/>), so titles found either way keep working whichever keys are set later.
-/// Searches go to TMDB while it has a key and to OMDb when only OMDb has one; with neither key nothing is asked, and
-/// the failure names no service, since a key for either would do.
+/// Sends each question to the source that can answer it. Searches go to TMDB while it has a key and to OMDb when only
+/// OMDb has one; with neither key nothing is asked, and the failure names no service, since a key for either would do.
+/// A title or a season is read through <see cref="TitleAssembler"/>. A title TMDB finds that the app already holds
+/// under its IMDb key comes back under that key, so it is the same title everywhere.
 /// </summary>
-public sealed class MetadataSources(IMetadataProvider tmdb, IMetadataProvider omdb, Func<bool> hasTmdbKey, Func<bool> hasOmdbKey)
+public sealed class MetadataSources(
+    IMetadataProvider tmdb, IMetadataProvider omdb, Func<bool> hasTmdbKey, Func<bool> hasOmdbKey, TitleAssembler titles, TitleIdStore ids)
     : IMetadataProvider
 {
-    // Searching picks a source; a title's own id has already picked one.
     private IMetadataProvider Finder => hasTmdbKey() ? tmdb
         : hasOmdbKey() ? omdb
         : throw new MetadataUnavailableException(UnavailableReason.NoKey, "No TMDB or OMDb key is set.");
 
-    private IMetadataProvider For(int id) => ImdbKeys.IsImdbKey(id) ? omdb : tmdb;
+    public async Task<IReadOnlyList<SearchCandidate>> SearchAsync(string title, int? year, TitleKind kind, CancellationToken ct) =>
+        Keyed(await Finder.SearchAsync(title, year, kind, ct).ConfigureAwait(false), ids.Linked());
 
-    public Task<IReadOnlyList<SearchCandidate>> SearchAsync(string title, int? year, TitleKind kind, CancellationToken ct) =>
-        Finder.SearchAsync(title, year, kind, ct);
+    public async Task<IReadOnlyList<SearchCandidate>> SearchAnyAsync(string query, CancellationToken ct) =>
+        Keyed(await Finder.SearchAnyAsync(query, ct).ConfigureAwait(false), ids.Linked());
 
-    public Task<IReadOnlyList<SearchCandidate>> SearchAnyAsync(string query, CancellationToken ct) => Finder.SearchAnyAsync(query, ct);
-
-    public Task<SearchEverything> SearchEverythingAsync(string query, CancellationToken ct) => Finder.SearchEverythingAsync(query, ct);
+    public async Task<SearchEverything> SearchEverythingAsync(string query, CancellationToken ct)
+    {
+        var found = await Finder.SearchEverythingAsync(query, ct).ConfigureAwait(false);
+        return found with { Titles = Keyed(found.Titles, ids.Linked()) };
+    }
 
     /// <summary>A person OMDb named has no credits to look up: OMDb knows people only by name.</summary>
-    public Task<PersonCredits> GetPersonCreditsAsync(int personId, CancellationToken ct) => personId < 0
-        ? Task.FromResult(new PersonCredits([], []))
-        : tmdb.GetPersonCreditsAsync(personId, ct);
+    public async Task<PersonCredits> GetPersonCreditsAsync(int personId, CancellationToken ct)
+    {
+        if (personId < 0) return new PersonCredits([], []);
 
-    public Task<(int TmdbId, TitleKind Kind)?> FindByImdbIdAsync(string imdbId, CancellationToken ct) => Finder.FindByImdbIdAsync(imdbId, ct);
+        var credits = await tmdb.GetPersonCreditsAsync(personId, ct).ConfigureAwait(false);
+        var linked = ids.Linked();
+        return new PersonCredits(Keyed(credits.Acting, linked), Keyed(credits.Directing, linked));
+    }
 
-    public Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) => For(tmdbId).GetTitleAsync(tmdbId, kind, ct);
+    public async Task<(int TmdbId, TitleKind Kind)?> FindByImdbIdAsync(string imdbId, CancellationToken ct) =>
+        await Finder.FindByImdbIdAsync(imdbId, ct).ConfigureAwait(false) is { } found
+            ? (ids.Linked().GetValueOrDefault(found, found.TmdbId), found.Kind)
+            : null;
 
-    public Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct) =>
-        For(showTmdbId).GetSeasonAsync(showTmdbId, season, ct);
+    public Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) => titles.GetTitleAsync(tmdbId, kind, ct);
+
+    public Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct) => titles.GetSeasonAsync(showTmdbId, season, ct);
 
     public Task<string?> GetEpisodeOverviewAsync(string episodeImdbId, CancellationToken ct) => omdb.GetEpisodeOverviewAsync(episodeImdbId, ct);
+
+    private static IReadOnlyList<SearchCandidate> Keyed(
+        IReadOnlyList<SearchCandidate> found, IReadOnlyDictionary<(int TmdbId, TitleKind Kind), int> linked) =>
+        linked.Count == 0
+            ? found
+            : found.Select(c => linked.TryGetValue((c.TmdbId, c.Kind), out var key) ? c with { TmdbId = key } : c).ToList();
 }
