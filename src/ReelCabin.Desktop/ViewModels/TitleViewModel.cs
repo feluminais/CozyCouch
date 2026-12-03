@@ -598,7 +598,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     private static LibraryEpisode LibraryEpisodeOf(EpisodeRow e)
     {
-        var (state, status) = e.FileId is null ? (EpisodeState.NoFile, "No file")
+        var (state, status) = e.FileId is null ? e.Watched ? (EpisodeState.WatchedNoFile, "Watched · No file") : (EpisodeState.NoFile, "No file")
             : e.Missing ? (EpisodeState.Missing, "File missing")
             : e.Watched ? (EpisodeState.Watched, "Watched")
             : e.PositionS > 0 ? (EpisodeState.Started, $"Stopped at {TimeText.Format(e.PositionS)}")

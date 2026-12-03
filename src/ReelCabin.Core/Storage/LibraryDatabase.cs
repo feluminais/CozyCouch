@@ -48,7 +48,7 @@ public sealed class LibraryNewerException(long found, int supported)
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 16;
+    private const int CurrentVersion = 17;
     private const string SchemaResource = "Schema.sql";
 
     // SQLite's primary result codes that say whose problem a failed open is.
@@ -227,6 +227,7 @@ public sealed class LibraryDatabase
             if (version < 14) MigrateToV14(connection);
             if (version < 15) MigrateToV15(connection);
             if (version < 16) MigrateToV16(connection);
+            if (version < 17) MigrateToV17(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -617,6 +618,59 @@ public sealed class LibraryDatabase
           AND NOT EXISTS (SELECT 1 FROM file_episodes fe WHERE fe.file_id = files.id)
           AND EXISTS (SELECT 1 FROM file_titles ft JOIN titles t ON t.id = ft.title_id
                       WHERE ft.file_id = files.id AND t.kind = 'show' AND ft.source IN ('auto', 'id_tag', 'rule'));
+        """);
+
+    // To v17: watch history kept per episode and title, from the watched files (an episode in parts once every part is
+    // watched) and the shows' own marks. A play with no time (rows from before v4) takes the time of the migration.
+    // Same text as Schema.sql.
+    private static void MigrateToV17(SqliteConnection connection) => Execute(connection,
+        """
+        CREATE TABLE title_watched (
+            user_id     INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+            title_id    INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+            watched_at  TEXT    NOT NULL,
+            via_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+            PRIMARY KEY (user_id, title_id)
+        );
+        CREATE INDEX ix_title_watched_title ON title_watched(title_id);
+        CREATE INDEX ix_title_watched_file ON title_watched(via_file_id);
+
+        CREATE TABLE episode_watched (
+            user_id     INTEGER NOT NULL REFERENCES users(id)    ON DELETE CASCADE,
+            episode_id  INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+            watched_at  TEXT    NOT NULL,
+            via_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+            PRIMARY KEY (user_id, episode_id)
+        );
+        CREATE INDEX ix_episode_watched_episode ON episode_watched(episode_id);
+        CREATE INDEX ix_episode_watched_file ON episode_watched(via_file_id);
+
+        -- The latest play wins: with one MAX, SQLite takes file_id from the row that holds it.
+        WITH w AS (
+            SELECT p.user_id, fe.episode_id, fe.part, p.file_id,
+                   COALESCE(p.last_played, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) AS at
+            FROM progress p JOIN file_episodes fe ON fe.file_id = p.file_id
+            WHERE p.watched = 1)
+        INSERT INTO episode_watched(user_id, episode_id, watched_at, via_file_id)
+        SELECT user_id, episode_id, MAX(at), file_id FROM w
+        WHERE part IS NULL
+           OR (SELECT COUNT(DISTINCT w2.part) FROM w w2
+               WHERE w2.user_id = w.user_id AND w2.episode_id = w.episode_id AND w2.part IS NOT NULL)
+            = (SELECT COUNT(DISTINCT fe.part) FROM file_episodes fe WHERE fe.episode_id = w.episode_id AND fe.part IS NOT NULL)
+        GROUP BY user_id, episode_id;
+
+        INSERT INTO title_watched(user_id, title_id, watched_at, via_file_id)
+        SELECT user_id, title_id, MAX(at), file_id FROM (
+            SELECT p.user_id, ft.title_id, p.file_id,
+                   COALESCE(p.last_played, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) AS at
+            FROM progress p
+            JOIN file_titles ft ON ft.file_id = p.file_id
+            JOIN titles t ON t.id = ft.title_id
+            WHERE p.watched = 1 AND t.kind = 'movie')
+        GROUP BY user_id, title_id;
+
+        INSERT INTO title_watched(user_id, title_id, watched_at) SELECT user_id, title_id, marked_at FROM show_watched;
+        DROP TABLE show_watched;
         """);
 
     private static long ReadVersion(SqliteConnection connection)

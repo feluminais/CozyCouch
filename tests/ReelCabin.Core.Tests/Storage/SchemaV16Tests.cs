@@ -24,6 +24,7 @@ public sealed class SchemaV16Tests : IDisposable
     {
         using (var connection = new LibraryDatabase(DbPath).Open())
         {
+            SchemaV17Tests.DowngradeToV16(connection);
             connection.Execute(
                 """
                 ALTER TABLE file_episodes DROP COLUMN part;
@@ -53,7 +54,7 @@ public sealed class SchemaV16Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(16, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(17, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(
             [(1, "pending"), (2, "matched"), (3, "matched"), (4, "matched"), (5, "pending")],
             connection.Query<(int, string)>("SELECT id, status FROM files ORDER BY id"));

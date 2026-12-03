@@ -142,6 +142,24 @@ public sealed class LibraryRepairTests : IDisposable
     }
 
     [Fact]
+    public async Task NewCopyOfAMissingEpisode_TakesItsPlace_AndTheEpisodeStaysWatched()
+    {
+        var show = Show("Lost", 4607, 2);
+        var old = await Scanned(@"Lost\Lost.S01E01.720p.mkv");
+        _matches.SetMatch(old, show, Episodes(show, 1), 0.9, "auto");
+        var progress = new ProgressStore(_db, _clock);
+        progress.SetWatched(1, old, true);
+        _lib.Delete(@"Lost\Lost.S01E01.720p.mkv");
+        var copy = await Scanned(@"Lost\Lost.S01E01.1080p.mkv", 8192);
+
+        Assert.True(_matches.SetMatch(copy, show, Episodes(show, 1), 0.9, "auto", out var replaced));
+
+        Assert.Equal(1, replaced);
+        Assert.False(Exists(old));
+        Assert.Equal(Episodes(show, 1), progress.WatchedEpisodeIds(1));
+    }
+
+    [Fact]
     public async Task NewCopy_KeepsItsOwnProgress()
     {
         var movie = Movie("Heat", 949);

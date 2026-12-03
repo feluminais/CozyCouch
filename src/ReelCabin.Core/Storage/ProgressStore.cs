@@ -25,9 +25,9 @@ public sealed record ProgressEntry(
 }
 
 /// <summary>
-/// Where each file was left and whether it counts as watched. Writes are single upserts, so any thread may call them.
-/// An episode is watched when a file linked to it through file_episodes is: one file can cover several episodes.
-/// An episode held in parts (file_episodes.part) is watched when every part has a watched file.
+/// Where each file was left, and whether it was played to the end. Whether an episode or a title is watched is kept by
+/// <see cref="WatchHistory"/>, which every change of the watched flag here updates in the same transaction. Any thread
+/// may call these.
 /// </summary>
 public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider = null)
 {
@@ -83,8 +83,8 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
         {
             // A show already marked keeps the time of its mark.
             var sql = watched
-                ? "INSERT INTO show_watched(user_id, title_id, marked_at) VALUES (@userId, @titleId, @now) ON CONFLICT DO NOTHING"
-                : "DELETE FROM show_watched WHERE user_id = @userId AND title_id = @titleId";
+                ? "INSERT INTO title_watched(user_id, title_id, watched_at) VALUES (@userId, @titleId, @now) ON CONFLICT DO NOTHING"
+                : "DELETE FROM title_watched WHERE user_id = @userId AND title_id = @titleId";
             var now = Now();
             connection.Execute(sql, showIds.Select(titleId => new { userId, titleId, now }), transaction);
         }
@@ -104,11 +104,9 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
             }
             else
             {
-                // The CASE is WatchRules.IsWatched, written in SQL.
                 connection.Execute(
-                    """
-                    UPDATE progress SET watched = 0,
-                        position_s = CASE WHEN duration_s > 0 AND position_s * 10 >= duration_s * 9 THEN 0 ELSE position_s END
+                    $"""
+                    UPDATE progress SET watched = 0, position_s = {WatchHistory.UnwatchedPosition}
                     WHERE user_id = @userId AND file_id = @fileId
                     """,
                     new { userId, fileId },
@@ -116,6 +114,8 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
             }
         }
 
+        if (watched) WatchHistory.Mark(connection, transaction, userId, fileIds, Now());
+        else WatchHistory.Unmark(connection, transaction, userId, fileIds);
         transaction.Commit();
     }
 
@@ -125,12 +125,18 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
     /// </summary>
     public void SetShowWatched(int userId, int titleId, bool watched) => SetWatched(userId, [], watched, [titleId]);
 
-    /// <summary>Forgets that the file was watched and where it was left. Its length and when it was last played stay.</summary>
+    /// <summary>
+    /// Forgets that the file was watched and where it was left, and unmarks what it holds as
+    /// <see cref="SetWatched(int, int, bool)"/> does. Its length and when it was last played stay.
+    /// </summary>
     public void ResetProgress(int userId, int fileId)
     {
         using var connection = db.Open();
+        using var transaction = connection.BeginTransaction();
         connection.Execute(
-            "UPDATE progress SET watched = 0, position_s = 0 WHERE user_id = @userId AND file_id = @fileId", new { userId, fileId });
+            "UPDATE progress SET watched = 0, position_s = 0 WHERE user_id = @userId AND file_id = @fileId", new { userId, fileId }, transaction);
+        WatchHistory.Unmark(connection, transaction, userId, [fileId]);
+        transaction.Commit();
     }
 
     /// <summary>
@@ -145,10 +151,12 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
         ArgumentNullException.ThrowIfNull(entry);
 
         var now = _time.GetUtcNow();
+        var at = FileStore.FormatTime(entry.At < now ? entry.At : now);
         using var connection = db.Open();
+        using var transaction = connection.BeginTransaction();
         try
         {
-            return connection.Execute(
+            var stored = connection.Execute(
                 """
                 INSERT INTO progress(user_id, file_id, position_s, duration_s, watched, last_played)
                 VALUES (@userId, @fileId, @positionS, @durationS, COALESCE(@watched, 0), @at)
@@ -166,8 +174,18 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
                     positionS = entry.PositionS,
                     durationS = entry.DurationS,
                     watched = entry.Watched,
-                    at = FileStore.FormatTime(entry.At < now ? entry.At : now),
-                }) > 0;
+                    at,
+                },
+                transaction) > 0;
+            // A report that loses to a newer one changes no mark.
+            if (stored && entry.Watched is { } watched)
+            {
+                if (watched) WatchHistory.Mark(connection, transaction, userId, [fileId], at);
+                else WatchHistory.Unmark(connection, transaction, userId, [fileId]);
+            }
+
+            transaction.Commit();
+            return stored;
         }
         catch (Exception e) when (IsUnknownFile(e))
         {
@@ -197,23 +215,12 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
             new { userId, titleId, playedAt = FileStore.FormatTime(new DateTimeOffset(DateTime.SpecifyKind(playedAt, DateTimeKind.Utc))) });
     }
 
-    /// <summary>The ids of the watched episodes, each once.</summary>
+    /// <summary>The ids of the episodes the account watched, in order.</summary>
     public IReadOnlyList<int> WatchedEpisodeIds(int userId)
     {
         using var connection = db.Open();
         return connection.Query<int>(
-            """
-            WITH seen AS (
-                SELECT fe.episode_id, fe.part,
-                       EXISTS (SELECT 1 FROM progress p WHERE p.file_id = fe.file_id AND p.user_id = @userId AND p.watched = 1) AS watched
-                FROM file_episodes fe)
-            SELECT episode_id FROM seen WHERE part IS NULL AND watched
-            UNION
-            SELECT episode_id FROM seen WHERE part IS NOT NULL
-            GROUP BY episode_id HAVING COUNT(DISTINCT part) = COUNT(DISTINCT CASE WHEN watched THEN part END)
-            ORDER BY episode_id
-            """,
-            new { userId }).ToList();
+            "SELECT episode_id FROM episode_watched WHERE user_id = @userId ORDER BY episode_id", new { userId }).ToList();
     }
 
     private string Now() => FileStore.FormatTime(_time.GetUtcNow());

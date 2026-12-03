@@ -879,6 +879,79 @@ public class EpisodeGraphTests
     }
 
     [AvaloniaFact]
+    public void WatchedNoFileTile_IsAnAccentOutline_OnEveryTheme()
+    {
+        var graph = new EpisodeGraph
+        {
+            Mode = GraphMode.Progress,
+            Seasons =
+            [
+                new GraphSeason(1,
+                [
+                    new GraphEpisode(1, 1, "Pilot", null, 0, null, null, EpisodeState.WatchedNoFile),
+                    new GraphEpisode(1, 2, "Second", null, 0, null, null, EpisodeState.Unwatched),
+                ]),
+            ],
+        };
+        var window = new Window { Width = 400, Height = 300, Content = graph };
+        var app = Application.Current!;
+        var original = app.RequestedThemeVariant;
+        window.Show();
+        try
+        {
+            foreach (var variant in new[] { Avalonia.Styling.ThemeVariant.Light, Avalonia.Styling.ThemeVariant.Dark, Appearance.Haze })
+            {
+                app.RequestedThemeVariant = variant;
+                Ui.Flush();
+                window.UpdateLayout();
+                Assert.True(graph.TryFindResource("AccentBrush", graph.ActualThemeVariant, out var accent));
+                var accentColor = ((ISolidColorBrush)accent!).Color;
+
+                var cell = graph.Layout.CellRect(graph.Layout.Columns[0], 0);
+                var at = graph.TranslatePoint(cell.Position, window)!.Value;
+                using var pixels = Frame(window);
+                var y = (int)(at.Y + cell.Height / 2);
+                var page = pixels.GetPixel((int)at.X + 4, y);
+                var edge = Enumerable.Range((int)at.X - 1, 4).Select(x => pixels.GetPixel(x, y)).MaxBy(c => Contrast(c, page));
+
+                Assert.True(Contrast(edge, page) >= 3.0, $"{variant}: the outline has contrast {Contrast(edge, page):0.00} against the page");
+                Assert.True(
+                    Math.Abs(edge.Red - accentColor.R) + Math.Abs(edge.Green - accentColor.G) + Math.Abs(edge.Blue - accentColor.B) <= 60,
+                    $"{variant}: the outline is {edge}, not the accent {accentColor}");
+            }
+        }
+        finally
+        {
+            window.Close();
+            app.RequestedThemeVariant = original;
+        }
+    }
+
+    [AvaloniaFact]
+    public void WatchedNoFileLegend_IsTheTilesOutline_AfterWatched()
+    {
+        var view = new EpisodeGraphView();
+        var window = new Window { Width = 600, Height = 400, Content = view };
+        window.Show();
+        try
+        {
+            var labels = view.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Equal(labels.IndexOf("Watched") + 1, labels.IndexOf("Watched, no file"));
+
+            var label = view.GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Text == "Watched, no file");
+            var swatch = ((Panel)label.Parent!).Children.OfType<Border>().Single();
+            Assert.Null(swatch.Background);
+            Assert.Equal(new Thickness(1), swatch.BorderThickness);
+            Assert.True(view.TryFindResource("AccentBrush", view.ActualThemeVariant, out var accent));
+            Assert.Equal(((ISolidColorBrush)accent!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(swatch.BorderBrush).Color);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void NoFileLegend_IsTheTilesOutline()
     {
         var view = new EpisodeGraphView();

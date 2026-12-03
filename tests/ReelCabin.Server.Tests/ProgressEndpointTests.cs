@@ -476,7 +476,7 @@ public sealed class ProgressEndpointTests
     private static int MarkedShows(World world, int userId)
     {
         using var connection = world.Fixture.Db.Open();
-        return connection.ExecuteScalar<int>("SELECT COUNT(*) FROM show_watched WHERE user_id = @userId", new { userId });
+        return connection.ExecuteScalar<int>("SELECT COUNT(*) FROM title_watched WHERE user_id = @userId", new { userId });
     }
 
     [Fact]

@@ -20,6 +20,7 @@ public sealed class SchemaV15Tests : IDisposable
     {
         using (var connection = new LibraryDatabase(DbPath).Open())
         {
+            SchemaV17Tests.DowngradeToV16(connection);
             connection.Execute(
                 """
                 ALTER TABLE collections DROP COLUMN poster_path;
@@ -38,7 +39,7 @@ public sealed class SchemaV15Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(16, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(17, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal([("Crime", (string?)null)], connection.Query<(string, string?)>("SELECT name, poster_path FROM collections"));
         Assert.True(File.Exists(Path.Combine(_dir, "library.v14.bak")));
     }

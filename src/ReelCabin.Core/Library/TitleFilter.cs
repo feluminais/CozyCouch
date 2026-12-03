@@ -6,7 +6,7 @@ namespace ReelCabin.Core.Library;
 
 /// <summary>What a filter or a facet looks at: a library title, or a watchlist entry.</summary>
 /// <param name="Downloaded">Its files are on this PC.</param>
-/// <param name="Watched">A watched movie, or a show with every file watched.</param>
+/// <param name="Watched">A watched movie, or a watched show (see <see cref="TitleCard.Watched"/>).</param>
 /// <param name="Started">Not watched, but a file of it was played part-way or watched.</param>
 public sealed record FilterSubject(
     string Name, TitleKind Kind, int? Year, double? Rating, TitleFacts? Facts, bool Downloaded = true, bool Watched = false,

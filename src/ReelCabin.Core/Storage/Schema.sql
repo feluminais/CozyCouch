@@ -147,14 +147,28 @@ CREATE TABLE progress (
 CREATE INDEX ix_progress_last_played ON progress(last_played);
 CREATE INDEX ix_progress_file ON progress(file_id);
 
--- A show marked watched as a whole, whatever its episodes say. A play after marked_at puts it back on Continue watching.
-CREATE TABLE show_watched (
-    user_id   INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
-    title_id  INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
-    marked_at TEXT    NOT NULL,
+-- Watch history, kept per account after the files go. title_watched: a movie watched, or a show marked watched as a
+-- whole (a play after watched_at puts the show back on Continue watching). episode_watched: an episode watched.
+-- via_file_id is the file a mark came from, while that file exists; a show's own mark has none.
+CREATE TABLE title_watched (
+    user_id     INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+    title_id    INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+    watched_at  TEXT    NOT NULL,
+    via_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
     PRIMARY KEY (user_id, title_id)
 );
-CREATE INDEX ix_show_watched_title ON show_watched(title_id);
+CREATE INDEX ix_title_watched_title ON title_watched(title_id);
+CREATE INDEX ix_title_watched_file ON title_watched(via_file_id);
+
+CREATE TABLE episode_watched (
+    user_id     INTEGER NOT NULL REFERENCES users(id)    ON DELETE CASCADE,
+    episode_id  INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+    watched_at  TEXT    NOT NULL,
+    via_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+    PRIMARY KEY (user_id, episode_id)
+);
+CREATE INDEX ix_episode_watched_episode ON episode_watched(episode_id);
+CREATE INDEX ix_episode_watched_file ON episode_watched(via_file_id);
 
 -- A title the user removed from Continue watching. played_at is the last_played of what the row showed then: the
 -- title comes back once something is played after it. Progress itself is left alone.

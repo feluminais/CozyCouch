@@ -252,12 +252,16 @@ public sealed class MatchStore(LibraryDatabase db)
         }
 
         SetStatus(connection, transaction, fileId, "matched");
-        return new Written(placeholder, TakeOverMissing(connection, transaction, fileId, titleId));
+        var replaced = TakeOverMissing(connection, transaction, fileId, titleId);
+        // After the takeover, so a finish copied from a missing row is marked on the new links.
+        WatchHistory.FollowFile(connection, transaction, fileId);
+        return new Written(placeholder, replaced);
     }
 
     /// <summary>
     /// The file takes the place of the missing rows it is a new copy of (see the class remarks): what was set on
-    /// them by hand moves to it, where it has nothing of its own, and they are deleted.
+    /// them by hand, and where each account left them, move to it where it has nothing of its own, and they are deleted.
+    /// The episodes and titles they were watched for keep their marks (<see cref="WatchHistory"/>).
     /// </summary>
     /// <returns>How many rows were replaced.</returns>
     private static int TakeOverMissing(SqliteConnection connection, SqliteTransaction transaction, int fileId, int titleId)
@@ -359,6 +363,7 @@ public sealed class MatchStore(LibraryDatabase db)
         KeepHidden(connection, transaction, fileId, placeholder, provisionalTitleId);
         KeepCollection(connection, transaction, previous, provisionalTitleId);
         SetStatus(connection, transaction, fileId, "offline");
+        WatchHistory.FollowFile(connection, transaction, fileId);
         transaction.Commit();
         return true;
     }
@@ -396,6 +401,7 @@ public sealed class MatchStore(LibraryDatabase db)
         }
 
         SetStatus(connection, transaction, fileId, "review");
+        WatchHistory.FollowFile(connection, transaction, fileId);
         transaction.Commit();
         return true;
     }
@@ -410,6 +416,7 @@ public sealed class MatchStore(LibraryDatabase db)
         using var transaction = BeginWrite(connection);
         ClearLinks(connection, transaction, fileId);
         SetStatus(connection, transaction, fileId, "not_media");
+        WatchHistory.FollowFile(connection, transaction, fileId);
         transaction.Commit();
     }
 
