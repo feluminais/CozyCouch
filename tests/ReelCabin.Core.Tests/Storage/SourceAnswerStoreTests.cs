@@ -44,6 +44,18 @@ public sealed class SourceAnswerStoreTests : IDisposable
         Assert.Null(_answers.Get(949, TitleKind.Movie, TitleSource.Omdb));
     }
 
+    // A title one source answered and another filled is stored with both, as the cache stores it.
+    [Fact]
+    public void ATitleTwoSourcesAnswered_IsReadBackWithBoth()
+    {
+        _answers.Put(949, TitleKind.Movie, TitleSource.Omdb, Answer() with { From = TitleSource.Tmdb | TitleSource.Omdb });
+
+        var read = _answers.Get(949, TitleKind.Movie, TitleSource.Omdb)!;
+
+        Assert.Equal(TitleSource.Tmdb | TitleSource.Omdb, read.From);
+        Assert.True(read.AnsweredBy(TitleSource.Tmdb) && read.AnsweredBy(TitleSource.Omdb));
+    }
+
     [Fact]
     public void ASecondAnswer_ReplacesTheFirst()
     {
