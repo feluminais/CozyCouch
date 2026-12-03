@@ -1,5 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
@@ -52,6 +55,46 @@ public class TitleViewModelTests
     {
         _library.Details[id] = FakeLibrary.Movie(id, "Klaus") with { UpdatedAt = updated };
         _library.Next[id] = id * 10;
+    }
+
+    [AvaloniaFact]
+    public async Task ThePosterMenu_ChangesThePoster_AndAnOnlineTitleHasNone()
+    {
+        AddMovie();
+        _library.Posters[1] = new PosterState(1, TitleKind.Movie, 949, "/chosen.jpg", "/default.jpg");
+        _t.Dialogs = CardDialogs.None with { ChoosePoster = picker => picker.ResetCommand.ExecuteAsync(null) };
+        var page = await Loaded(1);
+
+        var entries = page.PosterMenu();
+        Assert.Equal(["Change poster"], entries.Select(e => e.Header));
+        await entries.Choose("Change poster");
+        Assert.Contains("poster:1:", _library.Edits);
+
+        var online = _t.OnlinePage(949, TitleKind.Movie);
+        await online.RefreshAsync();
+        Assert.Empty(online.PosterMenu());
+    }
+
+    [AvaloniaFact]
+    public async Task RightClickingThePoster_OpensItsMenu()
+    {
+        AddMovie();
+        var page = await Loaded(1);
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1000, Height = 800, Content = view };
+        window.Show();
+        Ui.Flush();
+        window.UpdateLayout();
+
+        var poster = view.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Poster");
+        var at = poster.TranslatePoint(new Point(poster.Bounds.Width / 2, poster.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(at, MouseButton.Right);
+        window.MouseUp(at, MouseButton.Right);
+        Ui.Flush();
+
+        Assert.True(poster.ContextMenu!.IsOpen);
+        Assert.Equal(["Change poster"], poster.ContextMenu.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        window.Close();
     }
 
     [AvaloniaFact]

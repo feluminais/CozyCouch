@@ -435,22 +435,7 @@ public sealed class CardMenu
 
     private async Task ChangePosterAsync(PosterCardViewModel card, ICardPage page)
     {
-        PosterState? state;
-        try
-        {
-            state = await Task.Run(() => _s.Library.Poster(card.TitleId));
-        }
-        catch (Exception e)
-        {
-            _s.Hub.Log(ActivityLevel.Error, $"Couldn't load the poster: {e.Message}");
-            return;
-        }
-
-        if (state is null) return;
-
-        var picker = new PosterPickerViewModel(card.Name, state, _s.Library, _s.PosterSource, _s.Posters, _s.Hub, Dialogs.PickImage);
-        await Dialogs.ChoosePoster(picker);
-        if (picker.Changed) await page.AfterEditAsync([card]);
+        if (await _s.ChangePosterAsync(card.TitleId, card.Name)) await page.AfterEditAsync([card]);
     }
 
     private async Task FixMatchAsync(PosterCardViewModel card, ICardPage page)
