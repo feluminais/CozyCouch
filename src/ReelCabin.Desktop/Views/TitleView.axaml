@@ -79,8 +79,11 @@
                         </StackPanel>
 
                         <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding ShowDetails}">
-                            <Border Grid.Column="0" Width="{DynamicResource TitlePosterWidth}" Height="{DynamicResource TitlePosterHeight}" CornerRadius="10" ClipToBounds="True"
-                                    VerticalAlignment="Top" Margin="0,0,28,0">
+                            <Border x:Name="Poster" Grid.Column="0" Width="{DynamicResource TitlePosterWidth}" Height="{DynamicResource TitlePosterHeight}" CornerRadius="10" ClipToBounds="True"
+                                    VerticalAlignment="Top" Margin="0,0,28,0" ContextRequested="OnPosterContextRequested">
+                                <Border.ContextMenu>
+                                    <ContextMenu />
+                                </Border.ContextMenu>
                                 <controls:PosterImage LocalPath="{Binding PosterLocalPath}" Title="{Binding Header.Name}" DecodeWidth="{DynamicResource TitlePosterDecodeWidth}" />
                             </Border>
 

@@ -52,6 +52,14 @@ public partial class TitleView : UserControl
         else menu.ItemsSource = MenuViews.Items(entries);
     }
 
+    // The poster's menu; a title with nothing to offer there opens none.
+    private void OnPosterContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        var entries = _page?.PosterMenu() ?? [];
+        if (entries.Count == 0 || Poster.ContextMenu is not { } menu) e.Handled = true;
+        else menu.ItemsSource = MenuViews.Items(entries);
+    }
+
     private void Listen(TitleViewModel? page)
     {
         if (ReferenceEquals(page, _page)) return;

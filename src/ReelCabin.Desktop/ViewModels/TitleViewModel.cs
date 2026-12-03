@@ -621,6 +621,15 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private IReadOnlyList<MenuEntry> EpisodeMenu(int season, int episode) =>
         Seasons.FirstOrDefault(s => s.Number == season)?.Episodes.FirstOrDefault(e => e.Number == episode)?.PlaybackMenu() ?? [];
 
+    /// <summary>The poster's right-click menu: Change poster, for a library title this app can edit.</summary>
+    public IReadOnlyList<MenuEntry> PosterMenu() =>
+        IsLibrary && CanEdit && IsLoaded && !NotFound ? [new MenuEntry("Change poster", ChangePosterAsync)] : [];
+
+    private async Task ChangePosterAsync()
+    {
+        if (await _s.ChangePosterAsync(_titleId, Header.Name)) await RefreshAsync();
+    }
+
     internal bool ShowsLibraryTitle(int titleId) => !IsOnline && _titleId == titleId;
 
     internal bool ShowsOnlineTitle(int tmdbId, TitleKind kind) => IsOnline && _tmdbId == tmdbId && _onlineKind == kind;
