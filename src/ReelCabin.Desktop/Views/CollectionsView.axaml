@@ -19,9 +19,9 @@
     <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,20">
             <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
-                <TextBlock Classes="muted" Text="Sort" Margin="0,0,12,0" VerticalAlignment="Center" IsVisible="{Binding ShowSort}" />
+                <Path Classes="icon label" Data="{StaticResource IconSort}" ToolTip.Tip="Sort" IsVisible="{Binding ShowSort}" />
                 <ComboBox MinWidth="120" Margin="0,0,12,0" VerticalAlignment="Center" ItemsSource="{Binding SortOptions}"
-                          SelectedItem="{Binding SelectedSort}" IsVisible="{Binding ShowSort}"
+                          SelectedItem="{Binding SelectedSort}" IsVisible="{Binding ShowSort}" AutomationProperties.Name="Sort"
                           ToolTip.Tip="Custom is the order made by dragging">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:CollectionSortOption">
@@ -29,10 +29,14 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <Button Content="New collection" Command="{Binding NewCollectionCommand}"
-                        IsVisible="{Binding !IsOpen}" VerticalAlignment="Center" />
-                <Button Content="Add titles" Command="{Binding StartAddingCommand}"
-                        IsVisible="{Binding CanStartAdding}" VerticalAlignment="Center" />
+                <Button Classes="icon" Command="{Binding NewCollectionCommand}" IsVisible="{Binding !IsOpen}"
+                        ToolTip.Tip="New collection" AutomationProperties.Name="New collection">
+                    <Path Classes="icon" Data="{StaticResource IconAdd}" />
+                </Button>
+                <Button Classes="icon" Command="{Binding StartAddingCommand}" IsVisible="{Binding CanStartAdding}"
+                        ToolTip.Tip="Add titles" AutomationProperties.Name="Add titles">
+                    <Path Classes="icon" Data="{StaticResource IconAdd}" />
+                </Button>
                 <TextBox x:Name="AddBox" Width="260" PlaceholderText="Find a title to add" Text="{Binding AddText}"
                          IsVisible="{Binding IsAdding}" KeyDown="OnAddBoxKeyDown" VerticalAlignment="Center" Margin="0,0,12,0"
                          AutomationProperties.Name="Find a title to add" />
@@ -54,10 +58,14 @@
                     <TextBlock Text="Back" VerticalAlignment="Center" />
                 </StackPanel>
             </Button>
-            <Button Content="Rename" Command="{Binding RenameCollectionCommand}"
-                    VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,8,4" />
-            <Button Content="Delete collection" Classes="danger" Command="{Binding DeleteCollectionCommand}"
-                    VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,8,4" />
+            <Button Classes="icon" Command="{Binding RenameCollectionCommand}" Margin="0,0,4,4"
+                    ToolTip.Tip="Rename" AutomationProperties.Name="Rename">
+                <Path Classes="icon" Data="{StaticResource IconRename}" />
+            </Button>
+            <Button Classes="icon danger" Command="{Binding DeleteCollectionCommand}" Margin="0,0,4,4"
+                    ToolTip.Tip="Delete collection" AutomationProperties.Name="Delete collection">
+                <Path Classes="icon" Data="{StaticResource IconDelete}" />
+            </Button>
         </WrapPanel>
         <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Click a title to add it to the collection, or to take it out."
                    Margin="0,-12,0,12" IsVisible="{Binding IsAdding}" />
