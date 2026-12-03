@@ -51,10 +51,22 @@ public sealed class TitleFilterTests
     }
 
     [Fact]
-    public void DownloadedAndUnwatched_NarrowTheList()
+    public void Downloaded_LeavesOutTitlesNotOnThisPc()
     {
         Assert.False(new TitleFilter(DownloadedOnly: true).Matches(Heat with { Downloaded = false }));
-        Assert.False(new TitleFilter(UnwatchedOnly: true).Matches(Heat with { Watched = true }));
+    }
+
+    [Theory]
+    [InlineData(false, false, WatchState.Unwatched)]
+    [InlineData(false, true, WatchState.Started)]
+    [InlineData(true, false, WatchState.Watched)]
+    public void Seen_MatchesOnlyTitlesInThatState(bool watched, bool started, WatchState state)
+    {
+        var subject = Heat with { Watched = watched, Started = started };
+
+        foreach (var seen in Enum.GetValues<WatchState>())
+            Assert.Equal(seen == state, new TitleFilter(Seen: seen).Matches(subject));
+        Assert.True(new TitleFilter().Matches(subject));
     }
 
     [Fact]
