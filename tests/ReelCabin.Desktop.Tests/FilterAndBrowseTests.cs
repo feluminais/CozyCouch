@@ -40,15 +40,30 @@ public class FilterAndBrowseTests
     }
 
     [AvaloniaFact]
-    public async Task Unwatched_LeavesOutWatchedTitles()
+    public async Task TheSeenSwitch_ListsOnlyTitlesInTheStatePicked_AndAnyListsThemAll()
     {
         _library.TitleCards.Add(FakeLibrary.Card(1, "Seen") with { Watched = true });
-        _library.TitleCards.Add(FakeLibrary.Card(2, "New"));
+        _library.TitleCards.Add(FakeLibrary.Card(2, "New") with { State = new CardState(true, false, false, false, true, false) });
+        _library.TitleCards.Add(FakeLibrary.Card(3, "Halfway") with { State = new CardState(true, true, false, false, true, false) });
+        _library.TitleCards.Add(FakeLibrary.Card(4, "Some episodes") with { State = new CardState(true, false, true, false, true, false) });
         var grid = await Grid();
+        var filter = grid.Filter;
+        SeenOption Option(string label) => filter.SeenOptions.Single(o => o.Label == label);
 
-        grid.Filter.UnwatchedOnly = true;
+        filter.PickSeenCommand.Execute(Option("Watched"));
+        Assert.Equal(["Seen"], grid.Items.Select(i => i.Name));
+        Assert.Equal(["Watched"], filter.SeenOptions.Where(o => o.IsSelected).Select(o => o.Label));
+        Assert.Equal(1, filter.ActiveCount);
 
+        filter.PickSeenCommand.Execute(Option("Started"));
+        Assert.Equal(["Halfway", "Some episodes"], grid.Items.Select(i => i.Name));
+
+        filter.PickSeenCommand.Execute(Option("Unwatched"));
         Assert.Equal(["New"], grid.Items.Select(i => i.Name));
+
+        filter.ClearCommand.Execute(null);
+        Assert.Equal(4, grid.Items.Count);
+        Assert.Equal(["Any"], filter.SeenOptions.Where(o => o.IsSelected).Select(o => o.Label));
     }
 
     [AvaloniaFact]

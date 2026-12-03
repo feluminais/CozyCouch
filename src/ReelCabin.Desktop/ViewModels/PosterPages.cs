@@ -296,7 +296,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
     public partial SortOption SelectedSort { get; set; } = Sorts[0];
 
     /// <summary>The filter box and the Filters panel.</summary>
-    public FilterBarViewModel Filter { get; } = new(showUnwatched: true);
+    public FilterBarViewModel Filter { get; } = new(showSeen: true);
 
     /// <summary>What the filter box holds.</summary>
     public string FilterText
