@@ -112,6 +112,9 @@ public interface ILibrary
     /// </summary>
     IReadOnlyList<int> FileIdsOf(int titleId);
 
+    /// <summary>Where these files are on this PC's disk, missing ones included; empty for a library on another PC.</summary>
+    IReadOnlyList<string> FilePaths(IReadOnlyCollection<int> fileIds) => [];
+
     /// <summary>
     /// The file is not a movie or show: it leaves the lists and is not identified again, until
     /// <see cref="RestoreNotMedia"/>. <see cref="Folders"/> lists the files marked so.

@@ -580,4 +580,17 @@ public sealed class LibraryRepairTests : IDisposable
 
         Assert.Equal(new[] { a, b, gone, loose }.Order(), _library.FileIdsOf(show).Order());
     }
+
+    [Fact]
+    public async Task FilePaths_GivesEachFilesPathOnDisk_MissingOnesToo()
+    {
+        var a = await Scanned(@"Lost\Lost.S01E01.mkv");
+        var gone = await Scanned(@"Lost\Lost.S01E02.mkv");
+        _lib.Delete(@"Lost\Lost.S01E02.mkv");
+        await Scan();
+
+        Assert.Equal(
+            new[] { Path.Combine(_lib.Root, @"Lost\Lost.S01E01.mkv"), Path.Combine(_lib.Root, @"Lost\Lost.S01E02.mkv") },
+            _library.FilePaths([a, gone, a, 999_999]));
+    }
 }
