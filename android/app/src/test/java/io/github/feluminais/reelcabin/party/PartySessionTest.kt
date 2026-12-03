@@ -105,6 +105,82 @@ class PartySessionTest {
     }
 
     @Test
+    fun AsleepPast15s_LeavesOnWaking() = runTest {
+        val world = World(this).joinedStartedRoom()
+
+        world.session.onBackground()
+        // Deep sleep: the clock moves on, the timer doesn't run.
+        world.sleptMs += 20_000
+        world.session.onForeground()
+        runCurrent()
+
+        assertNull(world.session.state.value)
+        assertTrue("leave" in world.parties.calls)
+        assertEquals("pause", world.player.commands.last())
+    }
+
+    @Test
+    fun AsleepBriefly_Stays() = runTest {
+        val world = World(this).joinedStartedRoom()
+
+        world.session.onBackground()
+        world.sleptMs += 10_000
+        world.session.onForeground()
+        world.ticks(STATUS_TICKS * 10)
+
+        assertNotNull(world.session.state.value)
+        assertFalse("leave" in world.parties.calls)
+    }
+
+    @Test
+    fun OpenedAtTheEnd_GoesToTheRoom() = runTest {
+        val world = World(this)
+        assertNull(world.session.start(FILE_ID))
+        world.session.opens.first()
+        assertTrue(world.session.attach(FILE_ID, world.player))
+        world.player.load(HOUR_S - 1, playing = false)
+        world.player.ended()
+
+        world.ticks(2)
+
+        assertEquals("seek 0.0", world.player.commands.first())
+        assertTrue(world.parties.commands.isEmpty())
+    }
+
+    // A stream cut short reads to the player as the end of the file.
+    @Test
+    fun EndedFarFromTheRoom_GoesBackToTheRoom() = runTest {
+        val world = World(this)
+        assertNull(world.session.start(FILE_ID))
+        world.session.opens.first()
+        assertTrue(world.session.attach(FILE_ID, world.player))
+        world.player.load(0.0, playing = false)
+        world.ticks(2)
+
+        world.player.ended()
+        world.ticks(2)
+
+        assertEquals(listOf("seek 0.0"), world.player.commands)
+        assertTrue(world.parties.commands.isEmpty())
+    }
+
+    @Test
+    fun PlayerAtTheEnd_WithTheRoom_IsLeftThere() = runTest {
+        val world = World(this)
+        world.parties.openStartedRoom(startS = HOUR_S - 12, startedAgoMs = 10_000)
+        assertNull(world.session.join(FakeParties.ROOM_ID))
+        world.session.opens.first()
+        assertTrue(world.session.attach(FILE_ID, world.player))
+        world.player.load(HOUR_S - 2, playing = true)
+        world.ticks(1)
+        world.player.ended()
+
+        world.ticks(STATUS_TICKS)
+
+        assertEquals(emptyList(), world.player.commands)
+    }
+
+    @Test
     fun BackWithin15s_Stays() = runTest {
         val world = World(this).joinedStartedRoom()
 
@@ -173,12 +249,14 @@ class PartySessionTest {
     }
 
     private inner class World(val scope: TestScope) {
+        /** Time the phone spent in deep sleep: its clock counts it, timers don't. */
+        var sleptMs = 0L
         val parties = FakeParties(::wallMs)
         val player = ClockPlayer { scope.testScheduler.currentTime }
         val session = PartySession(
             parties,
             scope.backgroundScope,
-            monotonicMs = { scope.testScheduler.currentTime },
+            monotonicMs = { scope.testScheduler.currentTime + sleptMs },
             wallMs = ::wallMs,
             main = StandardTestDispatcher(scope.testScheduler),
         )

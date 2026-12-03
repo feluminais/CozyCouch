@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.library
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import coil3.ImageLoader
@@ -70,11 +71,14 @@ public class LibrarySession(
     public val downloadSource: DownloadSource = DownloadSource(api, Owner(connection.accountName, fingerprint))
     public val parties: PartyService = RemotePartyService(api, monitor, scope)
 
-    /** The watch-together room this phone is in. A session closed without leaving drops out once its reports stop. */
+    /**
+     * The watch-together room this phone is in. A session closed without leaving drops out once its reports stop. Its
+     * clock counts deep sleep, so server time and the time out of sight stay right across a locked phone.
+     */
     public val party: PartySession = PartySession(
         parties,
         scope,
-        monotonicMs = { System.nanoTime() / NANOS_PER_MS },
+        monotonicMs = SystemClock::elapsedRealtime,
         wallMs = System::currentTimeMillis,
         main = Dispatchers.Main,
     )
@@ -115,10 +119,6 @@ public class LibrarySession(
     }
 
     private enum class DownloadsTurn { Lock, Resume }
-
-    private companion object {
-        const val NANOS_PER_MS = 1_000_000L
-    }
 
     /** On the main thread: its view models end there. */
     public fun close() {

@@ -23,6 +23,7 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -128,16 +129,17 @@ public class StreamProxy(
         try {
             // A player that connects and says nothing gets this long; once it has asked, a paused one may read slowly.
             socket.soTimeout = HEAD_TIMEOUT_MS
-            val head = readHead(BufferedInputStream(socket.getInputStream())) ?: return
+            val input = BufferedInputStream(socket.getInputStream())
+            val head = readHead(input) ?: return
             socket.soTimeout = 0
-            val url = running.origin + head.path
-            val route = routes[url]
+            val asker = Asker(socket, input, running.origin + head.path)
+            val route = routes[asker.url]
             val out = socket.getOutputStream()
             when {
                 route == null -> answer(out, NOT_FOUND)
-                head.method == "HEAD" -> answerHead(out, url, route)
+                head.method == "HEAD" -> answerHead(out, asker, route)
                 head.method != "GET" -> answer(out, METHOD_NOT_ALLOWED)
-                !relay(out, url, route, head) -> socket.setSoLinger(true, 0) // a reset, so the player can't read an end
+                !relay(out, asker, route, head) -> socket.setSoLinger(true, 0) // a reset, so the player can't read an end
             }
         } catch (_: IOException) {
             // The player left, which it does on every seek, or the proxy stopped. Neither is a failure of the stream.
@@ -148,8 +150,8 @@ public class StreamProxy(
     }
 
     /** The stream route is GET only, and one byte of the file gives its length and type. */
-    private suspend fun answerHead(out: OutputStream, url: String, route: String) {
-        val upstream = open(url, route, "bytes=0-0", null) ?: return answer(out, BAD_GATEWAY)
+    private suspend fun answerHead(out: OutputStream, asker: Asker, route: String) {
+        val upstream = open(asker, route, "bytes=0-0", null) ?: return answer(out, BAD_GATEWAY)
         try {
             val length = rangeOf(upstream)?.total ?: upstream.header("Content-Length")
             writeHead(out, OK, typeHeaders(upstream) + listOfNotNull(length?.let { "Content-Length" to "$it" }, ACCEPT_RANGES))
@@ -165,8 +167,8 @@ public class StreamProxy(
      *
      * @return false when the player must not take what it got as the whole: the failure, if any, is already raised.
      */
-    private suspend fun relay(out: OutputStream, url: String, route: String, head: Head): Boolean {
-        val first = open(url, route, head.headers["range"], head.headers["if-range"])
+    private suspend fun relay(out: OutputStream, asker: Asker, route: String, head: Head): Boolean {
+        val first = open(asker, route, head.headers["range"], head.headers["if-range"])
         if (first == null) {
             answer(out, BAD_GATEWAY)
             return true
@@ -187,19 +189,19 @@ public class StreamProxy(
 
                 // An answer that's cut before a byte arrives would go round for good.
                 if (asked && copied == 0L) {
-                    fail(url, ApiErrorCode.Unreachable)
+                    fail(asker, ApiErrorCode.Unreachable)
                     return false
                 }
                 // A cut carries no code, so asking again is the only way to learn why. If-Range makes a file replaced
                 // meanwhile answer with all of it, which can't be spliced on.
                 val at = start + sent
-                val next = open(url, route, "bytes=$at-${last ?: ""}", first.header("ETag")) ?: return false
+                val next = open(asker, route, "bytes=$at-${last ?: ""}", first.header("ETag")) ?: return false
                 current.close()
                 current = next
                 asked = true
                 if (next.code == PARTIAL && rangeOf(next)?.from == at) continue
 
-                fail(url, ApiErrorCode.FileMissing)
+                fail(asker, ApiErrorCode.FileMissing)
                 return false
             }
         } finally {
@@ -208,20 +210,43 @@ public class StreamProxy(
     }
 
     /** @return the answer, or null when there is none: the failure is raised. */
-    private suspend fun open(url: String, route: String, range: String?, ifRange: String?): Response? =
+    private suspend fun open(asker: Asker, route: String, range: String?, ifRange: String?): Response? =
         when (val outcome = apiCall { api.openStream(route, range, ifRange) }) {
             is Outcome.Ok -> outcome.value
             is Outcome.Err -> {
-                fail(url, codeOf(outcome.error))
+                fail(asker, codeOf(outcome.error))
                 null
             }
         }
 
-    // A URL already released belongs to a playback that's over, and the same file may be playing again on a new one.
-    private fun fail(url: String, code: ApiErrorCode) {
-        if (!routes.containsKey(url)) return
+    /**
+     * A URL already released belongs to a playback that's over, and the same file may be playing again on a new one. A
+     * request the player has left, as it does on every seek, fails nobody: its next request says how the stream is.
+     */
+    private fun fail(asker: Asker, code: ApiErrorCode) {
+        if (!routes.containsKey(asker.url)) return
+        if (asker.left()) {
+            Log.d(TAG, "A request the player had left failed: $code")
+            return
+        }
         Log.w(TAG, "A stream failed: $code")
-        _failures.tryEmit(url to code)
+        _failures.tryEmit(asker.url to code)
+    }
+
+    /** One request from a player, on its own connection: [url] is what it asked for. */
+    private class Asker(private val socket: Socket, private val input: InputStream, val url: String) {
+        /**
+         * Whether the player has closed its end. It sends nothing after its request, so the end of its stream, or a reset,
+         * is it leaving; a read that only times out finds it still waiting.
+         */
+        fun left(): Boolean = try {
+            socket.soTimeout = PROBE_MS
+            input.read() < 0
+        } catch (_: SocketTimeoutException) {
+            false
+        } catch (_: IOException) {
+            true
+        }
     }
 
     private class Listener(val server: ServerSocket, val scope: CoroutineScope, val origin: String) {
@@ -240,6 +265,7 @@ public class StreamProxy(
         const val FAILURES_KEPT = 16
         const val BUFFER_BYTES = 64 * 1024
         const val HEAD_TIMEOUT_MS = 30_000
+        const val PROBE_MS = 50
         const val MOST_HEAD_BYTES = 16 * 1024
         const val OK = 200
         const val PARTIAL = 206

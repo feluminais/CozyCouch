@@ -201,6 +201,11 @@ public class PlayerViewModel(
     }
 
     private fun onPlayback(now: PlayerState) {
+        // The room can send an ended player back into the file: it plays and keeps its place again from there.
+        if (ended && !now.ended && followed && !closed) {
+            ended = false
+            _state.update { it.copy(ended = false, nextFileId = null) }
+        }
         if (ended || closed) return
         if (now.failed) return close(PlayerProblem.CantPlay)
         if (now.durationS > 0) {

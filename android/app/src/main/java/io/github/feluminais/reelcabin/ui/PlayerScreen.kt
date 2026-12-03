@@ -61,9 +61,11 @@ public fun PlayerScreen(
     modifier: Modifier = Modifier,
     partyBar: (@Composable () -> Unit)? = null,
 ) {
-    if (partyBar == null) return PlayerContent(state, playback, output, actions, onPlayNext, onOpenElsewhere, onBack, modifier)
+    // The bar keeps clear of the top edge.
+    val belowBar = if (partyBar != null) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)) else Modifier
+    // The same Column with the bar or without, so the bar coming or going leaves the picture and the controls in place.
     Column(modifier.fillMaxSize()) {
-        PlayerTheme { partyBar() }
+        if (partyBar != null) PlayerTheme { partyBar() }
         PlayerContent(
             state,
             playback,
@@ -72,10 +74,9 @@ public fun PlayerScreen(
             onPlayNext,
             onOpenElsewhere,
             onBack,
-            // The bar keeps clear of the top edge.
             Modifier
                 .weight(1f)
-                .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+                .then(belowBar),
         )
     }
 }

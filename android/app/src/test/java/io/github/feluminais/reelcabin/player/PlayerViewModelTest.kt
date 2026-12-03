@@ -48,6 +48,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -151,6 +152,32 @@ class PlayerViewModelTest {
 
         assertEquals(1500.0, opened.startS)
         assertEquals(true, opened.paused)
+    }
+
+    @Test
+    fun InASession_AWatchedFileWithASavedPlace_OpensWhereTheRoomIs() = runTest(main) {
+        val world = world(saved = progress(DURATION - 4, watched = true))
+
+        world.viewModel(party = FakeSeat(PartyStart(0.0, paused = true)))
+        val opened = player.opened.filterNotNull().first()
+
+        assertEquals(0.0, opened.startS)
+        assertEquals(true, opened.paused)
+    }
+
+    @Test
+    fun InASession_AfterTheEnd_PlaysAgainFromWhereTheRoomSends() = runTest(main) {
+        val world = world(saved = null)
+        val vm = world.viewModel(party = FakeSeat(PartyStart(0.0, paused = true)))
+        player.opened.filterNotNull().first()
+        player.emit(PlayerState(playing = false, positionS = DURATION, durationS = DURATION, ended = true))
+        vm.state.first { it.ended }
+
+        player.emit(PlayerState(playing = true, positionS = 0.0, durationS = DURATION))
+        player.emit(PlayerState(playing = false, positionS = 42.0, durationS = DURATION))
+
+        assertFalse(vm.state.first { !it.ended }.ended)
+        eventually { world.outbox.waiting(FILE_ID)?.positionS == 42.0 }
     }
 
     @Test

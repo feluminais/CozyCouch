@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.player
 
+import io.github.feluminais.reelcabin.core.Log
 import io.github.feluminais.reelcabin.library.eventually
 import io.github.feluminais.reelcabin.net.Api
 import io.github.feluminais.reelcabin.net.ApiErrorCode
@@ -35,6 +36,7 @@ import org.junit.After
 import org.junit.Test
 import java.io.IOException
 import java.net.Socket
+import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,8 +54,11 @@ class StreamProxyTest {
     private val player = OkHttpClient.Builder().retryOnConnectionFailure(false).build()
     private val handedOut = mutableListOf<Pair<StreamProxy, String>>()
 
+    private val restores = mutableListOf<() -> Unit>()
+
     @After
     fun tearDown() {
+        restores.forEach { it() }
         handedOut.forEach { (proxy, url) -> proxy.release(url) }
         server.shutdown()
     }
@@ -165,6 +170,39 @@ class StreamProxyTest {
         assertEquals(url to ApiErrorCode.StreamStopped, failure.await())
     }
 
+    // A player drops its request on every seek. The server failing that request afterwards says nothing about the
+    // stream the player reads now.
+    @Test
+    fun ServerFailsARequestThePlayerLeft_IsNoFailure() = runTest {
+        val lines = logged()
+        upstream.answer = { _, _ -> lostAfter(SERVER_PAUSE_MS) }
+        val proxy = proxy()
+        val failures = failuresOf(proxy)
+        val url = proxy.handOut()
+
+        withContext(Dispatchers.IO) { ask(url).close() }
+
+        eventually { lines.any { "Proxy" in it } }
+        assertEquals(emptyList(), failures)
+    }
+
+    @Test
+    fun ServerFailsWhileThePlayerWaits_IsUnreachable() = runTest {
+        upstream.answer = { _, _ -> lostAfter(0) }
+        val proxy = proxy()
+        val failures = failuresOf(proxy)
+        val url = proxy.handOut()
+
+        withContext(Dispatchers.IO) {
+            ask(url).use { socket ->
+                eventually { failures.isNotEmpty() }
+                socket.close()
+            }
+        }
+
+        assertEquals(listOf(url to ApiErrorCode.Unreachable), failures.distinct())
+    }
+
     // The service that keeps the app alive follows this, so playback outlives a locked screen and ends with the player.
     @Test
     fun ListensFromTheFirstUrlToTheLastRelease() = runTest {
@@ -230,6 +268,26 @@ class StreamProxyTest {
 
     private fun StreamProxy.handOut(name: String = "Heat.mkv"): String = urlFor(FILE_ID, name).also { handedOut += this to it }
 
+    /** The proxy's log lines from now on, until the test ends. */
+    private fun logged(): List<String> {
+        val lines = CopyOnWriteArrayList<String>()
+        val logcat = Log.sink
+        Log.sink = { level, tag, message -> lines += "$level $tag $message" }
+        restores += { Log.sink = logcat }
+        return lines
+    }
+
+    /** A player's request for the whole file, on a socket of its own, sent and left open. */
+    private fun ask(url: String): Socket {
+        val uri = URI(url)
+        val socket = Socket(uri.host, uri.port)
+        socket.getOutputStream().apply {
+            write("GET ${uri.path} HTTP/1.1\r\nHost: ${uri.host}\r\nRange: bytes=0-\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+            flush()
+        }
+        return socket
+    }
+
     private fun TestScope.failuresOf(proxy: StreamProxy): List<Pair<String, ApiErrorCode>> {
         val heard = CopyOnWriteArrayList<Pair<String, ApiErrorCode>>()
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { proxy.failures.collect { heard += it } }
@@ -289,6 +347,13 @@ class StreamProxyTest {
         val SEGMENT = Regex("/[0-9a-f]{32}/")
         val RESUMED = Regex("""bytes=(\d+)-${FILM.size - 1}""")
         val RANGE = Regex("""bytes=(\d+)-(\d*)""")
+        const val SERVER_PAUSE_MS = 300L
+
+        /** The server drops the connection without an answer, after [pauseMs]. */
+        fun lostAfter(pauseMs: Long): MockResponse {
+            Thread.sleep(pauseMs)
+            return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        }
 
         /** The film, or the range of it asked for, as the server sends it. */
         fun film(request: RecordedRequest): MockResponse {

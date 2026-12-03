@@ -94,14 +94,17 @@ public class PartySession(
     private var noticeControl: PartyControl? = null
     private var requested: Int? = null
     private var endedPlayer: Player? = null
+    private var rewoundAtMs: Long? = null
 
     @Volatile
     private var clock = ServerClock(monotonicMs, wallMs)
 
-    // The seated player and the background timer, taken and read from the main thread and the ticks.
+    // The seated player, the background timer and when the app went out of sight, taken and read from the main thread
+    // and the ticks.
     private val seatGate = Any()
     private var seat: Seat? = null
     private var background: Job? = null
+    private var backgroundAtMs: Long? = null
 
     private val _state = MutableStateFlow<PartySessionState?>(null)
 
@@ -149,10 +152,14 @@ public class PartySession(
         gate.withLock { leaveCore() }
     }
 
-    /** The app went out of sight: past [LEAVE_IN_BACKGROUND_AFTER] the session is left and the player paused. */
+    /**
+     * The app went out of sight: past [LEAVE_IN_BACKGROUND_AFTER] the session is left and the player paused. A timer
+     * counts it while the phone is awake; asleep, or with the app frozen, [onForeground] finds the time gone by.
+     */
     public fun onBackground() {
         synchronized(seatGate) {
             background?.cancel()
+            backgroundAtMs = monotonicMs()
             background = scope.launch {
                 delay(LEAVE_IN_BACKGROUND_AFTER)
                 leaveInBackground()
@@ -161,10 +168,12 @@ public class PartySession(
     }
 
     public fun onForeground() {
-        synchronized(seatGate) {
+        val away = synchronized(seatGate) {
             background?.cancel()
             background = null
+            backgroundAtMs?.let { monotonicMs() - it }.also { backgroundAtMs = null }
         }
+        if (away != null && away >= LEAVE_IN_BACKGROUND_AFTER.inWholeMilliseconds) scope.launch { leaveInBackground() }
     }
 
     override fun attach(fileId: Int, player: Player): Boolean {
@@ -234,7 +243,7 @@ public class PartySession(
                 _opens.trySend(PartyOpen(room.titleId, room.fileId))
             }
             val player = seated?.takeIf { it.fileId == room.fileId }?.player
-            val snapshot = player?.let(::snapshotOf)
+            val snapshot = player?.let { snapshotOf(it, room) }
 
             for (action in reconciler.step(room, snapshot, clock.nowMs)) {
                 if (!run(id, action, player)) return
@@ -245,12 +254,29 @@ public class PartySession(
         }
     }
 
-    // What the player shows, or null until it has opened the file. Its end of the file is told to the reconciler once.
-    private fun snapshotOf(player: Player): PlayerSnapshot? {
+    /**
+     * Called with the gate held. What the player shows, or null until it has opened the file. Its end of the file is
+     * told to the reconciler once, when the room has ended or is within [PartyRules.endMargin] of it too. An end the room
+     * is nowhere near, as from a stream cut short or a file opened past its end, is no person's move: the player goes
+     * back to where the room is, at most once per [PartyRules.seekGap], and shows nothing meanwhile.
+     */
+    private suspend fun snapshotOf(player: Player, room: PartyState): PlayerSnapshot? {
         val now = player.state.value
+        if (now.failed || now.durationS <= 0) return null
+        val expectedS = PartyReconciler.expectedS(room, clock.nowMs)
+        val roomsEnd = room.ended || now.durationS - expectedS <= PartyRules.endMargin.inWholeMilliseconds / MS_PER_S
+        if (now.ended && !roomsEnd) {
+            endedPlayer = null
+            val nowMs = monotonicMs()
+            if (rewoundAtMs?.let { nowMs - it < PartyRules.seekGap.inWholeMilliseconds } != true) {
+                rewoundAtMs = nowMs
+                toPlayer(player) { it.seek(max(0.0, expectedS)) }
+            }
+            return null
+        }
         if (now.ended && endedPlayer !== player) reconciler.playerEnded()
         endedPlayer = player.takeIf { now.ended }
-        return if (now.failed || now.durationS <= 0) null else PlayerSnapshot(now.playing, now.positionS)
+        return PlayerSnapshot(now.playing, now.positionS)
     }
 
     // Called with the gate held. The reconciler starts afresh: whatever the player did meanwhile was nobody's command.
@@ -351,6 +377,7 @@ public class PartySession(
         requested = null
         reported = null
         endedPlayer = null
+        rewoundAtMs = null
         synchronized(seatGate) { seat = null }
         _followed.value = null
         _state.value = null
@@ -367,6 +394,7 @@ public class PartySession(
         public val LEAVE_IN_BACKGROUND_AFTER: Duration = 15.seconds
 
         private const val TAG = "Party"
+        private const val MS_PER_S = 1000.0
         private val HOST_COMMANDS = setOf(PartyCommandKind.Start, PartyCommandKind.Continue, PartyCommandKind.Next)
 
         private fun problemOf(error: AppError): PartyProblem =

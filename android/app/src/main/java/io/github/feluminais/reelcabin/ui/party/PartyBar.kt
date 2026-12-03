@@ -1,4 +1,4 @@
-package io.github.feluminais.reelcabin.ui
+package io.github.feluminais.reelcabin.ui.party
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

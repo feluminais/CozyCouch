@@ -135,6 +135,9 @@ internal class ClockPlayer(private val now: () -> Long) : Player {
     private var playing = false
     private var loaded = false
 
+    // At the end of the file until it is seeked, as mpv keeps it.
+    private var atEnd = false
+
     /** The file is open at [positionS], playing or not. */
     fun load(positionS: Double, playing: Boolean) {
         loaded = true
@@ -143,11 +146,13 @@ internal class ClockPlayer(private val now: () -> Long) : Player {
 
     /** Shows where it has run to by [atMs]. */
     fun runTo(atMs: Long) {
-        if (loaded) _state.value = PlayerState(playing = playing, positionS = positionAt(atMs), durationS = HOUR_S)
+        if (loaded) _state.value = PlayerState(playing = playing, positionS = positionAt(atMs), durationS = HOUR_S, ended = atEnd)
     }
 
+    /** Reached the end of the file, where it stays paused until a seek. */
     fun ended() {
-        _state.value = _state.value.copy(playing = false, ended = true)
+        atEnd = true
+        put(positionAt(now()), playing = false)
     }
 
     override fun open(url: String, startS: Double, paused: Boolean, subtitleUrls: List<String>) = Unit
@@ -164,6 +169,7 @@ internal class ClockPlayer(private val now: () -> Long) : Player {
 
     override fun seek(positionS: Double) {
         commands += "seek $positionS"
+        atEnd = false
         put(positionS, playing)
     }
 

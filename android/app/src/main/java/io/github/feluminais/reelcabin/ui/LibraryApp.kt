@@ -24,7 +24,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -36,8 +35,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -72,13 +69,15 @@ import io.github.feluminais.reelcabin.library.SettingsEvent
 import io.github.feluminais.reelcabin.library.SettingsViewModel
 import io.github.feluminais.reelcabin.library.TitleEvent
 import io.github.feluminais.reelcabin.library.TitleViewModel
-import io.github.feluminais.reelcabin.party.PartyBarEvent
 import io.github.feluminais.reelcabin.party.PartyBarViewModel
-import io.github.feluminais.reelcabin.party.PartyProblem
 import io.github.feluminais.reelcabin.player.MpvPlayer
 import io.github.feluminais.reelcabin.player.PlayerViewModel
 import io.github.feluminais.reelcabin.ui.downloads.problemText
 import io.github.feluminais.reelcabin.ui.library.PageLoading
+import io.github.feluminais.reelcabin.ui.party.PartyBarView
+import io.github.feluminais.reelcabin.ui.party.PartyEvents
+import io.github.feluminais.reelcabin.ui.party.PartyInBackground
+import io.github.feluminais.reelcabin.ui.party.PartyOpens
 import kotlinx.serialization.Serializable
 import java.io.File
 
@@ -155,7 +154,7 @@ private fun SessionPages(session: LibrarySession, access: DownloadAccess, onLeav
         }
     }
 
-    PartyInBackground(session)
+    PartyInBackground(session.party)
     when (val shown = frame) {
         is Frame.Covered -> CoveredScreen(shown, snackbars, connection::onRetry, connection::onSignOut, modifier)
         is Frame.Pages -> Pages(navController, session, access, shown.banner, connection::onRetry, modifier)
@@ -198,7 +197,10 @@ private fun Pages(
     val snackbars = remember { SnackbarHostState() }
     DownloadEvents(downloads, snackbars)
     PartyEvents(party, snackbars)
-    PartyOpens(session, navController)
+    // The room's file opens in the built-in player, in place of one already open.
+    PartyOpens(session.party) { open ->
+        navController.navigate(PlayerRoute(open.titleId, open.fileId)) { popUpTo<PlayerRoute> { inclusive = true } }
+    }
     val playing = entry?.destination?.hasRoute<PlayerRoute>() == true
     ExternalPlayback(
         external,
@@ -338,51 +340,6 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
 
 /** The view models the pages share, in the session's store. */
 private class Shared(val external: ExternalPlaybackViewModel, val downloads: DownloadsViewModel, val party: PartyBarViewModel)
-
-/** Says why a session couldn't be started or joined. */
-@Composable
-private fun PartyEvents(party: PartyBarViewModel, snackbars: SnackbarHostState) {
-    val problems = mapOf(
-        PartyProblem.Unreachable to stringResource(R.string.player_unreachable),
-        PartyProblem.Gone to stringResource(R.string.party_gone),
-        PartyProblem.NotShared to stringResource(R.string.player_not_shared),
-        PartyProblem.Failed to stringResource(R.string.party_failed),
-    )
-    LaunchedEffect(party) {
-        party.events.collect { event ->
-            when (event) {
-                is PartyBarEvent.NotEntered -> snackbars.showSnackbar(problems.getValue(event.problem))
-            }
-        }
-    }
-}
-
-/** The room's file opens in the built-in player, in place of one already open. */
-@Composable
-private fun PartyOpens(session: LibrarySession, navController: NavHostController) {
-    LaunchedEffect(session) {
-        session.party.opens.collect { open ->
-            navController.navigate(PlayerRoute(open.titleId, open.fileId)) { popUpTo<PlayerRoute> { inclusive = true } }
-        }
-    }
-}
-
-/** The app out of sight for long leaves the session; back in time, it stays. */
-@Composable
-private fun PartyInBackground(session: LibrarySession) {
-    DisposableEffect(session) {
-        val app = ProcessLifecycleOwner.get().lifecycle
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_STOP -> session.party.onBackground()
-                Lifecycle.Event.ON_START -> session.party.onForeground()
-                else -> Unit
-            }
-        }
-        app.addObserver(observer)
-        onDispose { app.removeObserver(observer) }
-    }
-}
 
 /** Says what came of a download asked for, and asks for the notification permission once the first is queued. */
 @Composable
