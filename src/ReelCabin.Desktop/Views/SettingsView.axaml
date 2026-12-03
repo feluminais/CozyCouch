@@ -248,25 +248,40 @@
                 <StackPanel Spacing="10" IsVisible="{Binding ShowOtherPlayers}">
                     <TextBlock Classes="rowTitle" Text="{Binding FollowTitle}" />
                     <CheckBox Content="{Binding FollowLabel}" IsChecked="{Binding FollowOtherPlayers}" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpvHint}" />
-                    <SelectableTextBlock Text="{Binding MpvLine}" FontFamily="Consolas" TextWrapping="Wrap" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpcHint}" />
-                    <TextBox Width="180" HorizontalAlignment="Left" Text="{Binding MpcPort}"
-                             PlaceholderText="MPC port" AutomationProperties.Name="MPC-HC port">
-                        <TextBox.InnerRightContent>
-                            <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveMpcCommand}" />
-                        </TextBox.InnerRightContent>
-                    </TextBox>
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding VlcHint}" />
-                    <DockPanel>
-                        <TextBox DockPanel.Dock="Left" Width="180" Margin="0,0,8,0" Text="{Binding VlcPort}"
-                                 PlaceholderText="VLC port" AutomationProperties.Name="VLC port" />
-                        <TextBox Text="{Binding VlcPassword}" PasswordChar="&#x2022;"
-                                 PlaceholderText="VLC password" AutomationProperties.Name="VLC password">
-                            <TextBox.InnerRightContent>
-                                <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveVlcCommand}" />
-                            </TextBox.InnerRightContent>
-                        </TextBox>
+                    <DockPanel Margin="0,6,0,0">
+                        <Path DockPanel.Dock="Left" Classes="icon player" Data="{StaticResource IconPlayerMpv}" />
+                        <StackPanel Spacing="10">
+                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpvHint}" />
+                            <SelectableTextBlock Text="{Binding MpvLine}" FontFamily="Consolas" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,6,0,0">
+                        <Path DockPanel.Dock="Left" Classes="icon player" Data="{StaticResource IconPlayerMpc}" />
+                        <StackPanel Spacing="10">
+                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpcHint}" />
+                            <TextBox Width="180" HorizontalAlignment="Left" Text="{Binding MpcPort}"
+                                     PlaceholderText="MPC port" AutomationProperties.Name="MPC-HC port">
+                                <TextBox.InnerRightContent>
+                                    <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveMpcCommand}" />
+                                </TextBox.InnerRightContent>
+                            </TextBox>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,6,0,0">
+                        <Path DockPanel.Dock="Left" Classes="icon player" Data="{StaticResource IconPlayerVlc}" />
+                        <StackPanel Spacing="10">
+                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding VlcHint}" />
+                            <DockPanel>
+                                <TextBox DockPanel.Dock="Left" Width="180" Margin="0,0,8,0" Text="{Binding VlcPort}"
+                                         PlaceholderText="VLC port" AutomationProperties.Name="VLC port" />
+                                <TextBox Text="{Binding VlcPassword}" PasswordChar="&#x2022;"
+                                         PlaceholderText="VLC password" AutomationProperties.Name="VLC password">
+                                    <TextBox.InnerRightContent>
+                                        <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveVlcCommand}" />
+                                    </TextBox.InnerRightContent>
+                                </TextBox>
+                            </DockPanel>
+                        </StackPanel>
                     </DockPanel>
                     <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding FollowStatus}"
                                IsVisible="{Binding FollowStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
