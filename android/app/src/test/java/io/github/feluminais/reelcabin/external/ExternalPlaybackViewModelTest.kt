@@ -137,6 +137,54 @@ class ExternalPlaybackViewModelTest {
         assertEquals(true, world.outbox.waiting(FILE_ID)?.watched)
     }
 
+    // The question is state: a page that comes into view after the answer still finds it, until Yes or No.
+    @Test
+    fun Unknown_AskIsInState_BeforeThePageWatches_AndStaysUntilYesOrNo() = runTest(main) {
+        val world = world(saved = progress(600.0))
+        preferences.setAnotherPlayer(OTHER.packageName)
+        val vm = world.viewModel()
+        val events = events(vm)
+        vm.onPlay(TITLE_ID, FILE_ID)
+        started(events)
+
+        // Nothing collects the state while the other player is in front.
+        vm.onReturned(Activity.RESULT_CANCELED, null)
+
+        assertEquals(OTHER.label, vm.state.value.asking)
+        vm.onPickerDismissed()
+        vm.onReturned(Activity.RESULT_OK, null)
+        vm.onNotOpened()
+        assertEquals(OTHER.label, vm.state.first().asking)
+        assertEquals(streams.handedOut, streams.released)
+        assertNull(world.outbox.waiting(FILE_ID))
+
+        vm.onFinishedAnswered(false)
+
+        assertNull(vm.state.value.asking)
+    }
+
+    // mpv-android and MX Player answer RESULT_CANCELED when the film never started playing.
+    @Test
+    fun Cancelled_BeforePlaying_AsksNothing_AndSavesNothing() = runTest(main) {
+        val world = world(saved = progress(600.0))
+        installed.players = listOf(VLC, MPV, MX, OTHER)
+        val vm = world.viewModel()
+        val events = events(vm)
+
+        listOf(MPV, MX).forEachIndexed { index, player ->
+            preferences.setAnotherPlayer(player.packageName)
+            vm.onPlay(TITLE_ID, FILE_ID)
+            assertEquals(player, started(events, count = index + 1).player)
+
+            vm.onReturned(Activity.RESULT_CANCELED, null)
+
+            assertNull(vm.state.value.asking, player.label)
+            assertEquals(streams.handedOut, streams.released, player.label)
+        }
+        assertNull(world.outbox.waiting(FILE_ID))
+        assertTrue(events.all { it is ExternalEvent.Start }, events.toString())
+    }
+
     @Test
     fun Unknown_AnsweredNo_KeepsWhatTheServerHas() = runTest(main) {
         val world = world(saved = progress(600.0))

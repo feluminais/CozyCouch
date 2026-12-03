@@ -64,8 +64,9 @@ public sealed interface ExternalEvent {
  * until the player answers, so the proxy and its foreground service live through the whole film.
  *
  * The answer is saved by the built-in player's rules: a position is saved and marks the file watched at 90%, a finish
- * marks it watched, and a player that says nothing leads to "Did you finish?". A stream that failed meanwhile is shown,
- * and the player's end then never counts as watched.
+ * marks it watched, a player that closed before playing saves and asks nothing, and a player that says nothing leads to
+ * "Did you finish?", which stays in [state] until Yes or No. A stream that failed meanwhile is shown, and the player's
+ * end then never counts as watched.
  *
  * @param results reads a player's answer; [ExternalResults.read] outside tests.
  */
@@ -157,6 +158,7 @@ public class ExternalPlaybackViewModel(
                 if (WatchRules.isWatched(result.positionS, durationS)) outbox.setWatched(done.fileId, true)
             }
             ExternalResult.Finished -> if (done.failure == null) outbox.setWatched(done.fileId, true)
+            ExternalResult.NotStarted -> Unit
             ExternalResult.Unknown -> if (done.failure == null) {
                 asking = done.fileId
                 _state.update { it.copy(asking = done.player.label) }

@@ -11,6 +11,9 @@ public sealed interface ExternalResult {
     /** It played the file to the end. */
     public data object Finished : ExternalResult
 
+    /** It closed before playback started, or Android stopped it opening: nothing played. */
+    public data object NotStarted : ExternalResult
+
     /** It said nothing that can be trusted: the viewer is asked. */
     public data object Unknown : ExternalResult
 }
@@ -26,7 +29,8 @@ internal interface ResultExtras {
 
 /**
  * Reads a player's answer by what that player is known to send: VLC, mpv-android, and MX Player with the players that
- * copy its API (Just Player, Next Player). Any other player's answer is [ExternalResult.Unknown].
+ * copy its API (Just Player, Next Player). Any other player's answer is [ExternalResult.Unknown]: for VLC and the rest,
+ * RESULT_CANCELED is also how a viewer backs out of a film they played.
  */
 public object ExternalResults {
     public fun read(packageName: String, resultCode: Int, data: Intent?): ExternalResult =
@@ -37,9 +41,14 @@ public object ExternalResults {
         PlayerKind.Vlc -> extras?.long(VLC_POSITION)?.takeIf { it > 0 }
             ?.let { ExternalResult.Position(seconds(it), extras.long(VLC_DURATION)?.let(::durationOf)) }
             ?: ExternalResult.Unknown
-        // No position after RESULT_OK is a normal finish; RESULT_CANCELED is playback that never started.
-        PlayerKind.Mpv -> positionOf(extras) ?: if (resultCode == Activity.RESULT_OK) ExternalResult.Finished else ExternalResult.Unknown
+        // RESULT_CANCELED is playback that never started, and also Android stopping the launch; no position after
+        // RESULT_OK is a normal finish.
+        PlayerKind.Mpv -> when {
+            resultCode == Activity.RESULT_CANCELED -> ExternalResult.NotStarted
+            else -> positionOf(extras) ?: if (resultCode == Activity.RESULT_OK) ExternalResult.Finished else ExternalResult.Unknown
+        }
         PlayerKind.MxFamily -> when {
+            resultCode == Activity.RESULT_CANCELED -> ExternalResult.NotStarted
             extras?.text(END_BY) == END_BY_COMPLETION -> ExternalResult.Finished
             else -> positionOf(extras) ?: ExternalResult.Unknown
         }

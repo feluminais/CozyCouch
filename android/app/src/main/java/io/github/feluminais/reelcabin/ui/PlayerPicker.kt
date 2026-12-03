@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.external.ExternalEvent
@@ -134,12 +135,16 @@ private fun PickerRow(label: String, onClick: () -> Unit, modifier: Modifier = M
     )
 }
 
-/** Asked when [playerName] closed without saying where the viewer stopped. Dismissing it is a No. */
+/**
+ * Asked when [playerName] closed without saying where the viewer stopped. Only Yes or No closes it: a Back or a tap
+ * beside it, such as one left over from closing the other player, would answer for the viewer.
+ */
 @Composable
 private fun FinishedQuestion(playerName: String, onAnswer: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     AlertDialog(
-        onDismissRequest = { onAnswer(false) },
+        onDismissRequest = {},
         modifier = modifier,
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
         title = { Text(stringResource(R.string.external_finished_title)) },
         text = { Text(stringResource(R.string.external_finished_text, playerName)) },
         confirmButton = { TextButton(onClick = { onAnswer(true) }) { Text(stringResource(R.string.external_yes)) } },

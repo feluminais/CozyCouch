@@ -33,10 +33,11 @@ class ExternalResultTest {
         assertEquals(ExternalResult.Finished, ExternalResults.read(MPV, Activity.RESULT_OK, null))
     }
 
-    // mpv-android answers RESULT_CANCELED when playback did not start.
+    // mpv-android answers RESULT_CANCELED when playback did not start, and so does Android when it stops the launch.
     @Test
-    fun MpvResult_Cancelled_IsUnknown() {
-        assertEquals(ExternalResult.Unknown, read(MPV, Activity.RESULT_CANCELED))
+    fun MpvResult_Cancelled_DidNotStart() {
+        assertEquals(ExternalResult.NotStarted, read(MPV, Activity.RESULT_CANCELED))
+        assertEquals(ExternalResult.NotStarted, ExternalResults.read(MPV, Activity.RESULT_CANCELED, null))
     }
 
     @Test
@@ -46,7 +47,13 @@ class ExternalResultTest {
             ExternalResult.Position(90.0, null),
             read(MX, Activity.RESULT_OK, "end_by" to "user", "position" to 90_000),
         )
-        assertEquals(ExternalResult.Unknown, read(MX, Activity.RESULT_CANCELED))
+    }
+
+    // MX Player answers RESULT_CANCELED when it closed before playback started; Just Player and Next Player copy it.
+    @Test
+    fun MxResult_Cancelled_DidNotStart() {
+        assertEquals(ExternalResult.NotStarted, read(MX, Activity.RESULT_CANCELED))
+        assertEquals(ExternalResult.NotStarted, ExternalResults.read("com.brouken.player", Activity.RESULT_CANCELED, null))
     }
 
     @Test
