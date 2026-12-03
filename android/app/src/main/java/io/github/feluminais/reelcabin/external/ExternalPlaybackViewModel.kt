@@ -224,11 +224,11 @@ public class ExternalPlaybackViewModel(
         _events.tryEmit(ExternalEvent.Start(player, urls.first(), title, startS, urls.drop(1)))
     }
 
-    // The player's answer is saved as for a stream; with no duration from it, the place is saved without one.
+    // Starts where the built-in player would with no connection. The answer is saved as for a stream.
     private fun startLocal(wanted: Request, player: ExternalPlayer, video: LocalVideo) {
         letGo()
-        val startS = wanted.startS ?: resumeAt(null, outbox.waiting(wanted.fileId))
-        handed = Handed(wanted.fileId, player, emptyList(), 0.0)
+        val startS = wanted.startS ?: resumeAt(video, outbox.waiting(wanted.fileId))
+        handed = Handed(wanted.fileId, player, emptyList(), video.durationS)
         val title = listOfNotNull(video.title, video.episodeLabel).joinToString(" ")
         _events.tryEmit(ExternalEvent.Start(player, contentUri(video.file), title, startS, video.subtitles.map(contentUri)))
     }

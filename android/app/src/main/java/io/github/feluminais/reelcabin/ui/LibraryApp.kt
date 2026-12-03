@@ -202,7 +202,9 @@ private fun Pages(
         snackbarHost = { SnackbarHost(snackbars) },
         bottomBar = {
             Column {
-                if (banner != null) {
+                // The player fills the screen, and a downloaded film plays on with no connection: no banner over it.
+                val playing = entry?.destination?.hasRoute<PlayerRoute>() == true
+                if (banner != null && !playing) {
                     ConnectionBanner(banner, session.connection.endpoint.serverName, overNavigationBar = tab == null, onRetry = onRetry)
                 }
                 if (tab != null) BottomTabs(tab, onPick = { navController.openTab(it) })

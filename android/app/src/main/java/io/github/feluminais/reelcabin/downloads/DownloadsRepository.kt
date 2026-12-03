@@ -1,11 +1,14 @@
 package io.github.feluminais.reelcabin.downloads
 
+import android.database.sqlite.SQLiteFullException
+import io.github.feluminais.reelcabin.core.Log
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.core.ioCall
 import io.github.feluminais.reelcabin.net.FileReply
 import io.github.feluminais.reelcabin.net.MeReply
 import io.github.feluminais.reelcabin.net.apiCall
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,6 +23,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 
 /**
@@ -62,7 +67,16 @@ public class DownloadsRepository(
     override fun local(fileId: Int): LocalVideo? {
         val file = localFile(fileId) ?: return null
         val row = all.value.first { it.fileId == fileId }
-        return LocalVideo(file, row.title, row.episodeLabel, folder.subtitles(fileId))
+        val place = folder.title(row.titleId).details?.let { placeOf(it, fileId) }
+        return LocalVideo(
+            file,
+            row.title,
+            row.episodeLabel,
+            folder.subtitles(fileId),
+            positionS = place?.positionS ?: 0.0,
+            durationS = place?.durationS ?: 0.0,
+            watched = place?.watched ?: false,
+        )
     }
 
     /** The title's details and poster as they were saved. Reads the disk. */
@@ -106,7 +120,7 @@ public class DownloadsRepository(
      */
     public suspend fun runQueue(source: DownloadSource) {
         val job = gate.withLock {
-            runner?.takeIf(Job::isActive) ?: scope.launch { drain(source) }.also { runner = it }
+            runner?.takeIf(Job::isActive) ?: scope.launch(STOPPED) { drain(source) }.also { runner = it }
         }
         try {
             job.join()
@@ -210,8 +224,39 @@ public class DownloadsRepository(
         }
     }
 
+    // Anything unexpected, such as a full disk under the database, fails this file; the queue goes on with the next.
+    private suspend fun download(source: DownloadSource, row: Download): DownloadEnd =
+        try {
+            attempt(source, row)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            stopped(row.fileId, e, DownloadProblem.Storage)
+        } catch (e: SQLiteFullException) {
+            stopped(row.fileId, e, DownloadProblem.Storage)
+        } catch (e: Exception) {
+            stopped(row.fileId, e, DownloadProblem.Failed)
+        }
+
+    private suspend fun stopped(fileId: Int, e: Exception, problem: DownloadProblem): DownloadEnd {
+        Log.e(TAG, "A download stopped: ${Log.kinds(e)}")
+        failed(fileId, problem)
+        return DownloadEnd(DownloadState.Failed, problem)
+    }
+
+    private suspend fun failed(fileId: Int, problem: DownloadProblem) {
+        try {
+            write(fileId) { if (it.state == DownloadState.Locked) it else it.copy(state = DownloadState.Failed, reason = problem) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The row stays Running; the next run queues it again.
+            Log.e(TAG, "A failed download couldn't be marked: ${Log.kinds(e)}")
+        }
+    }
+
     // Goes on while each try gets further: a connection that drops now and then still finishes the file.
-    private suspend fun download(source: DownloadSource, row: Download): DownloadEnd {
+    private suspend fun attempt(source: DownloadSource, row: Download): DownloadEnd {
         write(row.fileId) { it.copy(state = DownloadState.Running, reason = null) }
         val downloader = Downloader(source.api, dir, freeBytes, io)
         val step = maxOf(row.sizeBytes / PROGRESS_STEPS, MIN_PROGRESS_STEP)
@@ -300,9 +345,13 @@ public class DownloadsRepository(
         /** Room kept free beyond the downloads themselves, so the phone isn't filled to the last byte. */
         public const val MARGIN_BYTES: Long = 200L * 1024 * 1024
 
+        private const val TAG = "Downloads"
         private const val PROGRESS_STEPS = 100
         private const val MIN_PROGRESS_STEP = 1024L * 1024
         private val AGAIN = setOf(DownloadState.Failed, DownloadState.Paused)
         private val COMING = setOf(DownloadState.Queued, DownloadState.Running, DownloadState.Paused)
+
+        // A failure outside any one file, such as the database refusing to be read, ends this run and nothing else.
+        private val STOPPED = CoroutineExceptionHandler { _, e -> Log.e(TAG, "The download queue stopped: ${Log.kinds(e)}") }
     }
 }

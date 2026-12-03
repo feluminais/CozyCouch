@@ -97,7 +97,6 @@ public class Downloader(
             names.clear()
             return DownloadEnd(DownloadState.Paused)
         }
-        if (!resumes) names.version.writeText(stampOf(response) ?: version)
         val from = if (resumes) done else 0
         val total = if (resumes) totalOf(response) else body.contentLength().takeIf { it >= 0 }
         if (total != null && freeBytes() < total - from) return DownloadEnd(DownloadState.Failed, DownloadProblem.NoSpace)
@@ -106,6 +105,8 @@ public class Downloader(
         val source = body.source()
         val buffer = ByteArray(BUFFER_BYTES)
         try {
+            // The stamp of what the part now holds: a whole file starts it again, maybe of another version.
+            if (!resumes) names.version.writeText(stampOf(response) ?: version)
             FileOutputStream(names.part, resumes).use { out ->
                 while (true) {
                     currentCoroutineContext().ensureActive()

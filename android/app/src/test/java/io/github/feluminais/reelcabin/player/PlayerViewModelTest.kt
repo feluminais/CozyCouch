@@ -5,6 +5,7 @@ import io.github.feluminais.reelcabin.downloads.DownloadsRepository
 import io.github.feluminais.reelcabin.downloads.DownloadsViewModel
 import io.github.feluminais.reelcabin.downloads.FakeDownloadDb
 import io.github.feluminais.reelcabin.downloads.LocalDownloads
+import io.github.feluminais.reelcabin.downloads.LocalVideo
 import io.github.feluminais.reelcabin.downloads.bytes
 import io.github.feluminais.reelcabin.downloads.source
 import io.github.feluminais.reelcabin.library.TestLibrary
@@ -179,6 +180,28 @@ class PlayerViewModelTest {
         assertEquals("S01E02", vm.state.value.episode)
     }
 
+    // No connection and nothing in the outbox: the place saved with the download, from when it was watched online.
+    @Test
+    fun Offline_StartsAtThePlaceSavedWithTheDownload() = runTest(main) {
+        val world = world(saved = progress(600.0, watched = false))
+
+        world.viewModel(local(positionS = 26.125))
+
+        assertEquals(26.125, player.opened.filterNotNull().first().startS)
+        assertEquals(0, world.test.routes.count("files/$FILE_ID"))
+    }
+
+    // A place played offline since is newer than the one saved with the download.
+    @Test
+    fun Offline_OutboxPlaceWins() = runTest(main) {
+        val world = world(saved = null)
+        world.outbox.save(FILE_ID, 40.0, DURATION)
+
+        world.viewModel(local(positionS = 26.125))
+
+        assertEquals(40.0, player.opened.filterNotNull().first().startS)
+    }
+
     @Test
     fun OfflineProgress_GoesToTheOutbox() = runTest(main) {
         val world = world(saved = null, sends = false)
@@ -201,6 +224,12 @@ class PlayerViewModelTest {
         val sent = ApiJson.decodeFromString<ProgressEntry>(world.test.routes.last(PROGRESS).body.readUtf8())
         assertEquals(1236.5, sent.positionS)
         assertEquals(emptyList(), streams.handedOut)
+    }
+
+    /** A downloaded file with the place saved with it; the monitor isn't running, so the library counts as offline. */
+    private fun local(positionS: Double) = LocalDownloads { id ->
+        if (id != FILE_ID) return@LocalDownloads null
+        LocalVideo(folder.root.resolve("$FILE_ID.mkv"), "The Wire", "S01E02", emptyList(), positionS, DURATION, watched = false)
     }
 
     /** The file and its subtitle downloaded while the server was there. */

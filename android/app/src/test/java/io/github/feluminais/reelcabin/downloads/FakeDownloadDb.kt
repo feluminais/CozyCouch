@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /** The downloads table as a list, ordered as the Room query orders it. */
-internal class FakeDownloadDb(vararg rows: Download) : DownloadDb {
+internal open class FakeDownloadDb(vararg rows: Download) : DownloadDb {
     private val rows = MutableStateFlow(rows.toList())
 
     val now: List<Download> get() = sorted(rows.value)

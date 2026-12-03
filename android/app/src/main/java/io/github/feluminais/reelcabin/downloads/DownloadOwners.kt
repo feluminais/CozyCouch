@@ -14,8 +14,19 @@ public data class Owner(val account: String, val fingerprint: String) {
 /** The server a download comes from, and who asks for it. */
 public class DownloadSource(public val api: Api, public val owner: Owner)
 
-/** A downloaded video that may play, with the subtitle files kept beside it. */
-public data class LocalVideo(val file: File, val title: String, val episodeLabel: String?, val subtitles: List<File>)
+/**
+ * A downloaded video that may play, with the subtitle files kept beside it. [positionS], [durationS] and [watched] are
+ * the place saved with the download, from the title's details as they were last kept.
+ */
+public data class LocalVideo(
+    val file: File,
+    val title: String,
+    val episodeLabel: String?,
+    val subtitles: List<File>,
+    val positionS: Double = 0.0,
+    val durationS: Double = 0.0,
+    val watched: Boolean = false,
+)
 
 /** Finds a file on the phone, so it plays from there with no connection. */
 public fun interface LocalDownloads {

@@ -103,6 +103,25 @@ class DownloaderTest {
         assertFalse(dir.resolve(PART).exists())
     }
 
+    // A full disk refuses the new version's stamp: the run fails with the reason and the app goes on.
+    @Test
+    fun StampNotWritten_FailsWithStorage() = runTest {
+        kept(bytes(SIZE).copyOf(KEPT), version = V1)
+        val stamp = dir.resolve("$FILE_ID.version")
+        val test = library(fileReply(sizeBytes = SIZE.toLong(), version = V1))
+        test.routes.on(DOWNLOAD) { whole(bytes(SIZE, seed = 7), version = V2) }
+        stamp.setReadOnly()
+
+        val end = try {
+            downloader(test).run(FILE_ID) { progress += it }
+        } finally {
+            stamp.setWritable(true)
+        }
+
+        assertEquals(DownloadEnd(DownloadState.Failed, DownloadProblem.Storage), end)
+        assertFalse(dir.resolve(VIDEO).exists())
+    }
+
     private fun TestScope.library(file: io.github.feluminais.reelcabin.net.FileReply): TestLibrary {
         val test = TestLibrary(this).also(libraries::add)
         test.routes.on("files/$FILE_ID") { json(file) }

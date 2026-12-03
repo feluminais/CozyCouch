@@ -366,6 +366,22 @@ class ExternalPlaybackViewModelTest {
         vm.onReturned(Activity.RESULT_OK, null)
     }
 
+    // The same place as the built-in player: the outbox's when it has one, else the one saved with the download.
+    @Test
+    fun DownloadedFile_StartsAtTheSavedPlace() = runTest(main) {
+        val world = world(saved = progress(600.0))
+        preferences.setAnotherPlayer(MPV.packageName)
+        val video = folder.newFile("7.mkv")
+        val saved = LocalVideo(video, "The Wire", "S01E02", emptyList(), positionS = 26.125, durationS = 3600.0, watched = false)
+        val local = LocalDownloads { if (it == FILE_ID) saved else null }
+        val vm = world.viewModel(local = local)
+        val events = events(vm)
+
+        vm.onPlay(TITLE_ID, FILE_ID)
+
+        assertEquals(26.125, started(events).startS)
+    }
+
     // The file is read from the server first, so a start can arrive on another thread.
     private fun TestScope.events(vm: ExternalPlaybackViewModel): List<ExternalEvent> {
         val events = CopyOnWriteArrayList<ExternalEvent>()

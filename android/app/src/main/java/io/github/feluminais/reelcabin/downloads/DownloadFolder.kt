@@ -15,6 +15,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import okio.BufferedSource
+import okio.buffer
+import okio.sink
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -22,7 +25,16 @@ import java.util.Locale
 /** The title a download belongs to, as saved beside it; either part is null when it couldn't be saved. */
 public data class SavedTitle(val details: TitleDetailsView?, val poster: File?)
 
-/** A subtitle or audio file kept beside a video: [local] is its name in the downloads folder. */
+/** Where a file stood in the title's details as they were saved. */
+internal data class SavedPlace(val positionS: Double, val durationS: Double, val watched: Boolean)
+
+internal fun placeOf(details: TitleDetailsView, fileId: Int): SavedPlace? {
+    details.files.firstOrNull { it.fileId == fileId }?.let { return SavedPlace(it.positionS, it.durationS, it.watched) }
+    val episode = details.seasons.asSequence().flatMap { it.episodes }.firstOrNull { it.fileId == fileId } ?: return null
+    return SavedPlace(episode.positionS, episode.durationS, episode.watched)
+}
+
+/** A subtitle file kept beside a video: [local] is its name in the downloads folder. */
 @Serializable
 internal data class SavedExtra(val n: Int, val kind: ExtraKind, val local: String)
 
@@ -58,11 +70,15 @@ internal class DownloadFolder(private val dir: File, private val io: CoroutineDi
 
     fun names(fileId: Int): DownloadNames = DownloadNames(dir, fileId)
 
-    /** The video's subtitle and audio files. One that can't be fetched is left out, and the video plays without it. */
+    /**
+     * The video's subtitle files, each up to [MAX_EXTRA_BYTES]. Audio files are left out: neither player is handed one,
+     * and one can be hundreds of MB. A subtitle that can't be fetched is left out too, and the video plays without it.
+     */
     suspend fun keepExtras(api: Api, fileId: Int) {
         val extras = (apiCall { api.get<List<ExtraReply>>("files/$fileId/extras") } as? Outcome.Ok)?.value ?: return
         val names = names(fileId)
-        val kept = extras.mapNotNull { extra ->
+        val subtitles = extras.filter { it.kind == ExtraKind.Subtitle && it.sizeBytes <= MAX_EXTRA_BYTES }
+        val kept = subtitles.mapNotNull { extra ->
             val file = names.extra(extra.n, extra.name)
             if (fetch(api, "files/$fileId/extras/${extra.n}", file)) SavedExtra(extra.n, extra.kind, file.name) else null
         }
@@ -104,15 +120,29 @@ internal class DownloadFolder(private val dir: File, private val io: CoroutineDi
         if (dir.exists() && !dir.deleteRecursively()) throw IOException("A download couldn't be deleted.")
     }
 
-    // The body is read to the end here; a dropped connection or a full disk leaves no file.
+    // Copied to disk as it comes. A dropped connection, a full disk or a body past the cap leaves no file.
     private suspend fun fetch(api: Api, route: String, file: File): Boolean {
         val response = (apiCall { api.openStream(route, null, null) } as? Outcome.Ok)?.value ?: return false
-        val kept = ioCall {
-            withContext(io) {
-                response.use { write(file, checkNotNull(it.body).bytes()) }
+        val kept = ioCall { withContext(io) { response.use { copy(checkNotNull(it.body).source(), file) } } }
+        val whole = (kept as? Outcome.Ok)?.value == true
+        if (!whole) ioCall { withContext(io) { file.delete() } }
+        return whole
+    }
+
+    /** False once the body passes [MAX_EXTRA_BYTES]. */
+    private fun copy(source: BufferedSource, file: File): Boolean {
+        file.parentFile?.mkdirs()
+        var total = 0L
+        file.sink().buffer().use { sink ->
+            while (true) {
+                val read = source.read(sink.buffer, COPY_BYTES)
+                if (read < 0) break
+                total += read
+                if (total > MAX_EXTRA_BYTES) return false
+                sink.emitCompleteSegments()
             }
         }
-        return kept is Outcome.Ok
+        return true
     }
 
     private fun detailsFile(titleId: Int) = File(titles, "$titleId.json")
@@ -144,8 +174,11 @@ internal class DownloadFolder(private val dir: File, private val io: CoroutineDi
         if (file.exists() && !file.delete()) throw IOException("A download couldn't be deleted.")
     }
 
-    private companion object {
-        const val TAG = "Downloads"
+    companion object {
+        /** The largest subtitle file kept. */
+        const val MAX_EXTRA_BYTES: Long = 16L * 1024 * 1024
+        private const val COPY_BYTES = 64L * 1024
+        private const val TAG = "Downloads"
     }
 }
 

@@ -132,19 +132,24 @@ public class PlayerViewModel(
             is Outcome.Ok -> handed.value
         }
 
-        play(file.title, file.episodeLabel, file, checkNotNull(video), subtitles)
+        play(file, checkNotNull(video), subtitles)
     }
 
-    // The server's saved place is asked for only while it can answer; with no connection the outbox's place is the last.
+    // The server's saved place is asked for only while it can answer. With no connection, the outbox's place, or else the
+    // one saved with the download.
     private suspend fun startLocal(local: LocalVideo) {
         val file = if (library.connected) (library.file(fileId) as? Outcome.Ok)?.value else null
         video = local.file.path
-        play(local.title, local.episodeLabel, file, local.file.path, local.subtitles.map(File::getPath))
+        val startS = if (file != null) resumeAt(file, outbox.waiting(fileId)) else resumeAt(local, outbox.waiting(fileId))
+        val subtitles = local.subtitles.map(File::getPath)
+        play(local.title, local.episodeLabel, file?.durationS ?: local.durationS, startS, local.file.path, subtitles)
     }
 
-    private fun play(title: String, episode: String?, file: FileReply?, url: String, subtitles: List<String>) {
-        durationS = file?.durationS ?: 0.0
-        val startS = resumeAt(file, outbox.waiting(fileId))
+    private fun play(file: FileReply, url: String, subtitles: List<String>) =
+        play(file.title, file.episodeLabel, file.durationS ?: 0.0, resumeAt(file, outbox.waiting(fileId)), url, subtitles)
+
+    private fun play(title: String, episode: String?, durationS: Double, startS: Double, url: String, subtitles: List<String>) {
+        this.durationS = durationS
         savedAtS = startS
         _state.value = PlayerScreenState(title = title, episode = episode, loading = false)
         viewModelScope.launch { player.state.collect(::onPlayback) }
@@ -231,9 +236,15 @@ public class PlayerViewModel(
 }
 
 /** Where to start: the saved place, the newer one waiting to be sent if there is one, or the start once watched. */
-internal fun resumeAt(file: FileReply?, waiting: PendingProgress?): Double {
-    val watched = waiting?.watched ?: file?.saved?.watched ?: false
-    return if (watched) 0.0 else waiting?.positionS ?: file?.saved?.positionS ?: 0.0
+internal fun resumeAt(file: FileReply, waiting: PendingProgress?): Double =
+    resumeAt(file.saved?.positionS, file.saved?.watched, waiting)
+
+/** The same for a downloaded file with no connection: the place saved with the download stands for the server's. */
+internal fun resumeAt(local: LocalVideo, waiting: PendingProgress?): Double = resumeAt(local.positionS, local.watched, waiting)
+
+private fun resumeAt(savedS: Double?, savedWatched: Boolean?, waiting: PendingProgress?): Double {
+    val watched = waiting?.watched ?: savedWatched ?: false
+    return if (watched) 0.0 else waiting?.positionS ?: savedS ?: 0.0
 }
 
 internal fun problemOf(error: AppError): PlayerProblem = when (error) {
