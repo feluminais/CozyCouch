@@ -22,8 +22,8 @@ even when you opened the player yourself.
 - It keeps what it fetches and asks TMDB and OMDb for little: a finished show or a movie is fetched once, and
   [request limits](#ratings-and-fresh-data) keep it well inside what the free keys allow.
 
-ReelCabin is for a Windows PC that plays local files, with an option to let family watch from their own PC. To stream to
-phones and TVs, use a media server such as Plex or Jellyfin.
+ReelCabin is for a Windows PC that plays local files, with an option to let family watch from their own PC or Android
+phone. To stream to TVs, use a media server such as Plex or Jellyfin.
 
 ## Quick start
 
@@ -216,9 +216,9 @@ says when requests are possible again.
 
 ## Sharing
 
-Family can watch your library from their own PC. Sharing is off until you turn it on, the app must stay running (in the tray
-is enough), and both sides run ReelCabin. On your own network they join with a 6-digit code, and no internet is needed;
-from elsewhere they paste a one-time invite. Each person sees the folders you choose, and their progress is their own. The
+Family can watch your library from their own PC or [Android phone](#android). Sharing is off until you turn it on, the app
+must stay running (in the tray is enough), and both sides run ReelCabin. On your own network they join with a 6-digit
+code, and no internet is needed; from elsewhere they paste a one-time invite. Each person sees the folders you choose, and their progress is their own. The
 setup, ports and safety notes are in [docs/sharing.md](docs/sharing.md).
 
 ## Watch together
@@ -228,6 +228,26 @@ Press **Watch together** beside Play on a title's page, and the others press **J
 play, pause or seek in one player moves the others. It works in MPC-HC, MPC-BE, mpv and VLC, and each person keeps
 their own progress. The details, and the upload speed it needs outside your home, are in
 [docs/sharing.md](docs/sharing.md#watch-together).
+
+## Android
+
+The Android app watches a [shared library](#sharing) from a phone or tablet with Android 10 or newer. It has no library
+of its own, so it needs a PC running ReelCabin with sharing on.
+
+- Browse Home, Movies and Shows, search, and open a title's page.
+- Play in the built-in player, which picks up where you stopped, switches audio and subtitle tracks and offers
+  **Next episode**. Your progress goes to the PC, and a file counts as watched at 90%.
+- **Open in another player** hands the file to VLC, mpv-android or another video player on the phone. VLC, mpv-android,
+  MX Player, Just Player and Next Player tell the app where you stopped. With any other player the app asks "Did you
+  finish?".
+- Download a film, an episode or a whole season and watch it with no connection. Progress made offline reaches the PC
+  the next time the phone connects.
+- Join or start a [watch-together](#watch-together) session, in the built-in player.
+
+Install it from the [latest release](https://github.com/feluminais/ReelCabin/releases): open
+`reelcabin-<version>.apk` on the phone and allow the install when Android asks. Pairing works with the 6-digit code on
+your own network or with an invite from anywhere. Both, and which APK to pick, are in
+[docs/sharing.md](docs/sharing.md#android).
 
 ## Your data
 
@@ -258,6 +278,19 @@ The solution has three projects under `src/`, each with a test project in `tests
 | `ReelCabin.Server` | The ASP.NET Core server behind [Sharing](#sharing), which the desktop app hosts. |
 
 The app reaches the library through an interface, so a shared library on another PC can stand in for the local one.
+
+The Android app is in `android/` and builds with JDK 17 or newer (21 is used here) and Android SDK 36:
+
+```bash
+cd android
+./gradlew qualityCheck :app:assembleDebug
+```
+
+`qualityCheck` runs detekt, Android lint and the unit tests, which also decode the JSON samples the C# tests write to
+`tests/fixtures/`. `scripts/release-android.ps1` builds the signed release APKs and commits the new version. It reads
+`RELEASE_KEYSTORE_PATH`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD` from
+`android/local.properties` or the environment, and stops without them. `./gradlew :app:assembleR8check` builds the same
+shrunk APK signed with the debug key, under its own application id, to check R8's output without the release key.
 
 After a fresh clone, run `dotnet tool restore && dotnet husky install` once. The pre-commit hook scans staged changes for
 secrets with [gitleaks](https://github.com/gitleaks/gitleaks) when it's installed. To point the app at a throwaway data folder,

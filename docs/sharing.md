@@ -1,7 +1,7 @@
 # Sharing
 
-You can let family watch your library from their own PC. Sharing is off until you turn it on in the **Sharing** page, and
-the app must stay running, in the tray at least, for people to connect. It works through ReelCabin on both sides.
+You can let family watch your library from their own PC or [Android phone](#android). Sharing is off until you turn it
+on in the **Sharing** page, and the app must stay running, in the tray at least, for people to connect. It works through ReelCabin on both sides.
 
 <p align="center">
   <img src="screenshots/sharing-network.png" alt="Your PC and a family PC connect through the router inside your home network. A friend's PC connects through the internet and TCP port 47880, forwarded on the router. Every connection is encrypted." width="600">
@@ -59,6 +59,55 @@ Files that a symbolic link or junction brings into a folder are skipped, and the
 certificate means everyone needs a new invite. If this PC connects to someone else's server for a while, sharing comes back
 on when you switch back to your own library.
 
+## Android
+
+A phone or tablet with Android 10 or newer can join your library with the ReelCabin app. It browses, plays and
+downloads from your library and keeps its own progress, like a PC that joins, and it never hosts a library itself.
+
+### Install the app
+
+The app comes as an APK file on the [latest release](https://github.com/feluminais/ReelCabin/releases), outside Google
+Play. There are two:
+
+- `reelcabin-<version>.apk` for most phones and tablets, the ones with a 64-bit processor (arm64-v8a).
+- `reelcabin-<version>-armeabi-v7a.apk` for older devices with a 32-bit processor. Use it when Android refuses to
+  install the other one.
+
+1. Open the release page on the phone and download the APK.
+2. Open the downloaded file. Android asks whether the browser or file manager you opened it from may install apps.
+   Allow it in the screen that opens, then go back and choose **Install**.
+
+Google Play Protect may warn about the app, because it hasn't seen it before. A newer APK installs over the old one and keeps the sign-in and downloads. You can turn the install permission off
+again afterwards in the phone's settings, under the apps that may install unknown apps.
+
+### Pair the phone
+
+Choose **Add person** on the Sharing page first, as for a PC. The phone then joins in one of two ways.
+
+On your own network, with the phone on the same Wi-Fi as this PC:
+
+1. On the Sharing page, choose **Add nearby device** on their row. A 6-digit code appears.
+2. Open ReelCabin on the phone. **Join a shared library** lists your library under **Nearby**. Tap it.
+3. Type the code and choose a password. Someone who already set a password on another device enters that one instead.
+
+If **Nearby** stays empty, check that the phone isn't on a guest Wi-Fi, that Windows calls the network Private on this
+PC and that its firewall allows ReelCabin on Private networks.
+
+From anywhere else, set up the connection as under [From anywhere else](#from-anywhere-else), then send them an invite.
+They paste it into **Paste the invite** on the phone, tap **Continue** and choose a password.
+
+### On the phone
+
+- Home, Movies, Shows and Search work as on a PC. Tap **Play** on a title's page to watch in the built-in player.
+- **Settings > Player** picks **Built-in**, **Another player** or **Ask each time**. **Open in another player** hands
+  the file to VLC, mpv-android or another video player on the phone, through a local address that holds no token. VLC, mpv-android, MX Player, Just Player and Next Player tell the app where you
+  stopped. With any other player the app asks "Did you finish?".
+- **Download** on a film or episode, or **Download season** on a show, keeps a copy on the phone while the person's
+  **Can download** switch is on. **Downloads** plays those files with no connection, and the progress reaches this PC
+  the next time the phone connects. Signing out on the phone asks first, then deletes the downloads.
+- [Watch together](#watch-together) works in the built-in player: **Join** on Home, or **Watch together** on a file
+  on a title's page. A session always opens the built-in player, whatever **Settings > Player** says.
+
 ## Watch together
 
 You and the people who watch your library can watch one file together, each in their own player on their own PC.
@@ -112,6 +161,7 @@ their own, so a 36 GB remux of a 2 h 20 min film needs about 34 Mbit/s of upload
 | 6-digit codes | Valid for 10 minutes and 3 tries, and only from your own network. The code itself is never sent (J-PAKE). |
 | Passwords | At least 10 characters, stored as salted PBKDF2 hashes. A new one is refused if it's a common password, a common word or the account's name with only digits and symbols around it, a short block repeated, or a run such as `1234567890`. 5 wrong tries lock a name for 15 minutes, and 20 lock an address for an hour. The Sharing page shows addresses with wrong passwords. |
 | Devices | Each has its own token, which you can sign out. A device unused for 90 days is signed out, and changing a password signs out the other devices. |
+| Phones | The token is kept encrypted under a key in the phone's Android keystore. Another player on the phone gets a local address with a random path; the token and this PC's address stay inside the app. |
 | Your files | People see the folders you choose and can't change or delete files. Folder paths and your API keys stay on your PC. Hidden titles and files behind links that lead outside a folder are left out. |
 | Discovery | Answers only your own network, and gives the library's name only while a code is showing. |
 | Public networks | Connections and discovery over a network Windows calls Public are refused, unless **Connection > Allow connections on Public networks** is on. If Windows won't say what a network is, ReelCabin accepts the connection and the Sharing page says so. |
