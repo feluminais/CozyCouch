@@ -10,6 +10,12 @@ namespace ReelCabin.Core.Storage;
 internal static class WatchHistory
 {
     /// <summary>
+    /// The position_s a progress row keeps when it stops counting as watched: a finished one
+    /// (<see cref="Playback.WatchRules.IsWatched"/>, written in SQL) goes back to 0, so the next play starts at the beginning.
+    /// </summary>
+    internal const string UnwatchedPosition = "CASE WHEN duration_s > 0 AND position_s * 10 >= duration_s * 9 THEN 0 ELSE position_s END";
+
+    /// <summary>
     /// Records the files as watched: each episode a file holds whole, an episode held in parts once every part has a
     /// watched file for the account, and a movie. A mark already there keeps its time and file.
     /// </summary>
@@ -49,11 +55,9 @@ internal static class WatchHistory
     public static void Unmark(SqliteConnection connection, SqliteTransaction transaction, int userId, IReadOnlyCollection<int> fileIds)
     {
         var rows = fileIds.Select(fileId => new { userId, fileId }).ToList();
-        // The CASE is WatchRules.IsWatched, written in SQL.
         connection.Execute(
-            """
-            UPDATE progress SET watched = 0,
-                position_s = CASE WHEN duration_s > 0 AND position_s * 10 >= duration_s * 9 THEN 0 ELSE position_s END
+            $"""
+            UPDATE progress SET watched = 0, position_s = {UnwatchedPosition}
             WHERE user_id = @userId AND watched = 1 AND file_id <> @fileId AND file_id IN (
                 SELECT other.file_id FROM file_episodes mine JOIN file_episodes other ON other.episode_id = mine.episode_id
                 WHERE mine.file_id = @fileId AND mine.part IS NULL
@@ -84,7 +88,7 @@ internal static class WatchHistory
     /// Brings the marks in line with the file's new match. A mark the file gave an episode or movie it no longer holds
     /// passes to another watched file of the account that holds it whole, or goes. Each account that watched the file
     /// then has the episodes and movie it holds now marked, at the time of the file's earlier marks (else of its last
-    /// play). Marks made by hand, and marks of what the file still holds, stay as they are.
+    /// play). Marks with no file (a show's own mark), and marks of what the file still holds, stay as they are.
     /// </summary>
     public static void FollowFile(SqliteConnection connection, SqliteTransaction transaction, int fileId)
     {

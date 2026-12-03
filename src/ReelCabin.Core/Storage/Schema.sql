@@ -149,7 +149,7 @@ CREATE INDEX ix_progress_file ON progress(file_id);
 
 -- Watch history, kept per account after the files go. title_watched: a movie watched, or a show marked watched as a
 -- whole (a play after watched_at puts the show back on Continue watching). episode_watched: an episode watched.
--- via_file_id is the file a mark came from while that file exists; marks made by hand have none.
+-- via_file_id is the file a mark came from, while that file exists; a show's own mark has none.
 CREATE TABLE title_watched (
     user_id     INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
     title_id    INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,

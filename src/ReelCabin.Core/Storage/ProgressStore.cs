@@ -104,11 +104,9 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
             }
             else
             {
-                // The CASE is WatchRules.IsWatched, written in SQL.
                 connection.Execute(
-                    """
-                    UPDATE progress SET watched = 0,
-                        position_s = CASE WHEN duration_s > 0 AND position_s * 10 >= duration_s * 9 THEN 0 ELSE position_s END
+                    $"""
+                    UPDATE progress SET watched = 0, position_s = {WatchHistory.UnwatchedPosition}
                     WHERE user_id = @userId AND file_id = @fileId
                     """,
                     new { userId, fileId },
