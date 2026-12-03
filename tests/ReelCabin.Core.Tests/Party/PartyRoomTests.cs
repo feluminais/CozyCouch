@@ -189,6 +189,28 @@ public sealed class PartyRoomTests
         Assert.Equal(CommandOutcome.Refused, room.Command(HostId, new PartyCommand(PartyCommandKind.Start, null, room.Seq), T0 + 1_000));
     }
 
+    // Someone pauses and plays again at once. Between the two, every player shows the pause, and each report of that
+    // changes a member and nothing about playback.
+    [Fact]
+    public void Command_BuiltBeforeOnlyMembersChanged_StillCounts()
+    {
+        var room = StartedRoom();
+        room.Report(HostId, new PartyStatus(MemberState.Playing, 101), T0 + 500);
+        room.Report(GuestId, new PartyStatus(MemberState.Playing, 101), T0 + 500);
+        var beforePause = room.Seq;
+        Assert.Equal(CommandOutcome.Applied, room.Command(GuestId, new PartyCommand(PartyCommandKind.Pause, null, beforePause), T0 + 1_000));
+        var paused = room.Seq;
+
+        room.Report(HostId, new PartyStatus(MemberState.Ready, 101), T0 + 1_500);
+        room.Report(GuestId, new PartyStatus(MemberState.Ready, 101), T0 + 1_500);
+        Assert.True(room.Seq > paused);
+
+        Assert.Equal(CommandOutcome.Stale, room.Command(GuestId, new PartyCommand(PartyCommandKind.Play, null, beforePause), T0 + 2_000));
+        Assert.Equal(CommandOutcome.Stale, room.Command(GuestId, new PartyCommand(PartyCommandKind.Play, null, room.Seq + 1), T0 + 2_000));
+        Assert.Equal(CommandOutcome.Applied, room.Command(GuestId, new PartyCommand(PartyCommandKind.Play, null, paused), T0 + 2_000));
+        Assert.True(room.State(GuestId, T0 + 2_000).Playing);
+    }
+
     [Fact]
     public void Command_OnOldSeq_IsStale()
     {
