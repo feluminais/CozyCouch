@@ -14,10 +14,10 @@ namespace ReelCabin.Core.Playback;
 /// <summary>
 /// Looks every few seconds for a player the viewer started without ReelCabin, and hands the one it finds to the
 /// playback service, so an episode watched that way keeps its progress too. It only looks while nothing is followed
-/// and <see cref="AppSettings.FollowOtherPlayers"/> is on. A player is found only if it was set up to listen: mpv
-/// with <c>input-ipc-server=\\.\pipe\reelcabin-mpv</c> in its <c>mpv.conf</c>, VLC and MPC-HC with their web
-/// interfaces on and the ports (and for VLC the password) from the settings. PotPlayer, Kodi and the Microsoft Store
-/// players need no setup.
+/// and <see cref="AppSettings.FollowOtherPlayers"/> is on. mpv, VLC and MPC-HC are found only if they were set up to
+/// listen: mpv with <c>input-ipc-server=\\.\pipe\reelcabin-mpv</c> in its <c>mpv.conf</c>, VLC and MPC-HC with their
+/// web interfaces on and the ports (and for VLC the password) from the settings. PotPlayer, Kodi and the Microsoft
+/// Store players are found as they come.
 /// </summary>
 public sealed class PlayerWatcher : IAsyncDisposable
 {

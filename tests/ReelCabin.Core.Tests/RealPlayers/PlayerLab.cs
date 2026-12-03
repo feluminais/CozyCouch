@@ -174,8 +174,8 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
     /// <summary>
     /// Writes the build's settings anew, in the place that makes it leave the PC's own player settings alone: an ini
     /// beside the exe for MPC-HC, MPC-BE and PotPlayer, <c>portable_config</c> for mpv and mpv.net, <c>portable</c> for VLC,
-    /// <c>portable_data</c> for Kodi. Every test
-    /// starts from the player's defaults, with update checks and first-run questions off.
+    /// <c>portable_data</c> for Kodi. Every test starts from the player's defaults, with update checks and first-run
+    /// questions off. A Microsoft Store player has no settings to write: <see cref="PlayerLab.Open"/> never calls this for one.
     /// </summary>
     /// <param name="webPort">For MPC-HC and MPC-BE: turns the web interface on at this port, for localhost only.</param>
     public void ResetSettings(int? webPort = null)

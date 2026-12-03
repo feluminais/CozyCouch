@@ -213,9 +213,9 @@ public sealed class PotPlayerSession : IPlayerSession, IAttachableSession, ICont
         }
 
         _pump.Stop();
-        await _stop.CancelAsync();
+        await _stop.CancelAsync().ConfigureAwait(false);
         window?.Dispose();
-        if (process is not null) await PlayerLaunch.ReleaseAsync(process, _closeTimeout, _detached);
+        if (process is not null) await PlayerLaunch.ReleaseAsync(process, _closeTimeout, _detached).ConfigureAwait(false);
     }
 
     private IPotWindow? Window()

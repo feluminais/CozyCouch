@@ -6,7 +6,10 @@ namespace ReelCabin.Core.Players.MediaControls;
 
 /// <summary>What an app publishes through Windows media controls at one moment.</summary>
 /// <param name="Open">A file is open: the app says it is playing or paused.</param>
-/// <param name="Title">The app's name for the file: for a video its file name without the extension. Never a path.</param>
+/// <param name="Title">
+/// The app's name for the file, never a path: its file name without the extension, or in Media Player the title tag
+/// of a file that has one.
+/// </param>
 /// <param name="Position">Where the app was when it last told Windows, which it does every few seconds.</param>
 /// <param name="Length">The length of the file; zero while the app does not know it.</param>
 /// <param name="Update">Identifies the moment <paramref name="Position"/> is from; a later moment has a larger value.</param>
