@@ -79,4 +79,61 @@ internal static class WatchHistory
             """,
             rows, transaction);
     }
+
+    /// <summary>
+    /// Brings the marks in line with the file's new match. A mark the file gave an episode or movie it no longer holds
+    /// passes to another watched file of the account that holds it whole, or goes. Each account that watched the file
+    /// then has the episodes and movie it holds now marked, at the time of the file's earlier marks (else of its last
+    /// play). Marks made by hand, and marks of what the file still holds, stay as they are.
+    /// </summary>
+    public static void FollowFile(SqliteConnection connection, SqliteTransaction transaction, int fileId)
+    {
+        var watchedBy = connection.Query<(long UserId, string? At)>(
+            """
+            SELECT p.user_id,
+                   COALESCE((SELECT MIN(m.watched_at) FROM (
+                                SELECT user_id, watched_at FROM episode_watched WHERE via_file_id = @fileId
+                                UNION ALL
+                                SELECT user_id, watched_at FROM title_watched WHERE via_file_id = @fileId) m
+                             WHERE m.user_id = p.user_id),
+                            p.last_played)
+            FROM progress p WHERE p.file_id = @fileId AND p.watched = 1
+            """,
+            new { fileId }, transaction).ToList();
+
+        connection.Execute(
+            """
+            DELETE FROM episode_watched
+            WHERE via_file_id = @fileId
+              AND episode_id NOT IN (SELECT episode_id FROM file_episodes WHERE file_id = @fileId)
+              AND NOT EXISTS (SELECT 1 FROM file_episodes fe
+                              JOIN progress p ON p.file_id = fe.file_id AND p.user_id = episode_watched.user_id AND p.watched = 1
+                              WHERE fe.episode_id = episode_watched.episode_id AND fe.part IS NULL AND fe.file_id <> @fileId);
+            UPDATE episode_watched SET via_file_id = (
+                SELECT fe.file_id FROM file_episodes fe
+                JOIN progress p ON p.file_id = fe.file_id AND p.user_id = episode_watched.user_id AND p.watched = 1
+                WHERE fe.episode_id = episode_watched.episode_id AND fe.part IS NULL AND fe.file_id <> @fileId
+                ORDER BY fe.file_id LIMIT 1)
+            WHERE via_file_id = @fileId AND episode_id NOT IN (SELECT episode_id FROM file_episodes WHERE file_id = @fileId);
+
+            DELETE FROM title_watched
+            WHERE via_file_id = @fileId
+              AND title_id NOT IN (SELECT title_id FROM file_titles WHERE file_id = @fileId)
+              AND NOT EXISTS (SELECT 1 FROM file_titles ft
+                              JOIN progress p ON p.file_id = ft.file_id AND p.user_id = title_watched.user_id AND p.watched = 1
+                              WHERE ft.title_id = title_watched.title_id AND ft.file_id <> @fileId);
+            UPDATE title_watched SET via_file_id = (
+                SELECT ft.file_id FROM file_titles ft
+                JOIN progress p ON p.file_id = ft.file_id AND p.user_id = title_watched.user_id AND p.watched = 1
+                WHERE ft.title_id = title_watched.title_id AND ft.file_id <> @fileId
+                ORDER BY ft.file_id LIMIT 1)
+            WHERE via_file_id = @fileId AND title_id NOT IN (SELECT title_id FROM file_titles WHERE file_id = @fileId);
+            """,
+            new { fileId }, transaction);
+
+        foreach (var (userId, at) in watchedBy)
+        {
+            Mark(connection, transaction, (int)userId, [fileId], at ?? FileStore.FormatTime(DateTimeOffset.UtcNow));
+        }
+    }
 }

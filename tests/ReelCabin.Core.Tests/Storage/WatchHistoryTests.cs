@@ -13,6 +13,7 @@ public sealed class WatchHistoryTests : IDisposable
     private readonly LibraryDatabase _db;
     private readonly FakeClock _clock = new();
     private readonly ProgressStore _store;
+    private readonly MatchStore _matches;
     private readonly int _show;
     private readonly int _movie;
     private readonly int _e1;
@@ -23,6 +24,7 @@ public sealed class WatchHistoryTests : IDisposable
     {
         _db = new LibraryDatabase(Path.Combine(_dir, "library.db"));
         _store = new ProgressStore(_db, _clock);
+        _matches = new MatchStore(_db);
         using var connection = _db.Open();
         connection.Execute("INSERT INTO folders(path, enabled, added_at) VALUES ('X:\\Media', 1, '2026-01-01')");
         _show = connection.ExecuteScalar<int>("INSERT INTO titles(tmdb_id, kind, name) VALUES (70523, 'show', 'Dark') RETURNING id");
@@ -203,5 +205,88 @@ public sealed class WatchHistoryTests : IDisposable
 
         Assert.Equal([_e1], _store.WatchedEpisodeIds(anna));
         Assert.Empty(EpisodeMarks(Owner));
+    }
+
+    // ---- A file whose match changes ----
+
+    [Fact]
+    public void FixMatch_MovesTheFilesMarks_ToTheNewEpisode()
+    {
+        var file = AddFile("Dark.S01E01.mkv", _show, (_e1, null));
+        _store.SetWatched(Owner, file, true);
+        var watchedAt = Now;
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        _matches.SetUserMatch(file, _show, [_e2], null);
+
+        Assert.Equal([(_e2, watchedAt, (int?)file)], EpisodeMarks());
+    }
+
+    [Fact]
+    public void FixMatch_ToAnotherTitle_MovesTheMovieMark()
+    {
+        int other;
+        using (var connection = _db.Open())
+            other = connection.ExecuteScalar<int>("INSERT INTO titles(tmdb_id, kind, name) VALUES (680, 'movie', 'Pulp Fiction') RETURNING id");
+        var file = AddFile("Heat.mkv", _movie);
+        _store.SetWatched(Owner, file, true);
+        var watchedAt = Now;
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        _matches.SetUserMatch(file, other, [], null);
+
+        Assert.Equal([(other, watchedAt, (int?)file)], TitleMarks());
+    }
+
+    [Fact]
+    public void Rematch_OnTheSameEpisodes_KeepsTheMarksAndTheirTime()
+    {
+        var file = AddFile("Dark.S01E01.mkv", _show, (_e1, null));
+        _store.Save(Owner, file, 600, 2800);
+        _clock.Advance(TimeSpan.FromHours(1));
+        _store.SetWatched(Owner, file, true);
+        var watchedAt = Now;
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        Assert.True(_matches.SetMatch(file, _show, [_e1], 0.9, "auto"));
+        Assert.True(_matches.SetMatch(file, _show, [_e1], 0.9, "auto"));
+
+        Assert.Equal([(_e1, watchedAt, (int?)file)], EpisodeMarks());
+    }
+
+    [Fact]
+    public void AMarkMadeByHand_StaysWhenAFilesMatchChanges()
+    {
+        var file = AddFile("Dark.S01E01.mkv", _show, (_e1, null));
+        _store.SetWatched(Owner, file, true);
+        _store.SetShowWatched(Owner, _show, true);
+
+        _matches.SetUserMatch(file, _movie, [], null);
+
+        Assert.Contains(TitleMarks(), mark => mark.TitleId == _show && mark.ViaFileId is null);
+    }
+
+    [Fact]
+    public void AFileMovedAway_LeavesTheEpisodeWatched_WhenAnotherWatchedCopyHoldsIt()
+    {
+        var copyA = AddFile("Dark.S01E01.mkv", _show, (_e1, null));
+        var copyB = AddFile("Dark.S01E01.1080p.mkv", _show, (_e1, null));
+        _store.SetWatched(Owner, [copyA, copyB], true);
+
+        _matches.SetUserMatch(copyA, _show, [_e2], null);
+
+        Assert.Equal([_e1, _e2], _store.WatchedEpisodeIds(Owner));
+        Assert.Equal(copyB, EpisodeMarks().Single(m => m.EpisodeId == _e1).ViaFileId);
+    }
+
+    [Fact]
+    public void AFileMarkedNotMedia_TakesItsMarksAlong()
+    {
+        var file = AddFile("Dark.S01E01.mkv", _show, (_e1, null));
+        _store.SetWatched(Owner, file, true);
+
+        _matches.SetNotMedia(file);
+
+        Assert.Empty(EpisodeMarks());
     }
 }
