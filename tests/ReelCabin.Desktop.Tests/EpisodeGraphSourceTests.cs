@@ -146,6 +146,26 @@ public class EpisodeGraphSourceTests
         Assert.Equal([8.0, null, null], Cells(graph));
     }
 
+    // A show keyed by its IMDb number was found through OMDb; TMDB answers for it once a TMDB key found it there.
+    [AvaloniaTheory]
+    [InlineData(TitleSource.Tmdb, new[] { "Auto", "IMDb", "TMDB", "IMDb pack" })]
+    [InlineData(TitleSource.Omdb, new[] { "Auto", "IMDb", "IMDb pack" })]
+    [InlineData(TitleSource.None, new[] { "Auto", "IMDb", "IMDb pack" })]
+    public async Task AShowKeyedByItsImdbNumber_IsOfferedTmdb_OnceTmdbAnswersItsSeasons(TitleSource from, string[] offered)
+    {
+        _t.Search.Seasons[(-944947, 1)] = new SeasonDetails(1,
+            [new EpisodeDetails(1, 1, "Winter Is Coming", 60, new DateOnly(2011, 4, 17), Rating: 8.0, TmdbRating: 8.0, RatingFrom: RatingSource.Tmdb)])
+        {
+            From = from,
+        };
+        var graph = new EpisodeGraphViewModel(-944947, [1], _t.Search, (_, _) => Task.FromResult<string?>(null), library: true, hub: _hub);
+
+        Assert.Equal(["Auto", "IMDb", "IMDb pack"], graph.SourceOptions.Select(o => o.Label));
+        await graph.LoadAsync();
+
+        Assert.Equal(offered, graph.SourceOptions.Select(o => o.Label));
+    }
+
     [AvaloniaTheory]
     [InlineData(true, true, new[] { "Auto", "IMDb", "TMDB", "IMDb pack" }, true)]
     [InlineData(false, true, new[] { "Auto", "IMDb", "IMDb pack" }, true)]

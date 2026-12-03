@@ -93,6 +93,7 @@ public sealed record LibraryEpisode(
 public sealed partial class EpisodeGraphViewModel : ObservableObject
 {
     private readonly int _tmdbId;
+    private bool _tmdbRated; // TMDB answers for the show's seasons, so they carry its episode ratings
     private readonly IReadOnlyList<int> _numbers;
     private readonly ISearchService _search;
     private readonly Dictionary<int, SeasonDetails> _loaded = [];
@@ -115,6 +116,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
     {
         _visible = ratings ?? RatingVisibility.All;
         _tmdbId = tmdbId;
+        _tmdbRated = !ImdbKeys.IsImdbKey(tmdbId); // what the key says, until a season says who answered
         _numbers = SeasonNumbers(seasonNumbers);
         _pending = [.. _numbers];
         _search = search;
@@ -231,7 +233,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         var sources = _sources;
         var offered = new List<GridRatings> { GridRatings.Auto };
         if (_visible.Imdb) offered.Add(GridRatings.Imdb);
-        if (_visible.Tmdb && !ImdbKeys.IsImdbKey(_tmdbId)) offered.Add(GridRatings.Tmdb);
+        if (_visible.Tmdb && _tmdbRated) offered.Add(GridRatings.Tmdb);
         if (_visible.Imdb) offered.Add(GridRatings.ImdbPack);
 
         var options = offered.Select(v => new GridSourceOption(v, sources.Has(v), v == Source)).ToList();
@@ -414,9 +416,20 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
 
             _failed.Remove(number);
             _loaded[number] = details;
+            NoteSource(details);
             if (RatingsIssueOf(details) is null) _pending.Remove(number);
             Rebuild();
         }
+    }
+
+    // A show keyed by its IMDb number is TMDB's too once TMDB has been found to have it.
+    private void NoteSource(SeasonDetails season)
+    {
+        var tmdbRated = season.AnsweredBy(TitleSource.Tmdb, _tmdbId);
+        if (tmdbRated == _tmdbRated) return;
+
+        _tmdbRated = tmdbRated;
+        UpdateSourceOptions();
     }
 
     // What a finished load leaves on the page and in Activity.

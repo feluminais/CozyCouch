@@ -220,6 +220,21 @@ public static class Composition
             sp.GetRequiredService<TitleStore>(),
             sp.GetRequiredService<ActivityHub>()));
 
+        services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<SettingsStore>();
+            var cache = sp.GetRequiredService<MetadataCache>();
+            var refresher = sp.GetRequiredService<MetadataRefresher>();
+            return new TmdbLinkBackfill(
+                sp.GetRequiredService<TitleAssembler>(),
+                sp.GetRequiredService<TitleStore>(),
+                sp.GetRequiredService<WatchlistStore>(),
+                cache.Stored,
+                async (key, kind, ct) => (await refresher.RefreshAsync(key, kind, ct).ConfigureAwait(false)).State,
+                () => settings.Load().HasTmdbKey,
+                sp.GetRequiredService<ActivityHub>());
+        });
+
         services.AddSingleton(sp => new LocalLibrary(
             sp.GetRequiredService<LibraryDatabase>(),
             sp.GetRequiredService<IMetadataProvider>(),

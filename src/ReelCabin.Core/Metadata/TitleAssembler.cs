@@ -12,13 +12,9 @@ namespace ReelCabin.Core.Metadata;
 public sealed class TitleAssembler(IReadOnlyList<ITitleSource> sources, TitleIdStore ids, SourceAnswerStore answers)
 {
     /// <summary>Asks the sources that are on for ids the title is not yet known by, and keeps what they find.</summary>
-    /// <returns>True when this call found an id.</returns>
+    /// <returns>The ids the title is known by now.</returns>
     /// <exception cref="MetadataUnavailableException">A source could not look.</exception>
-    public async Task<bool> LinkAsync(int key, TitleKind kind, CancellationToken ct)
-    {
-        var known = ids.Get(key, kind);
-        return await ResolveAsync(known, ct).ConfigureAwait(false) != known;
-    }
+    public Task<TitleIds> LinkAsync(int key, TitleKind kind, CancellationToken ct) => ResolveAsync(ids.Get(key, kind), ct);
 
     /// <summary>The title under <paramref name="key"/>, whichever source answers.</summary>
     /// <exception cref="MetadataUnavailableException">The source that was asked could not answer.</exception>

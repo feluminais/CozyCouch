@@ -70,7 +70,7 @@ public sealed partial class EpisodeGraphViewModel
     // The sources whose ratings this graph shows, IMDb first. A show read from OMDb has no TMDB rating to show.
     private RatingSource[] ShownSources() =>
         new[] { RatingSource.Imdb, RatingSource.Tmdb }
-            .Where(s => _visible.Allows(s) && (s == RatingSource.Imdb || !ImdbKeys.IsImdbKey(_tmdbId)))
+            .Where(s => _visible.Allows(s) && (s == RatingSource.Imdb || _tmdbRated))
             .ToArray();
 
     // The source a missing rating is reported for: the one whose rating leads on this graph.
@@ -78,7 +78,7 @@ public sealed partial class EpisodeGraphViewModel
 
     // The source whose rating the Auto view shows first.
     private RatingSource AutoLead =>
-        ImdbKeys.IsImdbKey(_tmdbId) || (_visible.Imdb && (!_visible.Tmdb || LeadRating == RatingSource.Imdb))
+        !_tmdbRated || (_visible.Imdb && (!_visible.Tmdb || LeadRating == RatingSource.Imdb))
             ? RatingSource.Imdb
             : RatingSource.Tmdb;
 

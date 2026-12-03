@@ -204,14 +204,15 @@ public sealed class TitleAssemblerTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkAsync_SaysWhetherThisCallFoundAnId()
+    public async Task LinkAsync_GivesTheIdsTheTitleIsKnownByNow_AndLooksALinkedTitleUpOnce()
     {
         _tmdb.OnFind("tt0944947", 1399);
 
-        Assert.True(await Assembler.LinkAsync(-944947, TitleKind.Show, Ct));
-        Assert.False(await Assembler.LinkAsync(-944947, TitleKind.Show, Ct));
-        Assert.False(await Assembler.LinkAsync(-113277, TitleKind.Movie, Ct));
-        Assert.False(await Assembler.LinkAsync(949, TitleKind.Movie, Ct));
+        Assert.Equal(1399, (await Assembler.LinkAsync(-944947, TitleKind.Show, Ct)).TmdbId);
+        Assert.Equal(1399, (await Assembler.LinkAsync(-944947, TitleKind.Show, Ct)).TmdbId);
+        Assert.Null((await Assembler.LinkAsync(-113277, TitleKind.Movie, Ct)).TmdbId);
+        Assert.Equal(new TitleIds(949, TitleKind.Movie, null, 949), await Assembler.LinkAsync(949, TitleKind.Movie, Ct));
+        Assert.Equal(1399, _ids.Get(-944947, TitleKind.Show).TmdbId);
     }
 
     [Fact]
