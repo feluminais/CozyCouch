@@ -89,8 +89,6 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
             "AndroidGradlePluginVersion",
             // targetSdk is the newest platform installed on the build machine; 37 needs that platform first.
             "OldTargetApi",
-            // The launcher icon comes with the release build.
-            "MissingApplicationIcon",
         )
     }
 }
