@@ -248,10 +248,21 @@ internal sealed class FakeLibrary : ILibrary
     public static int MatchedTitleId(int tmdbId) => 1000 + tmdbId;
 
     /// <summary>Moves the file to the title for <paramref name="tmdbId"/> (made on first use); a title left with no file goes away.</summary>
-    public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct)
+    public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => MoveAsync("fix", fileId, tmdbId, kind);
+
+    /// <summary>The same move, logged as "fixfile".</summary>
+    public Task FixFileMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => MoveAsync("fixfile", fileId, tmdbId, kind);
+
+    /// <summary>Logs "episode:31:302:2" (file, episode, part) and moves nothing.</summary>
+    public void SetEpisode(int fileId, int episodeId, int? part)
+    {
+        lock (Edits) Edits.Add($"episode:{fileId}:{episodeId}:{part}");
+    }
+
+    private Task MoveAsync(string what, int fileId, int tmdbId, TitleKind kind)
     {
         OnFixMatch?.Invoke(fileId);
-        lock (Edits) Edits.Add($"fix:{fileId}:{tmdbId}:{kind}");
+        lock (Edits) Edits.Add($"{what}:{fileId}:{tmdbId}:{kind}");
         lock (Review) Review.RemoveAll(r => r.FileId == fileId); // only the file itself: the rule for its siblings is the real library's job
 
         var destinationId = MatchedTitleId(tmdbId);

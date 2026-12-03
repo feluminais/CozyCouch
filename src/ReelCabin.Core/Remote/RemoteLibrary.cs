@@ -117,6 +117,10 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
 
     public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => throw new NotSupportedException();
 
+    public Task FixFileMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => throw new NotSupportedException();
+
+    public void SetEpisode(int fileId, int episodeId, int? part) => throw new NotSupportedException();
+
     public IReadOnlyList<int> ForgetMatch(int titleId) => throw new NotSupportedException();
 
     public int? TitleOfFile(int fileId) => throw new NotSupportedException();

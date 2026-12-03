@@ -514,7 +514,7 @@ public static class Composition
                             ratings.Current),
                         name),
                     dialogs.ShowMessageAsync,
-                    dialogs.PickImageAsync),
+                    dialogs.PickImageAsync) { ChooseEpisode = dialogs.ChooseEpisodeAsync },
             };
         });
 

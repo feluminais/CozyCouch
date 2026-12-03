@@ -373,6 +373,20 @@ public sealed partial class EpisodeItem : EditableItem
         ? [new MenuEntry(MissingFiles.Remove, () => _page.RemoveMissingAsync(Kind, Id, Name)) { IsDanger = true }]
         : [];
 
+    /// <summary>
+    /// What the menu offers for the match of the row's file, on a PC that may edit: "Set episode" on a show, and
+    /// "Fix match" for the file alone. An episode held in parts offers both on its parts' rows.
+    /// </summary>
+    public IReadOnlyList<MenuEntry> MatchMenu()
+    {
+        if (!CanEdit || FileId is not { } file || _partFiles.Count > 0) return [];
+
+        var entries = new List<MenuEntry>(2);
+        if (_page.CanSetEpisode) entries.Add(new("Set episode", () => _page.SetEpisodeAsync(file, Name)));
+        entries.Add(new("Fix match for this file", () => _page.FixFileMatchAsync(file, Name)));
+        return entries;
+    }
+
     // An episode in parts resets every part, and is marked as a whole.
     private async Task ResetProgressAsync()
     {

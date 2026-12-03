@@ -300,6 +300,9 @@ internal sealed class Titles
 
     public Func<string, Task<bool?>> AskFinished { get; set; } = _ => Task.FromResult<bool?>(null);
 
+    /// <summary>The dialogs the page asks through; every question goes unanswered unless a test sets some.</summary>
+    public CardDialogs Dialogs { get; set; } = CardDialogs.None;
+
     public int Identified { get; private set; }
 
     /// <summary>What an identification run does and how long it takes.</summary>
@@ -330,6 +333,7 @@ internal sealed class Titles
         Players = () => Players.ToList(),
         Confirm = prompt => { Confirmations.Add(prompt); return Task.FromResult(ConfirmAnswer); },
         Party = Party,
+        Dialogs = Dialogs,
     };
 
     public TitleNavigation Navigation() => new(() => WentBack++, () => SettingsOpened++, Replaced.Add);

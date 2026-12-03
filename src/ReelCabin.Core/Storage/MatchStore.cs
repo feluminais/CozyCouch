@@ -165,6 +165,13 @@ public sealed class MatchStore(LibraryDatabase db)
         return null;
     }
 
+    /// <summary>The show an episode belongs to; null for an id no episode has.</summary>
+    public int? TitleOfEpisode(int episodeId)
+    {
+        using var connection = db.Open();
+        return connection.ExecuteScalar<int?>("SELECT title_id FROM episodes WHERE id = @episodeId", new { episodeId });
+    }
+
     public int? TitleOf(int fileId)
     {
         using var connection = db.Open();

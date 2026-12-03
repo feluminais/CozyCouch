@@ -181,4 +181,68 @@ public sealed class EpisodePartsTests : IDisposable
 
         Assert.True(_progress.Get(Owner, copy)!.Watched);
     }
+
+    // ---- An episode set by hand ----
+
+    // A file of the show that identification linked to no episode.
+    private async Task<int> Loose(string relPath)
+    {
+        _root.File(relPath, 4096);
+        await _scanner.ScanAsync(_folder, Ct);
+        var file = new FileStore(_db).ByFolder(_folder.Id).Single(r => r.RelPath == relPath);
+        Assert.True(_matches.SetMatch(file.Id, _show, [], 1.0, "auto"));
+        return file.Id;
+    }
+
+    private int Episode(int season, int number) => _titles.EpisodeIds(_show, [(season, number)]).Single();
+
+    [Fact]
+    public async Task SetEpisode_MovesAFileFromOtherFilesToTheEpisode_AndARescanKeepsIt()
+    {
+        var file = await Loose("Futurama - The One With No Number.mkv");
+        Assert.Single(_library.Title(_show)!.Files);
+
+        _library.SetEpisode(file, Episode(1, 2), part: null);
+        await _scanner.ScanAsync(_folder, Ct);
+
+        var title = _library.Title(_show)!;
+        Assert.Empty(title.Files);
+        Assert.Equal(file, title.Seasons.Single(s => s.Number == 1).Episodes[1].FileId);
+        Assert.True(title.PickedByHand);
+    }
+
+    [Fact]
+    public async Task SetEpisode_WithAPart_ListsTheFilesAsPartsOfTheEpisode()
+    {
+        var first = await Loose("Film A.mkv");
+        var second = await Loose("Film B.mkv");
+
+        _library.SetEpisode(second, Episode(0, 1), part: 2);
+        _library.SetEpisode(first, Episode(0, 1), part: 1);
+
+        Assert.Empty(_library.Title(_show)!.Files);
+        Assert.Equal([(1, first), (2, second)], FilmRow().Parts!.Select(p => (p.Part!.Value, p.FileId)));
+    }
+
+    [Fact]
+    public async Task SetEpisode_OnAFileOfAnotherEpisode_MovesIt()
+    {
+        var file = await File("S01E01.mkv", (1, 1));
+
+        _library.SetEpisode(file, Episode(1, 2), part: null);
+
+        var episodes = _library.Title(_show)!.Seasons.Single(s => s.Number == 1).Episodes;
+        Assert.Null(episodes[0].FileId);
+        Assert.Equal(file, episodes[1].FileId);
+    }
+
+    [Fact]
+    public async Task SetEpisode_RefusesAnUnknownEpisodeAndAPartBelowOne()
+    {
+        var file = await Loose("Film A.mkv");
+
+        Assert.Throws<ArgumentException>(() => _library.SetEpisode(file, 9999, part: null));
+        Assert.Throws<ArgumentOutOfRangeException>(() => _library.SetEpisode(file, Episode(1, 1), part: 0));
+        Assert.Single(_library.Title(_show)!.Files);
+    }
 }

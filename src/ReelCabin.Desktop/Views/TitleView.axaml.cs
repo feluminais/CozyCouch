@@ -33,11 +33,12 @@ public partial class TitleView : UserControl
             return;
         }
 
-        // Playing and progress, an episode's ratings, then what can be done about a missing file.
+        // Playing and progress, an episode's ratings, the file's match, then what can be done about a missing file.
         IReadOnlyList<MenuEntry>[] groups =
         [
             item.PlaybackMenu(),
-            item.HasLabel ? _page?.Graph?.RatingMenu(item.SeasonNumber, item.Number) ?? [] : [],
+            item.Code is not null ? _page?.Graph?.RatingMenu(item.SeasonNumber, item.Number) ?? [] : [], // an episode's row, not a part's
+            item.MatchMenu(),
             item.RowMenu(),
         ];
         var entries = new List<MenuEntry>();
