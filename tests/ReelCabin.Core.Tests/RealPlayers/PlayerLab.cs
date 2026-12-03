@@ -1,0 +1,291 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using ReelCabin.Core.Players;
+
+namespace ReelCabin.Core.Tests.RealPlayers;
+
+/// <summary>
+/// The folder of portable player builds that the real-player tests run on. Its path is in
+/// <c>REELCABIN_PLAYER_LAB</c>; without it every test here is skipped, so an ordinary test run starts no player.
+/// <code>
+/// &lt;lab&gt;\video.mkv                 a video of 60 seconds
+/// &lt;lab&gt;\&lt;player id&gt;\&lt;version&gt;\   the unpacked build, its exe anywhere below
+/// </code>
+/// Player ids are mpc-hc, mpc-be, mpv and vlc. Several versions of one player sit side by side and each is tested.
+/// <c>REELCABIN_PLAYER_ONLY</c> narrows a run to one player (<c>vlc</c>) or one build (<c>vlc/3.0.24</c>).
+/// <code>
+/// dotnet test --project tests/ReelCabin.Core.Tests -- --filter-trait "Category=Players"
+/// </code>
+/// The player windows show up on screen while the tests run.
+/// </summary>
+public static class PlayerLab
+{
+    public const string RootVariable = "REELCABIN_PLAYER_LAB";
+    public const string OnlyVariable = "REELCABIN_PLAYER_ONLY";
+    public const string Category = "Players";
+    public const string Collection = "Real players";
+
+    /// <summary>The length of <c>video.mkv</c>.</summary>
+    public static readonly TimeSpan VideoLength = TimeSpan.FromSeconds(60);
+
+    private static readonly (string Id, string Name, string Exe)[] Known =
+    [
+        ("mpc-hc", "MPC-HC", "mpc-hc64.exe"),
+        ("mpc-be", "MPC-BE", "mpc-be64.exe"),
+        ("mpv", "mpv", "mpv.exe"),
+        ("vlc", "VLC", "vlc.exe"),
+    ];
+
+    /// <summary>One row per build in the lab; a single empty row, which <see cref="Open"/> skips, when there is none.</summary>
+    public static TheoryData<string, string> Copies()
+    {
+        var rows = new TheoryData<string, string>();
+        foreach (var (id, version) in Builds()) rows.Add(id, version);
+        if (rows.Count == 0) rows.Add("", "");
+        return rows;
+    }
+
+    /// <summary>Every two builds that can share a room, a build with itself included.</summary>
+    public static TheoryData<string, string, string, string> Pairs()
+    {
+        var builds = Builds();
+        var all = AllBuilds();
+        var rows = new TheoryData<string, string, string, string>();
+        for (var i = 0; i < all.Count; i++)
+        {
+            for (var j = i; j < all.Count; j++)
+            {
+                if (builds.Contains(all[i]) || builds.Contains(all[j])) rows.Add(all[i].Id, all[i].Version, all[j].Id, all[j].Version);
+            }
+        }
+
+        if (rows.Count == 0) rows.Add("", "", "", "");
+        return rows;
+    }
+
+    /// <summary>
+    /// The build to test, with fresh settings of its own. Skips the test when the lab is not set up; fails it when the
+    /// lab is there and this build is broken.
+    /// </summary>
+    public static LabCopy Open(string id, string version)
+    {
+        Assert.SkipWhen(id.Length == 0, $"{RootVariable} is not set to a folder with player builds");
+
+        var root = Root()!;
+        var video = Path.Combine(root, "video.mkv");
+        Assert.True(File.Exists(video), $"{video} is missing");
+
+        var known = Known.Single(k => k.Id == id);
+        var folder = Path.Combine(root, id, version);
+        var exe = Directory.EnumerateFiles(folder, known.Exe, SearchOption.AllDirectories).FirstOrDefault();
+        Assert.True(exe is not null, $"No {known.Exe} under {folder}");
+
+        var copy = new LabCopy(id, version, new PlayerInfo(id, known.Name, exe!, TracksProgress: true), video);
+        Assert.True(copy.Running().Count == 0, $"{exe} is running already; close it first");
+        copy.ResetSettings();
+        return copy;
+    }
+
+    /// <summary>A port nothing listens on right now.</summary>
+    public static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static string? Root() =>
+        Environment.GetEnvironmentVariable(RootVariable) is { Length: > 0 } root && Directory.Exists(root) ? root : null;
+
+    // The builds this run tests.
+    private static List<(string Id, string Version)> Builds()
+    {
+        var only = Environment.GetEnvironmentVariable(OnlyVariable)?.Replace('\\', '/').Trim('/');
+        return AllBuilds()
+            .Where(b => string.IsNullOrEmpty(only) || only == b.Id || only == $"{b.Id}/{b.Version}")
+            .ToList();
+    }
+
+    private static List<(string Id, string Version)> AllBuilds()
+    {
+        var builds = new List<(string, string)>();
+        if (Root() is not { } root) return builds;
+
+        foreach (var known in Known)
+        {
+            var folder = Path.Combine(root, known.Id);
+            if (!Directory.Exists(folder)) continue;
+            builds.AddRange(Directory.EnumerateDirectories(folder).Order(StringComparer.OrdinalIgnoreCase).Select(v => (known.Id, Path.GetFileName(v))));
+        }
+
+        return builds;
+    }
+}
+
+/// <summary>One player build in the lab.</summary>
+/// <param name="Player">What the app would have detected, pointing at the lab's exe.</param>
+/// <param name="Video">The lab's video.</param>
+public sealed record LabCopy(string Id, string Version, PlayerInfo Player, string Video)
+{
+    private string Folder => Path.GetDirectoryName(Player.ExePath)!;
+
+    /// <summary>
+    /// Writes the build's settings anew, in the place that makes it leave the PC's own player settings alone: an ini
+    /// beside the exe for MPC-HC and MPC-BE, <c>portable_config</c> for mpv, <c>portable</c> for VLC. Every test
+    /// starts from the player's defaults, with update checks and first-run questions off.
+    /// </summary>
+    /// <param name="webPort">For MPC-HC and MPC-BE: turns the web interface on at this port, for localhost only.</param>
+    public void ResetSettings(int? webPort = null)
+    {
+        switch (Id)
+        {
+            case "mpc-hc":
+                File.WriteAllLines(Path.Combine(Folder, "mpc-hc64.ini"),
+                [
+                    "[Settings]",
+                    "UpdaterAutoCheck=0",
+                    $"EnableWebServer={(webPort is null ? 0 : 1)}",
+                    $"WebServerPort={webPort ?? 13579}",
+                    "WebServerLocalhostOnly=1",
+                ]);
+                break;
+            case "mpc-be":
+                File.WriteAllLines(Path.Combine(Folder, "mpc-be64.ini"),
+                [
+                    "[Settings\\Updater]",
+                    "UpdaterAutoCheck=0",
+                    "[WebServer]",
+                    $"EnableWebServer={(webPort is null ? 0 : 1)}",
+                    $"Port={webPort ?? 13579}",
+                    "LocalhostOnly=1",
+                ]);
+                break;
+            case "mpv":
+                var mpvConfig = Directory.CreateDirectory(Path.Combine(Folder, "portable_config")).FullName;
+                File.WriteAllLines(Path.Combine(mpvConfig, "mpv.conf"),
+                [
+                    "# Nothing on the test console, and no keys: a key typed while the window has the focus must not reach it.",
+                    "terminal=no",
+                    "input-default-bindings=no",
+                    "focus-on=never",
+                ]);
+                break;
+            case "vlc":
+                var vlcConfig = Directory.CreateDirectory(Path.Combine(Folder, "portable")).FullName;
+                File.WriteAllLines(Path.Combine(vlcConfig, "vlcrc"),
+                [
+                    "[qt]",
+                    "qt-privacy-ask=0",
+                    "qt-updates-notif=0",
+                    "[core]",
+                    "metadata-network-access=0",
+                ]);
+                break;
+            default:
+                throw new InvalidOperationException($"No settings are known for {Id}");
+        }
+    }
+
+    /// <summary>Starts the build the way a viewer would, without the app; disposing the result ends it.</summary>
+    public LabProcess StartAlone(params string[] arguments)
+    {
+        var startInfo = new ProcessStartInfo(Player.ExePath) { UseShellExecute = false };
+        foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+        return new LabProcess(Process.Start(startInfo) ?? throw new InvalidOperationException($"{Player.ExePath} did not start"));
+    }
+
+    /// <summary>The running processes of this build's exe. The caller disposes them.</summary>
+    public List<Process> Running()
+    {
+        var found = new List<Process>();
+        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Player.ExePath)))
+        {
+            if (IsThisBuild(process)) found.Add(process);
+            else process.Dispose();
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Closes every window of the build, as a viewer pressing the close button would. A player that has only just
+    /// started is given time to show its window first.
+    /// </summary>
+    public async Task CloseWindowsAsync()
+    {
+        foreach (var process in Running())
+        {
+            using (process)
+            {
+                var waited = Stopwatch.StartNew();
+                while (process.MainWindowHandle == 0 && !process.HasExited && waited.Elapsed < TimeSpan.FromSeconds(10))
+                {
+                    await Task.Delay(100, TestContext.Current.CancellationToken);
+                    process.Refresh();
+                }
+
+                Assert.True(process.HasExited || process.CloseMainWindow(), $"{Player.Name} has no window to close");
+            }
+        }
+    }
+
+    /// <summary>Ends whatever a failed test left running, so the next test starts clean.</summary>
+    public void KillLeftovers()
+    {
+        foreach (var process in Running())
+        {
+            using (process)
+            {
+                try
+                {
+                    process.Kill();
+                    process.WaitForExit(5000);
+                }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // It left by itself.
+                }
+            }
+        }
+    }
+
+    private bool IsThisBuild(Process process)
+    {
+        try
+        {
+            return string.Equals(process.MainModule?.FileName, Player.ExePath, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false; // gone, or another user's
+        }
+    }
+}
+
+/// <summary>A player the test started by itself. Disposing it ends the player.</summary>
+public sealed class LabProcess(Process process) : IDisposable
+{
+    public bool HasExited => process.HasExited;
+
+    public void Dispose()
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill();
+                process.WaitForExit(5000);
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // It left by itself.
+        }
+
+        process.Dispose();
+    }
+}
+
+[CollectionDefinition(PlayerLab.Collection, DisableParallelization = true)]
+public sealed class RealPlayersGroup;
