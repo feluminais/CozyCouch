@@ -82,8 +82,8 @@ public sealed class PartySessionTests : IAsyncLifetime
         var file = AddFile("Movie (2020).mkv");
         _settings.Save(new AppSettings { DefaultPlayerId = PlayerDetector.CustomId, CustomPlayerPath = @"C:\Tools\player.exe" });
 
-        Assert.Equal("Choose MPC-HC, MPC-BE, mpv or VLC to watch together.", await _session.StartAsync(file, Ct));
-        Assert.Equal("Choose MPC-HC, MPC-BE, mpv or VLC to watch together.", await _session.JoinAsync("r1", Ct));
+        Assert.Equal("Choose a player from the list in Settings to watch together.", await _session.StartAsync(file, Ct));
+        Assert.Equal("Choose a player from the list in Settings to watch together.", await _session.JoinAsync("r1", Ct));
         Assert.Empty(_parties.Calls);
         Assert.Empty(Players);
     }

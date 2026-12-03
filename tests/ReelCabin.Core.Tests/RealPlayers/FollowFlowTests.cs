@@ -1,5 +1,6 @@
 using ReelCabin.Core.Players;
 using ReelCabin.Core.Players.Kodi;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Players.MpcHc;
 using ReelCabin.Core.Players.Mpv;
 using ReelCabin.Core.Players.PotPlayer;
@@ -9,7 +10,8 @@ namespace ReelCabin.Core.Tests.RealPlayers;
 
 /// <summary>
 /// Follow a player the viewer opened without the app. The player is set up to listen the way docs/players.md tells a
-/// viewer to: mpv with <c>input-ipc-server</c>, VLC and MPC with their web interface on, PotPlayer and Kodi as they come.
+/// viewer to: mpv with <c>input-ipc-server</c>, VLC and MPC with their web interface on, PotPlayer, Kodi and the
+/// Microsoft Store players as they come.
 /// </summary>
 public sealed class FollowFlowTests : RealPlayerTests
 {
@@ -78,6 +80,11 @@ public sealed class FollowFlowTests : RealPlayerTests
             case "kodi":
                 attach = () => KodiSession.CreateAttached();
                 return copy.StartAlone("-p", copy.Video);
+            case var id when StoreApp.ById(id) is { } app:
+                // The app names the file by its title, which the library turns back into the file.
+                var title = Path.GetFileNameWithoutExtension(copy.Video);
+                attach = () => MediaControlsSession.CreateAttached(app, named => named == title ? copy.Video : null);
+                return copy.StartAlone(copy.Video);
             default:
                 throw new InvalidOperationException($"No way to follow {copy.Id} is known");
         }

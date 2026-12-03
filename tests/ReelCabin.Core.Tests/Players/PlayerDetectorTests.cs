@@ -1,5 +1,6 @@
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Settings;
 
 namespace ReelCabin.Core.Tests.Players;
@@ -94,6 +95,32 @@ public class PlayerDetectorTests
         var player = Assert.Single(Create(new ActivityHub(), existing: [kodi]).Detect());
 
         Assert.Equal(("kodi", "Kodi", kodi, true), (player.Id, player.Name, player.ExePath, player.TracksProgress));
+    }
+
+    [Fact]
+    public void StoreApps_AreListedWhenInstalled_AfterThePlayersWithAnExe()
+    {
+        var detector = new PlayerDetector(path => path == Vlc, () => [], new ActivityHub(), app => app == StoreApp.MoviesAndTv);
+
+        var players = detector.Detect();
+
+        Assert.Equal(["vlc", "movies-tv"], players.Select(p => p.Id));
+        Assert.Equal(
+            ("Movies & TV", @"shell:AppsFolder\Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo", true),
+            (players[1].Name, players[1].ExePath, players[1].TracksProgress));
+        Assert.Equal("movies-tv", detector.Resolve(new AppSettings { DefaultPlayerId = "movies-tv" })?.Id);
+    }
+
+    [Fact]
+    public void Resolve_StoreAppNoLongerInstalled_IsNamedInTheMessage()
+    {
+        var hub = new ActivityHub();
+        var detector = Create(hub, existing: [MpcHc]);
+
+        var player = detector.Resolve(new AppSettings { DefaultPlayerId = "media-player" });
+
+        Assert.Equal("mpc-hc", player?.Id);
+        Assert.Equal("Player not found: Media Player", Assert.Single(hub.Recent).Message);
     }
 
     [Fact]

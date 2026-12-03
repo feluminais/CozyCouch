@@ -2,6 +2,7 @@ using System.Diagnostics;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Players;
 using ReelCabin.Core.Players.Kodi;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Players.MpcHc;
 using ReelCabin.Core.Players.Mpv;
 using ReelCabin.Core.Players.PotPlayer;
@@ -15,7 +16,8 @@ namespace ReelCabin.Core.Playback;
 /// playback service, so an episode watched that way keeps its progress too. It only looks while nothing is followed
 /// and <see cref="AppSettings.FollowOtherPlayers"/> is on. A player is found only if it was set up to listen: mpv
 /// with <c>input-ipc-server=\\.\pipe\reelcabin-mpv</c> in its <c>mpv.conf</c>, VLC and MPC-HC with their web
-/// interfaces on and the ports (and for VLC the password) from the settings.
+/// interfaces on and the ports (and for VLC the password) from the settings. PotPlayer, Kodi and the Microsoft Store
+/// players need no setup.
 /// </summary>
 public sealed class PlayerWatcher : IAsyncDisposable
 {
@@ -44,7 +46,11 @@ public sealed class PlayerWatcher : IAsyncDisposable
     /// <param name="settings">Read on every look, so a change takes effect at once.</param>
     /// <param name="attach">Hands a session to the playback service; false when it did not attach.</param>
     /// <param name="currentPlayer">The name of the player the playback service follows now, or null when none.</param>
-    /// <param name="probes">The players to look for, in order (default mpv, then VLC).</param>
+    /// <param name="probes">The players to look for, in order (default <see cref="DefaultProbes"/>).</param>
+    /// <param name="findByTitle">
+    /// The path of the library file a Microsoft Store player's title stands for. With it, and no
+    /// <paramref name="probes"/>, those players are looked for after the default ones.
+    /// </param>
     /// <param name="interval">How often to look (default 3 s).</param>
     /// <param name="hub">Told when a look fails for a reason nobody planned for.</param>
     public PlayerWatcher(
@@ -53,13 +59,14 @@ public sealed class PlayerWatcher : IAsyncDisposable
         Func<string?> currentPlayer,
         IReadOnlyList<Probe>? probes = null,
         TimeSpan? interval = null,
-        ActivityHub? hub = null)
+        ActivityHub? hub = null,
+        Func<string, string?>? findByTitle = null)
     {
         _hub = hub;
         _settings = settings;
         _attach = attach;
         _currentPlayer = currentPlayer;
-        _probes = probes ?? DefaultProbes;
+        _probes = probes ?? (findByTitle is null ? DefaultProbes : [.. DefaultProbes, .. StoreAppProbes(findByTitle)]);
         _interval = interval ?? DefaultInterval;
     }
 
@@ -79,6 +86,11 @@ public sealed class PlayerWatcher : IAsyncDisposable
         _ => IsRunning("PotPlayerMini64") || IsRunning("PotPlayerMini") ? PotPlayerSession.CreateAttached() : null,
         _ => IsRunning("kodi") ? KodiSession.CreateAttached() : null,
     ];
+
+    // A Microsoft Store player names its file by a title, so it can be followed only with the library to look the title up in.
+    private static IEnumerable<Probe> StoreAppProbes(Func<string, string?> findByTitle) =>
+        StoreApp.All.Select<StoreApp, Probe>(app =>
+            _ => StoreAppHost.Instance.IsRunning(app) ? MediaControlsSession.CreateAttached(app, findByTitle) : null);
 
     /// <summary>
     /// For the Settings page: what VLC's web interface says to this port and password right now. Null when VLC is not

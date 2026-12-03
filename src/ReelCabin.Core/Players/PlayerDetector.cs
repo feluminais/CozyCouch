@@ -1,4 +1,5 @@
 using ReelCabin.Core.Activity;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Settings;
 using Microsoft.Win32;
 
@@ -35,22 +36,29 @@ public sealed class PlayerDetector
     private readonly Func<string, bool> _fileExists;
     private readonly Func<IEnumerable<(string DisplayName, string? InstallLocation)>> _uninstallEntries;
     private readonly ActivityHub _hub;
+    private readonly Func<StoreApp, bool> _storeAppInstalled;
 
+    /// <param name="storeAppInstalled">Whether a Microsoft Store player is installed (default: none is).</param>
     public PlayerDetector(
         Func<string, bool> fileExists,
         Func<IEnumerable<(string DisplayName, string? InstallLocation)>> uninstallEntries,
-        ActivityHub hub)
+        ActivityHub hub,
+        Func<StoreApp, bool>? storeAppInstalled = null)
     {
         _fileExists = fileExists;
         _uninstallEntries = uninstallEntries;
         _hub = hub;
+        _storeAppInstalled = storeAppInstalled ?? (_ => false);
     }
 
-    /// <summary>A detector wired to the real file system and the registry's Uninstall keys.</summary>
+    /// <summary>A detector wired to the real file system, the registry's Uninstall keys and the installed store apps.</summary>
     public static PlayerDetector CreateDefault(ActivityHub hub) =>
-        new(File.Exists, ReadUninstallEntries, hub);
+        new(File.Exists, ReadUninstallEntries, hub, StoreAppHost.Instance.IsInstalled);
 
-    /// <summary>Detected players, one per player id: known install paths first, then the registry, then PATH.</summary>
+    /// <summary>
+    /// Detected players, one per player id: known install paths first, then the registry, then PATH. The Microsoft
+    /// Store players come last, so a player the viewer installed is the one picked by default.
+    /// </summary>
     public IReadOnlyList<PlayerInfo> Detect()
     {
         var found = new List<PlayerInfo>();
@@ -103,7 +111,9 @@ public sealed class PlayerDetector
         var onPath = FindOnPath("mpv.exe");
         if (onPath is not null) Add("mpv", onPath);
 
-        return found.OrderBy(p => Array.FindIndex(Players, k => k.Id == p.Id)).ToList();
+        var players = found.OrderBy(p => Array.FindIndex(Players, k => k.Id == p.Id)).ToList();
+        players.AddRange(StoreApp.All.Where(_storeAppInstalled).Select(app => new PlayerInfo(app.Id, app.Name, app.ShellPath, TracksProgress: true)));
+        return players;
     }
 
     /// <summary>Every player a file can be opened in: the detected ones, then the custom program when its path is set and exists.</summary>
@@ -143,7 +153,9 @@ public sealed class PlayerDetector
         var chosen = string.IsNullOrEmpty(settings.DefaultPlayerId) ? null : detected.FirstOrDefault(p => p.Id == settings.DefaultPlayerId);
         if (chosen is null && !string.IsNullOrEmpty(settings.DefaultPlayerId))
         {
-            var name = Players.FirstOrDefault(p => p.Id == settings.DefaultPlayerId)?.Name ?? settings.DefaultPlayerId;
+            var name = Players.FirstOrDefault(p => p.Id == settings.DefaultPlayerId)?.Name
+                ?? StoreApp.ById(settings.DefaultPlayerId)?.Name
+                ?? settings.DefaultPlayerId;
             _hub.Log(ActivityLevel.Warning, $"Player not found: {name}", "Choose another player in Settings", ChosenMissingKey);
         }
         else

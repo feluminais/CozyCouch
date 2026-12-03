@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using ReelCabin.Core.Players;
 using ReelCabin.Core.Players.Kodi;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Players.MpcHc;
 using ReelCabin.Core.Players.Mpv;
 using ReelCabin.Core.Players.PotPlayer;
@@ -47,6 +48,8 @@ public class PlayerSessionFactoryTests
     [InlineData("vlc", typeof(VlcSession), true)]
     [InlineData("potplayer", typeof(PotPlayerSession), true)]
     [InlineData("kodi", typeof(KodiSession), true)]
+    [InlineData("media-player", typeof(MediaControlsSession), true)]
+    [InlineData("movies-tv", typeof(MediaControlsSession), true)]
     [InlineData("custom", typeof(LaunchOnlySession), false)]
     public async Task Factory_MapsIds(string id, Type expected, bool tracksProgress)
     {
@@ -58,6 +61,16 @@ public class PlayerSessionFactoryTests
         Assert.Equal(tracksProgress, session.TracksProgress);
     }
 
+    [Fact]
+    public async Task Factory_WithALibraryToLookTitlesUpIn_MapsIdsTheSame()
+    {
+        await using var store = PlayerSessionFactory.Create(new PlayerInfo("movies-tv", "Movies & TV", StoreApp.MoviesAndTv.ShellPath, TracksProgress: true), _ => null);
+        await using var vlc = PlayerSessionFactory.Create(new PlayerInfo("vlc", "VLC", @"C:\Tools\vlc.exe", TracksProgress: true), _ => null);
+
+        Assert.IsType<MediaControlsSession>(store);
+        Assert.IsType<VlcSession>(vlc);
+    }
+
     [Theory]
     [InlineData("mpc-hc", true)]
     [InlineData("mpc-be", true)]
@@ -66,6 +79,8 @@ public class PlayerSessionFactoryTests
     [InlineData("vlc", true)]
     [InlineData("potplayer", true)]
     [InlineData("kodi", true)]
+    [InlineData("media-player", true)]
+    [InlineData("movies-tv", true)]
     [InlineData("custom", false)]
     public async Task CanControl_TrueForEveryKnownPlayer_FalseForCustom(string id, bool expected)
     {
