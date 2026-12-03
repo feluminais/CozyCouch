@@ -349,16 +349,16 @@ public partial class MainWindowViewModelTests
         _hub.Log(ActivityLevel.Error, "TMDB rejected the API key.", "Check the key in Settings");
         var vm = new ActivityPanelViewModel(_hub);
 
-        Assert.Equal(["TMDB rejected the API key.", "Scanned Movies"], vm.Entries.Select(e => e.Message));
-        Assert.Equal("Check the key in Settings", vm.Entries[0].Hint);
-        Assert.True(vm.Entries[0].IsError);
-        Assert.Null(vm.Entries[1].Hint);
+        Assert.Equal(["Scanned Movies", "TMDB rejected the API key."], vm.Entries.Select(e => e.Message));
+        Assert.Equal("Check the key in Settings", vm.Entries[1].Hint);
+        Assert.True(vm.Entries[1].IsError);
+        Assert.Null(vm.Entries[0].Hint);
 
         _hub.Log(ActivityLevel.Warning, "Folder unavailable: Shows", "Connect the drive");
         Flush();
 
-        Assert.Equal("Folder unavailable: Shows", vm.Entries[0].Message);
-        Assert.Equal("Connect the drive", vm.Entries[0].Hint);
+        Assert.Equal("Folder unavailable: Shows", vm.Entries[^1].Message);
+        Assert.Equal("Connect the drive", vm.Entries[^1].Hint);
     }
 
     [AvaloniaTheory]
@@ -411,6 +411,63 @@ public partial class MainWindowViewModelTests
     }
 
     [AvaloniaFact]
+    public void ActivityPanel_FollowsTheNewestEntry_UntilScrolledUp_AndTheButtonGoesBack()
+    {
+        for (var i = 1; i <= 40; i++) _hub.Log(ActivityLevel.Info, $"Entry {i}");
+        var panel = new ActivityPanel { DataContext = new ActivityPanelViewModel(_hub) };
+        var window = new Window { Width = 500, Height = 240, Content = panel };
+        window.Show();
+        var scroller = panel.GetVisualDescendants().OfType<ScrollViewer>().Single();
+        var toLatest = panel.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == "Latest");
+        void Settle()
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                Flush();
+                window.UpdateLayout();
+            }
+        }
+
+        bool AtEnd() => scroller.Offset.Y > 0 && scroller.Offset.Y >= scroller.Extent.Height - scroller.Viewport.Height - 4;
+        bool Shows(string message) => panel.GetVisualDescendants().OfType<SelectableTextBlock>()
+            .Any(t => t.Text == message && t.TranslatePoint(default, scroller) is { Y: >= 0 } at && at.Y < scroller.Viewport.Height);
+
+        try
+        {
+            Settle();
+            Assert.True(AtEnd());
+            Assert.True(Shows("Entry 40"));
+            Assert.False(toLatest.IsVisible);
+
+            _hub.Log(ActivityLevel.Info, "Entry 41");
+            Settle();
+            Assert.True(AtEnd());
+            Assert.True(Shows("Entry 41"));
+
+            scroller.Offset = default;
+            Settle();
+            Assert.False(panel.IsFollowing);
+            Assert.True(toLatest.IsVisible);
+
+            _hub.Log(ActivityLevel.Info, "Entry 42");
+            Settle();
+            Assert.Equal(0, scroller.Offset.Y);
+            Assert.True(Shows("Entry 1"));
+
+            toLatest.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Settle();
+            Assert.True(AtEnd());
+            Assert.True(Shows("Entry 42"));
+            Assert.True(panel.IsFollowing);
+            Assert.False(toLatest.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void ActivityPanel_AKeyedEntry_ChangesWhereItStands_AndLeavesWhenResolved()
     {
         _hub.Log(ActivityLevel.Warning, "60 ratings missing", key: "missing:1"); // listed from the start
@@ -418,19 +475,19 @@ public partial class MainWindowViewModelTests
         _hub.Log(ActivityLevel.Info, "Scanned Movies");
         _hub.Log(ActivityLevel.Warning, "7 ratings missing", key: "missing:2");
         Flush();
-        Assert.Equal(["7 ratings missing", "Scanned Movies", "60 ratings missing"], vm.Entries.Select(e => e.Message));
+        Assert.Equal(["60 ratings missing", "Scanned Movies", "7 ratings missing"], vm.Entries.Select(e => e.Message));
 
         _hub.Log(ActivityLevel.Warning, "59 ratings missing", key: "missing:1");
         _hub.Log(ActivityLevel.Warning, "58 ratings missing", key: "missing:1");
         _hub.Log(ActivityLevel.Warning, "7 ratings missing", key: "missing:2"); // said again
         Flush();
-        Assert.Equal(["7 ratings missing", "Scanned Movies", "58 ratings missing"], vm.Entries.Select(e => e.Message));
+        Assert.Equal(["58 ratings missing", "Scanned Movies", "7 ratings missing"], vm.Entries.Select(e => e.Message));
 
         _hub.Resolve("missing:2");
         _hub.Log(ActivityLevel.Warning, "1 rating missing", key: "missing:2"); // back before the panel saw it leave
         _hub.Resolve("missing:1");
         Flush();
-        Assert.Equal(["1 rating missing", "Scanned Movies"], vm.Entries.Select(e => e.Message));
+        Assert.Equal(["Scanned Movies", "1 rating missing"], vm.Entries.Select(e => e.Message));
 
         _hub.Resolve("missing:2");
         Flush();

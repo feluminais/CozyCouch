@@ -55,7 +55,8 @@
             </Button>
             <TextBlock Grid.Row="1" Classes="muted" Text="No activity yet" Margin="12,0"
                        IsVisible="{Binding IsEmpty}" />
-            <ScrollViewer Grid.Row="1">
+            <!-- Newest at the bottom, like a console: the list follows new entries until it is scrolled up. -->
+            <ScrollViewer x:Name="Scroller" Grid.Row="1">
                 <ItemsControl ItemsSource="{Binding Entries}" Margin="12,0,12,8">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -93,6 +94,13 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
+            <Button x:Name="ToLatest" Grid.Row="1" Classes="icon" IsVisible="False"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,20,10"
+                    Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DividerBrush}"
+                    BorderThickness="1" CornerRadius="16" Click="OnToLatest"
+                    ToolTip.Tip="Latest" AutomationProperties.Name="Latest">
+                <Path Classes="icon" Data="M10 4.5 V15 M5.5 10.5 L10 15 L14.5 10.5" />
+            </Button>
         </Grid>
     </Border>
 </UserControl>

@@ -324,21 +324,21 @@ public class EpisodeGraphTests
         Assert.True(graph.HasManyMissingRatings);
         Assert.False(graph.ShowMissingRatingLinks); // a count until the viewer opens it
         Assert.Equal("60 IMDb ratings unavailable", graph.MissingRatingsSummary);
-        Assert.Equal(["after", "South Park is missing 60 IMDb episode ratings.", "before"], activity.Entries.Select(e => e.Message));
+        Assert.Equal(["before", "South Park is missing 60 IMDb episode ratings.", "after"], activity.Entries.Select(e => e.Message));
         Assert.Equal("South Park is missing 60 IMDb episode ratings.", status.Problem);
 
         // Season 3 now has its scores: the entry stays where it is and says 40.
         _t.Search.Seasons[(2190, 3)] = WithImdb(Season(3, 20));
         await graph.ReloadAsync();
         Ui.Flush();
-        Assert.Equal(["after", "South Park is missing 40 IMDb episode ratings.", "before"], activity.Entries.Select(e => e.Message));
+        Assert.Equal(["before", "South Park is missing 40 IMDb episode ratings.", "after"], activity.Entries.Select(e => e.Message));
         Assert.Equal("South Park is missing 40 IMDb episode ratings.", status.Problem);
         Assert.Equal(3, _hub.Recent.Count);
 
         for (var season = 1; season <= 2; season++) _t.Search.Seasons[(2190, season)] = WithImdb(Season(season, 20));
         await graph.ReloadAsync();
         Ui.Flush();
-        Assert.Equal(["after", "before"], activity.Entries.Select(e => e.Message));
+        Assert.Equal(["before", "after"], activity.Entries.Select(e => e.Message));
         Assert.Null(status.Problem);
         Assert.Empty(graph.MissingRatings);
     }
