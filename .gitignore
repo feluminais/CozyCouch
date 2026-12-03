@@ -13,3 +13,5 @@ android/.kotlin/
 android/local.properties
 *.jks
 *.keystore
+# APKs that scripts/release-android.ps1 copies to the repository root
+/reelcabin-*.apk
