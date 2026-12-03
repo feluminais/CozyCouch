@@ -422,7 +422,9 @@ public static class Composition
                     ? () => sp.GetRequiredService<GuideViewModel>().OpenAt(GuidePage.Keys)
                     : null,
                 sp.GetService<EpisodeRatingStore>() is { } edits && sp.GetService<MetadataCache>() is { } metadata
-                    ? new EditedRatingsViewModel(edits, metadata, sp.GetRequiredService<ActivityHub>())
+                    ? new EditedRatingsViewModel(edits, metadata, sp.GetRequiredService<ActivityHub>(),
+                        () => sp.GetRequiredService<RatingSwitches>().Sources, sp.GetService<ImdbDataset>(),
+                        sp.GetService<OmdbClient>(), sp.GetService<SourceAnswerStore>())
                     : null,
                 sp.GetService<AppHost>() is { } host ? host.RetryKeys : null,
                 capabilities.Connection is null ? FollowChecks.ThisPc : null,

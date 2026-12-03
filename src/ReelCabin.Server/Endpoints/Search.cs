@@ -44,11 +44,12 @@ internal static class Search
             return answer.Value is { } details ? ApiResults.Ok(details) : ApiResults.NoAnswer(answer.Problem);
         });
 
-        api.MapGet("online/tv/{tmdbId:int}/seasons/{season:int}", async (HttpContext context, int tmdbId, int season) =>
+        // omdb=true asks for IMDb's scores as OMDb's API has them beside the IMDb pack's.
+        api.MapGet("online/tv/{tmdbId:int}/seasons/{season:int}", async (HttpContext context, int tmdbId, int season, bool? omdb) =>
         {
             if (!tmdb.TryTake(UserOf(context))) return ApiResults.Error(ApiErrorCode.Busy);
 
-            var answer = await SearchFor(context, shared).GetOnlineSeasonAsync(tmdbId, season, context.RequestAborted);
+            var answer = await SearchFor(context, shared).GetOnlineSeasonAsync(tmdbId, season, omdb == true, context.RequestAborted);
             return answer.Value is { } details ? ApiResults.Ok(details) : ApiResults.NoAnswer(answer.Problem);
         });
 

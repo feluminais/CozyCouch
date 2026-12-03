@@ -127,6 +127,10 @@ public sealed record SeasonDetails(int Season, IReadOnlyList<EpisodeDetails> Epi
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public TitleSource From { get; init; }
 
+    /// <summary>OMDb was asked for the scores it has beside the IMDb pack's, since the season last came from its source.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OmdbAsked { get; init; }
+
     /// <summary>
     /// The source answered for this season. A season stored before sources were recorded follows its show's key, as
     /// <see cref="TitleDetails.AnsweredBy"/> does.
@@ -163,6 +167,43 @@ public sealed record EpisodeDetails(
     /// <summary>The IMDb rating came from the IMDb pack.</summary>
     [JsonIgnore]
     public bool ImdbFromFile => ImdbRating is not null && ImdbFrom == ImdbOrigin.File;
+
+    /// <summary>IMDb's score as OMDb's API gave it, kept while the pack's is <see cref="ImdbRating"/>; <see cref="OmdbScore"/> reads it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? OmdbRating { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int OmdbVotes { get; init; }
+
+    /// <summary>
+    /// IMDb's score as OMDb's API gave it: the one kept beside the pack's, else <see cref="ImdbRating"/> itself; null
+    /// when OMDb gave none.
+    /// </summary>
+    [JsonIgnore]
+    public ImdbRating? OmdbScore => ImdbFromFile
+        ? OmdbRating is { } kept ? new ImdbRating(kept, OmdbVotes) : null
+        : ImdbRating is { } own ? new ImdbRating(own, ImdbVotes) : null;
+
+    /// <summary>
+    /// The episode with OMDb's score as its IMDb rating where the pack's leads and OMDb gave one. The rating shown
+    /// first follows when it is IMDb's.
+    /// </summary>
+    public EpisodeDetails RatedByOmdb()
+    {
+        if (!ImdbFromFile || OmdbRating is not { } rating) return this;
+
+        var leads = RatingFrom == RatingSource.Imdb;
+        return this with
+        {
+            ImdbRating = rating,
+            ImdbVotes = OmdbVotes,
+            ImdbFrom = ImdbOrigin.Omdb,
+            OmdbRating = null,
+            OmdbVotes = 0,
+            Rating = leads ? rating : Rating,
+            VoteCount = leads ? OmdbVotes : VoteCount,
+        };
+    }
 
     /// <summary>TMDB's rating, whether or not the cache has chosen which one leads.</summary>
     [JsonIgnore]
