@@ -32,7 +32,7 @@ public sealed class RoomFlowTests : RealPlayerTests
         await InStepAsync(host, guest);
 
         // The room looks at a player twice a second. A pause before it has seen the player play looks to it like a
-        // Play that did not take, and it plays again.
+        // Play that did not take, unless the player says by itself that it played, and not every player does.
         await Log.Until(
             () => Task.FromResult(guest.Session.State?.Members.Count(m => m.State == MemberState.Playing)), n => n == 2, Promptly,
             "members the room has seen playing");
@@ -57,6 +57,38 @@ public sealed class RoomFlowTests : RealPlayerTests
         Assert.False(host.Session.OutOfSync || guest.Session.OutOfSync);
         await TheAppItselfIsAtAsync(hostCopy, soughtAt, 29, 55);
         await TheAppItselfIsAtAsync(guestCopy, soughtAt, 29, 55);
+    }
+
+    /// <summary>
+    /// The guest pauses the moment their player starts, sooner than the room looks at the player again. The room sees
+    /// the player paused before and after, and knows that it played in between because the player said so.
+    /// </summary>
+    [Theory, MemberData(nameof(PlayerLab.RoomsWithAGuestThatSaysWhenItPlays), MemberType = typeof(PlayerLab))]
+    public async Task APauseRightAfterTheRoomStartsHolds(string hostPlayer, string hostVersion, string guestPlayer, string guestVersion)
+    {
+        var hostCopy = Open(hostPlayer, hostVersion);
+        var guestCopy = (hostPlayer, hostVersion) == (guestPlayer, guestVersion) ? hostCopy : Open(guestPlayer, guestVersion);
+        using var library = new LabLibrary(hostCopy.Video);
+        using var rooms = library.NewRooms();
+        await using var host = new Member(library, rooms, hostCopy, seatId: 0, "Host", Log);
+        await using var guest = new Member(library, rooms, guestCopy, seatId: 7, "Guest", Log);
+
+        Assert.Null(await host.Session.StartAsync(library.FileId, Ct));
+        Assert.Null(await guest.Session.JoinAsync(Assert.IsType<PartyState>(host.Session.State).Id, Ct));
+        await BothAsync(host, guest, s => s is { Playing: false }, Startup, "open and paused");
+
+        await host.Session.SendAsync(PartyCommandKind.Start);
+        await Log.Until(() => guest.Player.SnapshotAsync(Ct), s => s is { Playing: true }, TimeSpan.FromSeconds(10), "guest playing after Start");
+        await guest.Player.PauseAsync(Ct);
+
+        await Log.Until(() => Task.FromResult(guest.Session.State?.Playing), playing => playing == false, Promptly, "room paused by the guest's pause");
+        await Log.Until(() => host.Player.SnapshotAsync(Ct), s => s is { Playing: false }, Promptly, "host paused");
+
+        // Nobody plays it again.
+        await Task.Delay(3000, Ct);
+        Assert.False(Assert.NotNull(await guest.Player.SnapshotAsync(Ct)).Playing);
+        Assert.False(Assert.NotNull(await host.Player.SnapshotAsync(Ct)).Playing);
+        Assert.False(Assert.IsType<PartyState>(guest.Session.State).Playing);
     }
 
     private async Task BothAsync(Member host, Member guest, Func<PlayerSnapshot?, bool> passes, TimeSpan timeout, string what)

@@ -154,6 +154,28 @@ public sealed class PartySessionTests : IAsyncLifetime
         Assert.Equal(file, _session.State.FileId);
     }
 
+    // The session looks at the player every tick. A pause in the half second after the player took this app's Play is
+    // paused at the look before and at the look after, and only the player's own events tell it from a Play that did
+    // not take.
+    [Fact]
+    public async Task PausedBetweenTwoLooks_AfterThisAppsPlay_PausesTheRoom()
+    {
+        await JoinStartedRoomAsync();
+        Player.Snapshot = () => new PlayerSnapshot(false, TimeSpan.FromSeconds(110));
+        _clock.Advance(PartyRules.TickEvery);
+        Assert.Equal(["play"], Player.Commands);
+
+        Player.Raise(new PlaybackEvent.Playing());
+        Player.Raise(new PlaybackEvent.Paused());
+        _clock.Advance(PartyRules.TickEvery);
+        _clock.Advance(PartyRules.TickEvery);
+
+        Assert.Equal(PartyCommandKind.Pause, Assert.Single(_parties.Commands).Kind);
+        Assert.False(_session.State!.Playing);
+        _clock.Advance(PartyRules.EchoWindow);
+        Assert.Equal(["play"], Player.Commands);
+    }
+
     [Fact]
     public async Task PlayerClosed_Leaves()
     {
