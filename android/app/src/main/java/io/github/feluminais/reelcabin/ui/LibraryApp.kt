@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -226,8 +227,12 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
     )
     val state by player.state.collectAsStateWithLifecycle()
     val playback by player.playback.collectAsStateWithLifecycle()
-    // Locked, or another app in front: the film waits where it was.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.onLeft() }
+    // Locked, or another app in front: the film waits where it was. A turn of the phone also stops the activity, to
+    // make it anew; the player lives on in its view model and only its surface is handed over, so it plays on.
+    val activity = LocalActivity.current
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (activity?.isChangingConfigurations != true) player.onLeft()
+    }
     PlayerScreen(
         state = state,
         playback = playback,

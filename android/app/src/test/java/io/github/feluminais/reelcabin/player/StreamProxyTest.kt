@@ -1,6 +1,12 @@
 package io.github.feluminais.reelcabin.player
 
+import io.github.feluminais.reelcabin.library.eventually
+import io.github.feluminais.reelcabin.net.Api
 import io.github.feluminais.reelcabin.net.ApiErrorCode
+import io.github.feluminais.reelcabin.net.FakeFinder
+import io.github.feluminais.reelcabin.net.PinnedClient
+import io.github.feluminais.reelcabin.net.ServerEndpoint
+import io.github.feluminais.reelcabin.net.ServerLocator
 import io.github.feluminais.reelcabin.net.TestCertificate
 import io.github.feluminais.reelcabin.net.address
 import io.github.feluminais.reelcabin.net.httpsServer
@@ -13,21 +19,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
+import okio.BufferedSource
 import org.junit.After
 import org.junit.Test
 import java.io.IOException
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -175,6 +186,30 @@ class StreamProxyTest {
         play(third).use { assertEquals(OK, it.code) }
     }
 
+    // The last release comes from the main thread as the player screen goes. Closing the server's answer there would
+    // read its socket, which Android refuses on that thread, and race the relay still reading it.
+    @Test
+    fun ReleasedMidStream_ClosesTheServersAnswerOffTheReleasingThread() = runTest {
+        upstream.answer = { request, _ -> film(request).throttleBody(THROTTLE_BYTES, THROTTLE_MS, TimeUnit.MILLISECONDS) }
+        val closedOn = CopyOnWriteArrayList<String>()
+        val client = PinnedClient.create(TestCertificate.fingerprint).newBuilder().addInterceptor { chain ->
+            val answer = chain.proceed(chain.request())
+            answer.newBuilder().body(WatchedBody(checkNotNull(answer.body)) { closedOn += Thread.currentThread().name }).build()
+        }.build()
+        val endpoint = ServerEndpoint("Test library", listOf(server.address), TestCertificate.fingerprint)
+        val locator = ServerLocator(FakeFinder(), TestCertificate.fingerprint, backgroundScope, reached = {})
+        val proxy = StreamProxy(Api(endpoint, { TOKEN }, locator, client))
+        val url = proxy.urlFor(FILE_ID, "Heat.mkv")
+
+        play(url).use { response ->
+            withContext(Dispatchers.IO) { checkNotNull(response.body).source().require(THROTTLE_BYTES) }
+            thread(name = RELEASING) { proxy.release(url) }.join()
+            eventually { closedOn.isNotEmpty() }
+        }
+
+        assertFalse(RELEASING in closedOn, "Closed on $closedOn")
+    }
+
     @Test
     fun FileName_IsPlainAsciiWithAVideoExtension() = runTest {
         val proxy = proxy()
@@ -209,6 +244,20 @@ class StreamProxyTest {
         player.newCall(request).execute()
     }
 
+    /** The server's answer as the proxy holds it, telling when it is closed. */
+    private class WatchedBody(private val body: ResponseBody, private val onClose: () -> Unit) : ResponseBody() {
+        override fun contentType(): MediaType? = body.contentType()
+
+        override fun contentLength(): Long = body.contentLength()
+
+        override fun source(): BufferedSource = body.source()
+
+        override fun close() {
+            onClose()
+            body.close()
+        }
+    }
+
     /** Answers like the stream route: [answer] takes the request and which one it is, from 1. */
     private class Upstream : Dispatcher() {
         val requests: MutableList<RecordedRequest> = CopyOnWriteArrayList()
@@ -233,6 +282,9 @@ class StreamProxyTest {
         const val NOT_FOUND = 404
         const val FORBIDDEN = 403
         const val BAD_GATEWAY = 502
+        const val THROTTLE_BYTES = 1024L
+        const val THROTTLE_MS = 50L
+        const val RELEASING = "releasing"
         val FILM = ByteArray(100_000) { (it % 251).toByte() }
         val SEGMENT = Regex("/[0-9a-f]{32}/")
         val RESUMED = Regex("""bytes=(\d+)-${FILM.size - 1}""")

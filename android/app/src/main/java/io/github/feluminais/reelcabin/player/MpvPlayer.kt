@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.util.Locale
 
 /** Where a player draws its picture. The screen hands over its surface as it comes and goes. */
@@ -16,6 +18,9 @@ public interface VideoOutput {
     public fun resize(width: Int, height: Int)
 
     public fun detach()
+
+    /** The bottom [heightPx] of the surface is under the controls, 0 when nothing covers it: subtitles go above it. */
+    public fun coverBottom(heightPx: Int)
 }
 
 /**
@@ -36,6 +41,10 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
 
     @Volatile
     private var loaded = false
+
+    // The surface's height and how much of its bottom the controls cover, for where subtitles go.
+    private var heightPx = 0
+    private var coveredPx = 0
 
     private val events = object : MPVLib.EventObserver {
         override fun eventProperty(property: String) {
@@ -124,6 +133,13 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
 
     override fun resize(width: Int, height: Int) {
         mpv?.setPropertyString("android-surface-size", "${width}x$height")
+        heightPx = height
+        placeSubtitles()
+    }
+
+    override fun coverBottom(heightPx: Int) {
+        coveredPx = heightPx
+        placeSubtitles()
     }
 
     // mpv keeps the file open with no surface, so the picture comes back where it was when the screen returns.
@@ -149,30 +165,18 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
         }
     }
 
+    // On mpv's thread, once per change of the list or of the tracks picked.
     private fun readTracks() {
-        val tracks = synchronized(gate) {
+        val trackList = synchronized(gate) {
             val lib = mpv ?: return
-            (0 until (lib.getPropertyInt("track-list/count") ?: 0)).mapNotNull { trackOf(lib, it) }
+            lib.getPropertyString(TRACK_LIST)
         }
-        _state.update { it.copy(tracks = tracks) }
+        _state.update { it.copy(tracks = tracksOf(trackList)) }
     }
 
-    private fun trackOf(lib: MPVLib, index: Int): Track? {
-        val kind = when (lib.getPropertyString("track-list/$index/type")) {
-            "video" -> TrackKind.Video
-            "audio" -> TrackKind.Audio
-            "sub" -> TrackKind.Subtitle
-            else -> return null
-        }
-        val id = lib.getPropertyInt("track-list/$index/id") ?: return null
-        return Track(
-            id = id,
-            kind = kind,
-            language = lib.getPropertyString("track-list/$index/lang"),
-            title = lib.getPropertyString("track-list/$index/title"),
-            codec = lib.getPropertyString("track-list/$index/codec"),
-            selected = lib.getPropertyBoolean("track-list/$index/selected") == true,
-        )
+    // Called on the main thread, as are attach and resize.
+    private fun placeSubtitles() {
+        mpv?.setPropertyString("sub-margin-y", subtitleMarginY(coveredPx, heightPx).toString())
     }
 
     private companion object {
@@ -182,7 +186,8 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
         const val PAUSE = "pause"
         const val PAUSED_FOR_CACHE = "paused-for-cache"
         const val EOF_REACHED = "eof-reached"
-        val TRACK_PROPERTIES = setOf("track-list", "aid", "sid")
+        const val TRACK_LIST = "track-list"
+        val TRACK_PROPERTIES = setOf(TRACK_LIST, "aid", "sid")
 
         val OPTIONS = listOf(
             // No config files, no terminal: everything mpv does is set here.
@@ -210,7 +215,7 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
             PAUSE to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
             PAUSED_FOR_CACHE to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
             EOF_REACHED to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
-            "track-list" to MPVLib.MpvFormat.MPV_FORMAT_NONE,
+            TRACK_LIST to MPVLib.MpvFormat.MPV_FORMAT_NONE,
             "aid" to MPVLib.MpvFormat.MPV_FORMAT_NONE,
             "sid" to MPVLib.MpvFormat.MPV_FORMAT_NONE,
         )
@@ -218,3 +223,45 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
         fun seconds(value: Double): String = String.format(Locale.ROOT, "%.3f", value.coerceAtLeast(0.0))
     }
 }
+
+/** mpv's `track-list` read as one JSON value. Asking for a field a track lacks, such as its language, logs an error. */
+internal fun tracksOf(trackList: String?): List<Track> {
+    val entries = try {
+        TRACK_JSON.decodeFromString<List<MpvTrack>>(trackList ?: return emptyList())
+    } catch (_: IllegalArgumentException) {
+        return emptyList() // what isn't a track list (SerializationException is one)
+    }
+    return entries.mapNotNull { track ->
+        val kind = when (track.type) {
+            "video" -> TrackKind.Video
+            "audio" -> TrackKind.Audio
+            "sub" -> TrackKind.Subtitle
+            else -> return@mapNotNull null
+        }
+        Track(track.id, kind, track.lang, track.title, track.codec, track.selected)
+    }
+}
+
+/**
+ * mpv's sub-margin-y that keeps subtitles above the bottom [coveredPx] of a surface [heightPx] tall. The margin is in
+ * scaled pixels, 720 to the window's height, on top of mpv's own.
+ */
+internal fun subtitleMarginY(coveredPx: Int, heightPx: Int): Int {
+    if (heightPx <= 0) return SUB_MARGIN_Y
+    return (SUB_MARGIN_Y + coveredPx.toLong() * SCALED_HEIGHT / heightPx).toInt().coerceIn(SUB_MARGIN_Y, MOST_SUB_MARGIN_Y)
+}
+
+@Serializable
+private data class MpvTrack(
+    val id: Int,
+    val type: String,
+    val lang: String? = null,
+    val title: String? = null,
+    val codec: String? = null,
+    val selected: Boolean = false,
+)
+
+private val TRACK_JSON = Json { ignoreUnknownKeys = true }
+private const val SUB_MARGIN_Y = 22
+private const val MOST_SUB_MARGIN_Y = 600
+private const val SCALED_HEIGHT = 720

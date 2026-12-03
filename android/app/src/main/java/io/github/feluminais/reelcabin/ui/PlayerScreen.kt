@@ -13,7 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +65,10 @@ public fun PlayerScreen(
             controls = false
         }
     }
+    val shown = controls || state.ended
+    // Subtitles in the margin under the picture would sit under the seek bar: they move up while it shows.
+    var covered by remember { mutableIntStateOf(0) }
+    LaunchedEffect(output, shown, covered) { output?.coverBottom(if (shown) covered else 0) }
     PlayerTheme {
         Box(
             modifier
@@ -81,15 +87,15 @@ public fun PlayerScreen(
                     },
             )
             if (state.loading || playback.buffering) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            if (controls || state.ended) {
+            if (shown) {
                 PlayerControls(
                     state = state,
                     playback = playback,
-                    onPlayPause = actions::onPlayPause,
-                    onSeek = actions::onSeek,
+                    actions = actions,
                     onTracks = { picking = true },
                     onPlayNext = onPlayNext,
                     onBack = onBack,
+                    onBottomCover = { covered = it },
                     modifier = Modifier.fillMaxSize(),
                 )
             }

@@ -29,25 +29,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.library.timeText
+import io.github.feluminais.reelcabin.player.PlaybackActions
 import io.github.feluminais.reelcabin.player.PlayerScreenState
 import io.github.feluminais.reelcabin.player.PlayerState
 import io.github.feluminais.reelcabin.ui.library.BackButton
+import kotlin.math.roundToInt
 
-/** Back, the title and the track picker along the top; play or pause in the middle; the time and Next along the bottom. */
+/**
+ * Back, the title and the track picker along the top; play or pause in the middle; the time and Next along the bottom.
+ * [onBottomCover] gets how far the bottom strip reaches up from the bottom edge, in pixels.
+ */
 @Composable
 internal fun PlayerControls(
     state: PlayerScreenState,
     playback: PlayerState,
-    onPlayPause: () -> Unit,
-    onSeek: (Double) -> Unit,
+    actions: PlaybackActions,
     onTracks: () -> Unit,
     onPlayNext: (Int) -> Unit,
     onBack: () -> Unit,
+    onBottomCover: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
@@ -67,7 +75,7 @@ internal fun PlayerControls(
                 }
             }
             if (!state.loading) {
-                IconButton(onClick = onPlayPause, modifier = Modifier.align(Alignment.Center).size(PLAY_BUTTON)) {
+                IconButton(onClick = actions::onPlayPause, modifier = Modifier.align(Alignment.Center).size(PLAY_BUTTON)) {
                     Icon(
                         if (playback.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = stringResource(if (playback.playing) R.string.player_pause else R.string.player_play),
@@ -79,6 +87,10 @@ internal fun PlayerControls(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .onGloballyPositioned { strip ->
+                        val bottom = strip.findRootCoordinates().size.height
+                        onBottomCover((bottom - strip.positionInRoot().y).roundToInt().coerceAtLeast(0))
+                    }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -88,7 +100,7 @@ internal fun PlayerControls(
                         Text(stringResource(R.string.player_next))
                     }
                 }
-                SeekBar(playback.positionS, playback.durationS, onSeek)
+                SeekBar(playback.positionS, playback.durationS, actions::onSeek)
             }
         }
     }

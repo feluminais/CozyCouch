@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import okhttp3.Response
 import java.io.BufferedInputStream
-import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -99,13 +98,17 @@ public class StreamProxy(
         return running
     }
 
-    // Called under the gate. Ends whatever is still open, a held re-request included, without a word.
+    /**
+     * Called under the gate, often on the main thread. Ends whatever is still open, a held re-request included, without
+     * a word. Only the loopback sockets are closed here: closing a server answer reads what is left of it, and its relay
+     * may be reading it. The relay's next write to its player fails and it closes its answer on its own thread.
+     */
     private fun stop() {
         val running = listener ?: return
         listener = null
         running.server.close()
         running.scope.cancel()
-        running.open.forEach(Closeable::close)
+        running.players.forEach(Socket::close)
         onListening(false)
     }
 
@@ -121,7 +124,7 @@ public class StreamProxy(
     }
 
     private suspend fun serve(running: Listener, socket: Socket) {
-        running.open += socket
+        running.players += socket
         try {
             // A player that connects and says nothing gets this long; once it has asked, a paused one may read slowly.
             socket.soTimeout = HEAD_TIMEOUT_MS
@@ -132,26 +135,26 @@ public class StreamProxy(
             val out = socket.getOutputStream()
             when {
                 route == null -> answer(out, NOT_FOUND)
-                head.method == "HEAD" -> answerHead(running, out, url, route)
+                head.method == "HEAD" -> answerHead(out, url, route)
                 head.method != "GET" -> answer(out, METHOD_NOT_ALLOWED)
-                !relay(running, out, url, route, head) -> socket.setSoLinger(true, 0) // a reset, so the player can't read an end
+                !relay(out, url, route, head) -> socket.setSoLinger(true, 0) // a reset, so the player can't read an end
             }
         } catch (_: IOException) {
             // The player left, which it does on every seek, or the proxy stopped. Neither is a failure of the stream.
         } finally {
-            running.open -= socket
+            running.players -= socket
             socket.close()
         }
     }
 
     /** The stream route is GET only, and one byte of the file gives its length and type. */
-    private suspend fun answerHead(running: Listener, out: OutputStream, url: String, route: String) {
-        val upstream = open(running, url, route, "bytes=0-0", null) ?: return answer(out, BAD_GATEWAY)
+    private suspend fun answerHead(out: OutputStream, url: String, route: String) {
+        val upstream = open(url, route, "bytes=0-0", null) ?: return answer(out, BAD_GATEWAY)
         try {
             val length = rangeOf(upstream)?.total ?: upstream.header("Content-Length")
             writeHead(out, OK, typeHeaders(upstream) + listOfNotNull(length?.let { "Content-Length" to "$it" }, ACCEPT_RANGES))
         } finally {
-            close(running, upstream)
+            upstream.close()
         }
     }
 
@@ -162,8 +165,8 @@ public class StreamProxy(
      *
      * @return false when the player must not take what it got as the whole: the failure, if any, is already raised.
      */
-    private suspend fun relay(running: Listener, out: OutputStream, url: String, route: String, head: Head): Boolean {
-        val first = open(running, url, route, head.headers["range"], head.headers["if-range"])
+    private suspend fun relay(out: OutputStream, url: String, route: String, head: Head): Boolean {
+        val first = open(url, route, head.headers["range"], head.headers["if-range"])
         if (first == null) {
             answer(out, BAD_GATEWAY)
             return true
@@ -190,8 +193,8 @@ public class StreamProxy(
                 // A cut carries no code, so asking again is the only way to learn why. If-Range makes a file replaced
                 // meanwhile answer with all of it, which can't be spliced on.
                 val at = start + sent
-                val next = open(running, url, route, "bytes=$at-${last ?: ""}", first.header("ETag")) ?: return false
-                close(running, current)
+                val next = open(url, route, "bytes=$at-${last ?: ""}", first.header("ETag")) ?: return false
+                current.close()
                 current = next
                 asked = true
                 if (next.code == PARTIAL && rangeOf(next)?.from == at) continue
@@ -200,24 +203,19 @@ public class StreamProxy(
                 return false
             }
         } finally {
-            close(running, current)
+            current.close()
         }
     }
 
     /** @return the answer, or null when there is none: the failure is raised. */
-    private suspend fun open(running: Listener, url: String, route: String, range: String?, ifRange: String?): Response? =
+    private suspend fun open(url: String, route: String, range: String?, ifRange: String?): Response? =
         when (val outcome = apiCall { api.openStream(route, range, ifRange) }) {
-            is Outcome.Ok -> outcome.value.also { running.open += it }
+            is Outcome.Ok -> outcome.value
             is Outcome.Err -> {
                 fail(url, codeOf(outcome.error))
                 null
             }
         }
-
-    private fun close(running: Listener, response: Response) {
-        running.open -= response
-        response.close()
-    }
 
     // A URL already released belongs to a playback that's over, and the same file may be playing again on a new one.
     private fun fail(url: String, code: ApiErrorCode) {
@@ -227,7 +225,7 @@ public class StreamProxy(
     }
 
     private class Listener(val server: ServerSocket, val scope: CoroutineScope, val origin: String) {
-        val open: MutableSet<Closeable> = ConcurrentHashMap.newKeySet()
+        val players: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
     }
 
     private class Head(val method: String, val path: String, val headers: Map<String, String>)
