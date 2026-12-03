@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -34,6 +35,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.connect.AndroidLocalNetwork
@@ -75,12 +78,15 @@ public fun ConnectScreen(viewModel: ConnectViewModel, modifier: Modifier = Modif
 
     val canGoBack = step in listOf(ConnectStep.Code, ConnectStep.NewPassword, ConnectStep.KnownPassword)
     BackHandler(enabled = canGoBack && !busy) { viewModel.onBack() }
+    // Local network access may have been allowed in Settings while away.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResumed() }
 
     Scaffold(modifier) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 32.dp),

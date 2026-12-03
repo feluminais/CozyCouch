@@ -165,6 +165,11 @@ public class ConnectViewModel(
         if (_step.value == ConnectStep.Start) beginNearby()
     }
 
+    /** Back on the screen: a permission refused here may have been allowed in the app's settings meanwhile. */
+    public fun onResumed() {
+        if (_nearby.value == Nearby.Refused && !localNetwork.needsAsking()) onSearch()
+    }
+
     public fun onLocalNetworkAnswer(granted: Boolean) {
         if (granted) onSearch() else stopSearching(Nearby.Refused)
 

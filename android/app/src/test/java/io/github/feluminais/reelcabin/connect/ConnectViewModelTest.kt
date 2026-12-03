@@ -104,6 +104,25 @@ class ConnectViewModelTest {
         assertEquals(Nearby.Refused, vm.nearby.value)
     }
 
+    // Allowed in the app's settings, the list fills when the viewer comes back.
+    @Test
+    fun Refused_ThenAllowedInSettings_SearchesOnReturn() = runTest(main) {
+        val finder = NearbyFinder(nearby("Anna's PC"))
+        val localNetwork = FakeLocalNetwork(needsAsking = true)
+        val vm = viewModel(finder = finder, localNetwork = localNetwork)
+        vm.onOpened()
+        vm.onLocalNetworkAnswer(granted = false)
+
+        vm.onResumed()
+        assertEquals(Nearby.Refused, vm.nearby.value)
+
+        localNetwork.needsAsking = false
+        vm.onResumed()
+
+        assertEquals(1, finder.searches)
+        assertEquals(listOf("Anna's PC"), (vm.nearby.value as Nearby.Found).servers.map { it.name })
+    }
+
     @Test
     fun LocalAddress_IsToldByItsText() {
         listOf("192.168.1.20:47880", "10.0.0.5:1", "127.0.0.1:47880", "[fd00::20]:47880", "[fe80::1]:47880", "pc.local:47880")
@@ -268,7 +287,7 @@ class ConnectViewModelTest {
         }
     }
 
-    private class FakeLocalNetwork(private val needsAsking: Boolean) : LocalNetworkAccess {
+    private class FakeLocalNetwork(var needsAsking: Boolean) : LocalNetworkAccess {
         override fun needsAsking(): Boolean = needsAsking
     }
 
