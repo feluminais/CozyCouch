@@ -1,0 +1,41 @@
+name: Android
+
+on:
+  push:
+    paths:
+      - 'android/**'
+      - 'tests/fixtures/**'
+      - 'src/ReelCabin.Core/Party/PartyRules.cs'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'tests/fixtures/**'
+      - 'src/ReelCabin.Core/Party/PartyRules.cs'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      # The whole repository: the unit tests read tests/fixtures/ and src/ReelCabin.Core/Party/PartyRules.cs.
+      - uses: actions/checkout@v7
+
+      - uses: gradle/actions/wrapper-validation@v6
+
+      # The JDK the app is built with on the development machine.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Detekt, lint, unit tests and the debug APK
+        run: ./gradlew qualityCheck :app:assembleDebug
