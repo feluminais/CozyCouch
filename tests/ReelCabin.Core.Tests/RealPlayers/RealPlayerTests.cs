@@ -28,7 +28,7 @@ public abstract class RealPlayerTests : IDisposable
     {
         var copy = PlayerLab.Open(player, version);
         _opened.Add(copy);
-        if (StoreApp.ById(copy.Id) is { } app) _aside.Add(new OutOfTheWay(app));
+        if (copy.Packaged is { } app) _aside.Add(new OutOfTheWay(app));
         return copy;
     }
 

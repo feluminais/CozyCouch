@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using ReelCabin.Core.Players.MediaControls;
 
 namespace ReelCabin.Core.Players.Kodi;
 
@@ -18,9 +19,9 @@ namespace ReelCabin.Core.Players.Kodi;
 /// <para>
 /// Kodi runs once: a Kodi that is open already takes the file, and the session then stops the file when it is
 /// disposed and leaves Kodi open. Otherwise the session starts Kodi and closes it. A Kodi with a
-/// <c>portable_data</c> folder beside it is started in portable mode (<c>-p</c>). A Kodi the session started that
-/// does not answer within a minute (its remote control is off, or another program has the port) raises
-/// <see cref="PlaybackEvent.Failed"/>.
+/// <c>portable_data</c> folder beside it is started in portable mode (<c>-p</c>); Kodi from the Microsoft Store is
+/// started by its app id. A Kodi the session started that does not answer within a minute (its remote control is
+/// off, or another program has the port) raises <see cref="PlaybackEvent.Failed"/>.
 /// </para>
 /// <para>
 /// When Kodi opens another file, the session raises <see cref="PlaybackEvent.FileChanged"/> and what follows belongs
@@ -192,7 +193,9 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
         if (link is null)
         {
             var startInfo = new ProcessStartInfo(_player.ExePath) { UseShellExecute = false };
-            if (Path.GetDirectoryName(_player.ExePath) is { Length: > 0 } folder && _folderExists(Path.Combine(folder, PortableFolder)))
+            if (StoreApp.AppIdOf(_player.ExePath) is null
+                && Path.GetDirectoryName(_player.ExePath) is { Length: > 0 } folder
+                && _folderExists(Path.Combine(folder, PortableFolder)))
             {
                 startInfo.ArgumentList.Add("-p");
             }

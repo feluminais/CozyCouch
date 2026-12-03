@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ReelCabin.Core.Players.MediaControls;
 
 namespace ReelCabin.Core.Players;
 
@@ -33,9 +34,14 @@ public sealed class PlayerProcess : IPlayerProcess
         Exited = process.WaitForExitAsync();
     }
 
-    /// <summary>Starts the process. Throws what <see cref="Process.Start(ProcessStartInfo)"/> throws.</summary>
+    /// <summary>
+    /// Starts the process. A store app's <see cref="StoreApp.ShellPath"/> starts the app by its id, without the
+    /// arguments. Throws what <see cref="Process.Start(ProcessStartInfo)"/> throws.
+    /// </summary>
     public static IPlayerProcess Start(ProcessStartInfo startInfo) =>
-        new PlayerProcess(Process.Start(startInfo) ?? throw new InvalidOperationException("No process was started"));
+        new PlayerProcess(StoreApp.AppIdOf(startInfo.FileName) is { } appId
+            ? StoreAppHost.Start(appId)
+            : Process.Start(startInfo) ?? throw new InvalidOperationException("No process was started"));
 
     public int Id => _process.Id;
 

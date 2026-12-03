@@ -266,7 +266,7 @@ scripts/Test-RealPlayers.ps1
 | --- | --- |
 | `-Only vlc`, `-Only vlc/3.0.24`, `-Only mpv.net,kodi` | Those players or builds. |
 | `-Class RoomFlowTests` | Those test classes. |
-| `-StoreApps` | Media Player and Movies & TV, which Windows opens on your own desktop. Their windows go to a second monitor when there is one. About 2 minutes. |
+| `-StoreApps` | Media Player, Movies & TV and Kodi from the Microsoft Store, which Windows opens on your own desktop. Their windows go to a second monitor when there is one. About 2 minutes. |
 | `-Visible` | On your own desktop, to watch a player. |
 
 The player ids are listed in `tests/ReelCabin.Core.Tests/RealPlayers/PlayerLab.cs`, and the version each player was

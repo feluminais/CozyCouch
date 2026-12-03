@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.Kodi;
 using ReelCabin.Core.Players.MediaControls;
 using Windows.Management.Deployment;
 
@@ -18,9 +19,10 @@ namespace ReelCabin.Core.Tests.RealPlayers;
 /// <c>REELCABIN_PLAYER_ONLY</c> narrows a run to one player (<c>vlc</c>), one build (<c>vlc/3.0.24</c>) or several,
 /// separated by commas.
 /// <para>
-/// The Microsoft Store players (media-player, movies-tv) have no build to unpack: the ones installed on this PC are
-/// tested as they are, with the settings and the list of recent files the PC's user has. They are tested only when
-/// <c>REELCABIN_PLAYER_ONLY</c> names them, and such a run pairs in a room only the players it names.
+/// The Microsoft Store players (media-player, movies-tv, and kodi-store for Kodi from the Store) have no build to
+/// unpack: the ones installed on this PC are tested as they are, with the settings and the list of recent files the
+/// PC's user has. They are tested only when <c>REELCABIN_PLAYER_ONLY</c> names them, and such a run pairs in a room
+/// only the players it names.
 /// </para>
 /// <code>
 /// dotnet test --project tests/ReelCabin.Core.Tests -- --filter-trait "Category=Players"
@@ -49,11 +51,14 @@ public static class PlayerLab
         ("kodi", "Kodi", "kodi.exe"),
     ];
 
-    private static readonly string[] RunsOnce = ["kodi", .. StoreApp.All.Select(app => app.Id)];
+    /// <summary>The lab name of Kodi from the Microsoft Store, to tell it from the lab's Kodi builds.</summary>
+    public const string StoreKodi = "kodi-store";
 
-    // These say that they play or pause as it happens. The others say it when their session asks: PotPlayer and the
-    // store apps every half second, VLC every five.
-    private static readonly string[] SaysWhenItPlays = ["mpc-hc", "mpc-be", "mpv", "mpv.net", "kodi"];
+    private static readonly string[] RunsOnce = ["kodi", StoreKodi, .. StoreApp.All.Select(app => app.Id)];
+
+    // These say that they play or pause as it happens. The others say it when their session asks: PotPlayer and
+    // Media Player and Movies & TV every half second, VLC every five.
+    private static readonly string[] SaysWhenItPlays = ["mpc-hc", "mpc-be", "mpv", "mpv.net", "kodi", StoreKodi];
 
     /// <summary>One row per build in the lab; a single empty row, which <see cref="Open"/> skips, when there is none.</summary>
     public static TheoryData<string, string> Copies()
@@ -66,7 +71,8 @@ public static class PlayerLab
 
     /// <summary>
     /// Every two builds that can share a room on one PC, a build with itself included. Kodi and the Microsoft Store
-    /// players run once per PC, so each is paired only with other players.
+    /// players run once per PC, so each is paired only with other players; every Kodi listens on one port, so no two
+    /// Kodis are paired.
     /// </summary>
     public static TheoryData<string, string, string, string> Pairs()
     {
@@ -75,13 +81,13 @@ public static class PlayerLab
 
         // A store app opens on the desktop in use, and with it so does every player of that run. Such a run keeps
         // to the builds it names.
-        var namedOnly = builds.Any(b => StoreApp.ById(b.Id) is not null);
+        var namedOnly = builds.Any(b => FromTheStore(b.Id));
         var rows = new TheoryData<string, string, string, string>();
         for (var i = 0; i < all.Count; i++)
         {
             for (var j = i; j < all.Count; j++)
             {
-                if (all[i].Id == all[j].Id && RunsOnce.Contains(all[i].Id)) continue;
+                if (OnePerPc(all[i].Id) == OnePerPc(all[j].Id) && RunsOnce.Contains(all[i].Id)) continue;
                 var (first, second) = (builds.Contains(all[i]), builds.Contains(all[j]));
                 if (namedOnly ? first && second : first || second) rows.Add(all[i].Id, all[i].Version, all[j].Id, all[j].Version);
             }
@@ -98,7 +104,7 @@ public static class PlayerLab
     public static TheoryData<string, string, string, string> RoomsWithAGuestThatSaysWhenItPlays()
     {
         var builds = Builds();
-        var hosts = builds.Any(b => StoreApp.ById(b.Id) is not null) ? builds : AllBuilds();
+        var hosts = builds.Any(b => FromTheStore(b.Id)) ? builds : AllBuilds();
         var rows = new TheoryData<string, string, string, string>();
         foreach (var guest in builds.Where(b => SaysWhenItPlays.Contains(b.Id)))
         {
@@ -123,6 +129,15 @@ public static class PlayerLab
         var root = Root()!;
         var video = Path.Combine(root, "video.mkv");
         Assert.True(File.Exists(video), $"{video} is missing");
+
+        if (id == StoreKodi)
+        {
+            Assert.False(AnyRunning(StoreApp.Kodi.ProcessName), "A Kodi is open; close it first");
+            return new LabCopy(id, version, new PlayerInfo(PlayerDetector.KodiId, "Kodi", StoreApp.Kodi.ShellPath, TracksProgress: true), video)
+            {
+                PackagedExe = Path.Combine(InstalledFolder(StoreApp.Kodi)!, "Kodi.exe"),
+            };
+        }
 
         if (StoreApp.ById(id) is { } app)
         {
@@ -172,6 +187,12 @@ public static class PlayerLab
         return found.Length > 0;
     }
 
+    // A store app opens on the desktop in use, whichever desktop the test runs on.
+    private static bool FromTheStore(string id) => id == StoreKodi || StoreApp.ById(id) is not null;
+
+    // Builds of one player, of which a PC runs one at a time, have the same answer.
+    private static string OnePerPc(string id) => id == StoreKodi ? PlayerDetector.KodiId : id;
+
     private static string? Root() =>
         Environment.GetEnvironmentVariable(RootVariable) is { Length: > 0 } root && Directory.Exists(root) ? root : null;
 
@@ -207,16 +228,23 @@ public static class PlayerLab
             if (only.Contains(app.Id) && InstalledVersion(app) is { } version) builds.Add((app.Id, version));
         }
 
+        if (only.Contains(StoreKodi) && InstalledVersion(StoreApp.Kodi) is { } kodi) builds.Add((StoreKodi, kodi));
+
         return builds;
     }
 
     // The version of the app's package for this user; null when it is not installed.
-    private static string? InstalledVersion(StoreApp app)
+    private static string? InstalledVersion(StoreApp app) =>
+        Package(app)?.Id.Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}" : null;
+
+    // The folder the app's package is installed in; null when it is not installed.
+    private static string? InstalledFolder(StoreApp app) => Package(app)?.InstalledLocation.Path;
+
+    private static Windows.ApplicationModel.Package? Package(StoreApp app)
     {
         try
         {
-            var version = new PackageManager().FindPackagesForUser(string.Empty, app.Family).FirstOrDefault()?.Id.Version;
-            return version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}" : null;
+            return new PackageManager().FindPackagesForUser(string.Empty, app.Family).FirstOrDefault();
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
         {
@@ -233,6 +261,12 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
     private string Folder => Path.GetDirectoryName(Player.ExePath)!;
 
     private StoreApp? App => StoreApp.ById(Id);
+
+    /// <summary>The store app this build is; null for a build from the lab folder.</summary>
+    public StoreApp? Packaged => App ?? (Id == PlayerLab.StoreKodi ? StoreApp.Kodi : null);
+
+    /// <summary>For Kodi from the Store: its exe in the package's folder, which tells its process from a lab Kodi's.</summary>
+    public string? PackagedExe { get; init; }
 
     /// <summary>For a store app: the processes of it that were there, without a window, before the test opened it.</summary>
     public IReadOnlySet<int> Kept { get; init; } = new HashSet<int>();
@@ -320,6 +354,14 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
     /// <summary>Starts the build the way a viewer would, without the app; disposing the result ends it.</summary>
     public LabProcess StartAlone(params string[] arguments)
     {
+        if (Id == PlayerLab.StoreKodi)
+        {
+            // Windows hands Kodi from the Store no file: the viewer starts it and picks the file in it.
+            var kodi = StoreAppHost.Start(StoreApp.Kodi.AppId);
+            OpenInKodiAsync(arguments.Single()).GetAwaiter().GetResult();
+            return new LabProcess(kodi);
+        }
+
         if (App is { } app)
         {
             // Windows opens the file in the app, as a double click on the file does.
@@ -330,6 +372,20 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
         var startInfo = new ProcessStartInfo(Player.ExePath) { UseShellExecute = false };
         foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
         return new LabProcess(Process.Start(startInfo) ?? throw new InvalidOperationException($"{Player.ExePath} did not start"));
+    }
+
+    private static async Task OpenInKodiAsync(string file)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var waited = Stopwatch.StartNew();
+        IKodiLink? link;
+        while ((link = await KodiLink.ConnectAsync(KodiRpc.DefaultPort, ct)) is null)
+        {
+            Assert.True(waited.Elapsed < TimeSpan.FromMinutes(1), "Kodi did not answer on its port within a minute");
+            await Task.Delay(200, ct);
+        }
+
+        await using (link) await link.CallAsync(KodiRpc.Open, KodiRpc.OpenParams(file, null), ct);
     }
 
     /// <summary>
@@ -350,9 +406,10 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
             return found;
         }
 
-        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Player.ExePath)))
+        var exe = PackagedExe ?? Player.ExePath;
+        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
         {
-            if (IsThisBuild(process)) found.Add(process);
+            if (IsThisBuild(process, exe)) found.Add(process);
             else process.Dispose();
         }
 
@@ -408,11 +465,11 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
         }
     }
 
-    private bool IsThisBuild(Process process)
+    private static bool IsThisBuild(Process process, string exe)
     {
         try
         {
-            return string.Equals(process.MainModule?.FileName, Player.ExePath, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
         {

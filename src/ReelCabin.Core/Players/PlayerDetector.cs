@@ -75,8 +75,8 @@ public sealed class PlayerDetector
 
     /// <summary>
     /// Detected players, one per player id: known install paths first, then the registry's Uninstall and App Paths
-    /// keys, then PATH. The Microsoft Store players come last, so a player the viewer installed is the one picked by
-    /// default.
+    /// keys, then PATH, then Kodi from the Microsoft Store when no other Kodi is found. Media Player and Movies & TV
+    /// come last, so a player the viewer installed is the one picked by default.
     /// </summary>
     public IReadOnlyList<PlayerInfo> Detect()
     {
@@ -117,6 +117,8 @@ public sealed class PlayerDetector
 
         var onPath = FindOnPath("mpv.exe");
         if (onPath is not null) Add("mpv", onPath);
+
+        if (_storeAppInstalled(StoreApp.Kodi)) Add(KodiId, StoreApp.Kodi.ShellPath);
 
         var players = found.OrderBy(p => Array.FindIndex(Players, k => k.Id == p.Id)).ToList();
         players.AddRange(StoreApp.All.Where(_storeAppInstalled).Select(app => new PlayerInfo(app.Id, app.Name, app.ShellPath, TracksProgress: true)));

@@ -41,7 +41,7 @@ public sealed class PlayerListTests : IDisposable
             var rows = TopLevel.GetTopLevel(box)!.GetVisualDescendants().OfType<ComboBoxItem>()
                 .Concat(box.GetLogicalDescendants().OfType<ComboBoxItem>()).Distinct().ToList();
             var places = rows.Select(row => row.GetVisualDescendants().OfType<TextBlock>().Last().Text).ToList();
-            Assert.Equal([Mpc, Vlc, "Microsoft Store app", "Microsoft Store app"], places);
+            Assert.Equal([Mpc, Vlc, "Microsoft Store app", "Microsoft Store app", "Microsoft Store app"], places);
 
             var icons = rows.Select(row => row.GetVisualDescendants().OfType<Image>().Single().Source).ToList();
             Assert.NotNull(icons[0]); // the icon of the program found

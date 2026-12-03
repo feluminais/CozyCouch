@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using ReelCabin.Core.Players;
 using ReelCabin.Core.Players.MediaControls;
 
 namespace ReelCabin.Core.Tests.RealPlayers;
@@ -8,7 +9,8 @@ namespace ReelCabin.Core.Tests.RealPlayers;
 /// Keeps a store app out of the way while a test uses it. Windows opens such an app on the desktop in use and gives
 /// it the focus. This moves its window to a monitor other than the main one, when there is one, and gives the focus
 /// back to the window that had it. Both happen a moment after the window shows, which is as early as it can be told
-/// whose window it is.
+/// whose window it is. The window is a frame of Windows' for Media Player and Movies & TV, and the app's own for
+/// Kodi.
 /// </summary>
 internal sealed class OutOfTheWay : IDisposable
 {
@@ -47,11 +49,11 @@ internal sealed class OutOfTheWay : IDisposable
         nint other = 0;
         while (!_stop.Token.WaitHandle.WaitOne(Look))
         {
-            var frames = Frames();
-            foreach (var frame in frames) MoveAside(frame);
+            var windows = AppWindows();
+            foreach (var window in windows) MoveAside(window);
 
             var front = GetForegroundWindow();
-            if (frames.Contains(front))
+            if (windows.Contains(front))
             {
                 if (other != 0 && IsWindow(other)) GiveFocus(other, front);
             }
@@ -62,8 +64,8 @@ internal sealed class OutOfTheWay : IDisposable
         }
     }
 
-    // The frames that show a window of the app.
-    private List<nint> Frames()
+    // The frames that show a window of the app, and the app's own main windows.
+    private List<nint> AppWindows()
     {
         var pids = new HashSet<uint>();
         foreach (var process in Process.GetProcessesByName(_app.ProcessName))
@@ -83,6 +85,11 @@ internal sealed class OutOfTheWay : IDisposable
             if (GetWindowThreadProcessId(core, out var owner) != 0 && pids.Contains(owner)) frames.Add(frame);
         }
 
+        foreach (var pid in pids)
+        {
+            if (MainWindow.Of((int)pid) is var own and not 0) frames.Add(own);
+        }
+
         return frames;
     }
 
@@ -94,17 +101,17 @@ internal sealed class OutOfTheWay : IDisposable
         return name.AsSpan(0, length).SequenceEqual(FrameClass) && FindWindowExW(window, 0, CoreClass, null) == 0;
     }
 
-    private static void MoveAside(nint frame)
+    private static void MoveAside(nint window)
     {
-        if (IsIconic(frame)) return;
+        if (IsIconic(window)) return;
 
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfoW(MonitorFromWindow(frame, MONITOR_DEFAULTTONEAREST), ref info) || (info.Flags & MONITORINFOF_PRIMARY) == 0) return;
+        if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), ref info) || (info.Flags & MONITORINFOF_PRIMARY) == 0) return;
         if (SecondMonitor() is not { } work) return;
 
         // A maximized window does not move; shown at its own size, it does.
-        if (IsZoomed(frame)) ShowWindow(frame, SW_SHOWNOACTIVATE);
-        SetWindowPos(frame, 0, work.Left + Margin, work.Top + Margin, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if (IsZoomed(window)) ShowWindow(window, SW_SHOWNOACTIVATE);
+        SetWindowPos(window, 0, work.Left + Margin, work.Top + Margin, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
     // The work area of the first monitor that is not the main one.

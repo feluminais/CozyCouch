@@ -173,6 +173,28 @@ public class PlayerDetectorTests
     }
 
     [Fact]
+    public void StoreKodi_IsListedInKodisPlace_WhenNoOtherKodiIsFound()
+    {
+        var detector = new PlayerDetector(path => path == Vlc, () => [], new ActivityHub(), app => app == StoreApp.Kodi || app == StoreApp.MoviesAndTv);
+
+        var players = detector.Detect();
+
+        Assert.Equal(["vlc", "kodi", "movies-tv"], players.Select(p => p.Id));
+        Assert.Equal(("Kodi", @"shell:AppsFolder\XBMCFoundation.Kodi_4n2hpmxwrvr6p!Kodi", true), (players[1].Name, players[1].ExePath, players[1].TracksProgress));
+    }
+
+    [Fact]
+    public void KodiFromKodiTv_WinsOverStoreKodi()
+    {
+        var kodi = Path.Combine(ProgramFiles, "Kodi", "kodi.exe");
+        var detector = new PlayerDetector(path => path == kodi, () => [], new ActivityHub(), app => app == StoreApp.Kodi);
+
+        var player = Assert.Single(detector.Detect());
+
+        Assert.Equal(kodi, player.ExePath);
+    }
+
+    [Fact]
     public void Resolve_StoreAppNoLongerInstalled_IsNamedInTheMessage()
     {
         var hub = new ActivityHub();

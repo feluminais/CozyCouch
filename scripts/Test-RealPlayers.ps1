@@ -7,10 +7,10 @@
   script builds the tests, creates a second desktop, runs them there and prints their output. Whatever a failed test
   leaves running ends with the script.
 
-  Media Player and Movies & TV cannot run there: Windows opens a store app on your own desktop. They are tested only
-  with -StoreApps, or when -Only names one, and then everything in that run shows on screen. Such a run puts in a
-  room only the players it names. The tests move a store app's window to a second monitor, when there is one, and
-  give the focus back to the window that had it.
+  Media Player, Movies & TV and Kodi from the Microsoft Store (kodi-store) cannot run there: Windows opens a store
+  app on your own desktop. They are tested only with -StoreApps, or when -Only names one, and then everything in
+  that run shows on screen. Such a run puts in a room only the players it names. The tests move a store app's
+  window to a second monitor, when there is one, and give the focus back to the window that had it.
 .PARAMETER Lab
   The lab folder. Default: the REELCABIN_PLAYER_LAB environment variable.
 .PARAMETER Only
@@ -19,7 +19,7 @@
   Test classes to run, without the namespace: PlayFlowTests, ControlFlowTests, FollowFlowTests, ProgressFlowTests,
   StreamFlowTests, RoomFlowTests. Default: all of them.
 .PARAMETER StoreApps
-  Tests Media Player and Movies & TV, on your own desktop.
+  Tests Media Player, Movies & TV and Kodi from the Microsoft Store, on your own desktop.
 .PARAMETER Visible
   Runs on your own desktop, to watch what a player does.
 .EXAMPLE
@@ -40,7 +40,7 @@ if (-not $Lab -or -not (Test-Path $Lab -PathType Container)) {
     throw 'No lab folder. Pass -Lab, or set REELCABIN_PLAYER_LAB to the folder with the player builds.'
 }
 
-$storeIds = 'media-player', 'movies-tv'
+$storeIds = 'media-player', 'movies-tv', 'kodi-store'
 if ($StoreApps) { $Only = $storeIds }
 $onDesktop = $Visible -or @($Only | Where-Object { $_ -in $storeIds }).Count -gt 0
 
