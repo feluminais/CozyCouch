@@ -14,7 +14,11 @@ public enum CommandOutcome
 {
     Applied,
 
-    /// <summary>The command was based on an older <see cref="PartyState.Seq"/>, so the sender acted on a state that is gone.</summary>
+    /// <summary>
+    /// The command was based on a <see cref="PartyState.Seq"/> from before playback last changed, so the sender acted
+    /// on a state that is gone. A change to the members alone leaves a command good: after a pause every member's
+    /// player reports it, which changes the members, and a play sent in that moment is about the playback its sender saw.
+    /// </summary>
     Stale,
 
     /// <summary>The sender may not give it now, or it lacks what it needs.</summary>
@@ -52,6 +56,9 @@ public sealed class PartyRoom
     private double _positionS;
     private long _atMs;
 
+    // The Seq that the last change to anything but the members left behind: what a play, pause or seek has to know of.
+    private long _steeredSeq;
+
     /// <param name="startS">Where Start begins, in seconds.</param>
     public PartyRoom(string id, PartyFile file, PartySeat host, double startS, long nowMs)
     {
@@ -64,6 +71,7 @@ public sealed class PartyRoom
         _host = new Member(host, nowMs, leftBehind: false);
         _members.Add(_host);
         Seq = 1;
+        _steeredSeq = 1;
     }
 
     public string Id { get; }
@@ -236,7 +244,7 @@ public sealed class PartyRoom
     {
         if (!_started || (_control == PartyControl.HostOnly && member != _host))
             return CommandOutcome.Refused;
-        if (command.Seq != Seq)
+        if (command.Seq is not { } basedOn || basedOn < _steeredSeq || basedOn > Seq)
             return CommandOutcome.Stale;
 
         switch (command.Kind)
@@ -404,10 +412,13 @@ public sealed class PartyRoom
     private bool Moved(PartyState before)
     {
         var after = Look();
-        if (after == before with { Members = after.Members } && after.Members.SequenceEqual(before.Members))
+        var steered = after != before with { Members = after.Members };
+        if (!steered && after.Members.SequenceEqual(before.Members))
             return false;
 
         Seq++;
+        if (steered)
+            _steeredSeq = Seq;
         return true;
     }
 

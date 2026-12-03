@@ -553,6 +553,7 @@ public sealed class PartyHubTests : IDisposable
         var room = hub.Create(_host, await OpenFilm())!;
         var started = hub.Command(_host, room.Id, new PartyCommand(PartyCommandKind.Start, null, null))!;
         hub.Join(_sam, room.Id);
+        Assert.Equal(50, hub.Command(_host, room.Id, new PartyCommand(PartyCommandKind.Seek, 50, started.Seq))!.PositionS);
 
         var stale = hub.Command(_sam, room.Id, Send(PartyCommandKind.Pause, started))!;
         Assert.True(stale.Playing);

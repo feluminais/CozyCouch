@@ -11,6 +11,7 @@ public static class MpcApi
     public const uint CMD_STATE = 0x50000001;
     public const uint CMD_PLAYMODE = 0x50000002;
     public const uint CMD_NOWPLAYING = 0x50000003;
+    public const uint CMD_PLAYLIST = 0x50000006;
     public const uint CMD_CURRENTPOSITION = 0x50000007;
     public const uint CMD_NOTIFYSEEK = 0x50000008;
     public const uint CMD_NOTIFYENDOFSTREAM = 0x50000009;
@@ -22,6 +23,7 @@ public static class MpcApi
     public const uint CMD_PAUSE = 0xA0000005;
     public const uint CMD_SETPOSITION = 0xA0002000;
     public const uint CMD_GETNOWPLAYING = 0xA0003002;
+    public const uint CMD_GETPLAYLIST = 0xA0003003;
     public const uint CMD_GETCURRENTPOSITION = 0xA0003004;
     public const uint CMD_CLOSEAPP = 0xA0004006;
 
@@ -70,6 +72,17 @@ public static class MpcApi
         }
 
         return new NowPlaying(parts[0], parts[1], parts[2], parts[3], duration);
+    }
+
+    /// <summary>
+    /// The file that plays, from a CMD_PLAYLIST payload: <c>file|file|...|index</c>. Null when the index names no entry.
+    /// </summary>
+    public static string? PlaylistCurrent(string payload)
+    {
+        var parts = SplitPayload(payload);
+        return int.TryParse(parts[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var index) && index < parts.Count - 1
+            ? parts[index]
+            : null;
     }
 
     /// <summary>Seconds as MPC-HC reads them (<c>_wtof</c>: invariant decimal point).</summary>

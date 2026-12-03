@@ -57,6 +57,10 @@ public sealed class MpcHcSession : IControllablePlayer
     private TimeSpan? _startAt;
     private bool _fileLoaded;
     private NowPlaying? _nowPlaying;
+
+    // A file the player named without its folder, as MPC-BE does, while its playlist is asked for the path. Until the
+    // answer comes, what the player reports is not passed on: it would be taken for the file before.
+    private string? _awaitedName;
     private bool _loadedRaised;
     private TimeSpan _loadedAt;
     private int _seeks;
@@ -287,10 +291,18 @@ public sealed class MpcHcSession : IControllablePlayer
             case MpcApi.CMD_NOWPLAYING:
                 OnNowPlaying(payload);
                 break;
+            case MpcApi.CMD_PLAYLIST:
+                OnPlaylist(payload);
+                break;
             case MpcApi.CMD_CURRENTPOSITION or MpcApi.CMD_NOTIFYSEEK:
                 OnPosition(payload);
                 break;
             case MpcApi.CMD_NOTIFYENDOFSTREAM:
+                lock (_gate)
+                {
+                    if (_awaitedName is not null) break;
+                }
+
                 Raise(new PlaybackEvent.Ended());
                 break;
             case MpcApi.CMD_DISCONNECT:
@@ -314,7 +326,7 @@ public sealed class MpcHcSession : IControllablePlayer
             lock (_gate)
             {
                 if (!_fileLoaded) return; // The state before the launched file loaded is not a file closing.
-                (_fileLoaded, _loadedRaised, _nowPlaying, _filePath) = (false, false, null, "");
+                (_fileLoaded, _loadedRaised, _nowPlaying, _filePath, _awaitedName) = (false, false, null, "", null);
             }
 
             // The player stays open: it may be about to open the next file, which has its own FileChanged.
@@ -350,20 +362,62 @@ public sealed class MpcHcSession : IControllablePlayer
         }
 
         bool otherFile;
+        var askPlaylist = false;
         lock (_gate)
         {
             _nowPlaying = nowPlaying;
-            otherFile = !PlayerPaths.Same(nowPlaying.FileName, _filePath);
+            if (IsNameOnly(nowPlaying.FileName))
+            {
+                // MPC-BE: the name says whether the file is still the same one, and only the playlist says where another is.
+                otherFile = false;
+                var sameFile = _filePath.Length > 0 && SameName(nowPlaying.FileName, _filePath);
+                askPlaylist = !sameFile && !string.Equals(_awaitedName, nowPlaying.FileName, StringComparison.OrdinalIgnoreCase);
+                _awaitedName = sameFile ? null : nowPlaying.FileName;
+            }
+            else
+            {
+                _awaitedName = null;
+                otherFile = !PlayerPaths.Same(nowPlaying.FileName, _filePath);
+                if (otherFile)
+                {
+                    _filePath = nowPlaying.FileName;
+                    _loadedRaised = false;
+                }
+            }
+        }
+
+        if (askPlaylist) SendToPlayer(MpcApi.CMD_GETPLAYLIST, "");
+        if (otherFile) Raise(new PlaybackEvent.FileChanged(nowPlaying.FileName));
+        RaiseLoadedOnce();
+    }
+
+    /// <summary>The answer to the question <see cref="OnNowPlaying"/> asked: where the file it named is.</summary>
+    private void OnPlaylist(string payload)
+    {
+        var path = MpcApi.PlaylistCurrent(payload);
+
+        bool otherFile;
+        lock (_gate)
+        {
+            if (_awaitedName is null || path is null || !SameName(_awaitedName, path)) return;
+
+            _awaitedName = null;
+            otherFile = !PlayerPaths.Same(path, _filePath);
             if (otherFile)
             {
-                _filePath = nowPlaying.FileName;
+                _filePath = path;
                 _loadedRaised = false;
             }
         }
 
-        if (otherFile) Raise(new PlaybackEvent.FileChanged(nowPlaying.FileName));
+        if (otherFile) Raise(new PlaybackEvent.FileChanged(path));
         RaiseLoadedOnce();
     }
+
+    private static bool IsNameOnly(string file) => file.Length > 0 && file.AsSpan().IndexOfAny('\\', '/') < 0;
+
+    private static bool SameName(string name, string path) =>
+        string.Equals(name, path[(path.AsSpan().LastIndexOfAny('\\', '/') + 1)..], StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Loaded needs both the Loaded state and the now-playing duration; MPC-HC sends the state first.</summary>
     private void RaiseLoadedOnce()
@@ -373,7 +427,7 @@ public sealed class MpcHcSession : IControllablePlayer
         int seeks;
         lock (_gate)
         {
-            if (_loadedRaised || !_fileLoaded || _nowPlaying is null) return;
+            if (_loadedRaised || !_fileLoaded || _nowPlaying is null || _awaitedName is not null) return;
             _loadedRaised = true;
             _loadedAt = _sinceStart.Elapsed;
             duration = _nowPlaying.Duration;
@@ -456,14 +510,16 @@ public sealed class MpcHcSession : IControllablePlayer
         if (!MpcApi.TryParseSeconds(payload, out var at)) return;
 
         TaskCompletionSource<TimeSpan>? reply;
+        bool fileKnown;
         lock (_gate)
         {
             reply = _positionReply;
             _positionReply = null;
+            fileKnown = _awaitedName is null;
         }
 
         reply?.TrySetResult(at);
-        Raise(new PlaybackEvent.Position(at));
+        if (fileKnown) Raise(new PlaybackEvent.Position(at));
     }
 
     private void OnProcessExited()
