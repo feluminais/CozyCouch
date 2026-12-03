@@ -157,6 +157,9 @@ public sealed record EpisodeRow(
     bool CanRemove = false,
     IReadOnlyList<FileView>? Parts = null);
 
+/// <param name="Count">How many files of the show are linked to no episode.</param>
+public sealed record ShowLooseFiles(int TitleId, string Name, int Count);
+
 /// <summary>
 /// A file of the title listed on its own: one that is not linked to an episode (a movie, or an episode nobody could
 /// place), or one part of an episode.

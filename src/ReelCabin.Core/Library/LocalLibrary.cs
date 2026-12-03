@@ -718,6 +718,18 @@ public sealed partial class LocalLibrary : ILibrary
         return snapshot.Files.Count(f => !f.Hidden && behindLinks.Contains(f.Id));
     }
 
+    public IReadOnlyList<ShowLooseFiles> ShowsWithLooseFiles()
+    {
+        var snapshot = Snapshot();
+        return snapshot.Titles.Values
+            .Where(t => t is { Kind: TitleKind.Show, TmdbId: not null } && !snapshot.IsTitleHidden(t.Id))
+            .Select(t => new ShowLooseFiles(
+                t.Id, snapshot.TitleName(t), snapshot.FilesByTitle[t.Id].Count(f => f.Episodes.Count == 0 && !f.Missing && !f.Hidden)))
+            .Where(s => s.Count > 0)
+            .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     /// <summary>Lets go of what the sharing server kept, for when it stops listening.</summary>
     public void ForgetSnapshot() => _shared.Base?.Invalidate();
 

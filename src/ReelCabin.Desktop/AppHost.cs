@@ -52,6 +52,7 @@ public sealed class AppHost(
     private readonly CancellationTokenSource _stopping = new();
     private readonly TaskCompletionSource _sharingSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _keyGate = new();
+    private readonly NoEpisodeReport _noEpisode = new(library, hub);
     private readonly Dictionary<int, string> _failedScans = [];
     private string? _lastKey;
     private string? _lastOmdbKey;
@@ -84,6 +85,7 @@ public sealed class AppHost(
         watcher.Rescanned += OnRescanned;
         watcher.RescanFailed += ShowScanFailed; // the watcher logs it
         playback.ProgressChanged += OnProgressChanged;
+        library.Changed += OnLibraryChanged;
         if (imdb is not null) imdb.RatingsChanged += library.NotifyChanged;
         if (imdbData is not null) imdbData.RatingsChanged += library.NotifyChanged;
 
@@ -103,6 +105,7 @@ public sealed class AppHost(
         watcher.Rescanned -= OnRescanned;
         watcher.RescanFailed -= ShowScanFailed;
         playback.ProgressChanged -= OnProgressChanged;
+        library.Changed -= OnLibraryChanged;
         if (imdb is not null) imdb.RatingsChanged -= library.NotifyChanged;
         if (imdbData is not null) imdbData.RatingsChanged -= library.NotifyChanged;
         await _stopping.CancelAsync().ConfigureAwait(false);
@@ -506,6 +509,9 @@ public sealed class AppHost(
         if (emptied || pauseBefore?.Reason != status.IdentificationPause?.Reason) library.NotifyChanged();
         if (emptied) imdb?.FillMissing();
     }
+
+    // Off the caller's thread: the library announces a change from wherever it was made, the UI thread included.
+    private void OnLibraryChanged() => _ = Task.Run(_noEpisode.Update);
 
     private void OnSettingsChanged(AppSettings changed)
     {
