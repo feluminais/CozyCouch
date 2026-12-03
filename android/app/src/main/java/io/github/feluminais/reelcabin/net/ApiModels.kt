@@ -1,0 +1,638 @@
+package io.github.feluminais.reelcabin.net
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.Json
+
+// The JSON the server's /api/v1 sends and takes. Keep in step with the C# records named after each class, whose
+// samples are tests/fixtures/api/<Type>.json: ApiModelsTest decodes every one. Times and dates stay as the server's
+// ISO-8601 text. Classes whose text holds a secret (a password, a token, an invite) are plain classes, so no
+// toString prints it.
+
+/** Reads what the server sends: keys this version doesn't know are skipped, and a missing nullable is null. */
+public val ApiJson: Json = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+}
+
+/** An enum sent by name. A name this version doesn't know reads as [unknown]. */
+public abstract class NamedEnumSerializer<E : Enum<E>>(
+    name: String,
+    private val members: List<E>,
+    private val unknown: E,
+) : KSerializer<E> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("io.github.feluminais.reelcabin.net.$name", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: E) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): E {
+        val name = decoder.decodeString()
+        return members.firstOrNull { it != unknown && it.name == name } ?: unknown
+    }
+}
+
+/** An enum sent as its number in the C# declaration. A number this version doesn't know reads as [unknown]. */
+public abstract class NumberedEnumSerializer<E : Enum<E>>(
+    name: String,
+    private val members: List<E>,
+    private val unknown: E,
+    private val wire: (E) -> Int,
+) : KSerializer<E> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("io.github.feluminais.reelcabin.net.$name", PrimitiveKind.INT)
+
+    override fun serialize(encoder: Encoder, value: E) {
+        encoder.encodeInt(wire(value))
+    }
+
+    override fun deserialize(decoder: Decoder): E {
+        val number = decoder.decodeInt()
+        return members.firstOrNull { it != unknown && wire(it) == number } ?: unknown
+    }
+}
+
+// Enums sent by name.
+
+@Serializable(with = ApiErrorCode.Serializer::class)
+public enum class ApiErrorCode {
+    NotFound,
+    Unauthorized,
+    InviteDead,
+    WrongPassword,
+    Locked,
+    Disabled,
+    PasswordTooShort,
+    FileMissing,
+    DriveUnavailable,
+    StreamStopped,
+    TooManyStreams,
+    TooLarge,
+    VersionMismatch,
+    BadRequest,
+    Busy,
+    WrongCode,
+    Unreachable,
+    PasswordTooEasy,
+    DownloadsOff,
+    Unknown,
+    ;
+
+    internal object Serializer : NamedEnumSerializer<ApiErrorCode>("ApiErrorCode", entries, Unknown)
+}
+
+@Serializable(with = ExtraKind.Serializer::class)
+public enum class ExtraKind {
+    Subtitle,
+    Audio,
+    Unknown,
+    ;
+
+    internal object Serializer : NamedEnumSerializer<ExtraKind>("ExtraKind", entries, Unknown)
+}
+
+@Serializable(with = MemberState.Serializer::class)
+public enum class MemberState {
+    Loading,
+    Ready,
+    Playing,
+    Buffering,
+    Ended,
+    Unknown,
+    ;
+
+    internal object Serializer : NamedEnumSerializer<MemberState>("MemberState", entries, Unknown)
+}
+
+@Serializable(with = PartyCommandKind.Serializer::class)
+public enum class PartyCommandKind {
+    Play,
+    Pause,
+    Seek,
+    Start,
+    Continue,
+    Next,
+    Unknown,
+    ;
+
+    internal object Serializer : NamedEnumSerializer<PartyCommandKind>("PartyCommandKind", entries, Unknown)
+}
+
+@Serializable(with = PartyControl.Serializer::class)
+public enum class PartyControl {
+    Anyone,
+    HostOnly,
+    Unknown,
+    ;
+
+    internal object Serializer : NamedEnumSerializer<PartyControl>("PartyControl", entries, Unknown)
+}
+
+@Serializable(with = RatingSource.Serializer::class)
+public enum class RatingSource {
+    Tmdb,
+    Imdb,
+    Unknown,
+    ;
+
+    internal object Serializer : NamedEnumSerializer<RatingSource>("RatingSource", entries, Unknown)
+}
+
+// Enums sent as numbers.
+
+@Serializable(with = ApiService.Serializer::class)
+public enum class ApiService(public val wire: Int) {
+    Tmdb(0),
+    Omdb(1),
+    Unknown(-1),
+    ;
+
+    internal object Serializer : NumberedEnumSerializer<ApiService>("ApiService", entries, Unknown, ApiService::wire)
+}
+
+@Serializable(with = ImdbOrigin.Serializer::class)
+public enum class ImdbOrigin(public val wire: Int) {
+    Omdb(0),
+    File(1),
+    Unknown(-1),
+    ;
+
+    internal object Serializer : NumberedEnumSerializer<ImdbOrigin>("ImdbOrigin", entries, Unknown, ImdbOrigin::wire)
+}
+
+@Serializable(with = OnlineState.Serializer::class)
+public enum class OnlineState(public val wire: Int) {
+    Ok(0),
+    Offline(1),
+    NoKey(2),
+    KeyRejected(3),
+    TooShort(4),
+    Limited(5),
+    Failed(6),
+    Unknown(-1),
+    ;
+
+    internal object Serializer : NumberedEnumSerializer<OnlineState>("OnlineState", entries, Unknown, OnlineState::wire)
+}
+
+@Serializable(with = SeasonRatingsIssue.Serializer::class)
+public enum class SeasonRatingsIssue(public val wire: Int) {
+    RefreshFailed(0),
+    ImdbUnavailable(1),
+    Unknown(-1),
+    ;
+
+    internal object Serializer :
+        NumberedEnumSerializer<SeasonRatingsIssue>("SeasonRatingsIssue", entries, Unknown, SeasonRatingsIssue::wire)
+}
+
+@Serializable(with = TitleKind.Serializer::class)
+public enum class TitleKind(public val wire: Int) {
+    Movie(0),
+    Show(1),
+    Unknown(-1),
+    ;
+
+    internal object Serializer : NumberedEnumSerializer<TitleKind>("TitleKind", entries, Unknown, TitleKind::wire)
+}
+
+@Serializable(with = UnavailableReason.Serializer::class)
+public enum class UnavailableReason(public val wire: Int) {
+    Offline(0),
+    NoKey(1),
+    KeyRejected(2),
+    ServerError(3),
+    RateLimited(4),
+    Unknown(-1),
+    ;
+
+    internal object Serializer :
+        NumberedEnumSerializer<UnavailableReason>("UnavailableReason", entries, Unknown, UnavailableReason::wire)
+}
+
+// Errors.
+
+/** What a refusal carries. [tooEasy] narrows PasswordTooShort, which older clients know, to PasswordTooEasy. */
+@Serializable
+public data class ApiErrorBody(
+    public val code: ApiErrorCode,
+    public val tooEasy: Boolean = false,
+    public val problem: MetadataProblem? = null,
+) {
+    /** The code as this version reads it. */
+    public val meaning: ApiErrorCode
+        get() = if (tooEasy && code == ApiErrorCode.PasswordTooShort) ApiErrorCode.PasswordTooEasy else code
+}
+
+@Serializable
+public data class MetadataProblem(
+    public val reason: UnavailableReason,
+    public val service: ApiService? = null,
+    public val retryAt: String? = null,
+)
+
+// Sessions and accounts.
+
+@Serializable
+public data class PingReply(public val version: Int)
+
+/** A null [password] asks which form to show: the refusal says whether the account has one. */
+@Serializable
+public class RedeemRequest(
+    public val code: String? = null,
+    public val password: String? = null,
+    public val deviceName: String? = null,
+)
+
+@Serializable
+public class SignInRequest(
+    public val name: String? = null,
+    public val password: String? = null,
+    public val deviceName: String? = null,
+)
+
+@Serializable
+public class ChangePasswordRequest(
+    public val current: String? = null,
+    public val next: String? = null,
+)
+
+/** [token] is the device's from here on; [name] is the account's, as the owner set it. */
+@Serializable
+public class SessionReply(
+    public val token: String,
+    public val name: String,
+)
+
+@Serializable
+public data class MeReply(
+    public val name: String,
+    public val ownerName: String,
+    public val canDownload: Boolean = true,
+)
+
+// Pairing. Every number is the base64 of its unsigned big-endian bytes.
+
+@Serializable
+public data class PairRound1(
+    public val gx1: String,
+    public val gx2: String,
+    public val proof1: List<String>,
+    public val proof2: List<String>,
+)
+
+@Serializable
+public data class PairRound2(
+    public val a: String,
+    public val proof: List<String>,
+)
+
+@Serializable
+public data class PairRound1Request(public val round1: PairRound1? = null)
+
+@Serializable
+public data class PairRound1Reply(public val session: String, public val round1: PairRound1)
+
+@Serializable
+public data class PairRound2Request(public val session: String? = null, public val round2: PairRound2? = null)
+
+@Serializable
+public data class PairRound2Reply(public val round2: PairRound2)
+
+@Serializable
+public data class PairConfirmRequest(public val session: String? = null, public val tag: String? = null)
+
+/** [invite] is an invite string, redeemed like any other. */
+@Serializable
+public class PairConfirmReply(
+    public val tag: String,
+    public val invite: String,
+)
+
+// Files and progress.
+
+@Serializable
+public data class NextReply(public val fileId: Int? = null)
+
+@Serializable
+public data class WatchedRequest(public val watched: Boolean? = null)
+
+@Serializable
+public data class TitleWatchedRequest(public val watched: Boolean? = null, public val fileIds: List<Int>? = null)
+
+@Serializable
+public data class Progress(
+    public val fileId: Int,
+    public val positionS: Double,
+    public val durationS: Double,
+    public val watched: Boolean,
+    public val lastPlayed: String,
+)
+
+@Serializable
+public data class ProgressEntry(
+    public val positionS: Double,
+    public val durationS: Double,
+    public val watched: Boolean? = null,
+    public val at: String,
+)
+
+/** [version] is "{size:x}-{lastWriteUtcTicks:x}", sent as the stream's ETag. */
+@Serializable
+public data class FileReply(
+    public val fileId: Int,
+    public val fileName: String,
+    public val title: String,
+    public val episodeLabel: String? = null,
+    public val durationS: Double? = null,
+    public val saved: Progress? = null,
+    public val missing: Boolean,
+    public val sizeBytes: Long? = null,
+    public val version: String? = null,
+)
+
+@Serializable
+public data class ExtraReply(
+    public val n: Int,
+    public val kind: ExtraKind,
+    public val name: String,
+    public val sizeBytes: Long,
+)
+
+// Library.
+
+@Serializable
+public data class CardState(
+    public val canPlay: Boolean,
+    public val resumes: Boolean,
+    public val anyWatched: Boolean,
+    public val allWatched: Boolean,
+    public val onDisk: Boolean,
+    public val hiddenByEdit: Boolean,
+    public val showMarkedWatched: Boolean = false,
+    public val hiddenFiles: Boolean = false,
+    public val canRemoveMissing: Boolean = false,
+)
+
+@Serializable
+public data class PersonRef(public val id: Int, public val name: String)
+
+@Serializable
+public data class TitleFacts(
+    public val genres: List<String>,
+    public val cast: List<PersonRef>,
+    public val directors: List<PersonRef>,
+    public val language: String? = null,
+    public val runtimeMin: Int? = null,
+)
+
+@Serializable
+public data class TitleCard(
+    public val titleId: Int,
+    public val kind: TitleKind,
+    public val name: String,
+    public val year: Int? = null,
+    public val endYear: Int? = null,
+    public val posterPath: String? = null,
+    public val rating: Double? = null,
+    public val offline: Boolean,
+    public val hidden: Boolean,
+    public val missing: Boolean,
+    public val dateAdded: String,
+    public val facts: TitleFacts? = null,
+    public val watched: Boolean = false,
+    public val tmdbId: Int? = null,
+    public val state: CardState? = null,
+    public val ratingFrom: RatingSource? = null,
+    public val tmdbRating: Double? = null,
+    public val imdbRating: Double? = null,
+)
+
+@Serializable
+public data class ContinueItem(
+    public val titleId: Int,
+    public val fileId: Int,
+    public val kind: TitleKind,
+    public val titleName: String,
+    public val episodeLabel: String? = null,
+    public val episodeName: String? = null,
+    public val posterPath: String? = null,
+    public val positionS: Double,
+    public val durationS: Double,
+    public val isNext: Boolean,
+    public val missing: Boolean,
+    public val lastPlayed: String,
+    public val state: CardState? = null,
+    public val rating: Double? = null,
+    public val ratingFrom: RatingSource? = null,
+    public val tmdbRating: Double? = null,
+    public val imdbRating: Double? = null,
+)
+
+@Serializable
+public data class EpisodeRow(
+    public val episodeId: Int,
+    public val season: Int,
+    public val number: Int,
+    public val name: String,
+    public val airDate: String? = null,
+    public val runtimeMin: Int? = null,
+    public val hidden: Boolean,
+    public val fileId: Int? = null,
+    public val watched: Boolean,
+    public val positionS: Double,
+    public val durationS: Double,
+    public val missing: Boolean,
+    public val canRemove: Boolean = false,
+)
+
+@Serializable
+public data class SeasonView(
+    public val id: Int,
+    public val number: Int,
+    public val name: String,
+    public val hidden: Boolean,
+    public val episodes: List<EpisodeRow>,
+)
+
+@Serializable
+public data class FileView(
+    public val fileId: Int,
+    public val name: String,
+    public val relPath: String,
+    public val hidden: Boolean,
+    public val watched: Boolean,
+    public val positionS: Double,
+    public val durationS: Double,
+    public val missing: Boolean,
+    public val canRemove: Boolean = false,
+)
+
+@Serializable
+public data class TitleDetailsView(
+    public val titleId: Int,
+    public val kind: TitleKind,
+    public val name: String,
+    public val tmdbId: Int? = null,
+    public val year: Int? = null,
+    public val endYear: Int? = null,
+    public val overview: String? = null,
+    public val rating: Double? = null,
+    public val posterPath: String? = null,
+    public val offline: Boolean,
+    public val hidden: Boolean,
+    public val missing: Boolean,
+    public val seasons: List<SeasonView>,
+    public val files: List<FileView>,
+    public val updatedAt: String? = null,
+    public val tmdbRating: Double? = null,
+    public val imdbRating: Double? = null,
+    public val ratingFrom: RatingSource? = null,
+    public val pickedByHand: Boolean = false,
+    public val showMarkedWatched: Boolean = false,
+    public val canRemoveMissing: Boolean = false,
+)
+
+// Search and metadata.
+
+@Serializable
+public data class SearchCandidate(
+    public val tmdbId: Int,
+    public val kind: TitleKind,
+    public val name: String,
+    public val originalName: String? = null,
+    public val year: Int? = null,
+    public val popularity: Double,
+    public val rating: Double? = null,
+    public val posterPath: String? = null,
+    public val overview: String? = null,
+    public val voteCount: Int = 0,
+    public val imdbRating: Double? = null,
+    public val tmdbRating: Double? = null,
+    public val ratingFrom: RatingSource? = null,
+)
+
+@Serializable
+public data class OnlineResult(public val candidate: SearchCandidate, public val libraryTitleId: Int? = null)
+
+@Serializable
+public data class PersonCandidate(public val id: Int, public val name: String, public val department: String? = null)
+
+@Serializable
+public data class SearchResults(
+    public val library: List<TitleCard>,
+    public val online: List<OnlineResult>,
+    public val state: OnlineState,
+    public val people: List<PersonCandidate>? = null,
+    public val problem: MetadataProblem? = null,
+)
+
+@Serializable
+public data class TitleDetails(
+    public val tmdbId: Int,
+    public val kind: TitleKind,
+    public val name: String,
+    public val year: Int? = null,
+    public val endYear: Int? = null,
+    public val overview: String? = null,
+    public val rating: Double? = null,
+    public val posterPath: String? = null,
+    public val runtimeMin: Int? = null,
+    public val seasonNumbers: List<Int>,
+    public val ongoing: Boolean = true,
+    public val imdbId: String? = null,
+    public val imdbRating: Double? = null,
+    public val imdbVotes: Int = 0,
+    public val fetchedAt: String? = null,
+    public val facts: TitleFacts? = null,
+    public val tmdbRating: Double? = null,
+    public val ratingFrom: RatingSource? = null,
+)
+
+@Serializable
+public data class EpisodeDetails(
+    public val season: Int,
+    public val number: Int,
+    public val name: String,
+    public val runtimeMin: Int? = null,
+    public val airDate: String? = null,
+    public val overview: String? = null,
+    public val rating: Double? = null,
+    public val voteCount: Int = 0,
+    public val stillPath: String? = null,
+    public val imdbRating: Double? = null,
+    public val imdbVotes: Int = 0,
+    public val tmdbRating: Double? = null,
+    public val ratingFrom: RatingSource? = null,
+    public val imdbId: String? = null,
+    public val imdbFrom: ImdbOrigin? = null,
+)
+
+@Serializable
+public data class SeasonDetails(
+    public val season: Int,
+    public val episodes: List<EpisodeDetails>,
+    public val showImdbId: String? = null,
+    public val ratingsIssue: SeasonRatingsIssue? = null,
+)
+
+// Watch together.
+
+@Serializable
+public data class PartyMember(
+    public val id: Int,
+    public val name: String,
+    public val state: MemberState,
+    public val isHost: Boolean,
+)
+
+@Serializable
+public data class PartyState(
+    public val id: String,
+    public val fileId: Int,
+    public val titleId: Int,
+    public val title: String,
+    public val control: PartyControl,
+    public val started: Boolean,
+    public val playing: Boolean,
+    public val positionS: Double,
+    public val atMs: Long,
+    public val seq: Long,
+    public val waitingFor: String? = null,
+    public val ended: Boolean,
+    public val members: List<PartyMember>,
+    public val you: Int,
+    public val nowMs: Long,
+    public val canMoveOn: Boolean = false,
+)
+
+@Serializable
+public data class PartySummary(
+    public val id: String,
+    public val fileId: Int,
+    public val titleId: Int,
+    public val title: String,
+    public val hostName: String,
+    public val people: Int,
+)
+
+@Serializable
+public data class PartyCommand(
+    public val kind: PartyCommandKind? = null,
+    public val positionS: Double? = null,
+    public val seq: Long? = null,
+)
+
+@Serializable
+public data class PartyStatus(public val state: MemberState? = null, public val positionS: Double? = null)
+
+@Serializable
+public data class CreatePartyRequest(public val fileId: Int? = null)
+
+@Serializable
+public data class PartyControlRequest(public val control: PartyControl? = null)

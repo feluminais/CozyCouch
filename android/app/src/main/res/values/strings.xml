@@ -1,0 +1,77 @@
+<resources>
+    <string name="app_name" translatable="false">ReelCabin</string>
+
+    <!-- Connect: headings and fields -->
+    <string name="connect_title">Join a shared library</string>
+    <string name="connect_nearby">Nearby</string>
+    <string name="connect_nearby_note">On the PC, choose Add nearby device.</string>
+    <string name="connect_searching">Searching…</string>
+    <string name="connect_search_again">Search again</string>
+    <string name="connect_invite">Invite</string>
+    <string name="connect_invite_field">Paste the invite</string>
+    <string name="connect_code_title">Enter the code</string>
+    <string name="connect_code_note">Shown on %1$s.</string>
+    <string name="connect_code_field">Code</string>
+    <string name="connect_new_password_title">Choose a password</string>
+    <string name="connect_new_password_note">For %1$s.</string>
+    <string name="connect_known_password_title">Enter your password</string>
+    <string name="connect_known_password_note">You already have an account on %1$s.</string>
+    <string name="connect_password_field">Password</string>
+    <string name="connect_repeat_field">Repeat password</string>
+    <string name="connect_connected">Connected to %1$s</string>
+    <string name="connect_signed_in_as">Signed in as %1$s</string>
+
+    <!-- Connect: buttons -->
+    <string name="connect_continue">Continue</string>
+    <string name="connect_connect">Connect</string>
+    <string name="connect_retry">Retry</string>
+    <string name="connect_back">Back</string>
+    <string name="connect_open_settings">Open settings</string>
+
+    <!-- Connect: the nearby list when it can't be filled. Title, then steps, then why. -->
+    <string name="connect_nothing_found">No library found</string>
+    <string name="connect_step_same_network">Connect the phone and the PC to the same network.</string>
+    <string name="connect_nothing_found_step_firewall">Allow ReelCabin on Private networks in the PC\'s firewall.</string>
+    <string name="connect_nothing_found_why">A guest Wi-Fi keeps devices apart.</string>
+    <string name="connect_refused">Nearby libraries can\'t be found</string>
+    <string name="connect_refused_step">Allow local network access.</string>
+
+    <!-- Connect: messages. Title, then steps, then why. -->
+    <string name="connect_not_an_invite">That isn\'t an invite</string>
+    <string name="connect_not_an_invite_step">Copy all of it, starting with %1$s.</string>
+    <string name="connect_enter_code">Enter the 6-digit code.</string>
+    <string name="connect_wrong_code">Wrong code</string>
+    <string name="connect_wrong_code_step">Type the 6 digits shown on the PC.</string>
+    <string name="connect_dead_code">This code no longer works</string>
+    <string name="connect_step_new_code">Get a new code on the PC.</string>
+    <string name="connect_dead_code_why">A code lasts 10 minutes, works once and allows 3 tries.</string>
+    <string name="connect_no_answer">Can\'t reach that PC</string>
+    <string name="connect_step_keep_open">Keep ReelCabin open on the PC.</string>
+    <string name="connect_not_verified">Couldn\'t verify that PC</string>
+    <string name="connect_step_try_again">Try again.</string>
+    <string name="connect_not_verified_why">Another device on the network may have answered in its place.</string>
+    <string name="connect_unreachable">Can\'t reach %1$s</string>
+    <string name="connect_unreachable_step">Check that their PC is awake and sharing.</string>
+    <string name="connect_identity_changed">This server\'s identity changed</string>
+    <string name="connect_step_new_invite">Ask for a new invite.</string>
+    <string name="connect_invite_dead">This invite no longer works</string>
+    <string name="connect_locked">Too many tries</string>
+    <string name="connect_locked_step">Wait 15 minutes.</string>
+    <string name="connect_busy">The server is busy</string>
+    <string name="connect_busy_step">Try again in a moment.</string>
+    <string name="connect_disabled">This account is disabled</string>
+    <string name="connect_disabled_step">Ask the person who invited you.</string>
+    <plurals name="connect_password_too_short">
+        <item quantity="one">Use at least %1$d character.</item>
+        <item quantity="other">Use at least %1$d characters.</item>
+    </plurals>
+    <string name="connect_password_too_easy">That password is too easy to guess</string>
+    <string name="connect_password_too_easy_step">Pick another one.</string>
+    <string name="connect_passwords_differ">The passwords don\'t match</string>
+    <string name="connect_enter_password">Enter your password.</string>
+    <string name="connect_wrong_password">Wrong password</string>
+    <string name="connect_refused_by_server">The server turned this down</string>
+    <string name="connect_save_failed">Couldn\'t save this connection</string>
+    <string name="connect_save_failed_step">Free up space on the phone. Then tap Retry.</string>
+    <string name="connect_failed">Couldn\'t connect</string>
+</resources>

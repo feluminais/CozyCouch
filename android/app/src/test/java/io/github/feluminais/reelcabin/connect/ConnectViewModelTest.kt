@@ -1,0 +1,278 @@
+package io.github.feluminais.reelcabin.connect
+
+import io.github.feluminais.reelcabin.core.AppError
+import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.net.ApiErrorCode
+import io.github.feluminais.reelcabin.net.FakeFinder
+import io.github.feluminais.reelcabin.net.ServerEndpoint
+import io.github.feluminais.reelcabin.net.TestCertificate
+import io.github.feluminais.reelcabin.net.address
+import io.github.feluminais.reelcabin.net.httpsServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.Base64
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+// setMain and UnconfinedTestDispatcher are the test library's way to run viewModelScope; both are still marked experimental.
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConnectViewModelTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val main = UnconfinedTestDispatcher()
+    private val tokens = MemoryTokenStore()
+    private val connections by lazy { ConnectionStore(folder.root.resolve("connection.json")) }
+    private val servers = mutableListOf<MockWebServer>()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(main)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        servers.forEach(MockWebServer::shutdown)
+    }
+
+    // Refused, Connect says what was refused and what to do, and an invite to an internet address still works.
+    @Test
+    fun LocalNetworkRefused_ShowsTheHint_AndKeepsInvite() = runTest(main) {
+        val finder = NearbyFinder(nearby("Anna's PC"))
+        val joiner = FakeJoiner(redeemed = Outcome.Err(AppError.Api(ApiErrorCode.PasswordTooShort)))
+        val vm = viewModel(joiner, finder, FakeLocalNetwork(needsAsking = true))
+        val events = mutableListOf<ConnectEvent>()
+        backgroundScope.launch { vm.events.toList(events) }
+
+        vm.onOpened()
+        vm.onInviteChanged(invite(listOf("media.example.net:47880")))
+        vm.onLocalNetworkAnswer(granted = false)
+
+        assertEquals(listOf<ConnectEvent>(ConnectEvent.AskLocalNetwork), events)
+        assertEquals(Nearby.Refused, vm.nearby.value)
+        assertEquals(0, finder.searches)
+        assertEquals(invite(listOf("media.example.net:47880")), vm.form.value.invite)
+
+        vm.onContinue()
+
+        assertEquals(ConnectStep.NewPassword, vm.step.value)
+        assertEquals(listOf<String?>(null), joiner.passwords)
+        assertEquals("Library", vm.serverName.value)
+    }
+
+    @Test
+    fun InviteWithAPrivateAddress_AsksFirst_AndGoesOnWhenRefused() = runTest(main) {
+        val joiner = FakeJoiner(redeemed = Outcome.Err(AppError.Api(ApiErrorCode.WrongPassword)))
+        val vm = viewModel(joiner, localNetwork = FakeLocalNetwork(needsAsking = true))
+        val events = mutableListOf<ConnectEvent>()
+        backgroundScope.launch { vm.events.toList(events) }
+        vm.onOpened()
+        vm.onLocalNetworkAnswer(granted = false)
+
+        vm.onInviteChanged(invite(listOf("192.168.1.20:47880", "media.example.net:47880")))
+        vm.onContinue()
+
+        assertEquals(2, events.size)
+        assertTrue(joiner.passwords.isEmpty())
+        assertTrue(vm.busy.value)
+
+        vm.onLocalNetworkAnswer(granted = false)
+
+        assertEquals(ConnectStep.KnownPassword, vm.step.value)
+        assertFalse(vm.busy.value)
+        assertEquals(Nearby.Refused, vm.nearby.value)
+    }
+
+    @Test
+    fun LocalAddress_IsToldByItsText() {
+        listOf("192.168.1.20:47880", "10.0.0.5:1", "127.0.0.1:47880", "[fd00::20]:47880", "[fe80::1]:47880", "pc.local:47880")
+            .forEach { assertTrue(isLocalAddress(it), it) }
+        listOf("media.example.net:47880", "8.8.8.8:47880", "[2001:db8::1]:47880", "999.1.1.1:47880", "[zz::1]:1")
+            .forEach { assertFalse(isLocalAddress(it), it) }
+    }
+
+    @Test
+    fun LocalNetworkGranted_Searches() = runTest(main) {
+        val finder = NearbyFinder(nearby("Zed's PC", "192.168.1.21:47880"), nearby(null), nearby("anna's PC"))
+        val vm = viewModel(finder = finder, localNetwork = FakeLocalNetwork(needsAsking = true))
+
+        vm.onOpened()
+        vm.onLocalNetworkAnswer(granted = true)
+
+        val found = vm.nearby.value as Nearby.Found
+        // Only servers that wait for a new device have a name; the list is in name order.
+        assertEquals(listOf("anna's PC", "Zed's PC"), found.servers.map { it.name })
+    }
+
+    @Test
+    fun Code_WithASpace_IsAccepted() = runTest(main) {
+        val paired = Invite.decode(invite(listOf("192.168.1.20:47880")))!!
+        val joiner = FakeJoiner(paired = Outcome.Ok(paired), redeemed = Outcome.Err(AppError.Api(ApiErrorCode.WrongPassword)))
+        val vm = viewModel(joiner, NearbyFinder(nearby("Anna's PC", "192.168.1.20:47880")))
+        vm.onOpened()
+        vm.onPick((vm.nearby.value as Nearby.Found).servers.single())
+
+        vm.onCodeChanged("48151")
+        vm.onContinue()
+        assertEquals(Notice(ConnectMessage.EnterCode), vm.notice.value)
+        assertTrue(joiner.pairs.isEmpty())
+
+        vm.onCodeChanged(" 481 516 ")
+        assertNull(vm.notice.value)
+        vm.onContinue()
+
+        assertEquals(listOf("192.168.1.20:47880" to "481516"), joiner.pairs)
+        assertEquals(ConnectStep.KnownPassword, vm.step.value)
+        assertNull(vm.notice.value)
+    }
+
+    @Test
+    fun WrongCode_EmptiesTheCode_AndSaysSo() = runTest(main) {
+        val joiner = FakeJoiner(paired = Outcome.Err(AppError.Api(ApiErrorCode.WrongCode)))
+        val vm = viewModel(joiner, NearbyFinder(nearby("Anna's PC")))
+        vm.onOpened()
+        vm.onPick((vm.nearby.value as Nearby.Found).servers.single())
+
+        vm.onCodeChanged("481516")
+        vm.onContinue()
+
+        assertEquals(Notice(ConnectMessage.WrongCode), vm.notice.value)
+        assertEquals("", vm.form.value.code)
+        assertEquals(ConnectStep.Code, vm.step.value)
+    }
+
+    @Test
+    fun Redeem_SavesConnectionAndToken() = runTest(main) {
+        val server = httpsServer().also(servers::add)
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"code":"PasswordTooShort"}"""))
+        server.enqueue(MockResponse().setBody("""{"token":"token-1","name":"Anna"}"""))
+        val vm = viewModel(ServerJoiner(FakeFinder(), backgroundScope))
+        vm.onOpened()
+
+        vm.onInviteChanged(invite(listOf(server.address), TestCertificate.fingerprint))
+        vm.onContinue()
+        vm.step.first { it == ConnectStep.NewPassword }
+        vm.onPasswordChanged("correct horse")
+        vm.onRepeatChanged("correct horse")
+        vm.onContinue()
+        vm.step.first { it == ConnectStep.Connected }
+
+        val endpoint = ServerEndpoint("Library", listOf(server.address), TestCertificate.fingerprint)
+        assertEquals(SavedConnection(endpoint, "Anna", "Pixel 9"), connections.read())
+        assertEquals("token-1", tokens.read())
+        assertFalse("token-1" in folder.root.resolve("connection.json").readText())
+        assertEquals(Connected("Library", "Anna"), vm.connected.value)
+        assertEquals("", vm.form.value.password)
+
+        val ask = server.takeRequest()
+        assertEquals("/api/v1/invites/redeem", ask.path)
+        assertEquals("""{"code":"invite-code","deviceName":"Pixel 9"}""", ask.body.readUtf8())
+        assertEquals("""{"code":"invite-code","password":"correct horse","deviceName":"Pixel 9"}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun SavedConnection_OpensConnected() = runTest(main) {
+        Account(connections, tokens, main).save(Joined(ServerEndpoint("Library", listOf("a:1"), PRINT), "token-1", "Anna"), "Pixel 9")
+
+        val vm = viewModel()
+
+        assertEquals(ConnectStep.Connected, vm.step.value)
+        assertEquals(Connected("Library", "Anna"), vm.connected.value)
+    }
+
+    @Test
+    fun NewPassword_TooShortOrDifferent_IsNotSent() = runTest(main) {
+        val joiner = FakeJoiner(redeemed = Outcome.Err(AppError.Api(ApiErrorCode.PasswordTooShort)))
+        val vm = viewModel(joiner)
+        vm.onOpened()
+        vm.onInviteChanged(invite(listOf("media.example.net:47880")))
+        vm.onContinue()
+
+        vm.onPasswordChanged("123456789")
+        vm.onRepeatChanged("123456789")
+        vm.onContinue()
+        assertEquals(Notice(ConnectMessage.PasswordTooShort), vm.notice.value)
+
+        vm.onPasswordChanged("1234567890")
+        vm.onRepeatChanged("1234567891")
+        vm.onContinue()
+        assertEquals(Notice(ConnectMessage.PasswordsDiffer), vm.notice.value)
+        assertEquals("", vm.form.value.repeat)
+
+        assertEquals(listOf<String?>(null), joiner.passwords)
+    }
+
+    private fun viewModel(
+        joiner: Joiner = FakeJoiner(),
+        finder: ServerFinder = NearbyFinder(),
+        localNetwork: LocalNetworkAccess = FakeLocalNetwork(needsAsking = false),
+    ) = ConnectViewModel(Account(connections, tokens, main), joiner, finder, localNetwork, "Pixel 9")
+
+    private fun nearby(name: String?, address: String = "192.168.1.20:47880") = FoundServer(address, PRINT, name, 1)
+
+    private fun invite(addresses: List<String>, fingerprint: String = PRINT): String {
+        val json = buildJsonObject {
+            put("serverName", "Library")
+            put("addresses", JsonArray(addresses.map(::JsonPrimitive)))
+            put("fingerprint", fingerprint)
+            put("code", "invite-code")
+        }
+        return "mb1-" + Base64.getUrlEncoder().withoutPadding().encodeToString(json.toString().encodeToByteArray())
+    }
+
+    private class FakeJoiner(
+        private val paired: Outcome<InvitePayload> = Outcome.Err(AppError.Unreachable),
+        private val redeemed: Outcome<Joined> = Outcome.Err(AppError.Unreachable),
+    ) : Joiner {
+        val pairs = mutableListOf<Pair<String, String>>()
+        val passwords = mutableListOf<String?>()
+
+        override suspend fun pair(address: String, code: String): Outcome<InvitePayload> {
+            pairs += address to code
+            return paired
+        }
+
+        override suspend fun redeem(invite: InvitePayload, password: String?, deviceName: String): Outcome<Joined> {
+            passwords += password
+            return redeemed
+        }
+    }
+
+    private class NearbyFinder(private vararg val servers: FoundServer) : ServerFinder {
+        var searches = 0
+
+        override suspend fun find(fingerprint: String?): List<FoundServer> {
+            searches++
+            return servers.toList()
+        }
+    }
+
+    private class FakeLocalNetwork(private val needsAsking: Boolean) : LocalNetworkAccess {
+        override fun needsAsking(): Boolean = needsAsking
+    }
+
+    private companion object {
+        const val PRINT = "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34"
+    }
+}
