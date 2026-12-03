@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
@@ -666,11 +667,7 @@ public class EpisodeGraphTests
             var rowTop = row.TranslatePoint(default, window)!.Value.Y;
             var sample = new Point(card.Right - 8, rowTop + 8);
             Assert.True(card.Contains(sample), "The card must extend over the episode list.");
-            using var frame = Assert.IsAssignableFrom<Bitmap>(window.CaptureRenderedFrame());
-            using var png = new MemoryStream();
-            frame.Save(png, PngBitmapEncoderOptions.Default);
-            png.Position = 0;
-            using var pixels = SKBitmap.Decode(png);
+            using var pixels = Frame(window);
             Assert.Equal(SKColors.Magenta, pixels.GetPixel((int)sample.X, (int)sample.Y));
             Assert.Equal(SKColors.Magenta, pixels.GetPixel((int)sample.X, (int)(card.Bottom - 8)));
             Assert.Contains(row, Assert.IsAssignableFrom<Visual>(window.InputHitTest(sample)).GetSelfAndVisualAncestors());
@@ -833,5 +830,101 @@ public class EpisodeGraphTests
         graph.Hover(null);
         Assert.False(box.IsVisible);
         window.Close();
+    }
+
+    // ---- Progress tiles ----
+
+    [AvaloniaFact]
+    public void NoFileTile_StandsOutFromThePage_OnEveryTheme()
+    {
+        var graph = new EpisodeGraph
+        {
+            Mode = GraphMode.Progress,
+            Seasons =
+            [
+                new GraphSeason(1,
+                [
+                    new GraphEpisode(1, 1, "Pilot", null, 0, null, null, EpisodeState.NoFile),
+                    new GraphEpisode(1, 2, "Second", null, 0, null, null, EpisodeState.Unwatched),
+                ]),
+            ],
+        };
+        var window = new Window { Width = 400, Height = 300, Content = graph };
+        var app = Application.Current!;
+        var original = app.RequestedThemeVariant;
+        window.Show();
+        try
+        {
+            foreach (var variant in new[] { Avalonia.Styling.ThemeVariant.Light, Avalonia.Styling.ThemeVariant.Dark, Appearance.Haze })
+            {
+                app.RequestedThemeVariant = variant;
+                Ui.Flush();
+                window.UpdateLayout();
+
+                var cell = graph.Layout.CellRect(graph.Layout.Columns[0], 0);
+                var at = graph.TranslatePoint(cell.Position, window)!.Value;
+                using var pixels = Frame(window);
+                var y = (int)(at.Y + cell.Height / 2);
+                var page = pixels.GetPixel((int)at.X + 4, y);
+                var best = Enumerable.Range((int)at.X - 1, 4).Max(x => Contrast(pixels.GetPixel(x, y), page));
+
+                Assert.True(best >= 3.0, $"{variant}: the No file outline has contrast {best:0.00} against the page");
+            }
+        }
+        finally
+        {
+            window.Close();
+            app.RequestedThemeVariant = original;
+        }
+    }
+
+    [AvaloniaFact]
+    public void NoFileLegend_IsTheTilesOutline()
+    {
+        var view = new EpisodeGraphView();
+        var window = new Window { Width = 600, Height = 400, Content = view };
+        window.Show();
+        try
+        {
+            var label = view.GetLogicalDescendants().OfType<TextBlock>().Single(t => t.Text == "No file");
+            var swatch = ((Panel)label.Parent!).Children.OfType<Border>().Single();
+
+            Assert.Null(swatch.Background);
+            Assert.Equal(new Thickness(1), swatch.BorderThickness);
+            Assert.Equal(EpisodeGraph.NoFileOpacity, swatch.Opacity);
+            Assert.True(view.TryFindResource("MutedTextBrush", view.ActualThemeVariant, out var muted));
+            Assert.Equal(((ISolidColorBrush)muted!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(swatch.BorderBrush).Color);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static SKBitmap Frame(Window window)
+    {
+        using var frame = Assert.IsAssignableFrom<Bitmap>(window.CaptureRenderedFrame());
+        using var png = new MemoryStream();
+        frame.Save(png, PngBitmapEncoderOptions.Default);
+        png.Position = 0;
+        return SKBitmap.Decode(png);
+    }
+
+    // WCAG 2 contrast ratio of two opaque colours.
+    private static double Contrast(SKColor a, SKColor b)
+    {
+        double Luminance(SKColor c)
+        {
+            static double Channel(byte v)
+            {
+                var s = v / 255.0;
+                return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+            }
+
+            return 0.2126 * Channel(c.Red) + 0.7152 * Channel(c.Green) + 0.0722 * Channel(c.Blue);
+        }
+
+        var (la, lb) = (Luminance(a), Luminance(b));
+        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
     }
 }

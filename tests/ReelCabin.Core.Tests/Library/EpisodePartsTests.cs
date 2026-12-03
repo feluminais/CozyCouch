@@ -54,6 +54,7 @@ public sealed class EpisodePartsTests : IDisposable
 
     private async Task<int> File(string relPath, (int Season, int Number) episode, int? part = null)
     {
+        relPath = relPath.Replace('/', Path.DirectorySeparatorChar);
         _root.File(relPath, 4096);
         await _scanner.ScanAsync(_folder, Ct);
         var file = new FileStore(_db).ByFolder(_folder.Id).Single(r => r.RelPath == relPath);
@@ -187,6 +188,7 @@ public sealed class EpisodePartsTests : IDisposable
     // A file of the show that identification linked to no episode.
     private async Task<int> Loose(string relPath)
     {
+        relPath = relPath.Replace('/', Path.DirectorySeparatorChar);
         _root.File(relPath, 4096);
         await _scanner.ScanAsync(_folder, Ct);
         var file = new FileStore(_db).ByFolder(_folder.Id).Single(r => r.RelPath == relPath);
@@ -264,5 +266,36 @@ public sealed class EpisodePartsTests : IDisposable
 
         _library.SetEpisode(second, Episode(1, 1), part: null);
         Assert.Empty(_library.ShowsWithLooseFiles());
+    }
+
+    [Fact]
+    public async Task PartsNamedLike_FindsTheOtherPartsOfTheStory_InTheSameFolderWithNoEpisode()
+    {
+        var first = await Loose("Season 05/S05E13 Wild Green Yonder. Part 1.mkv");
+        var third = await Loose("Season 05/S05E15 Wild Green Yonder. Part 3.mkv");
+        var second = await Loose("Season 05/S05E14 Wild Green Yonder. Part 2.mkv");
+        await Loose("Season 05/S05E09 Another Story. Part 2.mkv"); // another story
+        await Loose("Elsewhere/S05E16 Wild Green Yonder. Part 4.mkv"); // another folder
+        await File("Season 05/S05E17 Wild Green Yonder. Part 5.mkv", (0, 1), 5); // has an episode already
+        var plain = await Loose("Season 05/Making of.mkv");
+
+        var named = _library.PartsNamedLike(first);
+        Assert.Equal(1, named.Part);
+        Assert.Equal([new PartFile(second, 2), new PartFile(third, 3)], named.Others);
+        Assert.Equal(Episode(0, 1), named.EpisodeId); // where part 5 is
+        Assert.Same(NamedParts.None, _library.PartsNamedLike(plain));
+    }
+
+    [Fact]
+    public async Task PartsNamedLike_LeavesOutANumberTwoFilesClaim()
+    {
+        var first = await Loose("S05E13 Wild Green Yonder. Part 1.mkv");
+        await Loose("S05E14 Wild Green Yonder. Part 2.mkv");
+        await Loose("S05E14 Wild Green Yonder. Part 2 [1080p].mkv");
+        var third = await Loose("S05E15 Wild Green Yonder. Part 3.mkv");
+
+        var named = _library.PartsNamedLike(first);
+        Assert.Equal([new PartFile(third, 3)], named.Others);
+        Assert.Null(named.EpisodeId);
     }
 }

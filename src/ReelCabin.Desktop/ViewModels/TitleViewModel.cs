@@ -1092,15 +1092,19 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     /// <summary>A file's row offers "Set episode" on a show that has episodes to pick from.</summary>
     internal bool CanSetEpisode => CanEdit && _kind == TitleKind.Show && Seasons.Count > 0;
 
-    /// <summary>Asks which episode the file is, and links it there by hand.</summary>
+    /// <summary>
+    /// Asks which episode the file is, and links it there by hand, with the other parts of its story when the dialog
+    /// was left to take them along.
+    /// </summary>
     internal async Task SetEpisodeAsync(int fileId, string name)
     {
         if (!CanSetEpisode) return;
 
         TitleDetailsView? show;
+        NamedParts named;
         try
         {
-            show = await Task.Run(() => _s.Library.Title(_titleId));
+            (show, named) = await Task.Run(() => (_s.Library.Title(_titleId), _s.Library.PartsNamedLike(fileId)));
         }
         catch (Exception e)
         {
@@ -1110,10 +1114,15 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         if (show is null) return;
 
-        var picker = new EpisodePickerViewModel(name, show, fileId, ListedSeason?.Number);
+        var picker = new EpisodePickerViewModel(name, show, fileId, ListedSeason?.Number, named);
         if (await _s.Dialogs.ChooseEpisode(picker) is not { } answer) return;
 
-        await EditAsync("set the episode", () => _s.Library.SetEpisode(fileId, answer.EpisodeId, answer.Part));
+        var others = picker.OthersToSet;
+        await EditAsync("set the episode", () =>
+        {
+            _s.Library.SetEpisode(fileId, answer.EpisodeId, answer.Part);
+            foreach (var other in others) _s.Library.SetEpisode(other.FileId, answer.EpisodeId, other.Part);
+        });
     }
 
     /// <summary>"Fix match" for one file: it moves to the title picked and the title's other files stay.</summary>

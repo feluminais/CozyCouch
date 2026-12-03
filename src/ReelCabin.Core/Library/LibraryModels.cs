@@ -157,6 +157,20 @@ public sealed record EpisodeRow(
     bool CanRemove = false,
     IReadOnlyList<FileView>? Parts = null);
 
+/// <summary>What a file's name says about parts, for "Set episode".</summary>
+/// <param name="Part">The part number in the file's own name; null when it has none.</param>
+/// <param name="Others">
+/// The other parts of the same story: files of the same title and folder that are linked to no episode and whose
+/// names differ from this file's only in the part number, in part order. A number two files claim is left out.
+/// </param>
+/// <param name="EpisodeId">The episode that holds parts of the same story from the same folder already; null when none or several do.</param>
+public sealed record NamedParts(int? Part, IReadOnlyList<PartFile> Others, int? EpisodeId = null)
+{
+    public static NamedParts None { get; } = new(null, []);
+}
+
+public sealed record PartFile(int FileId, int Part);
+
 /// <param name="Count">How many files of the show are linked to no episode.</param>
 public sealed record ShowLooseFiles(int TitleId, string Name, int Count);
 
