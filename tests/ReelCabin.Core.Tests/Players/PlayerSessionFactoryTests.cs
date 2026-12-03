@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.Kodi;
 using ReelCabin.Core.Players.MpcHc;
 using ReelCabin.Core.Players.Mpv;
 using ReelCabin.Core.Players.PotPlayer;
@@ -45,6 +46,7 @@ public class PlayerSessionFactoryTests
     [InlineData("mpv.net", typeof(MpvSession), true)]
     [InlineData("vlc", typeof(VlcSession), true)]
     [InlineData("potplayer", typeof(PotPlayerSession), true)]
+    [InlineData("kodi", typeof(KodiSession), true)]
     [InlineData("custom", typeof(LaunchOnlySession), false)]
     public async Task Factory_MapsIds(string id, Type expected, bool tracksProgress)
     {
@@ -63,6 +65,7 @@ public class PlayerSessionFactoryTests
     [InlineData("mpv.net", true)]
     [InlineData("vlc", true)]
     [InlineData("potplayer", true)]
+    [InlineData("kodi", true)]
     [InlineData("custom", false)]
     public async Task CanControl_TrueForEveryKnownPlayer_FalseForCustom(string id, bool expected)
     {

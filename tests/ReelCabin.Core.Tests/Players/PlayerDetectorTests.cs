@@ -87,6 +87,16 @@ public class PlayerDetectorTests
     }
 
     [Fact]
+    public void FindsKodiAtProgramFiles()
+    {
+        var kodi = Path.Combine(ProgramFiles, "Kodi", "kodi.exe");
+
+        var player = Assert.Single(Create(new ActivityHub(), existing: [kodi]).Detect());
+
+        Assert.Equal(("kodi", "Kodi", kodi, true), (player.Id, player.Name, player.ExePath, player.TracksProgress));
+    }
+
+    [Fact]
     public void KnownPathWinsOverRegistryEntryForSamePlayer()
     {
         var registryDir = Path.Combine("D:\\", "Apps", "VLC");

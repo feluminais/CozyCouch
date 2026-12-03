@@ -10,6 +10,7 @@ public sealed class PlayerDetector
     public const string CustomId = "custom";
     public const string MpvNetId = "mpv.net";
     public const string PotPlayerId = "potplayer";
+    public const string KodiId = "kodi";
 
     private const string MpcHcId = "mpc-hc";
 
@@ -28,6 +29,7 @@ public sealed class PlayerDetector
         new(MpvNetId, "mpv.net", "mpv.net", ["mpvnet.exe"]),
         new("vlc", "VLC", "VLC", ["vlc.exe"]),
         new(PotPlayerId, "PotPlayer", "PotPlayer", ["PotPlayerMini64.exe", "PotPlayerMini.exe"]),
+        new(KodiId, "Kodi", "Kodi", ["kodi.exe"]),
     ];
 
     private readonly Func<string, bool> _fileExists;
@@ -74,6 +76,7 @@ public sealed class PlayerDetector
             ("vlc", Path.Combine(programFiles, "VideoLAN", "VLC", "vlc.exe")),
             (PotPlayerId, Path.Combine(programFiles, "DAUM", "PotPlayer", "PotPlayerMini64.exe")),
             (PotPlayerId, Path.Combine(programFilesX86, "DAUM", "PotPlayer", "PotPlayerMini.exe")),
+            (KodiId, Path.Combine(programFiles, "Kodi", "kodi.exe")),
         ];
         foreach (var (id, path) in knownPaths)
         {

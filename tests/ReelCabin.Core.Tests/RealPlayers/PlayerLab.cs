@@ -12,7 +12,7 @@ namespace ReelCabin.Core.Tests.RealPlayers;
 /// &lt;lab&gt;\video.mkv                 a video of 60 seconds
 /// &lt;lab&gt;\&lt;player id&gt;\&lt;version&gt;\   the unpacked build, its exe anywhere below
 /// </code>
-/// Player ids are mpc-hc, mpc-be, mpv, mpv.net, vlc and potplayer. Several versions of one player sit side by side and each is tested.
+/// Player ids are mpc-hc, mpc-be, mpv, mpv.net, vlc, potplayer and kodi. Several versions of one player sit side by side and each is tested.
 /// <c>REELCABIN_PLAYER_ONLY</c> narrows a run to one player (<c>vlc</c>) or one build (<c>vlc/3.0.24</c>).
 /// <code>
 /// dotnet test --project tests/ReelCabin.Core.Tests -- --filter-trait "Category=Players"
@@ -37,7 +37,10 @@ public static class PlayerLab
         ("mpv.net", "mpv.net", "mpvnet.exe"),
         ("vlc", "VLC", "vlc.exe"),
         ("potplayer", "PotPlayer", "PotPlayerMini64.exe"),
+        ("kodi", "Kodi", "kodi.exe"),
     ];
+
+    private static readonly string[] RunsOnce = ["kodi"];
 
     /// <summary>One row per build in the lab; a single empty row, which <see cref="Open"/> skips, when there is none.</summary>
     public static TheoryData<string, string> Copies()
@@ -48,7 +51,10 @@ public static class PlayerLab
         return rows;
     }
 
-    /// <summary>Every two builds that can share a room, a build with itself included.</summary>
+    /// <summary>
+    /// Every two builds that can share a room on one PC, a build with itself included. Kodi runs once per PC, so it is
+    /// paired only with other players.
+    /// </summary>
     public static TheoryData<string, string, string, string> Pairs()
     {
         var builds = Builds();
@@ -58,6 +64,7 @@ public static class PlayerLab
         {
             for (var j = i; j < all.Count; j++)
             {
+                if (all[i].Id == all[j].Id && RunsOnce.Contains(all[i].Id)) continue;
                 if (builds.Contains(all[i]) || builds.Contains(all[j])) rows.Add(all[i].Id, all[i].Version, all[j].Id, all[j].Version);
             }
         }
@@ -134,7 +141,8 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
 
     /// <summary>
     /// Writes the build's settings anew, in the place that makes it leave the PC's own player settings alone: an ini
-    /// beside the exe for MPC-HC, MPC-BE and PotPlayer, <c>portable_config</c> for mpv and mpv.net, <c>portable</c> for VLC. Every test
+    /// beside the exe for MPC-HC, MPC-BE and PotPlayer, <c>portable_config</c> for mpv and mpv.net, <c>portable</c> for VLC,
+    /// <c>portable_data</c> for Kodi. Every test
     /// starts from the player's defaults, with update checks and first-run questions off.
     /// </summary>
     /// <param name="webPort">For MPC-HC and MPC-BE: turns the web interface on at this port, for localhost only.</param>
@@ -190,6 +198,21 @@ public sealed record LabCopy(string Id, string Version, PlayerInfo Player, strin
                     Path.Combine(Folder, Path.GetFileNameWithoutExtension(Player.ExePath) + ".ini"),
                     "[Settings]\r\nCheckAutoUpdate=0\r\n",
                     System.Text.Encoding.Unicode);
+                break;
+            case "kodi":
+                // The folder is what makes a session start this Kodi in portable mode. Kodi fills the rest in; a window
+                // in place of its full screen leaves the desktop in reach while the tests run.
+                var kodiData = Path.Combine(Folder, "portable_data");
+                if (Directory.Exists(kodiData)) Directory.Delete(kodiData, recursive: true);
+                File.WriteAllLines(Path.Combine(Directory.CreateDirectory(Path.Combine(kodiData, "userdata")).FullName, "guisettings.xml"),
+                [
+                    "<settings version=\"2\">",
+                    "    <setting id=\"videoscreen.screenmode\">WINDOW</setting>",
+                    "    <setting id=\"window.width\">960</setting>",
+                    "    <setting id=\"window.height\">540</setting>",
+                    "    <setting id=\"general.addonupdates\">2</setting>",
+                    "</settings>",
+                ]);
                 break;
             default:
                 throw new InvalidOperationException($"No settings are known for {Id}");

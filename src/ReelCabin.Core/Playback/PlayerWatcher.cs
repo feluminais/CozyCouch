@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.Kodi;
 using ReelCabin.Core.Players.MpcHc;
 using ReelCabin.Core.Players.Mpv;
 using ReelCabin.Core.Players.PotPlayer;
@@ -64,7 +65,8 @@ public sealed class PlayerWatcher : IAsyncDisposable
 
     /// <summary>
     /// mpv or mpv.net on its fixed pipe (including the original name); VLC on its web interface, when VLC runs and a password is set; MPC-HC or MPC-BE on its
-    /// web interface, when one of them runs; PotPlayer through its window, when it runs.
+    /// web interface, when one of them runs; PotPlayer through its window, when it runs; Kodi on its JSON-RPC port, when
+    /// it runs.
     /// </summary>
     public static IReadOnlyList<Probe> DefaultProbes { get; } =
     [
@@ -75,6 +77,7 @@ public sealed class PlayerWatcher : IAsyncDisposable
             : null,
         s => RunningMpc() is { } name ? MpcHcWebSession.CreateAttached(name, s.MpcWebPort) : null,
         _ => IsRunning("PotPlayerMini64") || IsRunning("PotPlayerMini") ? PotPlayerSession.CreateAttached() : null,
+        _ => IsRunning("kodi") ? KodiSession.CreateAttached() : null,
     ];
 
     /// <summary>
