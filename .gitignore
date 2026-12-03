@@ -5,3 +5,11 @@ obj/
 TestResults/
 coverage-report/
 artifacts/
+
+# Android build output and local machine files
+android/**/build/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+*.jks
+*.keystore

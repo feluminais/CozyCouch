@@ -1,2 +1,6 @@
 # The hook runs under sh; CRLF would break it.
 .husky/pre-commit text eol=lf
+
+# The Gradle wrapper runs under sh on Linux and macOS, and under cmd on Windows.
+android/gradlew text eol=lf
+android/gradlew.bat text eol=crlf

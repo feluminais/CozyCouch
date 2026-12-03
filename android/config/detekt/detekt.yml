@@ -1,0 +1,432 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# ReelCabin detekt config (1.23.x)
+#
+# Catches real bugs and Compose mistakes. No baseline: any finding fails
+# `./gradlew :app:detekt` and so `./gradlew qualityCheck`.
+#
+# detekt 1.23.7 ships kotlin-compiler-embeddable 1.9, so it runs without
+# type resolution against this Kotlin 2.3 code: the rules that need types
+# are off below.
+# ─────────────────────────────────────────────────────────────────────────────
+
+build:
+  maxIssues: 0
+  excludeCorrectable: false
+
+config:
+  validation: true
+  warningsAsErrors: false
+  checkExhaustiveness: false
+
+processors:
+  active: true
+
+console-reports:
+  active: true
+
+output-reports:
+  active: true
+
+# ── Complexity ─────────────────────────────────────────────────────────────
+complexity:
+  active: true
+  CognitiveComplexMethod:
+    active: true
+    threshold: 25  # matches CyclomaticComplexMethod's tolerance; cognitive complexity weights nesting over flat branching, so it catches deeply-tangled new methods without flagging ordinary (branchy-but-flat) Compose UI
+  ComplexCondition:
+    active: true
+    threshold: 5
+  ComplexInterface:
+    active: true
+  CyclomaticComplexMethod:
+    active: true
+    threshold: 25  # generous — Compose UI methods naturally branch
+  LargeClass:
+    active: true
+    threshold: 600
+  LongMethod:
+    active: true
+    threshold: 80
+  LongParameterList:
+    active: true
+    functionThreshold: 8
+    constructorThreshold: 10  # data classes can be wider
+    ignoreDefaultParameters: true
+    ignoreDataClasses: true
+    ignoreAnnotatedParameter: ['@Composable']
+  NestedBlockDepth:
+    active: true
+    threshold: 5
+  TooManyFunctions:
+    active: false  # Composable files routinely have many small functions
+
+# ── Empty blocks ───────────────────────────────────────────────────────────
+empty-blocks:
+  active: true
+  EmptyCatchBlock:
+    active: true
+  EmptyDefaultConstructor:
+    active: true
+  EmptyDoWhileBlock:
+    active: true
+  EmptyElseBlock:
+    active: true
+  EmptyFinallyBlock:
+    active: true
+  EmptyForBlock:
+    active: true
+  EmptyFunctionBlock:
+    active: true
+    ignoreOverridden: true
+  EmptyIfBlock:
+    active: true
+  EmptyInitBlock:
+    active: true
+  EmptyKtFile:
+    active: true
+  EmptySecondaryConstructor:
+    active: true
+  EmptyTryBlock:
+    active: true
+  EmptyWhenBlock:
+    active: true
+  EmptyWhileBlock:
+    active: true
+
+# ── Exception handling ─────────────────────────────────────────────────────
+exceptions:
+  active: true
+  # Catching Exception is fine when a CancellationException is rethrown
+  # first, which is how `apiCall { }` and `ioCall { }` work. The rule can't
+  # see that, so the broad catch is left to review.
+  TooGenericExceptionCaught:
+    active: false
+  TooGenericExceptionThrown:
+    active: true
+  SwallowedException:
+    active: true
+    ignoredExceptionTypes:
+      - InterruptedException
+      - NumberFormatException
+      - ParseException
+      - MalformedURLException
+  ThrowingExceptionsWithoutMessageOrCause:
+    active: true
+  RethrowCaughtException:
+    active: true
+
+# ── Naming ─────────────────────────────────────────────────────────────────
+naming:
+  active: true
+  # Compose composables are CamelCase by Compose convention — detekt's
+  # default flags them as "function name should be lowerCamelCase".
+  # Exclude functions annotated @Composable or returning Unit and starting
+  # with a capital letter. (See compose-rules ComposableNaming for the
+  # opposite — non-UI composables should be lowerCamelCase.)
+  FunctionNaming:
+    active: true
+    ignoreAnnotated: ['Composable']
+  # Top-level constants in feature files (e.g. MAX_NAME_LENGTH) — fine.
+  TopLevelPropertyNaming:
+    active: true
+    constantPattern: '[A-Z][_A-Z0-9]*'
+  # Allow underscores in test method names ("test_foo_does_bar")
+  ObjectPropertyNaming:
+    active: true
+    constantPattern: '[A-Z][_A-Z0-9]*|[a-z][A-Za-z0-9]*'
+
+# ── Performance ────────────────────────────────────────────────────────────
+performance:
+  active: true
+  ArrayPrimitive:
+    active: true
+  ForEachOnRange:
+    active: true
+  SpreadOperator:
+    active: true
+  UnnecessaryTemporaryInstantiation:
+    active: true
+
+# ── Potential bugs (HIGHEST PAYOFF) ───────────────────────────────────────
+# These are the rules that catch real defects. Almost everything here
+# stays at default + active=true.
+potential-bugs:
+  active: true
+  AvoidReferentialEquality:
+    active: true
+  CastToNullableType:
+    active: true
+  Deprecation:
+    active: true
+  DontDowncastCollectionTypes:
+    active: true
+  DoubleMutabilityForCollection:
+    active: true
+  ElseCaseInsteadOfExhaustiveWhen:
+    active: true
+  EqualsAlwaysReturnsTrueOrFalse:
+    active: true
+  EqualsWithHashCodeExist:
+    active: true
+  ExitOutsideMain:
+    active: true
+  HasPlatformType:
+    active: false  # Requires type resolution
+  IgnoredReturnValue:
+    active: false  # Requires type resolution
+  ImplicitDefaultLocale:
+    active: true
+  IteratorHasNextCallsNextMethod:
+    active: true
+  IteratorNotThrowingNoSuchElementException:
+    active: true
+  LateinitUsage:
+    active: false  # Used legitimately in Android Application classes
+  MapGetWithNotNullAssertionOperator:
+    active: true
+  MissingPackageDeclaration:
+    active: true
+  NullableToStringCall:
+    active: false  # Requires type resolution
+  # RedundantElseInWhen — removed in detekt 1.23, the Kotlin compiler
+  # already enforces this with `NO_ELSE_IN_WHEN` warnings.
+  UnconditionalJumpStatementInLoop:
+    active: true
+  UnnecessaryNotNullCheck:
+    active: false  # Requires type resolution
+  UnnecessaryNotNullOperator:
+    active: true
+  UnnecessarySafeCall:
+    active: false  # Requires type resolution
+  UnreachableCatchBlock:
+    active: true
+  UnreachableCode:
+    active: true
+  UnsafeCallOnNullableType:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**']
+  UnsafeCast:
+    active: true
+  UselessPostfixExpression:
+    active: true
+  WrongEqualsTypeParameter:
+    active: true
+
+# ── Style ──────────────────────────────────────────────────────────────────
+style:
+  active: true
+  WildcardImport:
+    active: true
+  # Magic numbers in Compose UI (dp, sp values) are everywhere by design.
+  MagicNumber:
+    active: false
+  # FunctionMaxLength was removed in detekt 1.23 — ours go long for
+  # clarity anyway, so the rule wouldn't have helped much.
+  # ReturnCount — `Outcome` chains can have many early-returns, that's the
+  # whole point. Loosen.
+  ReturnCount:
+    active: true
+    max: 6
+  # MaxLineLength — set to 140 to match what most files comfortably fit.
+  MaxLineLength:
+    active: true
+    maxLineLength: 140
+    excludePackageStatements: true
+    excludeImportStatements: true
+    excludeCommentStatements: true
+  NewLineAtEndOfFile:
+    active: true
+  # `data class` toString — fine. We don't override.
+  DataClassContainsFunctions:
+    active: false
+  ForbiddenComment:
+    active: true
+    comments:
+      - reason: 'Forbidden TODO — write the open item down outside the code'
+        value: 'TODO[:\\(]'
+      - reason: 'Forbidden FIXME — write the open item down outside the code'
+        value: 'FIXME[:\\(]'
+      - reason: 'Date provenance — git holds the history'
+        value: '\(20[0-9][0-9]-[0-9][0-9]'
+      - reason: 'Analogy-as-spec — state the contract, or write "Keep in step with X.cs" and why'
+        value: '[Ss]ame shape as|[Aa]s on the desktop'
+    excludes: ['**/test/**']
+  UnusedImports:
+    active: true
+  UnusedPrivateMember:
+    active: true
+  UnusedPrivateClass:
+    active: true
+  UseCheckOrError:
+    active: true
+  UseRequire:
+    active: true
+  UtilityClassWithPublicConstructor:
+    active: true
+
+# ── Coroutines ─────────────────────────────────────────────────────────────
+# Hugely valuable — these catch our exact CancellationException patterns.
+coroutines:
+  active: true
+  GlobalCoroutineUsage:
+    active: true
+  InjectDispatcher:
+    active: true
+  RedundantSuspendModifier:
+    active: true
+  SleepInsteadOfDelay:
+    active: true
+  SuspendFunWithCoroutineScopeReceiver:
+    active: true
+  SuspendFunWithFlowReturnType:
+    active: true
+
+# ── Formatting (ktlint via detekt-formatting) ──────────────────────────────
+formatting:
+  active: true
+  android: false
+  autoCorrect: false
+  AnnotationOnSeparateLine:
+    active: false
+  ChainWrapping:
+    active: true
+  CommentSpacing:
+    active: true
+  EnumEntryNameCase:
+    active: true
+  Filename:
+    active: true
+  FinalNewline:
+    active: true
+    insertFinalNewLine: true
+  ImportOrdering:
+    active: true
+  Indentation:
+    active: true
+    indentSize: 4
+  MaximumLineLength:
+    active: false  # handled by style.MaxLineLength
+  ModifierOrdering:
+    active: true
+  MultiLineIfElse:
+    active: true
+  NoBlankLineBeforeRbrace:
+    active: true
+  NoConsecutiveBlankLines:
+    active: true
+  NoEmptyClassBody:
+    active: true
+  NoLineBreakAfterElse:
+    active: true
+  NoLineBreakBeforeAssignment:
+    active: true
+  NoMultipleSpaces:
+    active: true
+  NoSemicolons:
+    active: true
+  NoTrailingSpaces:
+    active: true
+  NoUnitReturn:
+    active: true
+  NoUnusedImports:
+    active: true
+  NoWildcardImports:
+    active: true
+  PackageName:
+    active: true
+  # The wrapping rules wrap at the length style.MaxLineLength allows.
+  ArgumentListWrapping:
+    active: true
+    maxLineLength: 140
+  ParameterListWrapping:
+    active: true
+    maxLineLength: 140
+  PropertyWrapping:
+    active: true
+    maxLineLength: 140
+  SpacingAroundColon:
+    active: true
+  SpacingAroundComma:
+    active: true
+  SpacingAroundCurly:
+    active: true
+  SpacingAroundDot:
+    active: true
+  SpacingAroundKeyword:
+    active: true
+  SpacingAroundOperators:
+    active: true
+  SpacingAroundParens:
+    active: true
+  SpacingAroundRangeOperator:
+    active: true
+  StringTemplate:
+    active: true
+  Wrapping:
+    active: true
+    maxLineLength: 140
+
+# ── Compose rules (mrmans0n/compose-rules) ─────────────────────────────────
+Compose:
+  CompositionLocalAllowlist:
+    active: true
+  CompositionLocalNaming:
+    active: true
+  ContentEmitterReturningValues:
+    active: true
+  ContentTrailingLambda:
+    active: true
+  ComposableAnnotationNaming:
+    active: true
+  ComposableNaming:
+    active: true
+  ComposableParamOrder:
+    active: true
+  DefaultsVisibility:
+    active: true
+  LambdaParameterEventTrailing:
+    active: true
+  LambdaParameterInRestartableEffect:
+    active: true
+  Material2:
+    active: true
+  ModifierClickableOrder:
+    active: true
+  ModifierComposable:
+    active: true
+  ModifierComposed:
+    active: true
+  ModifierMissing:
+    active: true
+  ModifierNaming:
+    active: true
+  ModifierNotUsedAtRoot:
+    active: true
+  ModifierReused:
+    active: true
+  ModifierWithoutDefault:
+    active: true
+  MultipleEmitters:
+    active: true
+  MutableParams:
+    active: true
+  MutableStateAutoboxing:
+    active: true
+  MutableStateParam:
+    active: true
+  ParameterNaming:
+    active: true
+  PreviewAnnotationNaming:
+    active: true
+  PreviewPublic:
+    active: true
+  RememberMissing:
+    active: true
+  TopLevelComposables:
+    active: false  # screens are top-level composables in ui/
+  UnstableCollections:
+    active: false  # would flag every List<X> parameter until @Stable wrappers exist
+  ViewModelForwarding:
+    active: true
+  ViewModelInjection:
+    active: false  # AppContainer hands view models their factories; no Hilt
