@@ -65,6 +65,12 @@ public interface PartySeat {
      * [PartyRules.endMargin] of the end. Any other end the session sends back to where the room is.
      */
     public fun isRoomsEnd(durationS: Double): Boolean
+
+    /**
+     * The seated player while its end is the room's end too, or null. A person's skip to the end reaches the room after
+     * the player has ended: this changes when it does.
+     */
+    public val endedWithRoom: StateFlow<Player?>
 }
 
 /**
@@ -100,7 +106,6 @@ public class PartySession(
     private var reportedAtMs = 0L
     private var noticeControl: PartyControl? = null
     private var requested: Int? = null
-    private var endedPlayer: Player? = null
     private var rewoundAtMs: Long? = null
     private var seen: Seen? = null
 
@@ -124,6 +129,10 @@ public class PartySession(
 
     private val _followed = MutableStateFlow<Player?>(null)
     override val followed: StateFlow<Player?> = _followed.asStateFlow()
+
+    // Set with the gate held.
+    private val _endedWithRoom = MutableStateFlow<Player?>(null)
+    override val endedWithRoom: StateFlow<Player?> = _endedWithRoom.asStateFlow()
 
     // The newest only: an older file to open is moot once the room has moved on.
     private val _opens = Channel<PartyOpen>(Channel.CONFLATED)
@@ -282,13 +291,17 @@ public class PartySession(
      */
     private suspend fun snapshotOf(player: Player, room: PartyState): PlayerSnapshot? {
         val now = player.state.value
-        if (now.failed || now.durationS <= 0) return null
+        if (now.failed || now.durationS <= 0) {
+            // Nothing to compare the player's next place with: it may come back anywhere.
+            seen = null
+            return null
+        }
         val nowMs = monotonicMs()
         val jumped = seen?.let { it.player === player && abs(now.positionS - it.predictedS(nowMs)) > DRIFT_LIMIT_S } == true
         if (!now.ended) personEnd = null else if (jumped) personEnd = player
         val roomsEnd = now.ended && isRoomsEnd(room, now.durationS)
         if (now.ended && !roomsEnd && personEnd !== player) {
-            endedPlayer = null
+            _endedWithRoom.value = null
             seen = null
             if (rewoundAtMs?.let { nowMs - it < PartyRules.seekGap.inWholeMilliseconds } != true) {
                 rewoundAtMs = nowMs
@@ -298,8 +311,8 @@ public class PartySession(
             return null
         }
         // A person's skip goes to the room first, as a seek; the reconciler hears of the end once the room is there too.
-        if (roomsEnd && endedPlayer !== player) reconciler.playerEnded()
-        endedPlayer = player.takeIf { roomsEnd }
+        if (roomsEnd && _endedWithRoom.value !== player) reconciler.playerEnded()
+        _endedWithRoom.value = player.takeIf { roomsEnd }
         seen = Seen(player, now.positionS, now.playing, nowMs)
         return PlayerSnapshot(now.playing, now.positionS)
     }
@@ -401,7 +414,7 @@ public class PartySession(
         id = null
         requested = null
         reported = null
-        endedPlayer = null
+        _endedWithRoom.value = null
         rewoundAtMs = null
         seen = null
         personEnd = null

@@ -94,7 +94,11 @@ public class PlayerViewModel(
         party?.attach(fileId, player)
         viewModelScope.launch { streams.failures.collect { (url, code) -> if (url == video) close(problemOf(code)) } }
         viewModelScope.launch { start() }
-        party?.let { seat -> viewModelScope.launch { followParty(seat) } }
+        party?.let { seat ->
+            viewModelScope.launch { followParty(seat) }
+            // An end the room reaches later, as after a person's skip, is this player's end from then on.
+            viewModelScope.launch { seat.endedWithRoom.collect { if (it === player) onPlayback(player.state.value) } }
+        }
     }
 
     override fun onPlayPause() {
@@ -228,10 +232,10 @@ public class PlayerViewModel(
     }
 
     // In a session, an end the room is nowhere near, as from a stream cut short, is the session's to undo: neither its
-    // place nor a watched mark is kept.
+    // place nor a watched mark is kept. A person's skip counts once the room is there too.
     private fun isFalseEnd(now: PlayerState): Boolean {
         val seat = party ?: return false
-        return now.ended && followed && !seat.isRoomsEnd(now.durationS)
+        return now.ended && followed && !seat.isRoomsEnd(now.durationS) && seat.endedWithRoom.value !== player
     }
 
     private fun end() {

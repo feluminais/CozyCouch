@@ -5,6 +5,7 @@ import io.github.feluminais.reelcabin.library.PlayerChoice
 import io.github.feluminais.reelcabin.library.Preferences
 import io.github.feluminais.reelcabin.net.MemberState
 import io.github.feluminais.reelcabin.net.PartyCommandKind
+import io.github.feluminais.reelcabin.net.PartyControl
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -15,10 +16,12 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 // advanceTimeBy and runCurrent move the test's clock, which every tick runs on; both are still marked experimental.
@@ -176,6 +179,50 @@ class PartySessionTest {
 
         assertEquals(HOUR_S, world.parties.commands.firstOrNull { it.kind == PartyCommandKind.Seek }?.positionS)
         assertFalse(world.player.commands.any { it.startsWith("seek") }, "${world.player.commands}")
+        assertSame(world.player, world.session.endedWithRoom.value)
+    }
+
+    @Test
+    fun GuestSkipsToTheEnd_UnderHostOnly_IsUndone() = runTest {
+        val world = World(this).joinedStartedRoom(PartyControl.HostOnly)
+        world.ticks(2)
+
+        world.player.load(HOUR_S, playing = true)
+        world.player.ended()
+        world.ticks(STATUS_TICKS)
+
+        world.assertSentBackToTheRoom()
+        assertNull(world.session.endedWithRoom.value)
+    }
+
+    // A stream cut short keeps the place it got to: no jump, and the room nowhere near the end.
+    @Test
+    fun CutStreamEnd_UnderAnyone_IsRewound() = runTest {
+        val world = World(this).joinedStartedRoom()
+        world.ticks(2)
+
+        world.player.ended()
+        world.ticks(STATUS_TICKS)
+
+        world.assertSentBackToTheRoom()
+        assertFalse(world.parties.commands.any { it.kind == PartyCommandKind.Pause }, "${world.parties.commands}")
+    }
+
+    // The place seen before the file closed says nothing about where the player opens again: an end there is no person's
+    // skip, and the room never hears of it.
+    @Test
+    fun ReopenedAtTheEnd_GoesBackToTheRoom() = runTest {
+        val world = World(this).joinedStartedRoom()
+        world.ticks(2)
+        world.player.unload()
+        world.ticks(2)
+
+        world.player.load(HOUR_S, playing = false)
+        world.player.ended()
+        world.ticks(STATUS_TICKS)
+
+        world.assertSentBackToTheRoom()
+        assertFalse(world.parties.reports.any { it.positionS == HOUR_S }, "${world.parties.reports}")
     }
 
     @Test
@@ -283,14 +330,22 @@ class PartySessionTest {
         fun wallMs(): Long = T0 + scope.testScheduler.currentTime
 
         /** Joins a room the host started 10 s ago at 100 s, so it is at 110 s now, with the player playing from there. */
-        suspend fun joinedStartedRoom(): World {
-            parties.openStartedRoom()
+        suspend fun joinedStartedRoom(control: PartyControl = PartyControl.Anyone): World {
+            parties.openStartedRoom(control = control)
             assertNull(session.join(FakeParties.ROOM_ID))
             session.opens.first()
             assertTrue(session.attach(FILE_ID, player))
             val start = checkNotNull(session.startFor(player))
             player.load(start.startS, playing = !start.paused)
             return this
+        }
+
+        /** The player was sought back to where the room is, and the room stayed there. */
+        fun assertSentBackToTheRoom() {
+            val roomS = parties.expectedS(checkNotNull(parties.room))
+            val seeks = player.commands.filter { it.startsWith("seek ") }.map { it.removePrefix("seek ").toDouble() }
+            assertTrue(seeks.any { abs(it - roomS) < SEEK_SLACK_S }, "room at $roomS, player: ${player.commands}")
+            assertFalse(parties.commands.any { it.kind == PartyCommandKind.Seek }, "${parties.commands}")
         }
 
         /** Lets [count] ticks run, the player running on with the clock up to each. */
@@ -306,6 +361,9 @@ class PartySessionTest {
     private companion object {
         const val TICK_MS = 500L
         const val STATUS_TICKS = 4
+
+        // How far the room runs on over the ticks after the player is sent back.
+        const val SEEK_SLACK_S = 3.0
         const val NEXT_FILE_ID = 13
     }
 }

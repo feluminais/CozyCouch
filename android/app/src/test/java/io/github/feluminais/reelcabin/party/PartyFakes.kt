@@ -148,6 +148,12 @@ internal class ClockPlayer(private val now: () -> Long) : Player {
         put(positionS, playing)
     }
 
+    /** Has no file open, as while it opens one again. */
+    fun unload() {
+        loaded = false
+        _state.value = PlayerState()
+    }
+
     /** Shows where it has run to by [atMs]. */
     fun runTo(atMs: Long) {
         if (loaded) _state.value = PlayerState(playing = playing, positionS = positionAt(atMs), durationS = HOUR_S, ended = atEnd)

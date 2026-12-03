@@ -169,10 +169,13 @@ class PlayerViewModelTest {
     @Test
     fun InASession_AfterTheEnd_PlaysAgainFromWhereTheRoomSends() = runTest(main) {
         val world = world(saved = null)
-        val vm = world.viewModel(party = FakeSeat(PartyStart(0.0, paused = true)))
+        val seat = FakeSeat(PartyStart(0.0, paused = true))
+        val vm = world.viewModel(party = seat)
         player.opened.filterNotNull().first()
         player.emit(PlayerState(playing = false, positionS = DURATION, durationS = DURATION, ended = true))
+        seat.endedWithRoom.value = player
         vm.state.first { it.ended }
+        seat.endedWithRoom.value = null
 
         player.emit(PlayerState(playing = true, positionS = 0.0, durationS = DURATION))
         player.emit(PlayerState(playing = false, positionS = 42.0, durationS = DURATION))
@@ -186,7 +189,7 @@ class PlayerViewModelTest {
     fun InASession_AnEndAwayFromTheRoom_KeepsNothing() = runTest(main) {
         // Nothing leaves the outbox, so all that was saved stays readable there.
         val world = world(saved = null, sends = false)
-        val vm = world.viewModel(party = FakeSeat(PartyStart(0.0, paused = true), roomsEnd = false))
+        val vm = world.viewModel(party = FakeSeat(PartyStart(0.0, paused = true)))
         player.opened.filterNotNull().first()
 
         player.emit(PlayerState(playing = false, positionS = DURATION, durationS = DURATION, ended = true))
@@ -202,14 +205,38 @@ class PlayerViewModelTest {
     @Test
     fun InASession_AnEndWithTheRoom_IsKeptAsAlone() = runTest(main) {
         val world = world(saved = null)
-        val vm = world.viewModel(party = FakeSeat(PartyStart(0.0, paused = true), roomsEnd = true))
+        val seat = FakeSeat(PartyStart(0.0, paused = true))
+        val vm = world.viewModel(party = seat)
         player.opened.filterNotNull().first()
 
         player.emit(PlayerState(playing = true, positionS = 6110.0, durationS = DURATION))
         player.emit(PlayerState(playing = false, positionS = 6120.0, durationS = DURATION, ended = true))
+        seat.endedWithRoom.value = player
 
         vm.state.first { it.ended }
         eventually { world.outbox.waiting(FILE_ID)?.positionS == 6120.0 }
+        assertEquals(true, world.outbox.waiting(FILE_ID)?.watched)
+    }
+
+    // The player says it ended once; the room reaches the end after.
+    @Test
+    fun InASession_SkippedToTheEnd_EndsOnceTheRoomIsThere() = runTest(main) {
+        val world = world(saved = null, sends = false)
+        val seat = FakeSeat(PartyStart(0.0, paused = false))
+        val vm = world.viewModel(party = seat)
+        player.opened.filterNotNull().first()
+        player.emit(PlayerState(playing = true, positionS = 100.0, durationS = DURATION))
+        yield()
+
+        player.emit(PlayerState(playing = false, positionS = DURATION, durationS = DURATION, ended = true))
+        yield()
+        assertFalse(vm.state.value.ended)
+        assertNull(world.outbox.waiting(FILE_ID)?.watched)
+
+        seat.endedWithRoom.value = player
+
+        assertTrue(vm.state.first { it.ended }.ended)
+        eventually { world.outbox.waiting(FILE_ID)?.positionS == DURATION }
         assertEquals(true, world.outbox.waiting(FILE_ID)?.watched)
     }
 
@@ -232,11 +259,13 @@ class PlayerViewModelTest {
     fun InASession_End_LeavesTheNextEpisodeToTheRoom() = runTest(main) {
         val world = world(saved = null)
         world.test.routes.on("titles/$TITLE_ID/next") { json(NextReply(NEXT_FILE)) }
-        val vm = world.viewModel(party = FakeSeat(PartyStart(0.0, paused = false)))
+        val seat = FakeSeat(PartyStart(0.0, paused = false))
+        val vm = world.viewModel(party = seat)
         player.opened.filterNotNull().first()
 
         player.emit(PlayerState(playing = true, positionS = 6110.0, durationS = DURATION))
         player.emit(PlayerState(playing = false, positionS = 6120.0, durationS = DURATION, ended = true))
+        seat.endedWithRoom.value = player
 
         val state = vm.state.first { it.ended }
         assertNull(state.nextFileId)
@@ -462,9 +491,10 @@ class PlayerViewModelTest {
         }
     }
 
-    /** A session on [FILE_ID] that the room puts at [start]. [roomsEnd]: the room is at the end of the file too. */
-    private class FakeSeat(private val start: PartyStart, private val roomsEnd: Boolean = true) : PartySeat {
+    /** A session on [FILE_ID] that the room puts at [start]. The room reaches the end when a test sets [endedWithRoom]. */
+    private class FakeSeat(private val start: PartyStart) : PartySeat {
         override val followed = MutableStateFlow<Player?>(null)
+        override val endedWithRoom = MutableStateFlow<Player?>(null)
         val detached = mutableListOf<Player>()
 
         override fun attach(fileId: Int, player: Player): Boolean {
@@ -475,7 +505,7 @@ class PlayerViewModelTest {
 
         override fun startFor(player: Player): PartyStart? = start.takeIf { followed.value === player }
 
-        override fun isRoomsEnd(durationS: Double): Boolean = roomsEnd
+        override fun isRoomsEnd(durationS: Double): Boolean = false
 
         override fun detach(player: Player) {
             detached += player
