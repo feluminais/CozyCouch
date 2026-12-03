@@ -11,7 +11,10 @@
         <WrapPanel ItemSpacing="8" LineSpacing="8">
             <Button x:Name="ImdbDataDownload" Classes="accent" Content="{Binding ActionLabel}" Command="{Binding DownloadCommand}"
                     IsVisible="{Binding !IsBusy}" />
-            <Button x:Name="ImdbDataRemove" Content="Remove" Command="{Binding RemoveCommand}" IsVisible="{Binding CanRemove}" />
+            <Button x:Name="ImdbDataRemove" Classes="icon danger" ToolTip.Tip="Remove" AutomationProperties.Name="Remove"
+                    Command="{Binding RemoveCommand}" IsVisible="{Binding CanRemove}">
+                <Path Classes="icon" Data="{StaticResource IconDelete}" />
+            </Button>
             <TextBlock x:Name="ImdbDataProgress" Classes="muted" Text="{Binding ProgressText}" VerticalAlignment="Center"
                        IsVisible="{Binding IsBusy}" />
             <Button x:Name="ImdbDataCancel" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />

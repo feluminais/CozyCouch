@@ -1,8 +1,7 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
 using Avalonia.Headless.XUnit;
-using Avalonia.Media;
 using Avalonia.VisualTree;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
@@ -40,7 +39,7 @@ public class CollectionsPageTests
     }
 
     [AvaloniaFact]
-    public async Task CollectionActions_AreBoxedAndTheirLabelsLineUpWithBack()
+    public async Task CollectionActions_AreNamedIconsCentredOnBack()
     {
         var page = await Opened();
         var view = new CollectionsView { DataContext = page };
@@ -52,16 +51,16 @@ public class CollectionsPageTests
             var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
             var back = Assert.Single(buttons, b => b.Name == "BackButton");
             var backLabel = Assert.Single(back.GetVisualDescendants().OfType<TextBlock>());
-            double LabelBottom(TextBlock label) => label.TranslatePoint(new Point(0, label.Bounds.Height), view)!.Value.Y;
+            double Middle(Control control) => control.TranslatePoint(new Point(0, control.Bounds.Height / 2), view)!.Value.Y;
 
-            foreach (var command in new[] { page.RenameCollectionCommand, page.DeleteCollectionCommand })
+            foreach (var (command, name) in new[] { (page.RenameCollectionCommand, "Rename"), (page.DeleteCollectionCommand, "Delete collection") })
             {
                 var button = Assert.Single(buttons, b => ReferenceEquals(b.Command, command));
-                var presenter = Assert.Single(button.GetVisualDescendants().OfType<ContentPresenter>());
-                Assert.True(presenter.BorderThickness.Top > 0);
-                Assert.True(Assert.IsAssignableFrom<ISolidColorBrush>(presenter.BorderBrush).Color.A > 0);
-                var label = Assert.Single(presenter.GetVisualDescendants().OfType<TextBlock>());
-                Assert.InRange(LabelBottom(label) - LabelBottom(backLabel), -1, 1);
+                Assert.Equal(name, AutomationProperties.GetName(button));
+                Assert.Equal(name, ToolTip.GetTip(button));
+                Assert.Empty(button.GetVisualDescendants().OfType<TextBlock>());
+                var icon = Assert.Single(button.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
+                Assert.InRange(Middle(icon) - Middle(backLabel), -1.5, 1.5);
             }
         }
         finally
