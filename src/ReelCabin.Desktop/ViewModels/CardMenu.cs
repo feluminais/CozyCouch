@@ -105,6 +105,11 @@ public sealed class CardMenu
 
         entries.AddRange(WatchedEntries(cards, page, one: true));
 
+        // A Continue watching card stands for its file; any other for every file of the title.
+        if (_s.FilesHere && (card.FileId is not null || card.State.OnDisk || card.State.CanRemoveMissing))
+            entries.Add(new MenuEntry(TitleServices.RevealEntry, () => _s.RevealAsync(library =>
+                card.FileId is { } file ? [file] : library.FileIdsOf(card.TitleId))));
+
         if (CanEdit)
         {
             entries.Add(MenuEntry.Separator);

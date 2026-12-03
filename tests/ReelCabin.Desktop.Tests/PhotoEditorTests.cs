@@ -42,6 +42,14 @@ public sealed class PhotoEditorTests : IDisposable
         var cut = Path.Combine(_dir, "cut.png"); // a good header, then nothing
         File.WriteAllBytes(cut, File.ReadAllBytes(Path.Combine(_dir, "large.png"))[..40]);
         Assert.Throws<InvalidDataException>(() => PosterImport.Load(cut));
+
+        // A pasted picture, already read
+        using (var pasted = PosterImport.Load(File.ReadAllBytes(Path.Combine(_dir, "large.png"))))
+        {
+            Assert.Equal((2400, 1200), (pasted.Width, pasted.Height));
+        }
+
+        Assert.Throws<InvalidDataException>(() => PosterImport.Load("hello"u8.ToArray()));
     }
 
     // ---- Placing the photo ----

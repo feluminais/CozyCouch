@@ -91,8 +91,14 @@ public sealed partial class GuideViewModel : ObservableObject
     [RelayCommand]
     private void Follow(GuideLink link)
     {
-        if (_targets.TryGetValue(link.Target, out var open)) open();
+        if (!_targets.TryGetValue(link.Target, out var open)) return;
+
+        open();
+        Followed?.Invoke();
     }
+
+    /// <summary>A link was followed: the app comes in front of the guide, which stays open.</summary>
+    public event Action? Followed;
 
     private GuideArticle Linked(GuideArticle article) =>
         article.Link is { } link && !_targets.ContainsKey(link.Target) ? article with { Link = null } : article;

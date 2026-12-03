@@ -339,13 +339,14 @@ public sealed partial class EpisodeItem : EditableItem
 
     /// <summary>
     /// What the episode's right-click menu offers for playing and progress. "Reset progress" forgets both the watched flag
-    /// and the place the file was left at; unwatching alone keeps a place that isn't the end.
+    /// and the place the file was left at; unwatching alone keeps a place that isn't the end. Last, File Explorer, for
+    /// a file on this PC.
     /// </summary>
     public IReadOnlyList<MenuEntry> PlaybackMenu()
     {
         if (FileId is null) return [];
 
-        var entries = new List<MenuEntry>(4);
+        var entries = new List<MenuEntry>(5);
         if (CanPlay)
         {
             entries.Add(new("Play", PlayAsync));
@@ -355,6 +356,12 @@ public sealed partial class EpisodeItem : EditableItem
 
         if (!IsWatched) entries.Add(new("Mark watched", ToggleWatchedAsync));
         if (IsWatched || PositionS > 0) entries.Add(new("Reset progress", ResetProgressAsync));
+        if (_page.FilesHere)
+        {
+            var file = FileId.Value;
+            entries.Add(new(TitleServices.RevealEntry, () => _page.RevealFileAsync(file)));
+        }
+
         return entries;
     }
 

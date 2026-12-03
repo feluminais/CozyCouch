@@ -4,12 +4,14 @@ using CommunityToolkit.Mvvm.Input;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
+using SkiaSharp;
 
 namespace ReelCabin.Desktop.ViewModels;
 
 /// <summary>
-/// "Change poster": the poster shown, TMDB's default and its other posters, a picture from this PC, and a way back to
-/// the default. Choosing one applies it and closes. A failure stays in the dialog.
+/// "Change poster": the poster shown, TMDB's default and its other posters, a picture of the viewer's own (the Upload
+/// menu: a file, a drop or a paste), and a way back to the default. Choosing one applies it and closes. A failure stays
+/// in the dialog.
 /// </summary>
 [SuppressMessage("Design", "CA1001", Justification = "A cancellation source with no timer or linked token holds nothing to release.")]
 public sealed partial class PosterPickerViewModel : ObservableObject
@@ -56,10 +58,21 @@ public sealed partial class PosterPickerViewModel : ObservableObject
     /// <summary>A poster other than TMDB's is shown.</summary>
     public bool CanReset => _state.IsChosen;
 
-    /// <summary>A choice is being saved: the buttons wait for it.</summary>
+    /// <summary>A choice is being read or saved: the buttons wait for it.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ChooseFileCommand), nameof(ResetCommand))]
     public partial bool IsBusy { get; private set; }
+
+    /// <summary>The Upload menu is open over the posters.</summary>
+    [ObservableProperty]
+    public partial bool IsUploadOpen { get; private set; }
+
+    /// <summary>Why the last picture could not be used, shown in the Upload menu; null when there is nothing to say.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUploadMessage))]
+    public partial string? UploadMessage { get; private set; }
+
+    public bool HasUploadMessage => UploadMessage is not null;
 
     private bool IsIdle => !IsBusy;
 
@@ -129,35 +142,92 @@ public sealed partial class PosterPickerViewModel : ObservableObject
     private Task ChooseAsync(PosterCardViewModel choice)
     {
         if (IsBusy) return Task.CompletedTask;
-        if (choice.PosterPath != _state.Path) return ApplyAsync(() => _library.SetPoster(_state.TitleId, choice.PosterPath));
+        if (choice.PosterPath != _state.Path) return SetPosterAsync(choice.PosterPath);
 
         Close();
         return Task.CompletedTask;
     }
 
-    [RelayCommand(CanExecute = nameof(IsIdle))]
-    private async Task ChooseFileAsync()
+    // TMDB's poster at path, or the default for null.
+    private async Task SetPosterAsync(string? path)
     {
+        if (await ApplyAsync(() => _library.SetPoster(_state.TitleId, path)) is { } failed) Message = failed;
+    }
+
+    [RelayCommand]
+    private void OpenUpload()
+    {
+        UploadMessage = null;
+        IsUploadOpen = true;
+    }
+
+    /// <summary>Closes the Upload menu, back to the posters.</summary>
+    [RelayCommand]
+    public void CloseUpload() => IsUploadOpen = false;
+
+    [RelayCommand(CanExecute = nameof(IsIdle))]
+    private Task ChooseFileAsync() => UsePictureAsync(_pickImage);
+
+    /// <summary>
+    /// Keeps the picture on the clipboard as <paramref name="place"/> places it (null: cancelled); with none there,
+    /// the Upload menu says so.
+    /// </summary>
+    public Task PasteAsync(Func<Task<SKBitmap?>> read, Func<SKBitmap, Task<byte[]?>> place) =>
+        UsePictureAsync(() => PlaceAsync(read, place, "The clipboard has no picture"));
+
+    /// <summary>Keeps the picture dropped on the dialog as <paramref name="place"/> places it (null: cancelled).</summary>
+    public Task DropAsync(Func<Task<SKBitmap?>> read, Func<SKBitmap, Task<byte[]?>> place) =>
+        UsePictureAsync(() => PlaceAsync(read, place, "That isn't a picture"));
+
+    private async Task<byte[]?> PlaceAsync(Func<Task<SKBitmap?>> read, Func<SKBitmap, Task<byte[]?>> place, string none)
+    {
+        using var photo = await read();
+        if (photo is not null) return await place(photo);
+
+        SayInUpload(none);
+        return null;
+    }
+
+    // Reads the picture and keeps it as the poster; null from read means there is nothing to keep (cancelled, or
+    // already said why). A problem shows in the Upload menu, opened for it.
+    private async Task UsePictureAsync(Func<Task<byte[]?>> read)
+    {
+        if (IsBusy) return;
+
         byte[]? picture;
+        IsBusy = true;
         try
         {
-            picture = await _pickImage();
+            picture = await read();
         }
         catch (Exception e)
         {
             // The app's own refusals say why in words; anything else is the system's.
-            Message = e is InvalidDataException ? e.Message : "Couldn't read that picture";
+            SayInUpload(e is InvalidDataException ? e.Message : "Couldn't read that picture");
             _hub.Log(ActivityLevel.Warning, $"Couldn't read the picture: {e.Message}");
             return;
         }
+        finally
+        {
+            IsBusy = false;
+        }
 
-        if (picture is not null) await ApplyAsync(() => _library.SetPosterImage(_state.TitleId, picture));
+        if (picture is null) return;
+
+        if (await ApplyAsync(() => _library.SetPosterImage(_state.TitleId, picture)) is { } failed) SayInUpload(failed);
+    }
+
+    private void SayInUpload(string message)
+    {
+        UploadMessage = message;
+        IsUploadOpen = true;
     }
 
     [RelayCommand(CanExecute = nameof(CanResetNow))]
-    private Task ResetAsync() => ApplyAsync(() => _library.SetPoster(_state.TitleId, null));
+    private Task ResetAsync() => SetPosterAsync(null);
 
-    private async Task ApplyAsync(Action change)
+    // Saves the change and closes; what went wrong when it could not be saved, or null.
+    private async Task<string?> ApplyAsync(Action change)
     {
         IsBusy = true;
         try
@@ -166,9 +236,8 @@ public sealed partial class PosterPickerViewModel : ObservableObject
         }
         catch (Exception e)
         {
-            Message = $"Couldn't change the poster: {e.Message}";
             _hub.Log(ActivityLevel.Error, $"Couldn't change the poster: {e.Message}");
-            return;
+            return $"Couldn't change the poster: {e.Message}";
         }
         finally
         {
@@ -177,6 +246,7 @@ public sealed partial class PosterPickerViewModel : ObservableObject
 
         Changed = true;
         Close();
+        return null;
     }
 
     /// <summary>Stops looking for posters and closes the dialog.</summary>

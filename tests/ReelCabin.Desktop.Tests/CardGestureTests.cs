@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ReelCabin.Core.Library;
@@ -1382,6 +1384,126 @@ public class CardGestureTests
         Ui.Flush();
         Assert.Null(await cancelled);
         owner.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheUploadMenu_ClosesOnEscapeBackspaceAndABackdropClick_AndCtrlVPastes()
+    {
+        var owner = new Window();
+        owner.Show();
+        var dialogs = new Dialogs { Owner = owner };
+        var picker = new PosterPickerViewModel(
+            "Heat", new PosterState(1, TitleKind.Movie, 949, "/d.jpg", "/d.jpg"), _world.Library, _world.PosterSource, Posters.None(),
+            _world.Hub, () => _world.PickImage());
+        var closed = dialogs.ChoosePosterAsync(picker);
+        Ui.Flush();
+        var dialog = Assert.IsType<PosterDialog>(Assert.Single(owner.OwnedWindows));
+        Settle(dialog);
+        var upload = dialog.FindControl<Button>("UploadButton")!;
+        var file = dialog.FindControl<Button>("FileButton")!;
+
+        Click(dialog, upload);
+        Assert.True(picker.IsUploadOpen);
+        Assert.Same(file, Focused(dialog));
+        Press(dialog, PhysicalKey.Escape);
+        Settle(dialog);
+        Assert.False(picker.IsUploadOpen);
+        Assert.False(closed.IsCompleted); // Escape closed the menu, not the dialog
+        Assert.Same(upload, Focused(dialog));
+
+        Click(dialog, upload);
+        Press(dialog, PhysicalKey.Backspace);
+        Assert.False(picker.IsUploadOpen);
+
+        Click(dialog, upload);
+        Click(dialog, dialog.FindControl<Border>("UploadMenu")!);
+        Assert.True(picker.IsUploadOpen); // a click on the menu keeps it
+        var corner = new Point(4, dialog.Bounds.Height - 4);
+        dialog.MouseDown(corner, MouseButton.Left);
+        dialog.MouseUp(corner, MouseButton.Left);
+        Settle(dialog);
+        Assert.False(picker.IsUploadOpen);
+
+        // Ctrl+V works with the menu closed; what can't be used opens the menu to say why.
+        await dialog.Clipboard!.SetTextAsync("Heat");
+        Press(dialog, PhysicalKey.V, RawInputModifiers.Control);
+        await Ui.WaitUntil(() => picker.UploadMessage is not null);
+        Assert.Equal("The clipboard has no picture", picker.UploadMessage);
+        Assert.True(picker.IsUploadOpen);
+
+        var dir = Directory.CreateTempSubdirectory("reelcabin-paste-").FullName;
+        try
+        {
+            using var picture = new Avalonia.Media.Imaging.Bitmap(Posters.WritePng(dir, "copied.png", 200, 300));
+            await dialog.Clipboard!.SetBitmapAsync(picture);
+            Press(dialog, PhysicalKey.V, RawInputModifiers.Control);
+            await SaveInThePhotoEditor(dialog);
+            await closed;
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+
+        Assert.StartsWith("posterimage:1:", Assert.Single(_world.Library.Edits), StringComparison.Ordinal);
+        owner.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task APictureDroppedOnThePosterDialog_IsKept_AndOtherDropsAreIgnored()
+    {
+        var owner = new Window();
+        owner.Show();
+        var dialogs = new Dialogs { Owner = owner };
+        var picker = new PosterPickerViewModel(
+            "Heat", new PosterState(1, TitleKind.Movie, 949, "/d.jpg", "/d.jpg"), _world.Library, _world.PosterSource, Posters.None(),
+            _world.Hub, () => _world.PickImage());
+        var closed = dialogs.ChoosePosterAsync(picker);
+        Ui.Flush();
+        var dialog = Assert.IsType<PosterDialog>(Assert.Single(owner.OwnedWindows));
+        Settle(dialog);
+        var at = new Point(dialog.Bounds.Width / 2, dialog.Bounds.Height / 2);
+        void Drop(IDataTransfer data)
+        {
+            // As the system does: enter and move over the target, then let go.
+            foreach (var step in new[] { RawDragEventType.DragEnter, RawDragEventType.DragOver, RawDragEventType.Drop })
+                dialog.DragDrop(at, step, data, DragDropEffects.Copy, RawInputModifiers.None);
+        }
+
+        var text = new DataTransfer();
+        text.Add(DataTransferItem.CreateText("Heat"));
+        Drop(text);
+        Ui.Flush();
+        Assert.Empty(_world.Library.Edits);
+        Assert.False(picker.IsUploadOpen);
+
+        var dir = Directory.CreateTempSubdirectory("reelcabin-drop-").FullName;
+        try
+        {
+            using var picture = new Avalonia.Media.Imaging.Bitmap(Posters.WritePng(dir, "dropped.png", 200, 300));
+            var dropped = new DataTransfer();
+            dropped.Add(DataTransferItem.Create(DataFormat.Bitmap, picture));
+            Drop(dropped);
+            await SaveInThePhotoEditor(dialog);
+            await Ui.WaitUntil(() => closed.IsCompleted || picker.UploadMessage is not null);
+            Assert.Null(picker.UploadMessage);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+
+        Assert.StartsWith("posterimage:1:", Assert.Single(_world.Library.Edits), StringComparison.Ordinal);
+        owner.Close();
+    }
+
+    // A pasted or dropped picture opens the photo editor over the poster dialog, as a picked file does.
+    private static async Task SaveInThePhotoEditor(Window posters)
+    {
+        await Ui.WaitUntil(() => posters.OwnedWindows.OfType<PhotoEditorDialog>().Any());
+        var editor = posters.OwnedWindows.OfType<PhotoEditorDialog>().Single();
+        Settle(editor);
+        editor.FindControl<Button>("SaveButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
     [AvaloniaFact]
