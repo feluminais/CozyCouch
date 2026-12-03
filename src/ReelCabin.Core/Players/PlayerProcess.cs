@@ -45,7 +45,7 @@ public sealed class PlayerProcess : IPlayerProcess
 
     public int ExitCode => _process.ExitCode;
 
-    public void CloseMainWindow() => _process.CloseMainWindow();
+    public void CloseMainWindow() => MainWindow.Close(_process.Id);
 
     public void Kill()
     {
