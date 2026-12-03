@@ -5,7 +5,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ReelCabin.Desktop.ViewModels;
@@ -14,16 +13,24 @@ using ReelCabin.Desktop.Views;
 namespace ReelCabin.Desktop.Controls;
 
 /// <summary>Where a drag would land.</summary>
-/// <param name="Mark">What to draw there, in the view's coordinates: a bar between two cards, or the outline of a target.</param>
-/// <param name="Outline">The mark goes around a target; else it is a bar.</param>
-/// <param name="Drop">What letting go there does.</param>
-public sealed record DropPlace(Rect Mark, bool Outline, Action Drop);
+public abstract record DropPlace;
+
+/// <summary>On a target, such as a collection's name: <paramref name="Outline"/> is drawn around it, in the view's coordinates.</summary>
+public sealed record DropOnto(Rect Outline, Action Drop) : DropPlace;
 
 /// <summary>
-/// Dragging poster cards and collection tiles with the mouse or a pen: a press on one, then a move, carries it. A
-/// picture of the card follows the pointer and its place stays empty; with several, a badge counts them. A mark shows
-/// where they would land, and letting go drops them there. Escape, or letting go where there is no place, leaves
-/// everything as it was. Near the top or bottom of the scroller the page scrolls.
+/// Among the cards of <paramref name="Items"/>, before the one at <paramref name="Index"/> of the list as it is shown.
+/// <paramref name="Move"/> takes the index in the list as it was before the drag.
+/// </summary>
+public sealed record DropAmong(IMovableList Items, int Index, Action<int> Move) : DropPlace;
+
+/// <summary>
+/// Dragging poster cards and collection tiles with the mouse or a pen: a press on one, then a move, carries it. A copy of
+/// the card, raised on a panel, follows the pointer, and its place in the grid stays empty; with several, a badge counts
+/// them. Among the cards the empty place moves to where they would land, the other cards making room, and letting go
+/// leaves them there. On a target, such as a collection, an outline marks it. Escape, letting go where there is no
+/// place, the window losing the focus and the page closing put everything back. Near the top or bottom of the scroller
+/// the page scrolls.
 /// <para>The view says what a press carries and where a point lands; this class owns the gesture and what is drawn.</para>
 /// </summary>
 public sealed class CardDrag
@@ -32,6 +39,8 @@ public sealed class CardDrag
     private const double StartSlop = 6;
     private const double ScrollEdge = 48;
     private const double ScrollStep = 14;
+    // The panel the copy is raised on: its edge around the card.
+    private const double PictureEdge = 8;
 
     private readonly Control _view;
     private readonly Func<PosterItemViewModel, IReadOnlyList<PosterItemViewModel>> _carried;
@@ -41,14 +50,22 @@ public sealed class CardDrag
     private PosterItemViewModel? _pressed;
     private PosterHost? _pressedHost;
     private Point _pressedAt;
-    // Where on the card the press was: the picture keeps that point under the pointer.
+    // Where on the card the press was: the copy keeps that point under the pointer.
     private Point _grab;
     private Point _at;
     private IPointer? _pointer;
     private IReadOnlyList<PosterItemViewModel>? _carrying;
     private DropPlace? _place;
+    // Kept, because a page that closed mid-drag can no longer find its layer.
+    private OverlayLayer? _layer;
+    private WindowBase? _window;
     private Border? _mark;
     private Border? _picture;
+    // The list that shows where the cards would land, its order before the drag, and the index in it to move them to.
+    private IMovableList? _shown;
+    private object[] _before = [];
+    private int _moveTo;
+    private bool _viewFocusable;
 
     /// <param name="view">The page's view.</param>
     /// <param name="carried">What a drag that starts on this item carries; nothing when it can't be dragged now.</param>
@@ -83,16 +100,17 @@ public sealed class CardDrag
     public event Action? Ended;
 
     /// <summary>
-    /// Where a point lands among the cards of a repeater: the index to insert at, and the bar that shows it, in the
-    /// view's coordinates. The nearest card decides, and the half of it the point is in says before or after.
+    /// Where a point lands among the cards of <paramref name="items"/>, shown by a repeater: the index to insert at. The
+    /// nearest card decides, and the half of it the point is in says before or after.
     /// </summary>
-    public static (int Index, Rect Mark)? InsertionAt(ItemsRepeater repeater, Control view, Point at)
+    public static int? InsertionAt(ItemsRepeater repeater, IMovableList items, Control view, Point at)
     {
-        (int Index, Rect Bounds, Thickness Margin)? best = null;
+        (int Index, Rect Bounds)? best = null;
         var bestDistance = double.MaxValue;
         foreach (var child in repeater.Children)
         {
-            var index = repeater.GetElementIndex(child);
+            // By its item: right after a move the repeater can still give a moved card's element its old index.
+            var index = child.DataContext is { } item ? items.IndexOf(item) : -1;
             if (index < 0 || !child.IsVisible || child.TranslatePoint(default, view) is not { } origin) continue;
 
             // The card without the space kept around it.
@@ -101,23 +119,17 @@ public sealed class CardDrag
             var dx = Math.Max(0, Math.Max(bounds.Left - at.X, at.X - bounds.Right));
             var dy = Math.Max(0, Math.Max(bounds.Top - at.Y, at.Y - bounds.Bottom));
             var distance = (dy * 10_000) + dx;
-            if (distance < bestDistance) (best, bestDistance) = ((index, bounds, child.Margin), distance);
+            if (distance < bestDistance) (best, bestDistance) = ((index, bounds), distance);
         }
 
-        if (best is not var (found, rect, margin)) return null;
+        if (best is not var (found, rect)) return null;
 
-        // The bar goes in the middle of the gap between two cards.
-        var before = at.X < rect.Center.X;
-        var gap = (margin.Left + margin.Right) / 2;
-        var x = before ? rect.Left - gap : rect.Right + gap;
-        return (before ? found : found + 1, new Rect(x - 2, rect.Top, 4, rect.Height));
+        return at.X < rect.Center.X ? found : found + 1;
     }
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
         End();
-        _pressed = null;
-        _pressedHost = null;
         if (e.Pointer.Type == PointerType.Touch || e.KeyModifiers != KeyModifiers.None) return; // a finger scrolls the page
         if (!e.GetCurrentPoint(_view).Properties.IsLeftButtonPressed) return;
         if ((e.Source as Visual)?.FindAncestorOfType<PosterHost>(includeSelf: true) is not { DataContext: PosterItemViewModel item } host) return;
@@ -157,17 +169,22 @@ public sealed class CardDrag
         _pointer = pointer;
         // The card's button loses the pointer, so the release is no click.
         pointer.Capture(_view);
+        // A list control keeps the element that has the focus where it was when its item moves, so the page holds the
+        // focus while the cards move; the card gets it back when the drag ends.
+        _viewFocusable = _view.Focusable;
+        _view.Focusable = true;
+        _view.Focus();
         _view.Cursor = new Cursor(StandardCursorType.DragMove);
-        if (OverlayLayer.GetOverlayLayer(_view) is { } layer)
+        _window = TopLevel.GetTopLevel(_view) as WindowBase;
+        if (_window is not null) _window.Deactivated += OnDeactivated;
+        _layer = OverlayLayer.GetOverlayLayer(_view);
+        if (_layer is not null)
         {
-            _mark = new Border { IsHitTestVisible = false, IsVisible = false, CornerRadius = new CornerRadius(2) };
-            layer.Children.Add(_mark);
-            // Taken before the card is hidden.
-            if (Picture(carried.Count) is { } picture)
-            {
-                _picture = picture;
-                layer.Children.Add(picture);
-            }
+            _mark = new Border { IsHitTestVisible = false, IsVisible = false, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(2) };
+            _mark[!Border.BorderBrushProperty] = _view.GetResourceObservable("AccentBrush").ToBinding();
+            _picture = Picture(carried.Count);
+            _layer.Children.Add(_mark);
+            if (_picture is not null) _layer.Children.Add(_picture);
         }
 
         foreach (var item in carried) item.IsCarried = true;
@@ -175,31 +192,24 @@ public sealed class CardDrag
         Started?.Invoke(carried);
     }
 
-    // A picture of the pressed card, as it looks now, lifted off the page on a panel, with a badge that counts the
-    // cards when there are several.
+    // A copy of the pressed card on a raised panel, with a badge that counts the cards when there are several. A live
+    // copy, so it is drawn at the display's scale like the card itself.
     private Border? Picture(int count)
     {
-        if (_pressedHost is not { } host || host.Bounds.Width < 1 || host.Bounds.Height < 1) return null;
+        if (_pressedHost is not { } host || Activator.CreateInstance(host.GetType()) is not PosterHost copy) return null;
 
-        var size = host.Bounds.Size;
-        var scale = TopLevel.GetTopLevel(host)?.RenderScaling ?? 1;
-        var snapshot = new RenderTargetBitmap(
-            new PixelSize((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale)), new Vector(96 * scale, 96 * scale));
-        // Over the panel colour: text smoothed onto clear pixels gets dark edges.
-        var panel = _view.TryFindResource("PanelBrush", _view.ActualThemeVariant, out var found) ? found as IBrush : null;
-        host.Background = panel;
-        snapshot.Render(host);
-        host.ClearValue(TemplatedControl.BackgroundProperty);
-
-        var content = new Panel { Width = size.Width, Height = size.Height };
-        content.Children.Add(new Image { Source = snapshot, Stretch = Stretch.Fill });
+        copy.IsCopy = true;
+        copy.DataContext = host.DataContext;
+        copy.Width = host.Bounds.Width;
+        var content = new Panel();
+        content.Children.Add(copy);
         if (count > 1)
         {
             var badge = new Border
             {
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 8, 8, 0),
+                Margin = new Thickness(0, -PictureEdge - 8, -PictureEdge - 8, 0),
                 Padding = new Thickness(8, 3),
                 CornerRadius = new CornerRadius(10),
                 Child = new TextBlock { Text = Plural.Of(count, "title"), FontWeight = FontWeight.SemiBold },
@@ -209,46 +219,100 @@ public sealed class CardDrag
             content.Children.Add(badge);
         }
 
-        return new Border
+        var picture = new Border
         {
             IsHitTestVisible = false,
-            ClipToBounds = true,
-            CornerRadius = new CornerRadius(8),
-            Background = panel,
-            BoxShadow = BoxShadows.Parse("0 8 24 0 #66000000"),
+            Padding = new Thickness(PictureEdge),
+            CornerRadius = new CornerRadius(12),
+            BorderThickness = new Thickness(1),
+            BoxShadow = BoxShadows.Parse("0 12 32 0 #80000000"),
             Child = content,
         };
+        picture[!Border.BackgroundProperty] = _view.GetResourceObservable("PanelBrush").ToBinding();
+        picture[!Border.BorderBrushProperty] = _view.GetResourceObservable("AccentBrush").ToBinding();
+        return picture;
     }
 
-    // The picture under the pointer, and the mark where the items would land.
+    // The copy under the pointer, and the place where the items would land shown.
     private void Follow()
     {
         if (_carrying is not { } carrying) return;
 
         _place = _placeAt(_at, carrying);
-        if (OverlayLayer.GetOverlayLayer(_view) is not { } layer) return;
+        if (_place is DropAmong among) ShowAmong(among, carrying);
+        else PutBack();
 
-        if (_picture is not null && _view.TranslatePoint(_at, layer) is { } at)
+        if (_layer is null) return;
+
+        if (_picture is not null && _view.TranslatePoint(_at, _layer) is { } at)
         {
-            Canvas.SetLeft(_picture, at.X - _grab.X);
-            Canvas.SetTop(_picture, at.Y - _grab.Y);
+            Canvas.SetLeft(_picture, at.X - _grab.X - PictureEdge - 1);
+            Canvas.SetTop(_picture, at.Y - _grab.Y - PictureEdge - 1);
         }
 
         if (_mark is null) return;
 
-        _mark.IsVisible = _place is not null;
-        if (_place is not { } place || _view.TranslatePoint(place.Mark.TopLeft, layer) is not { } origin) return;
+        _mark.IsVisible = _place is DropOnto;
+        if (_place is not DropOnto onto || _view.TranslatePoint(onto.Outline.TopLeft, _layer) is not { } origin) return;
 
         Canvas.SetLeft(_mark, origin.X);
         Canvas.SetTop(_mark, origin.Y);
-        _mark.Width = place.Mark.Width;
-        _mark.Height = place.Mark.Height;
-        _mark.BorderThickness = new Thickness(place.Outline ? 2 : 0);
-        _mark.CornerRadius = new CornerRadius(place.Outline ? 6 : 2);
-        // The brushes are per theme, so the lookup names the view's.
-        var accent = _view.TryFindResource("AccentBrush", _view.ActualThemeVariant, out var found) ? found as IBrush : null;
-        _mark.BorderBrush = accent;
-        _mark.Background = place.Outline ? null : accent;
+        _mark.Width = onto.Outline.Width;
+        _mark.Height = onto.Outline.Height;
+    }
+
+    // Moves the carried items to where they would land, so their empty places stand there.
+    private void ShowAmong(DropAmong place, IReadOnlyList<PosterItemViewModel> carried)
+    {
+        if (!ReferenceEquals(_shown, place.Items))
+        {
+            PutBack();
+            _shown = place.Items;
+            _before = Enumerable.Range(0, place.Items.Count).Select(i => place.Items.ItemAt(i)!).ToArray();
+        }
+
+        var moving = carried.ToHashSet<object>(ReferenceEqualityComparer.Instance);
+        // The first item that stays, at or after the place: the carried ones go before it, or last when there is none.
+        object? next = null;
+        for (var i = Math.Max(0, place.Index); i < place.Items.Count && next is null; i++)
+        {
+            if (place.Items.ItemAt(i) is { } item && !moving.Contains(item)) next = item;
+        }
+
+        var order = _before.Where(i => !moving.Contains(i)).ToList();
+        order.InsertRange(next is null ? order.Count : order.IndexOf(next), _before.Where(moving.Contains));
+        _moveTo = next is null ? _before.Length : Array.IndexOf(_before, next);
+        if (Arrange(place.Items, order)) _view.UpdateLayout();
+    }
+
+    // The list back in the order it had before the drag.
+    private void PutBack()
+    {
+        if (_shown is not { } shown) return;
+
+        _shown = null;
+        if (Arrange(shown, _before)) _view.UpdateLayout();
+    }
+
+    // Moves the items of the list into this order; false when there was nothing to move. A list that changed under the
+    // drag (a scan added a title) is left as it is.
+    private static bool Arrange(IMovableList list, IReadOnlyList<object> order)
+    {
+        if (list.Count != order.Count) return false;
+
+        var moved = false;
+        for (var i = 0; i < order.Count; i++)
+        {
+            if (ReferenceEquals(list.ItemAt(i), order[i])) continue;
+
+            var from = list.IndexOf(order[i]);
+            if (from < i) return moved;
+
+            list.Move(from, i);
+            moved = true;
+        }
+
+        return moved;
     }
 
     private void ScrollNearEdge()
@@ -273,10 +337,16 @@ public sealed class CardDrag
 
         _at = e.GetPosition(_view);
         Follow();
-        var place = _place;
+        var moveTo = _moveTo;
+        var drop = _place switch
+        {
+            DropOnto onto => onto.Drop,
+            DropAmong among => () => among.Move(moveTo),
+            _ => null,
+        };
         End();
         e.Handled = true;
-        place?.Drop();
+        drop?.Invoke();
     }
 
     private void OnCaptureLost(object? sender, PointerCaptureLostEventArgs e)
@@ -284,6 +354,9 @@ public sealed class CardDrag
         // The card's button losing the pointer to this view is the start of the drag, not its end.
         if (ReferenceEquals(e.Source, _view)) End();
     }
+
+    // Another window took the focus, such as with Alt+Tab: the release will not come here.
+    private void OnDeactivated(object? sender, EventArgs e) => End();
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
@@ -299,23 +372,44 @@ public sealed class CardDrag
         _pressedHost = null;
         if (_carrying is not { } carried) return;
 
+        PutBack();
         foreach (var item in carried) item.IsCarried = false;
         _carrying = null;
         _place = null;
         _scroll.Stop();
         _view.Cursor = null;
-        if (OverlayLayer.GetOverlayLayer(_view) is { } layer)
+        if (_window is not null) _window.Deactivated -= OnDeactivated;
+        _window = null;
+        if (_layer is not null)
         {
-            if (_mark is not null) layer.Children.Remove(_mark);
-            if (_picture is not null) layer.Children.Remove(_picture);
+            if (_mark is not null) _layer.Children.Remove(_mark);
+            if (_picture is not null) _layer.Children.Remove(_picture);
         }
 
-        ((_picture?.Child as Panel)?.Children.OfType<Image>().FirstOrDefault()?.Source as IDisposable)?.Dispose();
+        _layer = null;
         _mark = null;
         _picture = null;
         var pointer = _pointer;
         _pointer = null;
         if (ReferenceEquals(pointer?.Captured, _view)) pointer!.Capture(null);
+        _view.Focusable = _viewFocusable;
+        // After the drop has moved the cards and they are laid out.
+        Dispatcher.UIThread.Post(() => FocusCard(carried[0]), DispatcherPriority.Loaded);
         Ended?.Invoke();
+    }
+
+    private void FocusCard(PosterItemViewModel item)
+    {
+        // Unless the focus went elsewhere meanwhile.
+        var focused = TopLevel.GetTopLevel(_view)?.FocusManager?.GetFocusedElement();
+        if (!_view.IsAttachedToVisualTree() || (focused is not null && !ReferenceEquals(focused, _view))) return;
+
+        _view.GetVisualDescendants()
+            .OfType<PosterHost>()
+            .FirstOrDefault(h => ReferenceEquals(h.DataContext, item) && h.IsEffectivelyVisible)?
+            .GetVisualDescendants()
+            .OfType<Button>()
+            .FirstOrDefault(b => b.Focusable)?
+            .Focus();
     }
 }

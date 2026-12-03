@@ -591,14 +591,14 @@ public class CardGestureTests
         var first = Poster(view, "Film 001");
 
         StartDrag(window, Poster(view, "Film 003"));
-        Assert.Equal(2, DragMarks(window)); // the bar and the picture
+        Assert.Equal(2, DragMarks(window)); // the outline for a target and the copy
         var at = Middle(first, window) - new Vector(first.Bounds.Width / 4, 0);
         window.MouseMove(at, RawInputModifiers.LeftMouseButton);
         Settle(window);
-        var bar = Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!.Children.OfType<Border>().First();
-        Assert.True(bar.IsVisible);
-        Assert.NotNull(bar.Background); // drawn in the accent colour
-        Assert.True(bar.Bounds.Height > 100);
+        // The empty place stands where the card would land; nothing is stored yet.
+        Assert.Equal(["Film 003", "Film 001", "Film 002"], page.Names());
+        Assert.Equal(0, Host<PosterHost>(view, "Film 003").Opacity);
+        Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("order:", StringComparison.Ordinal));
         DropAt(window, at);
 
         Assert.Equal(["Film 003", "Film 001", "Film 002"], page.Names());
@@ -665,8 +665,11 @@ public class CardGestureTests
         window.Close();
     }
 
+    private static Border Picture(Window window) =>
+        Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!.Children.OfType<Border>().Single(b => b.Child is not null);
+
     [AvaloniaFact]
-    public async Task DraggingACard_CarriesAPictureOfIt_AndLeavesItsPlaceEmpty()
+    public async Task DraggingACard_CarriesACopyOfIt_AndLeavesItsPlaceEmpty()
     {
         var (_, view, window) = await ShownGrid();
         var host = Host<PosterHost>(view, "Film 002");
@@ -677,13 +680,14 @@ public class CardGestureTests
 
         Assert.Equal(0, host.Opacity);
         Assert.Equal(place, host.TranslatePoint(default, window)); // nothing moves into its place
-        var layer = Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!;
-        var picture = layer.Children.OfType<Border>().Single(b => b.Child is not null);
-        Assert.IsType<Avalonia.Media.Imaging.RenderTargetBitmap>(picture.GetVisualDescendants().OfType<Image>().Single().Source);
-        Assert.Equal(host.Bounds.Size, picture.Bounds.Size);
+        var picture = Picture(window);
+        var copy = picture.GetVisualDescendants().OfType<PosterHost>().Single();
+        Assert.True(copy.IsCopy);
+        Assert.Same(host.DataContext, copy.DataContext);
+        Assert.Equal(1, copy.Opacity);
+        Assert.Equal(host.Bounds.Width, copy.Bounds.Width);
         // The point pressed stays under the pointer.
-        var grab = pressed - place!.Value;
-        Assert.Equal(pressed + new Vector(12, 0) - grab, picture.TranslatePoint(default, window));
+        Assert.Equal(pressed + new Vector(12, 0), copy.TranslatePoint(pressed - place!.Value, window));
 
         Press(window, PhysicalKey.Escape);
         Settle(window);
@@ -705,8 +709,7 @@ public class CardGestureTests
         Assert.Equal(0, Host<PosterHost>(view, "Film 001").Opacity);
         Assert.Equal(0, Host<PosterHost>(view, "Film 003").Opacity);
         Assert.Equal(1, Host<PosterHost>(view, "Film 002").Opacity);
-        var picture = Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(window)!.Children.OfType<Border>().Single(b => b.Child is not null);
-        Assert.Contains(picture.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "2 titles");
+        Assert.Contains(Picture(window).GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "2 titles");
         DropAt(window, new Point(5, 5));
         Assert.Equal(1, Host<PosterHost>(view, "Film 001").Opacity);
         window.Close();
@@ -723,6 +726,7 @@ public class CardGestureTests
         StartDrag(window, Poster(view, "Film 002"));
         Assert.True(hint.IsVisible);
         Assert.Equal("Choose Custom sorting to rearrange titles", hint.GetVisualDescendants().OfType<TextBlock>().Single().Text);
+        Assert.False(hint.IsHitTestVisible); // over the cards, it never takes the pointer
         Assert.Equal(place, first.TranslatePoint(default, window));
         DropAt(window, new Point(5, 5));
         Assert.False(hint.IsVisible);
@@ -747,11 +751,61 @@ public class CardGestureTests
 
         StartDrag(window, Poster(view, "Film 001"));
         Assert.True(view.FindControl<Border>("DropStrip")!.IsVisible);
-        DropAt(window, Middle(first, window) - new Vector(first.Bounds.Width / 4, 0));
+        var before = Middle(first, window) - new Vector(first.Bounds.Width / 4, 0);
+        window.MouseMove(before, RawInputModifiers.LeftMouseButton);
+        Settle(window);
+        Assert.Equal(["Film 001", "Film 004", "Film 003", "Film 002"], grid.Items.Select(i => i.Name));
 
+        // Over the collections the cards go back to their places, and the copy still follows.
+        var strip = view.FindControl<Border>("DropStrip")!;
+        window.MouseMove(Middle(strip, window), RawInputModifiers.LeftMouseButton);
+        Settle(window);
+        Assert.Equal(["Film 004", "Film 003", "Film 002", "Film 001"], grid.Items.Select(i => i.Name));
+
+        DropAt(window, Middle(Poster(view, "Film 004"), window) - new Vector(first.Bounds.Width / 4, 0));
         Assert.Equal(["Film 001", "Film 004", "Film 003", "Film 002"], grid.Items.Select(i => i.Name));
         Assert.Empty(_world.Opened);
         await Ui.WaitUntil(() => _world.Library.Edits.Contains("titles:1,4,3,2"));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task ADrag_EndsAndPutsTheCardsBack_WhenTheWindowLosesTheFocus()
+    {
+        var (grid, view, window) = await ShownGrid(films: 4);
+        grid.SelectedSort = grid.SortOptions.Single(o => o.Sort == TitleSort.Custom);
+        await Ui.WaitUntil(() => grid.Items[0].Name == "Film 004");
+        Settle(window);
+        var first = Poster(view, "Film 004");
+        StartDrag(window, Poster(view, "Film 001"));
+        window.MouseMove(Middle(first, window) - new Vector(first.Bounds.Width / 4, 0), RawInputModifiers.LeftMouseButton);
+        Settle(window);
+
+        var other = new Window { Width = 200, Height = 200 };
+        other.Show();
+        // Headless windows don't take the focus from each other: the platform says so as Windows would.
+        var impl = window.PlatformImpl!;
+        ((Action)impl.GetType().GetProperty("Deactivated")!.GetValue(impl)!)();
+        Settle(window);
+
+        Assert.Equal(0, DragMarks(window));
+        Assert.Equal(["Film 004", "Film 003", "Film 002", "Film 001"], grid.Items.Select(i => i.Name));
+        Assert.All(grid.Items, i => Assert.False(i.IsCarried));
+        other.Close();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task ADrag_LeavesNothingBehind_WhenItsPageCloses()
+    {
+        var (_, view, window) = await ShownGrid();
+        StartDrag(window, Poster(view, "Film 002"));
+        Assert.Equal(2, DragMarks(window));
+
+        window.Content = new TextBlock(); // another page opens
+        Settle(window);
+
+        Assert.Equal(0, DragMarks(window));
         window.Close();
     }
 
