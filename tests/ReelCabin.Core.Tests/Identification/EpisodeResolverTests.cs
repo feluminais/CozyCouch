@@ -526,4 +526,48 @@ public class EpisodeResolverTests
 
         Assert.Equal([(1, 1)], Keys(result));
     }
+
+    private static ParsedMedia Film(string title, int? year = null) =>
+        new(MediaKind.Movie, title, year, null, [], [], "Futurama", null, null);
+
+    private static readonly SeasonDetails FuturamaSpecials = new(0,
+    [
+        new EpisodeDetails(0, 1, "Bender's Big Score", 88, new DateOnly(2007, 11, 27)),
+        new EpisodeDetails(0, 2, "Futurama: The Lost Adventure", 30, new DateOnly(2008, 6, 24)),
+        new EpisodeDetails(0, 3, "The Beast with a Billion Backs", 89, new DateOnly(2008, 6, 24)),
+    ]);
+
+    [Theory]
+    [InlineData("Bender's Big Score", null, 1)]
+    [InlineData("Benders Big Score", 2007, 1)]
+    [InlineData("Futurama Bender's Big Score", 2008, 1)] // the year a release printed, one off
+    [InlineData("The Lost Adventure", null, 2)] // TMDB's name carries the show's
+    [InlineData("Futurama - The Beast with a Billion Backs", null, 3)]
+    public void Film_IsTheSpecialWithItsName(string title, int? year, int special)
+    {
+        var match = EpisodeResolver.ResolveFilm(Film(title, year), "Futurama", FuturamaSpecials);
+
+        Assert.Equal([(0, special)], Keys(match!.Episodes));
+        Assert.Null(match.Part);
+    }
+
+    [Fact]
+    public void Film_CutInParts_IsThatPartOfTheSpecial()
+    {
+        var match = EpisodeResolver.ResolveFilm(Film("Bender's Big Score. Part 2"), "Futurama", FuturamaSpecials);
+
+        Assert.Equal([(0, 1)], Keys(match!.Episodes));
+        Assert.Equal(2, match.Part);
+    }
+
+    [Theory]
+    [InlineData("Stargate", null)] // no special has the name
+    [InlineData("Futurama", null)] // the show's own name
+    [InlineData("Bender's Big Score", 1999)] // another film of that name
+    public void Film_ThatIsNoSpecial_IsLeftAlone(string title, int? year) =>
+        Assert.Null(EpisodeResolver.ResolveFilm(Film(title, year), "Futurama", FuturamaSpecials));
+
+    [Fact]
+    public void Film_NamedLikeTwoSpecials_IsLeftAlone() =>
+        Assert.Null(EpisodeResolver.ResolveFilm(Film("Reunion"), "Show", Season(0, "Reunion", "Reunion")));
 }

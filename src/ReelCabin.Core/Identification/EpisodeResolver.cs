@@ -258,6 +258,41 @@ public static class EpisodeResolver
         };
     }
 
+    /// <summary>
+    /// A file with no episode number that lies among a show's episodes ("Futurama\Bender's Big Score (2007).mkv"):
+    /// the one special with its name, or as a part of it ("Bender's Big Score Part 2"). The show's own name in front
+    /// of either name does not count, and a year in the file name must be the special's, give or take one. Null when no
+    /// special, or more than one, fits: the file is then a film of its own.
+    /// </summary>
+    public static EpisodeMatch? ResolveFilm(ParsedMedia parsed, string showName, SeasonDetails specials)
+    {
+        var show = TitleNormalizer.Normalize(showName);
+        var title = Bare(parsed.Title);
+        if (title.Length == 0 || title == show) return null;
+
+        if (PartOf(title) is { } part)
+        {
+            var story = Named(TitleNormalizer.Normalize(part.Whole)).Where(e => NumberOf(e.Name).Number is null).ToList();
+            return story.Count == 1 ? new EpisodeMatch(story, part.Number) : null;
+        }
+
+        var whole = Named(title).ToList();
+        return whole.Count == 1 ? new EpisodeMatch(whole) : null;
+
+        string Bare(string name)
+        {
+            var normalized = TitleNormalizer.Normalize(name);
+            // Normalized again: what follows the show's name may open with "the".
+            return show.Length > 0 && normalized.StartsWith(show + " ", StringComparison.Ordinal)
+                ? TitleNormalizer.Normalize(normalized[(show.Length + 1)..])
+                : normalized;
+        }
+
+        IEnumerable<EpisodeDetails> Named(string name) => specials.Episodes.Where(e =>
+            TitleSimilarity.ScoreNormalized(name, Bare(e.Name)) >= ScoringWeights.OtherSeasonTitleThreshold
+            && (parsed.Year is not { } year || e.AirDate is not { } aired || Math.Abs(aired.Year - year) <= 1));
+    }
+
     /// <summary>A TMDB name split into its story and part number; the number is null for a name without one.</summary>
     private static (string Whole, int? Number) NumberOf(string name) =>
         NumberedName.Match(name) is { Success: true } m && ParseNumber(m.Groups["n"].Value) is { } n

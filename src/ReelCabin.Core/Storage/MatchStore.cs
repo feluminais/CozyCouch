@@ -133,6 +133,38 @@ public sealed class MatchStore(LibraryDatabase db)
         return files.Select(f => (int)f.Id).ToList();
     }
 
+    /// <summary>
+    /// The show a file lies among the episodes of: the nearest folder, from the file's own up to the library
+    /// folder, that holds matched episodes, when all of them are of one show. Null when that folder mixes shows, or
+    /// no folder on the way holds an episode.
+    /// </summary>
+    public int? ShowAround(int folderId, string relPath)
+    {
+        using var connection = db.Open();
+        var separator = relPath.Contains('/', StringComparison.Ordinal) ? '/' : '\\';
+        var dir = relPath;
+        do
+        {
+            var cut = dir.LastIndexOf(separator);
+            dir = cut < 0 ? "" : dir[..cut];
+            var shows = connection.Query<long>(
+                """
+                SELECT DISTINCT ft.title_id FROM files f
+                JOIN file_titles ft ON ft.file_id = f.id
+                JOIN titles t ON t.id = ft.title_id AND t.kind = 'show' AND t.tmdb_id IS NOT NULL
+                WHERE f.folder_id = @folderId AND f.status = 'matched'
+                  AND substr(f.rel_path, 1, length(@prefix)) = @prefix COLLATE NOCASE
+                  AND EXISTS (SELECT 1 FROM file_episodes fe WHERE fe.file_id = f.id)
+                LIMIT 2
+                """,
+                new { folderId, prefix = dir.Length == 0 ? "" : dir + separator }).ToList();
+            if (shows.Count > 0) return shows.Count == 1 ? (int)shows[0] : null;
+        }
+        while (dir.Length > 0);
+
+        return null;
+    }
+
     public int? TitleOf(int fileId)
     {
         using var connection = db.Open();
