@@ -29,22 +29,24 @@ fun readProperties(file: RegularFile): Properties = Properties().apply {
 
 // In a file of its own so scripts/release-android.ps1 can raise both numbers.
 val appVersion: Properties = readProperties(layout.projectDirectory.file("version.properties"))
+val versionFileHelp = "android/app/version.properties needs a versionCode=<n> line and a versionName=<x.y.z> line."
+val appVersionCode: Int = requireNotNull(appVersion.getProperty("versionCode")?.trim()?.toIntOrNull()) { versionFileHelp }
+val appVersionName: String = requireNotNull(appVersion.getProperty("versionName")?.trim()?.takeIf { it.isNotEmpty() }) {
+    versionFileHelp
+}
 
 // The release key: four values from android/local.properties, which git ignores, each overridden by an environment
-// variable of the same name. The keystore stays with its owner, outside the repository.
+// variable of the same name. A blank variable counts as unset. The keystore stays with its owner, outside the
+// repository.
 val signingKeys = listOf("RELEASE_KEYSTORE_PATH", "RELEASE_STORE_PASSWORD", "RELEASE_KEY_ALIAS", "RELEASE_KEY_PASSWORD")
 val localProperties: Properties = readProperties(rootProject.layout.projectDirectory.file("local.properties"))
 val signing: Map<String, String> = signingKeys.mapNotNull { key ->
-    (providers.environmentVariable(key).orNull ?: localProperties.getProperty(key))
-        ?.takeIf { it.isNotBlank() }
-        ?.let { key to it }
+    val fromEnvironment = providers.environmentVariable(key).orNull?.takeIf { it.isNotBlank() }
+    (fromEnvironment ?: localProperties.getProperty(key)?.takeIf { it.isNotBlank() })?.let { key to it }
 }.toMap()
 
-// Release builds give one APK per phone ABI: libmpv brings four ABIs, which would make one APK about four times the
-// size. Debug builds keep all four, x86 and x86_64 included, for emulators.
-val buildsForPhones: Boolean = gradle.startParameter.taskNames.any {
-    it.contains("Release", ignoreCase = true) || it.contains("R8check", ignoreCase = true)
-}
+// The ABIs a phone runs; emulators run x86 and x86_64.
+val phoneAbis = setOf("arm64-v8a", "armeabi-v7a")
 
 extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
     namespace = "io.github.feluminais.reelcabin"
@@ -54,8 +56,8 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
         applicationId = "io.github.feluminais.reelcabin"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = appVersion.getProperty("versionCode").toInt()
-        versionName = appVersion.getProperty("versionName")
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     buildFeatures {
@@ -92,12 +94,14 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
         }
     }
 
+    // libmpv brings four ABIs, which make one APK about four times the size. Every build type makes one APK per ABI
+    // and a universal one; the variant outputs below keep only those it ships.
     splits {
         abi {
-            isEnable = buildsForPhones
+            isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a")
-            isUniversalApk = false
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            isUniversalApk = true
         }
     }
 
@@ -146,6 +150,20 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
             // targetSdk is the newest platform installed on the build machine; 37 needs that platform first.
             "OldTargetApi",
         )
+    }
+}
+
+// Debug builds ship the universal APK, which emulators can run too. Release and r8check builds ship one APK per phone
+// ABI, whichever task builds them (assembleRelease, assemble or build), so no APK with every ABI is ever released.
+extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsExtension> {
+    onVariants { variant ->
+        val shipsUniversal = variant.buildType == "debug"
+        variant.outputs.forEach { output ->
+            val abi = output.filters
+                .firstOrNull { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
+                ?.identifier
+            output.enabled.set(if (shipsUniversal) abi == null else abi in phoneAbis)
+        }
     }
 }
 

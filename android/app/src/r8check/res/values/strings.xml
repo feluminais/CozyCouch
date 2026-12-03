@@ -1,0 +1,4 @@
+<resources>
+    <!-- The r8check build's launcher name, so it isn't taken for the real app beside it. -->
+    <string name="app_name" translatable="false">ReelCabin R8</string>
+</resources>

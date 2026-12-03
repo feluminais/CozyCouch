@@ -1,6 +1,7 @@
 # Keep only what is reached by name. The app's own classes are shrunk and renamed like any other.
-# The unit tests run on the JVM against the classes before R8, so these rules are checked in the r8check build's
-# reports (build/outputs/mapping/r8check/) and by playing and pairing with a release build on a phone.
+# The unit tests run against the classes before R8. A test that decodes every fixture through the shrunk classes is
+# deferred; until it exists, these rules are checked in the r8check build's reports (build/outputs/mapping/r8check/)
+# and by the Release phone checks: pairing, browsing, playing and downloading with a release build.
 
 # kotlinx.serialization finds a class's serializer through its companion when the type is known only at run time
 # (Api.send's body). The library's own rules keep the generated serializers.
