@@ -39,6 +39,12 @@ public sealed class PairingExchange
     private byte[]? _key;
 
     public PairingExchange(PairingSide side, string code)
+        : this(side, code, new SecureRandom())
+    {
+    }
+
+    /// <param name="random">Fixed only to write an exchange another client's tests can replay.</param>
+    internal PairingExchange(PairingSide side, string code, SecureRandom random)
     {
         _side = side;
         _participant = new JPakeParticipant(
@@ -46,7 +52,7 @@ public sealed class PairingExchange
             code.ToCharArray(),
             JPakePrimeOrderGroups.NIST_3072,
             new Sha256Digest(),
-            new SecureRandom());
+            random);
 
         var round = _participant.CreateRound1PayloadToSend();
         Round1 = new PairRound1(Text(round.Gx1), Text(round.Gx2), Texts(round.KnowledgeProofForX1), Texts(round.KnowledgeProofForX2));

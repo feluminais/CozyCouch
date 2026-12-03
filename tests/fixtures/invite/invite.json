@@ -1,0 +1,13 @@
+{
+  "text": "mb1-eyJzZXJ2ZXJOYW1lIjoiXHUwNDExXHUwNDU2XHUwNDMxXHUwNDNCXHUwNDU2XHUwNDNFXHUwNDQyXHUwNDM1XHUwNDNBXHUwNDMwIFx1MDQxMFx1MDQzRFx1MDQzRFx1MDQzOCIsImFkZHJlc3NlcyI6WyIxOTIuMTY4LjEuMjA6NDc4ODAiLCJbZmQwMDo6MjBdOjQ3ODgwIiwibWVkaWEuZXhhbXBsZS5uZXQ6NDc4ODAiXSwiZmluZ2VycHJpbnQiOiIzZjlhMGMxZDVlN2IyNDY4YWNlMDEzNTc5YmRmMjQ2OGFjZTAxMzU3OWJkZjI0NjhhY2UwMTM1NzliZGYyNDY4IiwiY29kZSI6Imludml0ZS1jb2RlIn0",
+  "payload": {
+    "serverName": "\u0411\u0456\u0431\u043B\u0456\u043E\u0442\u0435\u043A\u0430 \u0410\u043D\u043D\u0438",
+    "addresses": [
+      "192.168.1.20:47880",
+      "[fd00::20]:47880",
+      "media.example.net:47880"
+    ],
+    "fingerprint": "3f9a0c1d5e7b2468ace013579bdf2468ace013579bdf2468ace013579bdf2468",
+    "code": "invite-code"
+  }
+}

@@ -190,7 +190,7 @@ public sealed class ApiFixturesTests
         return type.Namespace?.StartsWith("ReelCabin.", StringComparison.Ordinal) == true ? [type] : [];
     }
 
-    private static string RepoRoot()
+    internal static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(dir.FullName, "ReelCabin.sln"))) dir = dir.Parent ?? throw new DirectoryNotFoundException("ReelCabin.sln is above no test folder.");
