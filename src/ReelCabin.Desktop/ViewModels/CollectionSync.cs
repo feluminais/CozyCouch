@@ -66,9 +66,25 @@ internal static class CollectionUpdate
     }
 }
 
-/// <summary>An observable list that can swap all of its items for one Reset, however many there are.</summary>
-public sealed class BulkObservableCollection<T> : ObservableCollection<T>
+/// <summary>A list whose items can be moved one by one, so a list control keeps the elements of the items that move.</summary>
+public interface IMovableList
 {
+    int Count { get; }
+
+    object? ItemAt(int index);
+
+    int IndexOf(object item);
+
+    void Move(int oldIndex, int newIndex);
+}
+
+/// <summary>An observable list that can swap all of its items for one Reset, however many there are.</summary>
+public sealed class BulkObservableCollection<T> : ObservableCollection<T>, IMovableList
+{
+    object? IMovableList.ItemAt(int index) => this[index];
+
+    int IMovableList.IndexOf(object item) => item is T found ? IndexOf(found) : -1;
+
     /// <summary>Replaces the contents; the list control sees one change, not one per item.</summary>
     public void ReplaceAll(IEnumerable<T> items)
     {

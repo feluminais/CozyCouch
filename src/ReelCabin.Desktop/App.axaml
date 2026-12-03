@@ -514,8 +514,8 @@
         <Style Selector="StackPanel.dimmed, DockPanel.dimmed, Grid.dimmed">
             <Setter Property="Opacity" Value="0.5" />
         </Style>
-        <!-- A dragged card leaves its place empty; a picture of it follows the pointer. -->
-        <Style Selector=":is(views|PosterHost).carried">
+        <!-- A dragged card leaves its place in the grid empty; a copy of it follows the pointer. -->
+        <Style Selector="ItemsRepeater :is(views|PosterHost).carried">
             <Setter Property="Opacity" Value="0" />
         </Style>
 

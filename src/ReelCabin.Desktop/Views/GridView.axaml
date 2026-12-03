@@ -22,16 +22,8 @@
                 </ComboBox>
                 <CheckBox Content="Show hidden" IsChecked="{Binding ShowHidden}" IsVisible="{Binding CanShowHidden}" />
             </WrapPanel>
-            <DockPanel>
-                <TextBlock x:Name="HeadingText" DockPanel.Dock="Left" Classes="pageTitle" Text="{Binding Title}"
-                           VerticalAlignment="Center" Margin="0,0,16,0" TextTrimming="CharacterEllipsis" />
-                <!-- While a card is dragged in another sort: dropping among the cards moves it only in the custom one. -->
-                <Border x:Name="SortHint" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="10,5"
-                        CornerRadius="6" BorderThickness="1" Background="{DynamicResource PanelBrush}"
-                        BorderBrush="{DynamicResource AccentBrush}">
-                    <TextBlock Text="Choose Custom sorting to rearrange titles" TextTrimming="CharacterEllipsis" />
-                </Border>
-            </DockPanel>
+            <TextBlock x:Name="HeadingText" Classes="pageTitle" Text="{Binding Title}" VerticalAlignment="Center" Margin="0,0,16,0"
+                       TextTrimming="CharacterEllipsis" />
         </DockPanel>
 
         <views:SelectionBar DockPanel.Dock="Bottom" DataContext="{Binding Selection}" />
@@ -58,6 +50,20 @@
                     </ItemsRepeater.ItemTemplate>
                 </ItemsRepeater>
             </ScrollViewer>
+
+            <!-- While a card is dragged in another sort, over the top of the cards: only the custom one keeps an order made by hand. -->
+            <Border x:Name="SortHint" Classes="floating" IsVisible="False" IsHitTestVisible="False" VerticalAlignment="Top"
+                    HorizontalAlignment="Center" Margin="0,8,0,0" Padding="14,10" CornerRadius="8"
+                    Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Panel Width="18" Height="18" VerticalAlignment="Center">
+                        <Ellipse Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" />
+                        <Path Data="M9,8 L9,13 M9,5.2 L9,5.4" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8"
+                              StrokeLineCap="Round" />
+                    </Panel>
+                    <TextBlock Text="Choose Custom sorting to rearrange titles" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
 
             <!-- While a card is dragged: the collections to drop it on, over the bottom of the cards. -->
             <Border x:Name="DropStrip" IsVisible="False" VerticalAlignment="Bottom" Padding="14,10,14,4" CornerRadius="8"

@@ -85,9 +85,9 @@ public partial class CollectionsView : UserControl
         if (_page is not { } page || this.TranslatePoint(at, Scroller) is not { } inside) return null;
         if (!new Rect(Scroller.Bounds.Size).Contains(inside)) return null;
 
-        var repeater = page.Saved.Contains(carried[0]) ? SavedCards : Cards;
-        return CardDrag.InsertionAt(repeater, this, at) is var (index, mark)
-            ? new DropPlace(mark, Outline: false, () => page.Move(carried, index))
+        var (repeater, items) = page.Saved.Contains(carried[0]) ? (SavedCards, page.Saved) : (Cards, page.Items);
+        return CardDrag.InsertionAt(repeater, items, this, at) is { } index
+            ? new DropAmong(items, index, to => page.Move(carried, to))
             : null;
     }
 
