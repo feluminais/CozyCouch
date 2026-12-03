@@ -208,6 +208,38 @@ public sealed class MetadataCache(
         return RatingProjection.Apply(filled, source()) with { ShowImdbId = details.ShowImdbId };
     }
 
+    /// <summary>
+    /// <see cref="GetSeasonWithOverviewsAsync"/>, with IMDb's scores as OMDb's API has them beside the IMDb pack's
+    /// (<see cref="EpisodeDetails.OmdbScore"/>). The pack answers a season it rates without OMDb, so this is one OMDb
+    /// request for such a season, made once until the season comes from its source again. When OMDb cannot answer,
+    /// the season comes back as it is, with <see cref="SeasonRatingsIssue.ImdbUnavailable"/>.
+    /// </summary>
+    public async Task<SeasonDetails> GetSeasonWithOmdbScoresAsync(int showTmdbId, int season, CancellationToken ct)
+    {
+        var details = await GetSeasonWithOverviewsAsync(showTmdbId, season, ct).ConfigureAwait(false);
+        var scope = ScopeOf(showTmdbId, TitleKind.Show);
+        if (!ImdbOn || details.ShowImdbId is not { } imdbId || store.GetSeason(scope, showTmdbId, season) is not { } entry
+            || entry.Details.OmdbAsked || !entry.Details.Episodes.Any(e => e.ImdbFromFile)) return details;
+
+        IReadOnlyDictionary<int, ImdbRating>? found;
+        try
+        {
+            found = await ratings!.GetOmdbSeasonAsync(imdbId, season, ct).ConfigureAwait(false);
+        }
+        catch (MetadataUnavailableException e)
+        {
+            LogImdb(imdbId, store.GetTitle(scope, showTmdbId, TitleKind.Show)?.Details.Name, e);
+            return details with { RatingsIssue = SeasonRatingsIssue.ImdbUnavailable };
+        }
+
+        if (found is null) return details; // OMDb has no key
+
+        hub?.Resolve(ImdbKey(imdbId));
+        var filled = WithOmdb(entry.Details, found);
+        store.PutSeason(scope, showTmdbId, filled, entry.FetchedAt, entry.ImdbFetchedAt);
+        return RatingProjection.Apply(filled, source()) with { ShowImdbId = imdbId, RatingsIssue = details.RatingsIssue };
+    }
+
     public Task<string?> GetEpisodeOverviewAsync(string episodeImdbId, CancellationToken ct) => inner.GetEpisodeOverviewAsync(episodeImdbId, ct);
 
     /// <summary>
@@ -482,7 +514,8 @@ public sealed class MetadataCache(
         return (merged, found is not null ? _clock.GetUtcNow() : old?.ImdbFetchedAt, observed);
     }
 
-    // OMDb can omit individual scores from a successful reply. Keep the last score for the same episode.
+    // OMDb can omit individual scores from a successful reply. Keep the last score for the same episode. The score
+    // OMDb gave stays beside the pack's when the pack's takes its place.
     private static SeasonDetails WithImdb(SeasonDetails season, IReadOnlyDictionary<int, ImdbRating>? found, SeasonDetails? previous = null)
     {
         var before = previous?.Episodes.GroupBy(e => e.Number).ToDictionary(g => g.Key, g => g.First());
@@ -490,17 +523,36 @@ public sealed class MetadataCache(
         {
             Episodes = season.Episodes.Select(e =>
             {
+                var old = before?.GetValueOrDefault(e.Number) is { } earlier && SameEpisode(e, earlier) ? earlier : null;
+                var rated = e;
                 if (found?.TryGetValue(e.Number, out var rating) == true)
-                    return e with { ImdbRating = rating.Value, ImdbVotes = rating.Votes, ImdbFrom = rating.From };
+                    rated = WithOmdbBeside(e with { ImdbRating = rating.Value, ImdbVotes = rating.Votes, ImdbFrom = rating.From }, e.OmdbScore);
+                else if (e.ImdbRating is null && old is { ImdbRating: not null })
+                    rated = e with { ImdbRating = old.ImdbRating, ImdbVotes = old.ImdbVotes, ImdbFrom = old.ImdbFrom };
 
-                if (e.ImdbRating is null && before?.GetValueOrDefault(e.Number) is { ImdbRating: not null } old
-                    && SameEpisode(e, old))
-                    return e with { ImdbRating = old.ImdbRating, ImdbVotes = old.ImdbVotes, ImdbFrom = old.ImdbFrom };
-
-                return e;
+                return rated.OmdbRating is null ? WithOmdbBeside(rated, old?.OmdbScore) : rated;
             }).ToList(),
         };
     }
+
+    // OMDb's score has a place of its own only beside the pack's; otherwise the IMDb rating is OMDb's already.
+    private static EpisodeDetails WithOmdbBeside(EpisodeDetails episode, ImdbRating? omdb) => episode.ImdbFromFile
+        ? episode with { OmdbRating = omdb?.Value, OmdbVotes = omdb?.Votes ?? 0 }
+        : episode with { OmdbRating = null, OmdbVotes = 0 };
+
+    // What OMDb answered for a season the pack rates: beside the pack's scores, and as the rating of an episode the pack lacks.
+    private static SeasonDetails WithOmdb(SeasonDetails season, IReadOnlyDictionary<int, ImdbRating> found) => season with
+    {
+        OmdbAsked = true,
+        Episodes = season.Episodes.Select(e =>
+        {
+            if (!found.TryGetValue(e.Number, out var rating)) return e;
+
+            return e.ImdbFromFile
+                ? e with { OmdbRating = rating.Value, OmdbVotes = rating.Votes }
+                : e with { ImdbRating = rating.Value, ImdbVotes = rating.Votes, ImdbFrom = ImdbOrigin.Omdb };
+        }).ToList(),
+    };
 
     private static bool SameEpisode(EpisodeDetails current, EpisodeDetails previous) =>
         current.ImdbId is { } currentId && previous.ImdbId is { } previousId

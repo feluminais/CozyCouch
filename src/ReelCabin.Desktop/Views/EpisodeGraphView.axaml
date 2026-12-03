@@ -65,7 +65,7 @@
             <TextBlock x:Name="RatingsHeading" Grid.Column="2" Classes="rowTitle" Text="Ratings" Margin="0,0,0,8" IsVisible="False" />
             <!-- Whose ratings the cells show, then what the cells mean: the rating bands, or the viewer's progress. -->
             <StackPanel x:Name="RatingsLegend" Grid.Row="1" Grid.Column="2" Margin="0,0,0,8" Spacing="8">
-                <ItemsControl x:Name="SourcePicker" ItemsSource="{Binding SourceOptions}" IsVisible="{Binding ShowSourcePicker}">
+                <ItemsControl x:Name="SourcePicker" ItemsSource="{Binding SourceOptions}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <WrapPanel ItemSpacing="6" LineSpacing="6" />

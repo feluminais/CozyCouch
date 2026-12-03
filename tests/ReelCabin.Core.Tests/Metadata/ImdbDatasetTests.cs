@@ -257,6 +257,17 @@ public sealed class ImdbRatingsTests : IDisposable
         Assert.Empty(await Ratings.GetSeasonAsync("tt3032476", 3, Ct));
         Assert.Equal([("tt3032476", 3)], _omdb.SeasonCalls);
     }
+
+    [Fact]
+    public async Task OmdbsOwnScoresOfASeasonTheFileKnows_AreAskedOfOmdb_OnlyWithAKey()
+    {
+        var season = await Ratings.GetOmdbSeasonAsync("tt3032476", 2, Ct);
+        Assert.Equal([8.1, 1.0], season!.OrderBy(e => e.Key).Select(e => e.Value.Value));
+
+        _omdbKey = false;
+        Assert.Null(await Ratings.GetOmdbSeasonAsync("tt3032476", 2, Ct));
+        Assert.Equal([("tt3032476", 2)], _omdb.SeasonCalls);
+    }
 }
 
 public sealed class ImdbDataUpdaterTests : IDisposable
