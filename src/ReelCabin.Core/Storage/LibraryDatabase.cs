@@ -48,7 +48,7 @@ public sealed class LibraryNewerException(long found, int supported)
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 13;
+    private const int CurrentVersion = 14;
     private const string SchemaResource = "Schema.sql";
 
     // SQLite's primary result codes that say whose problem a failed open is.
@@ -224,6 +224,7 @@ public sealed class LibraryDatabase
             if (version < 11) MigrateToV11(connection);
             if (version < 12) MigrateToV12(connection);
             if (version < 13) MigrateToV13(connection);
+            if (version < 14) MigrateToV14(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -575,6 +576,28 @@ public sealed class LibraryDatabase
         CREATE TABLE title_order (
             title_id INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
             position INTEGER NOT NULL
+        );
+        """);
+
+    // To v14: the TMDB id found for a title keyed by its IMDb number, and the answers of the sources that fill a
+    // title's gaps. Both start empty. Same text as Schema.sql.
+    private static void MigrateToV14(SqliteConnection connection) => Execute(connection,
+        """
+        CREATE TABLE title_ids (
+            kind    TEXT    NOT NULL,
+            key     INTEGER NOT NULL,
+            tmdb_id INTEGER,
+            PRIMARY KEY (kind, key)
+        );
+        CREATE INDEX ix_title_ids_tmdb ON title_ids(kind, tmdb_id);
+
+        CREATE TABLE source_answers (
+            kind       TEXT    NOT NULL,
+            key        INTEGER NOT NULL,
+            source     TEXT    NOT NULL,
+            json       TEXT    NOT NULL,
+            fetched_at TEXT    NOT NULL,
+            PRIMARY KEY (kind, key, source)
         );
         """);
 

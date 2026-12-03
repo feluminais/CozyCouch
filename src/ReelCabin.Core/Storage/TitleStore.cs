@@ -6,7 +6,7 @@ using ReelCabin.Core.Settings;
 
 namespace ReelCabin.Core.Storage;
 
-/// <param name="TmdbId">Null for a provisional title made from a file name; below zero for one read from OMDb.</param>
+/// <param name="TmdbId">Null for a provisional title made from a file name; below zero for one found through OMDb.</param>
 /// <param name="Rating">The rating shown first; <see cref="RatingFrom"/> says whose it is.</param>
 /// <param name="FetchedAt">When the details came from the source, in UTC; null for a provisional title.</param>
 public sealed record TitleRow(
@@ -83,6 +83,15 @@ public sealed class TitleStore(LibraryDatabase db, TimeProvider? timeProvider = 
                 title.ImdbRating,
                 ratingSource = SourceText(shown?.Source),
             });
+    }
+
+    /// <summary>The titles keyed by their IMDb number: the ones a source other than TMDB found.</summary>
+    public IReadOnlyList<(int Key, TitleKind Kind)> ImdbKeyed()
+    {
+        using var connection = db.Open();
+        return connection.Query<(long TmdbId, string Kind)>("SELECT tmdb_id, kind FROM titles WHERE tmdb_id < 0 ORDER BY id")
+            .Select(r => ((int)r.TmdbId, ParseKind(r.Kind)))
+            .ToList();
     }
 
     /// <summary>The TMDB titles whose genres and people are not stored yet.</summary>
@@ -285,7 +294,7 @@ public sealed class TitleStore(LibraryDatabase db, TimeProvider? timeProvider = 
 
     internal static string KindText(TitleKind kind) => kind == TitleKind.Show ? "show" : "movie";
 
-    private static TitleKind ParseKind(string text) => text == "show" ? TitleKind.Show : TitleKind.Movie;
+    internal static TitleKind ParseKind(string text) => text == "show" ? TitleKind.Show : TitleKind.Movie;
 
     private sealed class Row
     {

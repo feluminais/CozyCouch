@@ -124,6 +124,60 @@ public class TmdbClientTests
         Assert.Null(await rig.Client.FindByImdbIdAsync("tt0000000", Ct));
     }
 
+    // --- as one of the title sources ---------------------------------------------------------------
+
+    [Fact]
+    public async Task ResolveAsync_FindsTheTmdbIdOfAnImdbKeyedTitle()
+    {
+        Uri? asked = null;
+        var rig = Build(new StubHandler((_, request) =>
+        {
+            asked = request.RequestUri;
+            return Json("""{"movie_results":[],"tv_results":[{"id":1399,"name":"Game of Thrones"}]}""");
+        }));
+
+        var ids = await ((ITitleSource)rig.Client).ResolveAsync(TitleIds.Of(-944947, TitleKind.Show), Ct);
+
+        Assert.Equal(new TitleIds(-944947, TitleKind.Show, "tt0944947", 1399), ids);
+        Assert.Equal("/3/find/tt0944947", asked!.AbsolutePath);
+    }
+
+    // A film and a series can share nothing but the IMDb id typed for one of them: the title keeps its own source.
+    [Fact]
+    public async Task ResolveAsync_LeavesATitleFoundAsTheOtherKindUnlinked()
+    {
+        var rig = Build(new StubHandler((_, _) =>
+            Json("""{"movie_results":[{"id":1399,"title":"Game of Thrones"}],"tv_results":[]}""")));
+
+        var ids = await ((ITitleSource)rig.Client).ResolveAsync(TitleIds.Of(-944947, TitleKind.Show), Ct);
+
+        Assert.Null(ids.TmdbId);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_AsksNothing_WhenTheTmdbIdIsKnown()
+    {
+        var handler = new StubHandler((_, _) => Json("{}"));
+        var source = (ITitleSource)Build(handler).Client;
+
+        var ids = await source.ResolveAsync(TitleIds.Of(1399, TitleKind.Show), Ct);
+
+        Assert.Equal(1399, ids.TmdbId);
+        Assert.Equal(0, handler.Calls);
+    }
+
+    [Fact]
+    public void ATitleSource_KnowsATitleByItsTmdbId_AndIsOnWithAKey()
+    {
+        var source = (ITitleSource)Build(new FixtureHandler()).Client;
+
+        Assert.Equal(TitleSource.Tmdb, source.Id);
+        Assert.True(source.IsOn);
+        Assert.False(((ITitleSource)Build(new FixtureHandler(), key: " ").Client).IsOn);
+        Assert.True(source.Knows(new TitleIds(-944947, TitleKind.Show, "tt0944947", 1399)));
+        Assert.False(source.Knows(TitleIds.Of(-944947, TitleKind.Show)));
+    }
+
     [Fact]
     public async Task GetTitle_Movie_MapsRuntimeAndYear()
     {

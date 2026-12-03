@@ -14,7 +14,7 @@ public sealed record ImdbRating(double Value, int Votes)
     public ImdbOrigin From { get; init; }
 }
 
-/// <param name="TmdbId">The title's id: TMDB's, or for a title read from OMDb its IMDb number as a negative (see <see cref="OmdbIds"/>).</param>
+/// <param name="TmdbId">The title's id: TMDB's, or for a title found through OMDb its IMDb number as a negative (see <see cref="ImdbKeys"/>).</param>
 /// <param name="Rating">The rating shown first; <see cref="RatingFrom"/> says whose it is.</param>
 /// <param name="ImdbRating">The IMDb rating of a title already known to the cache; null when it has none.</param>
 /// <param name="TmdbRating">TMDB's rating, once the cache has chosen which one leads; before that it is <see cref="Rating"/>.</param>
@@ -58,7 +58,7 @@ public sealed record TitleFacts(
     public override int GetHashCode() => HashCode.Combine(Language, RuntimeMin, Genres.Count, Cast.Count, Directors.Count);
 }
 
-/// <param name="TmdbId">The title's id: TMDB's, or for a title read from OMDb its IMDb number as a negative (see <see cref="OmdbIds"/>).</param>
+/// <param name="TmdbId">The title's id: TMDB's, or for a title found through OMDb its IMDb number as a negative (see <see cref="ImdbKeys"/>).</param>
 /// <param name="Rating">
 /// Straight from a source, TMDB's rating (null from OMDb). Handed out by the cache, the rating shown first, and
 /// <see cref="RatingFrom"/> says whose it is.
@@ -70,6 +70,7 @@ public sealed record TitleFacts(
 /// <param name="Facts">Genres and people; null for details stored before they were collected.</param>
 /// <param name="TmdbRating">TMDB's rating, once the cache has chosen which one leads.</param>
 /// <param name="RatingFrom">Whose rating <see cref="Rating"/> is, once the cache has chosen; null before that.</param>
+/// <param name="From">The sources that answered; <see cref="AnsweredBy"/> reads it.</param>
 public sealed record TitleDetails(
     int TmdbId,
     TitleKind Kind,
@@ -88,11 +89,18 @@ public sealed record TitleDetails(
     DateTimeOffset? FetchedAt = null,
     TitleFacts? Facts = null,
     double? TmdbRating = null,
-    RatingSource? RatingFrom = null)
+    RatingSource? RatingFrom = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] TitleSource From = TitleSource.None)
 {
     /// <summary>TMDB's rating, whether or not the cache has chosen which one leads.</summary>
     [JsonIgnore]
     public double? TmdbValue => RatingFrom is null ? Rating : TmdbRating;
+
+    /// <summary>
+    /// The source answered for this title. A title stored before sources were recorded is OMDb's when its key is made
+    /// from an IMDb number and TMDB's otherwise.
+    /// </summary>
+    public bool AnsweredBy(TitleSource source) => From.Or(TmdbId).HasFlag(source);
 }
 
 /// <summary>A person a search found.</summary>
@@ -114,6 +122,16 @@ public sealed record SeasonDetails(int Season, IReadOnlyList<EpisodeDetails> Epi
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SeasonRatingsIssue? RatingsIssue { get; init; }
+
+    /// <summary>The source that answered; <see cref="AnsweredBy"/> reads it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public TitleSource From { get; init; }
+
+    /// <summary>
+    /// The source answered for this season. A season stored before sources were recorded follows its show's key, as
+    /// <see cref="TitleDetails.AnsweredBy"/> does.
+    /// </summary>
+    public bool AnsweredBy(TitleSource source, int showKey) => From.Or(showKey).HasFlag(source);
 }
 
 /// <param name="Rating">

@@ -30,12 +30,12 @@ public sealed class LibraryDatabaseTests : IDisposable
 
         using (var first = db.Open())
         {
-            Assert.Equal(13, first.ExecuteScalar<int>("PRAGMA user_version"));
+            Assert.Equal(14, first.ExecuteScalar<int>("PRAGMA user_version"));
             first.Execute("INSERT INTO folders(path, enabled, added_at) VALUES ('X:\\Media', 1, '2026-01-01')");
         }
 
         using var second = db.Open();
-        Assert.Equal(13, second.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(14, second.ExecuteScalar<int>("PRAGMA user_version"));
         // A second open must not re-run the schema.
         Assert.Equal(1, second.ExecuteScalar<int>("SELECT COUNT(*) FROM folders"));
     }
@@ -47,7 +47,7 @@ public sealed class LibraryDatabaseTests : IDisposable
             conn.Execute("INSERT INTO folders(path, enabled, added_at) VALUES ('X:\\Media', 1, '2026-01-01')");
 
         using var again = new LibraryDatabase(DbPath).Open();
-        Assert.Equal(13, again.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(14, again.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(1, again.ExecuteScalar<int>("SELECT COUNT(*) FROM folders"));
     }
 
@@ -68,7 +68,7 @@ public sealed class LibraryDatabaseTests : IDisposable
         SqliteConnection.ClearAllPools();
         using var again = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(13, again.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(14, again.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("matched", again.ExecuteScalar<string>("SELECT status FROM files WHERE rel_path = 'a.mkv'"));
         Assert.Null(again.ExecuteScalar<string?>("SELECT value FROM meta WHERE key = 'parser_version'"));
     }
@@ -86,7 +86,7 @@ public sealed class LibraryDatabaseTests : IDisposable
         SqliteConnection.ClearAllPools();
         using var again = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(13, again.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(14, again.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(1, again.ExecuteScalar<int>("SELECT COUNT(*) FROM folders"));
         Assert.Equal(0, again.ExecuteScalar<int>("SELECT COUNT(*) FROM continue_dismissed"));
     }
@@ -97,7 +97,7 @@ public sealed class LibraryDatabaseTests : IDisposable
         await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
         {
             using var conn = new LibraryDatabase(DbPath).Open();
-            Assert.Equal(13, conn.ExecuteScalar<int>("PRAGMA user_version"));
+            Assert.Equal(14, conn.ExecuteScalar<int>("PRAGMA user_version"));
         })));
     }
 
@@ -317,7 +317,7 @@ public sealed class LibraryDatabaseTests : IDisposable
     {
         using (var connection = new LibraryDatabase(DbPath).Open())
         {
-            connection.Execute("PRAGMA user_version = 14");
+            connection.Execute("PRAGMA user_version = 15");
         }
 
         SqliteConnection.ClearAllPools();
@@ -325,11 +325,11 @@ public sealed class LibraryDatabaseTests : IDisposable
 
         var e = Assert.Throws<LibraryNewerException>(() => db.Open().Dispose());
 
-        Assert.Equal((14, 13), (e.Found, e.Supported));
+        Assert.Equal((15, 14), (e.Found, e.Supported));
         Assert.Equal(new LibraryProblem(LibraryProblemKind.NewerThanApp, null), db.Describe(e));
 
-        File.WriteAllText(Path.Combine(_dir, "library.v13.bak"), "");
-        Assert.Equal(new LibraryProblem(LibraryProblemKind.NewerThanApp, Path.Combine(_dir, "library.v13.bak")), db.Describe(e));
+        File.WriteAllText(Path.Combine(_dir, "library.v14.bak"), "");
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.NewerThanApp, Path.Combine(_dir, "library.v14.bak")), db.Describe(e));
     }
 
     [Fact]

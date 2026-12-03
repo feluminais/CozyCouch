@@ -121,9 +121,17 @@ public static class Composition
 
         services.AddSingleton(_ => new ImdbDataset(paths.ImdbData));
 
-        // What the app reads titles through: stored answers first, then TMDB, or OMDb when only it has a key or the
-        // title came from it. IMDb ratings are added to TMDB's titles from IMDb's file when it is loaded, and from OMDb
-        // with an OMDb key.
+        // The sources a title is read from: TMDB, then OMDb. The first that is on and knows the title answers, and the
+        // other fills what that answer lacks.
+        services.AddSingleton<TitleIdStore>();
+        services.AddSingleton(sp => new SourceAnswerStore(sp.GetRequiredService<LibraryDatabase>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new TitleAssembler(
+            [sp.GetRequiredService<TmdbClient>(), sp.GetRequiredService<OmdbClient>()],
+            sp.GetRequiredService<TitleIdStore>(),
+            sp.GetRequiredService<SourceAnswerStore>()));
+
+        // What the app reads titles through: stored answers first, then the sources that are on. IMDb ratings are added
+        // to TMDB's titles from IMDb's file when it is loaded, and from OMDb with an OMDb key.
         services.AddSingleton(sp =>
         {
             var settings = sp.GetRequiredService<SettingsStore>();
@@ -133,7 +141,9 @@ public static class Composition
                 sp.GetRequiredService<TmdbClient>(),
                 sp.GetRequiredService<OmdbClient>(),
                 () => settings.Load().HasTmdbKey,
-                () => settings.Load().HasOmdbKey);
+                () => settings.Load().HasOmdbKey,
+                sp.GetRequiredService<TitleAssembler>(),
+                sp.GetRequiredService<TitleIdStore>());
             return new MetadataCache(
                 sources,
                 sp.GetRequiredService<MetadataCacheStore>(),
@@ -146,7 +156,7 @@ public static class Composition
         });
         services.AddSingleton<IMetadataProvider>(sp => sp.GetRequiredService<MetadataCache>());
         // The other posters of a title are looked at once, while choosing one, so they are not cached.
-        services.AddSingleton<IPosterSource>(sp => sp.GetRequiredService<TmdbClient>());
+        services.AddSingleton<IPosterSource>(sp => new KeyedPosters(sp.GetRequiredService<TmdbClient>(), sp.GetRequiredService<TitleIdStore>()));
         services.AddSingleton(_ => new CustomPosters(paths.Posters));
         services.AddSingleton(sp => new ImageCache(
             sp.GetRequiredService<HttpClient>(), sp.GetRequiredService<Connectivity>(), paths.Images,
@@ -209,6 +219,21 @@ public static class Composition
             sp.GetRequiredService<MetadataCache>(),
             sp.GetRequiredService<TitleStore>(),
             sp.GetRequiredService<ActivityHub>()));
+
+        services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<SettingsStore>();
+            var cache = sp.GetRequiredService<MetadataCache>();
+            var refresher = sp.GetRequiredService<MetadataRefresher>();
+            return new TmdbLinkBackfill(
+                sp.GetRequiredService<TitleAssembler>(),
+                sp.GetRequiredService<TitleStore>(),
+                sp.GetRequiredService<WatchlistStore>(),
+                cache.Stored,
+                async (key, kind, ct) => (await refresher.RefreshAsync(key, kind, ct).ConfigureAwait(false)).State,
+                () => settings.Load().HasTmdbKey,
+                sp.GetRequiredService<ActivityHub>());
+        });
 
         services.AddSingleton(sp => new LocalLibrary(
             sp.GetRequiredService<LibraryDatabase>(),

@@ -109,6 +109,31 @@ public sealed class OmdbProviderTests
         Assert.Empty(_asked);
     }
 
+    // As one of the title sources, OMDb is asked by the IMDb id of a title the app keys by its TMDB id.
+    [Fact]
+    public async Task ATitle_IsAskedByTheImdbId_WhateverItsKey()
+    {
+        ITitleSource source = Client("""{"Title":"Heat","Year":"1995","imdbID":"tt0113277","Type":"movie","Response":"True"}""");
+
+        var title = await source.GetTitleAsync(new TitleIds(949, TitleKind.Movie, "tt0113277", 949), Ct);
+
+        Assert.Contains("i=tt0113277", Query, StringComparison.Ordinal);
+        Assert.Equal(-113277, title.TmdbId);
+        Assert.Equal(TitleSource.Omdb, title.From);
+    }
+
+    [Fact]
+    public void Knows_NeedsAWellFormedImdbId()
+    {
+        ITitleSource source = Client("{}");
+
+        Assert.Equal(TitleSource.Omdb, source.Id);
+        Assert.True(source.IsOn);
+        Assert.True(source.Knows(new TitleIds(949, TitleKind.Movie, "tt0113277", 949)));
+        Assert.False(source.Knows(TitleIds.Of(949, TitleKind.Movie)));
+        Assert.False(source.Knows(new TitleIds(949, TitleKind.Movie, "tt12", 949)));
+    }
+
     [Fact]
     public async Task Season_ListsEpisodesWithDatesRatingsAndTheirOwnIds()
     {
@@ -159,16 +184,16 @@ public sealed class OmdbProviderTests
     }
 }
 
-public sealed class OmdbIdsTests
+public sealed class ImdbKeysTests
 {
     [Theory]
     [InlineData("tt0944947", -944947)]
     [InlineData("tt11280740", -11280740)]
     public void AnImdbId_RoundTrips(string imdbId, int id)
     {
-        Assert.Equal(id, OmdbIds.FromImdb(imdbId));
-        Assert.Equal(imdbId, OmdbIds.ToImdb(id));
-        Assert.True(OmdbIds.IsOmdb(id));
+        Assert.Equal(id, ImdbKeys.FromImdb(imdbId));
+        Assert.Equal(imdbId, ImdbKeys.ToImdb(id));
+        Assert.True(ImdbKeys.IsImdbKey(id));
     }
 
     [Theory]
@@ -177,13 +202,13 @@ public sealed class OmdbIdsTests
     [InlineData("nm0000158")]
     [InlineData("tt12")]
     [InlineData("ttabcdefg")]
-    public void AnythingElse_IsNoId(string? text) => Assert.Null(OmdbIds.FromImdb(text));
+    public void AnythingElse_IsNoId(string? text) => Assert.Null(ImdbKeys.FromImdb(text));
 
     [Fact]
     public void ATmdbId_IsNoOmdbId()
     {
-        Assert.False(OmdbIds.IsOmdb(1399));
-        Assert.Throws<ArgumentOutOfRangeException>(() => OmdbIds.ToImdb(1399));
+        Assert.False(ImdbKeys.IsImdbKey(1399));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImdbKeys.ToImdb(1399));
     }
 }
 

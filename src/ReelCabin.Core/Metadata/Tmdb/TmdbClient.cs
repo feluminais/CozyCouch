@@ -11,7 +11,7 @@ namespace ReelCabin.Core.Metadata.Tmdb;
 /// for whoever knows both keys to say: titles can come from OMDb. Nothing here retries beyond the 429 back-off in
 /// <see cref="RequestQueue"/>, and the API key never reaches a log line or an exception message.
 /// </summary>
-public sealed class TmdbClient : IMetadataProvider, IPosterSource
+public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
 {
     public const string BaseUrl = "https://api.themoviedb.org";
 
@@ -122,7 +122,8 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource
                 Ongoing: false, ImdbId: NullIfEmpty(movie.ImdbId),
                 Facts: FactsOf(movie.Genres, movie.Credits?.Cast,
                     movie.Credits?.Crew?.Where(c => c.Job == "Director").Select(c => (c.Id, c.Name)),
-                    movie.OriginalLanguage, movie.Runtime));
+                    movie.OriginalLanguage, movie.Runtime),
+                From: TitleSource.Tmdb);
         }
 
         var show = await GetAsync<TmdbTvDetails>($"/3/tv/{id}",
@@ -136,7 +137,8 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource
             runtime, (show.Seasons ?? []).Select(s => s.SeasonNumber).ToList(),
             Ongoing: !ended, ImdbId: NullIfEmpty(show.ExternalIds?.ImdbId),
             Facts: FactsOf(show.Genres, show.AggregateCredits?.Cast, show.CreatedBy?.Select(c => (c.Id, c.Name)),
-                show.OriginalLanguage, runtime));
+                show.OriginalLanguage, runtime),
+            From: TitleSource.Tmdb);
     }
 
     public async Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct)
@@ -149,14 +151,38 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource
                 e.Runtime is > 0 ? e.Runtime : null, ParseDate(e.AirDate),
                 NullIfEmpty(e.Overview), RatingOf(e.VoteAverage, e.VoteCount), e.VoteCount, NullIfEmpty(e.StillPath)))
             .ToList();
-        return new SeasonDetails(dto.SeasonNumber, episodes);
+        return new SeasonDetails(dto.SeasonNumber, episodes) { From = TitleSource.Tmdb };
     }
+
+    // ---- as one of the title sources: asked with the ids a title is known by ---------------------
+
+    TitleSource ITitleSource.Id => TitleSource.Tmdb;
+
+    bool ITitleSource.IsOn => !string.IsNullOrWhiteSpace(_keyAccessor());
+
+    bool ITitleSource.Knows(TitleIds ids) => ids.TmdbId is not null;
+
+    /// <summary>Finds the TMDB id of a title known only by its IMDb id. A title TMDB has as the other kind stays as it is.</summary>
+    async Task<TitleIds> ITitleSource.ResolveAsync(TitleIds ids, CancellationToken ct)
+    {
+        if (ids.TmdbId is not null || ids.ImdbId is null) return ids;
+
+        var found = await FindByImdbIdAsync(ids.ImdbId, ct).ConfigureAwait(false);
+        return found is { } title && title.Kind == ids.Kind ? ids with { TmdbId = title.TmdbId } : ids;
+    }
+
+    Task<TitleDetails> ITitleSource.GetTitleAsync(TitleIds ids, CancellationToken ct) =>
+        GetTitleAsync(OwnId(ids), ids.Kind, ct);
+
+    Task<SeasonDetails> ITitleSource.GetSeasonAsync(TitleIds ids, int season, CancellationToken ct) =>
+        GetSeasonAsync(OwnId(ids), season, ct);
+
+    private static int OwnId(TitleIds ids) =>
+        ids.TmdbId ?? throw new ArgumentException("No TMDB id is known for this title.", nameof(ids));
 
     /// <summary>English posters and the ones without a language, in TMDB's order.</summary>
     public async Task<IReadOnlyList<string>> GetPostersAsync(int tmdbId, TitleKind kind, CancellationToken ct)
     {
-        if (OmdbIds.IsOmdb(tmdbId)) return []; // a title read from OMDb has only the poster OMDb gave
-
         var id = tmdbId.ToString(CultureInfo.InvariantCulture);
         var response = await GetAsync<TmdbImages>(
             kind == TitleKind.Movie ? $"/3/movie/{id}/images" : $"/3/tv/{id}/images",

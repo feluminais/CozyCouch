@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -93,6 +94,8 @@ public sealed record LibraryEpisode(
 public sealed partial class EpisodeGraphViewModel : ObservableObject
 {
     private readonly int _tmdbId;
+    private readonly ObservableCollection<GridSourceOption> _sourceOptions = []; // the options stay the same objects
+    private bool _tmdbRated; // TMDB answers for the show's seasons, so they carry its episode ratings
     private readonly IReadOnlyList<int> _numbers;
     private readonly ISearchService _search;
     private readonly Dictionary<int, SeasonDetails> _loaded = [];
@@ -115,6 +118,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
     {
         _visible = ratings ?? RatingVisibility.All;
         _tmdbId = tmdbId;
+        _tmdbRated = !ImdbKeys.IsImdbKey(tmdbId); // what the key says, until a season says who answered
         _numbers = SeasonNumbers(seasonNumbers);
         _pending = [.. _numbers];
         _search = search;
@@ -124,11 +128,10 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         Mode = library ? GraphMode.Progress : GraphMode.Ratings;
         Card = new EpisodeCardViewModel(loadStill);
 
-        var options = new List<GridSourceOption> { new(GridRatings.Auto) };
-        if (_visible.Imdb) options.Add(new(GridRatings.Imdb));
-        if (_visible.Tmdb && !OmdbIds.IsOmdb(_tmdbId)) options.Add(new(GridRatings.Tmdb));
-        if (_visible.Imdb) options.Add(new(GridRatings.ImdbPack));
-        SourceOptions = options;
+        _sourceOptions.Add(new(GridRatings.Auto));
+        if (_visible.Imdb) _sourceOptions.Add(new(GridRatings.Imdb));
+        if (_visible.Tmdb && _tmdbRated) _sourceOptions.Add(new(GridRatings.Tmdb));
+        if (_visible.Imdb) _sourceOptions.Add(new(GridRatings.ImdbPack));
         UpdateSourceOptions();
     }
 
@@ -180,7 +183,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         SourceOptions.FirstOrDefault(o => o.Value == Source) is { IsAvailable: true } ? Source : GridRatings.Auto;
 
     /// <summary>The sources the viewer can pick between, Auto first.</summary>
-    public IReadOnlyList<GridSourceOption> SourceOptions { get; }
+    public IReadOnlyList<GridSourceOption> SourceOptions => _sourceOptions;
 
     /// <summary>More than one source can be shown, so picking one means something.</summary>
     public bool ShowSourcePicker => SourceOptions.Count > 2;
@@ -413,9 +416,28 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
 
             _failed.Remove(number);
             _loaded[number] = details;
+            NoteSource(details);
             if (RatingsIssueOf(details) is null) _pending.Remove(number);
             Rebuild();
         }
+    }
+
+    // A show keyed by its IMDb number is TMDB's too once TMDB has been found to have it.
+    private void NoteSource(SeasonDetails season)
+    {
+        var tmdbRated = season.AnsweredBy(TitleSource.Tmdb, _tmdbId);
+        if (tmdbRated == _tmdbRated) return;
+
+        _tmdbRated = tmdbRated;
+        if (_visible.Tmdb)
+        {
+            // TMDB's place is before the IMDb pack. The other options stay, so the picker keeps its focus.
+            if (!tmdbRated) _sourceOptions.Remove(_sourceOptions.First(o => o.Value == GridRatings.Tmdb));
+            else _sourceOptions.Insert(_visible.Imdb ? _sourceOptions.Count - 1 : _sourceOptions.Count, new(GridRatings.Tmdb));
+            OnPropertyChanged(nameof(ShowSourcePicker));
+        }
+
+        UpdateSourceOptions();
     }
 
     // What a finished load leaves on the page and in Activity.
