@@ -3,6 +3,7 @@ package io.github.feluminais.reelcabin.net
 import io.github.feluminais.reelcabin.core.AppError
 import io.github.feluminais.reelcabin.core.Outcome
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -12,6 +13,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Test
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -67,6 +69,37 @@ class ApiTest {
         assertFalse("device-token-7f3a" in request.requestUrl.toString())
         assertFalse("device-token-7f3a" in request.requestLine)
         assertEquals("Bearer device-token-7f3a", request.getHeader("Authorization"))
+    }
+
+    // The first read of a stored token decrypts a file, which must not happen on the caller's (main) thread.
+    @Test
+    fun Token_IsReadOnTheIoDispatcher() = runTest {
+        val server = server()
+        server.enqueue(MockResponse().setBody("""{"version":1}"""))
+        val io = Executors.newSingleThreadExecutor { Thread(it, "api-io") }.asCoroutineDispatcher()
+        val readOn = mutableListOf<String>()
+        val api = Api(
+            ServerEndpoint("Test library", listOf(server.address), TestCertificate.fingerprint),
+            { "device-token".also { readOn += Thread.currentThread().name } },
+            ServerLocator(FakeFinder(), TestCertificate.fingerprint, backgroundScope, reached = {}),
+            io = io,
+        )
+
+        io.use { api.get<PingReply>("ping") }
+
+        assertEquals(listOf("api-io"), readOn)
+    }
+
+    @Test
+    fun Events_SayWhenOpen_BeforeTheFirstEvent() = runTest {
+        val server = server()
+        server.enqueue(MockResponse().setBody("event: first\n\n"))
+        val api = testApi(backgroundScope, server.address)
+        val seen = mutableListOf<String>()
+
+        api.events(onOpen = { seen += "open" }).toList(seen)
+
+        assertEquals(listOf("open", "first"), seen)
     }
 
     @Test

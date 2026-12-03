@@ -1,0 +1,187 @@
+package io.github.feluminais.reelcabin.net
+
+import io.github.feluminais.reelcabin.core.AppError
+import io.github.feluminais.reelcabin.core.Log
+import io.github.feluminais.reelcabin.core.Outcome
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+
+public enum class ConnectionState {
+    Connecting,
+    Connected,
+    Unreachable,
+    SignedOut,
+    IdentityChanged,
+    VersionMismatch,
+    ;
+
+    /** Trying again can't help: the state holds until [ConnectionMonitor.retry]. */
+    public val isFinal: Boolean
+        get() = this == SignedOut || this == IdentityChanged || this == VersionMismatch
+}
+
+/**
+ * Holds the one events connection and says what state the link to the server is in. A sign-out, a new certificate or
+ * a version mismatch waits for [retry]; anything else retries by itself, waiting twice as long each time up to 30 s.
+ *
+ * Keep in step with ConnectionMonitor.cs: which states are final, the waits between tries and what clears them decide
+ * how soon a viewer is back and how hard a dead server is asked.
+ *
+ * @param time the clock that decides whether a connection lasted; a test passes its scheduler's.
+ */
+public class ConnectionMonitor(private val api: Api, private val time: TimeSource = TimeSource.Monotonic) {
+    private val gate = Any()
+
+    private val _state = MutableStateFlow(ConnectionState.Connecting)
+    public val state: StateFlow<ConnectionState> = _state.asStateFlow()
+
+    // Held up for a slow collector rather than dropped: a later event can depend on an earlier one.
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = EVENT_BUFFER)
+
+    /** The server's events by name. A device gets one connection, so this is the only way to hear them. */
+    public val events: SharedFlow<String> = _events.asSharedFlow()
+
+    private val _serverVersion = MutableStateFlow<Int?>(null)
+
+    /** The API version the server last gave, or null before it has answered: it says which side is behind. */
+    public val serverVersion: StateFlow<Int?> = _serverVersion.asStateFlow()
+
+    private val retries = Channel<Unit>(Channel.CONFLATED)
+    private var holding: Job? = null
+
+    /** Watches the connection until the caller's scope ends. */
+    public suspend fun run() {
+        var wait = FIRST_WAIT
+        while (true) {
+            val started = time.markNow()
+            hold()
+
+            // Only a connection that lasted clears the back-off: two connections ending each other connect every time.
+            if (started.elapsedNow() >= LONGEST_WAIT) wait = FIRST_WAIT
+
+            val retried = waitForRetry(if (_state.value.isFinal) Duration.INFINITE else wait)
+            wait = if (retried) FIRST_WAIT else minOf(wait * 2, LONGEST_WAIT)
+        }
+    }
+
+    /** Tries again now, unless a connection is up or on its way. */
+    public fun retry() {
+        synchronized(gate) {
+            val now = _state.value
+            if (now == ConnectionState.Connected || now == ConnectionState.Connecting) return
+            _state.value = ConnectionState.Connecting
+        }
+        retries.trySend(Unit)
+    }
+
+    /**
+     * What a request found out. A refused token, a changed certificate or another version ends the connection and
+     * holds; a request that timed out says nothing about the connection, which notices a dead server by itself.
+     */
+    public fun report(error: AppError) {
+        when (error) {
+            AppError.SignedOut -> move(ConnectionState.SignedOut)
+            AppError.IdentityChanged -> move(ConnectionState.IdentityChanged)
+            AppError.VersionMismatch -> move(ConnectionState.VersionMismatch)
+            else -> Unit
+        }
+    }
+
+    /** One try: returns when the connection has ended or couldn't be made, or at once from a final state. */
+    private suspend fun hold() {
+        coroutineScope {
+            val listening = launch(start = CoroutineStart.LAZY) { listen() }
+            // Set under the gate with the check: a request can reach a final state just before a try, and a connection
+            // opened in that state could neither change it nor be ended by it.
+            synchronized(gate) {
+                if (_state.value.isFinal) {
+                    listening.cancel()
+                    return@coroutineScope
+                }
+                holding = listening
+            }
+            try {
+                listening.join()
+            } finally {
+                synchronized(gate) { holding = null }
+            }
+        }
+    }
+
+    private suspend fun listen() {
+        when (val ping = apiCall { api.get<PingReply>(PING) }) {
+            is Outcome.Err -> {
+                move(stateFor(ping.error))
+                return
+            }
+            is Outcome.Ok -> {
+                _serverVersion.value = ping.value.version
+                if (ping.value.version != API_VERSION) {
+                    move(ConnectionState.VersionMismatch)
+                    return
+                }
+            }
+        }
+
+        val listened = apiCall {
+            api.events(onOpen = { move(ConnectionState.Connected) }).collect { name ->
+                if (name == SIGNED_OUT_EVENT) move(ConnectionState.SignedOut) else _events.emit(name)
+            }
+        }
+        // The stream ended on its own, or failed. A final state reached meanwhile stays: move leaves it alone.
+        val ended = if (listened is Outcome.Err) stateFor(listened.error) else ConnectionState.Unreachable
+        move(ended)
+    }
+
+    /** @return whether [retry] ended the wait. */
+    private suspend fun waitForRetry(wait: Duration): Boolean =
+        if (wait.isInfinite()) {
+            retries.receive()
+            true
+        } else {
+            withTimeoutOrNull(wait) { retries.receive() } != null
+        }
+
+    private fun move(next: ConnectionState) {
+        synchronized(gate) {
+            val now = _state.value
+            if (now == next || now.isFinal) return
+            _state.value = next
+            Log.d(TAG, "Now $next")
+            // Ends a connection that may be dead without having said so; the next try shows whether the server is there.
+            if (next != ConnectionState.Connected) holding?.cancel()
+        }
+    }
+
+    private fun stateFor(error: AppError): ConnectionState = when (error) {
+        AppError.SignedOut -> ConnectionState.SignedOut
+        AppError.IdentityChanged -> ConnectionState.IdentityChanged
+        AppError.VersionMismatch -> ConnectionState.VersionMismatch
+        else -> ConnectionState.Unreachable
+    }
+
+    public companion object {
+        /** Keep in step with ApiVersion.Current in ApiError.cs: the version this client speaks. */
+        public const val API_VERSION: Int = 1
+
+        private const val TAG = "Connection"
+        private const val PING = "ping"
+        private const val SIGNED_OUT_EVENT = "signed-out"
+        private const val EVENT_BUFFER = 64
+        private val FIRST_WAIT = 1.seconds
+        private val LONGEST_WAIT = 30.seconds
+    }
+}

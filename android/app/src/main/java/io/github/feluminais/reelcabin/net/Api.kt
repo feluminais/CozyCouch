@@ -113,14 +113,23 @@ public class Api(
     /**
      * The server's events by name, for as long as the connection lasts. The flow ending means the connection dropped
      * or went quiet. Only one may be open: the server ends a device's older connection when it opens a new one.
+     *
+     * [onOpen] runs once the server has taken the connection, before any event: the server sends its headers at once
+     * and may then say nothing for a long while.
      */
-    public fun events(): Flow<String> = channelFlow {
+    public fun events(onOpen: () -> Unit = {}): Flow<String> = channelFlow {
         check(listening.compareAndSet(false, true)) { "Events are already open." }
         try {
             val opened = Opened()
             val response = exchange(eventsHttp, REQUEST_TIMEOUT, { root ->
                 request(GET, root + "events", null).newBuilder().tag(Opened::class.java, opened).build()
             }) { it }
+            try {
+                onOpen()
+            } catch (e: Throwable) {
+                response.close()
+                throw e
+            }
             // The read blocks between lines, where a collector that leaves can't reach it.
             val reading = launch(io) { readEvents(response) { send(it) } }
             reading.invokeOnCompletion { response.close() }
@@ -222,7 +231,8 @@ public class Api(
         val deadline = TimeSource.Monotonic.markNow() + within
         for (root in roots) {
             val watch = Watch()
-            val request = build(root).newBuilder().tag(Watch::class.java, watch).build()
+            // Building reads the token, and its first read decrypts a file: never on the caller's thread.
+            val request = withContext(io) { build(root) }.newBuilder().tag(Watch::class.java, watch).build()
             attempt.isRead = request.method == GET
             val left = -deadline.elapsedNow()
             // Null when the time ran out.
