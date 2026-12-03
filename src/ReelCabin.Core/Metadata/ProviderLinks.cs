@@ -12,13 +12,13 @@ public static class ProviderLinks
     /// The page listing one season's episodes with their ratings; null when the show has no page there (a show read
     /// from OMDb has none on TMDB) or its IMDb id is not known.
     /// </summary>
-    /// <param name="showId">The show's id: TMDB's, or below zero for a show read from OMDb (see <see cref="OmdbIds"/>).</param>
+    /// <param name="showId">The show's id: TMDB's, or below zero for a show read from OMDb (see <see cref="ImdbKeys"/>).</param>
     public static string? EpisodeList(RatingSource source, int showId, string? showImdbId, int season)
     {
         if (source == RatingSource.Tmdb)
             return showId > 0 ? string.Create(CultureInfo.InvariantCulture, $"https://www.themoviedb.org/tv/{showId}/season/{season}") : null;
 
-        var imdbId = OmdbIds.IsOmdb(showId) ? OmdbIds.ToImdb(showId) : showImdbId;
+        var imdbId = ImdbKeys.IsImdbKey(showId) ? ImdbKeys.ToImdb(showId) : showImdbId;
         return IsImdbId(imdbId)
             ? string.Create(CultureInfo.InvariantCulture, $"https://www.imdb.com/title/{imdbId}/episodes?season={season}")
             : null;

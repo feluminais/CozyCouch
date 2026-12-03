@@ -2,7 +2,7 @@ namespace ReelCabin.Core.Metadata;
 
 /// <summary>
 /// Sends each question to the source that can answer it. A title is asked of the source its id belongs to (a negative
-/// id is OMDb's, see <see cref="OmdbIds"/>), so titles found either way keep working whichever keys are set later.
+/// id is OMDb's, see <see cref="ImdbKeys"/>), so titles found either way keep working whichever keys are set later.
 /// Searches go to TMDB while it has a key and to OMDb when only OMDb has one; with neither key nothing is asked, and
 /// the failure names no service, since a key for either would do.
 /// </summary>
@@ -14,7 +14,7 @@ public sealed class MetadataSources(IMetadataProvider tmdb, IMetadataProvider om
         : hasOmdbKey() ? omdb
         : throw new MetadataUnavailableException(UnavailableReason.NoKey, "No TMDB or OMDb key is set.");
 
-    private IMetadataProvider For(int id) => OmdbIds.IsOmdb(id) ? omdb : tmdb;
+    private IMetadataProvider For(int id) => ImdbKeys.IsImdbKey(id) ? omdb : tmdb;
 
     public Task<IReadOnlyList<SearchCandidate>> SearchAsync(string title, int? year, TitleKind kind, CancellationToken ct) =>
         Finder.SearchAsync(title, year, kind, ct);

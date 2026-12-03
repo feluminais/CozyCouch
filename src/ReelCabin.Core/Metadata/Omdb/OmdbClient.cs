@@ -9,7 +9,7 @@ namespace ReelCabin.Core.Metadata.Omdb;
 /// <summary>
 /// The only place the app talks to OMDb. With a TMDB key it only serves IMDb ratings (<see cref="IRatingLookup"/>);
 /// without one it is the title source as well (<see cref="IMetadataProvider"/>), keying titles by their IMDb number as
-/// a negative id (<see cref="OmdbIds"/>). Failures become <see cref="MetadataUnavailableException"/>; the OMDb key
+/// a negative id (<see cref="ImdbKeys"/>). Failures become <see cref="MetadataUnavailableException"/>; the OMDb key
 /// never reaches a log line or an exception message, and every request is counted against the <see cref="ApiBudget"/>.
 /// </summary>
 /// <remarks>
@@ -78,7 +78,7 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
     public async Task<(int TmdbId, TitleKind Kind)?> FindByImdbIdAsync(string imdbId, CancellationToken ct)
     {
         var title = await GetAsync<OmdbTitle>([("i", imdbId)], t => t.Response, t => t.Error, ct).ConfigureAwait(false);
-        if (title is null || OmdbIds.FromImdb(title.ImdbId) is not { } id || KindOf(title.Type) is not { } kind) return null;
+        if (title is null || ImdbKeys.FromImdb(title.ImdbId) is not { } id || KindOf(title.Type) is not { } kind) return null;
 
         return (id, kind);
     }
@@ -219,8 +219,8 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
         return new MetadataUnavailableException(UnavailableReason.KeyRejected, "OMDb rejected the API key.", service: ApiService.Omdb);
     }
 
-    private static string ImdbIdOf(int id) => OmdbIds.IsOmdb(id)
-        ? OmdbIds.ToImdb(id)
+    private static string ImdbIdOf(int id) => ImdbKeys.IsImdbKey(id)
+        ? ImdbKeys.ToImdb(id)
         : throw new MetadataUnavailableException(UnavailableReason.ServerError, "OMDb only knows titles by their IMDb id.", service: ApiService.Omdb);
 
     // ---- mapping --------------------------------------------------------------------------------
@@ -230,7 +230,7 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider
         var candidates = new List<SearchCandidate>();
         foreach (var item in found?.Search ?? [])
         {
-            if (OmdbIds.FromImdb(item.ImdbId) is not { } id || KindOf(item.Type) is not { } kind) continue;
+            if (ImdbKeys.FromImdb(item.ImdbId) is not { } id || KindOf(item.Type) is not { } kind) continue;
 
             // OMDb lists the best matches first; the place in the list stands in for TMDB's popularity.
             var popularity = Math.Max(1, 10 - candidates.Count) * 10.0;

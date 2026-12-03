@@ -2,7 +2,7 @@ namespace ReelCabin.Core.Metadata;
 
 /// <summary>
 /// Source of titles, posters, ratings and episode lists. Ids are TMDB's, or below zero for an IMDb title read from
-/// OMDb (see <see cref="OmdbIds"/>). Every method throws
+/// OMDb (see <see cref="ImdbKeys"/>). Every method throws
 /// <see cref="MetadataUnavailableException"/> when the source cannot answer.
 /// </summary>
 public interface IMetadataProvider

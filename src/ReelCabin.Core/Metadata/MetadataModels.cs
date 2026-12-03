@@ -14,7 +14,7 @@ public sealed record ImdbRating(double Value, int Votes)
     public ImdbOrigin From { get; init; }
 }
 
-/// <param name="TmdbId">The title's id: TMDB's, or for a title read from OMDb its IMDb number as a negative (see <see cref="OmdbIds"/>).</param>
+/// <param name="TmdbId">The title's id: TMDB's, or for a title read from OMDb its IMDb number as a negative (see <see cref="ImdbKeys"/>).</param>
 /// <param name="Rating">The rating shown first; <see cref="RatingFrom"/> says whose it is.</param>
 /// <param name="ImdbRating">The IMDb rating of a title already known to the cache; null when it has none.</param>
 /// <param name="TmdbRating">TMDB's rating, once the cache has chosen which one leads; before that it is <see cref="Rating"/>.</param>
@@ -58,7 +58,7 @@ public sealed record TitleFacts(
     public override int GetHashCode() => HashCode.Combine(Language, RuntimeMin, Genres.Count, Cast.Count, Directors.Count);
 }
 
-/// <param name="TmdbId">The title's id: TMDB's, or for a title read from OMDb its IMDb number as a negative (see <see cref="OmdbIds"/>).</param>
+/// <param name="TmdbId">The title's id: TMDB's, or for a title read from OMDb its IMDb number as a negative (see <see cref="ImdbKeys"/>).</param>
 /// <param name="Rating">
 /// Straight from a source, TMDB's rating (null from OMDb). Handed out by the cache, the rating shown first, and
 /// <see cref="RatingFrom"/> says whose it is.
