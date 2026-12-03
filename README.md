@@ -98,6 +98,7 @@ of its duration.
 
 To record a player you started yourself, mpv and mpv.net need one line in `mpv.conf`, and MPC-HC, MPC-BE and VLC need
 their web interface turned on. PotPlayer, Kodi, Media Player and Movies & TV need no setup.
+Media Player and Movies & TV play only files on your PC, so they can't open a [shared library](#sharing).
 Per-player details are in [docs/players.md](docs/players.md).
 
 ## Identification
@@ -228,8 +229,8 @@ setup, ports and safety notes are in [docs/sharing.md](docs/sharing.md).
 
 You and the people who watch your [shared library](#sharing) can watch one file together, each in their own player.
 Press **Watch together** beside Play on a title's page, and the others press **Join** on their Home page. By default a
-play, pause or seek in one player moves the others. It works in every [player ReelCabin detects](docs/players.md), and each person keeps
-their own progress. The details, and the upload speed it needs outside your home, are in
+play, pause or seek in one player moves the others. Each person uses any [player ReelCabin detects](docs/players.md) and
+keeps their own progress; Media Player and Movies & TV work only on the PC that shares. The details, and the upload speed it needs outside your home, are in
 [docs/sharing.md](docs/sharing.md#watch-together).
 
 ## Your data
@@ -251,6 +252,19 @@ dotnet test --solution ReelCabin.sln -- --parallel none
 `--parallel none` is needed because the headless Avalonia tests aren't reliable under default parallelism.
 `scripts/Coverage.ps1` runs the tests with coverage and writes an HTML report to `coverage-report/`. Warnings are errors, and
 the Meziantou analyzers run on every build.
+
+The real-player tests start each supported player and check that ReelCabin plays, drives and follows it. They run only
+when `REELCABIN_PLAYER_LAB` names a folder that holds a 60-second `video.mkv` and portable player builds in
+`<player id>\<version>\`; with it set, the Media Player and Movies & TV installed on the PC are tested too. A full run
+takes about 20 minutes, with the player windows on screen:
+
+```bash
+dotnet test --project tests/ReelCabin.Core.Tests -- --filter-trait "Category=Players"
+```
+
+`REELCABIN_PLAYER_ONLY` narrows a run to one player (`vlc`) or one build (`vlc/3.0.24`). The player ids are listed in
+`tests/ReelCabin.Core.Tests/RealPlayers/PlayerLab.cs`, and the version each player was last tested with is in
+[docs/players.md](docs/players.md).
 
 The solution has three projects under `src/`, each with a test project in `tests/`:
 
