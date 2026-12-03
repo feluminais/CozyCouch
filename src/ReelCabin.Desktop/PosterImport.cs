@@ -23,7 +23,21 @@ public static class PosterImport
 
         using var bytes = new MemoryStream();
         file.CopyTo(bytes);
+        return ToPng(bytes);
+    }
 
+    /// <summary>A picture already read (a pasted one), as <see cref="ToPng(string)"/> turns a file.</summary>
+    /// <exception cref="InvalidDataException">The bytes are no picture the app can read, or far too many.</exception>
+    public static byte[] ToPng(byte[] picture)
+    {
+        if (picture.LongLength > MaxFileBytes) throw new InvalidDataException("That picture is too large for a poster.");
+
+        using var bytes = new MemoryStream(picture, 0, picture.Length, writable: false, publiclyVisible: true);
+        return ToPng(bytes);
+    }
+
+    private static byte[] ToPng(MemoryStream bytes)
+    {
         // The size is read from the header first, so a huge picture is never decoded whole.
         bytes.Position = 0;
         using var data = SKData.CreateCopy(bytes.GetBuffer().AsSpan(0, (int)bytes.Length));
