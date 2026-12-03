@@ -5,8 +5,10 @@
              x:DataType="vm:FoldersViewModel">
     <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,20">
-            <Button DockPanel.Dock="Right" Classes="accent" Content="Add folder" VerticalAlignment="Center"
-                    Command="{Binding AddFolderCommand}" />
+            <Button DockPanel.Dock="Right" Classes="icon accent" Command="{Binding AddFolderCommand}"
+                    ToolTip.Tip="Add folder" AutomationProperties.Name="Add folder">
+                <Path Classes="icon" Data="{StaticResource IconAddFolder}" />
+            </Button>
             <TextBlock Classes="pageTitle" Text="{Binding Title}" />
         </DockPanel>
 
@@ -33,9 +35,11 @@
                                         <Button Classes="plain" Content="{Binding ToggleLabel}"
                                                 Command="{Binding $parent[UserControl].((vm:FoldersViewModel)DataContext).ToggleEnabledCommand}"
                                                 CommandParameter="{Binding}" />
-                                        <Button Classes="plain" Content="Remove"
+                                        <Button Classes="icon" ToolTip.Tip="Remove" AutomationProperties.Name="Remove"
                                                 Command="{Binding $parent[UserControl].((vm:FoldersViewModel)DataContext).RemoveCommand}"
-                                                CommandParameter="{Binding}" />
+                                                CommandParameter="{Binding}">
+                                            <Path Classes="icon" Data="{StaticResource IconDelete}" />
+                                        </Button>
                                     </StackPanel>
                                     <StackPanel Spacing="2">
                                         <SelectableTextBlock Text="{Binding Path}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" IsTabStop="False" />

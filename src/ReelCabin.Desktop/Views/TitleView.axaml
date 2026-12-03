@@ -240,7 +240,9 @@
                             <TextBlock Classes="muted" FontSize="{DynamicResource MetaFontSize}" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding CanEdit}">
-                            <Button Content="Rename" Classes="rowAction" Command="{Binding BeginRenameCommand}" />
+                            <Button Classes="icon" Command="{Binding BeginRenameCommand}" ToolTip.Tip="Rename" AutomationProperties.Name="Rename">
+                                <Path Classes="icon" Data="{StaticResource IconRename}" />
+                            </Button>
                             <Button Content="{Binding HideText}" Classes="rowAction" Command="{Binding ToggleHiddenCommand}" />
                         </StackPanel>
                     </Grid>
@@ -314,7 +316,10 @@
                                     <Button Content="{Binding WatchedText}" Classes="rowAction" Command="{Binding ToggleWatchedCommand}"
                                             IsVisible="{Binding CanMarkWatched}" />
                                 </Panel>
-                                <Button Content="Rename" Classes="rowAction quiet" Width="64" Command="{Binding BeginRenameCommand}" IsVisible="{Binding CanEdit}" />
+                                <Button Classes="icon quiet" Command="{Binding BeginRenameCommand}" IsVisible="{Binding CanEdit}"
+                                        ToolTip.Tip="Rename" AutomationProperties.Name="Rename">
+                                    <Path Classes="icon" Data="{StaticResource IconRename}" />
+                                </Button>
                                 <Button Content="{Binding HideText}" Classes="rowAction quiet" Width="56" Command="{Binding ToggleHiddenCommand}" IsVisible="{Binding CanEdit}" />
                             </StackPanel>
 

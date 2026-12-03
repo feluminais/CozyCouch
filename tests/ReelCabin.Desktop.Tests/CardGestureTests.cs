@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -949,8 +950,11 @@ public class CardGestureTests
 
     // ---- The selection bar ----
 
+    // The bar's buttons show icons; each is named by its action.
     private static Button[] BarButtons(SelectionBar bar) =>
-        bar.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b.Content is string).ToArray();
+        bar.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) is { Length: > 0 }).ToArray();
+
+    private static string? BarName(Button button) => AutomationProperties.GetName(button);
 
     [AvaloniaFact]
     public async Task TheBar_ShowsTheCountAndWhatCanBeDone_WithoutMovingTheCards()
@@ -963,15 +967,17 @@ public class CardGestureTests
         Click(window, Poster(view, "Film 001"), RawInputModifiers.Control);
 
         Assert.Equal(
-            ["Add to collection", "Mark watched", "Hide", "Delete from disk", "Cancel"], BarButtons(bar).Select(b => b.Content));
+            ["Add to collection", "Mark watched", "Hide", "Delete from disk", "Cancel"], BarButtons(bar).Select(BarName));
+        Assert.All(BarButtons(bar), b => Assert.IsType<Avalonia.Controls.Shapes.Path>(b.Content));
+        Assert.All(BarButtons(bar), b => Assert.Equal(BarName(b), ToolTip.GetTip(b)));
         Assert.Equal("1 selected", bar.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == "CountText").Text);
         Assert.Equal(before, Middle(Poster(view, "Film 001"), window));
-        Assert.Contains("danger", BarButtons(bar).Single(b => (string?)b.Content == "Delete from disk").Classes);
+        Assert.Contains("danger", BarButtons(bar).Single(b => BarName(b) == "Delete from disk").Classes);
 
         // A button that stays keeps its element.
-        var hide = BarButtons(bar).Single(b => (string?)b.Content == "Hide");
+        var hide = BarButtons(bar).Single(b => BarName(b) == "Hide");
         Click(window, Poster(view, "Film 002"));
-        Assert.Same(hide, BarButtons(bar).Single(b => (string?)b.Content == "Hide"));
+        Assert.Same(hide, BarButtons(bar).Single(b => BarName(b) == "Hide"));
         window.Close();
     }
 
@@ -1032,7 +1038,7 @@ public class CardGestureTests
         var window = Show(view);
         grid.Selection.Toggle(grid.Card("Film 002"));
         Settle(window);
-        var add = view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Add to collection");
+        var add = view.GetVisualDescendants().OfType<Button>().Single(b => BarName(b) == "Add to collection");
 
         Click(window, add);
 

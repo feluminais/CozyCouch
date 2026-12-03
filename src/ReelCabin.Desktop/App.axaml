@@ -19,6 +19,23 @@
             <!-- The app mark, on a 160 by 136 canvas: a film reel under a roof. -->
             <StreamGeometry x:Key="AppMarkReel">F0 M40,86 a40,40 0 1,0 80,0 a40,40 0 1,0 -80,0 Z M72,64 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z M92.9,79.2 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z M84.9,103.8 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z M59.1,103.8 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z M51.1,79.2 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z M76,86 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z</StreamGeometry>
             <StreamGeometry x:Key="AppMarkRoof">M26,54 L80,12 L134,54</StreamGeometry>
+            <!-- Button icons, drawn as strokes on a 20 by 20 canvas (Path.icon). -->
+            <StreamGeometry x:Key="IconAdd">M10 4.5 V15.5 M4.5 10 H15.5</StreamGeometry>
+            <StreamGeometry x:Key="IconAddFolder">M3.5 5.5 Q3.5 5 4 5 H8 L9.8 7 H16 Q16.5 7 16.5 7.5 V14.5 Q16.5 15 16 15 H4 Q3.5 15 3.5 14.5 Z M10 9 V13 M8 11 H12</StreamGeometry>
+            <StreamGeometry x:Key="IconAddPerson">M8 4 A2.75 2.75 0 1 0 8 9.5 A2.75 2.75 0 1 0 8 4 Z M3 16 Q3 11.5 8 11.5 Q10.5 11.5 11.8 12.6 M15.5 10.5 V15.5 M13 13 H18</StreamGeometry>
+            <StreamGeometry x:Key="IconFilter">M3.5 5 H16.5 L11.5 10.8 V15.5 L8.5 14 V10.8 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconSort">M6.5 15.5 V4.5 M3.5 7.5 L6.5 4.5 L9.5 7.5 M13.5 4.5 V15.5 M10.5 12.5 L13.5 15.5 L16.5 12.5</StreamGeometry>
+            <StreamGeometry x:Key="IconRename">M12.5 4.5 L15.5 7.5 L7.5 15.5 H4.5 V12.5 Z M10.5 6.5 L13.5 9.5</StreamGeometry>
+            <StreamGeometry x:Key="IconDelete">M4 6 H16 M8 6 V4.5 H12 V6 M5.5 6 L6.3 15.5 H13.7 L14.5 6 M8.5 9 V12.8 M11.5 9 V12.8</StreamGeometry>
+            <StreamGeometry x:Key="IconAddToCollection">M3.5 7 H13 V16.5 H3.5 Z M6.5 4 H16.5 V13.5 M8.25 9.5 V14 M6 11.75 H10.5</StreamGeometry>
+            <StreamGeometry x:Key="IconRemoveFromCollection">M3.5 7 H13 V16.5 H3.5 Z M6.5 4 H16.5 V13.5 M6 11.75 H10.5</StreamGeometry>
+            <StreamGeometry x:Key="IconWatched">M10 3.5 A6.5 6.5 0 1 0 10 16.5 A6.5 6.5 0 1 0 10 3.5 Z M7 10.2 L9 12.2 L13 8</StreamGeometry>
+            <StreamGeometry x:Key="IconUnwatched">M10 3.5 A6.5 6.5 0 1 0 10 16.5 A6.5 6.5 0 1 0 10 3.5 Z M7 10 H13</StreamGeometry>
+            <StreamGeometry x:Key="IconShow">M2.5 10 Q10 2.5 17.5 10 Q10 17.5 2.5 10 Z M10 7.75 A2.25 2.25 0 1 0 10 12.25 A2.25 2.25 0 1 0 10 7.75 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconHide">M2.5 10 Q10 2.5 17.5 10 Q10 17.5 2.5 10 Z M10 7.75 A2.25 2.25 0 1 0 10 12.25 A2.25 2.25 0 1 0 10 7.75 Z M4 4 L16 16</StreamGeometry>
+            <StreamGeometry x:Key="IconRemoveFromLibrary">M4 4 H16 V16 H4 Z M7.5 7.5 L12.5 12.5 M12.5 7.5 L7.5 12.5</StreamGeometry>
+            <StreamGeometry x:Key="IconRemoveFromList">M3.5 6 H16.5 M3.5 10 H10.5 M3.5 14 H8.5 M12.5 11.5 L16.5 15.5 M16.5 11.5 L12.5 15.5</StreamGeometry>
+            <StreamGeometry x:Key="IconClose">M5.5 5.5 L14.5 14.5 M14.5 5.5 L5.5 14.5</StreamGeometry>
             <FontFamily x:Key="DisplayFont">Segoe UI Variable Display, Segoe UI</FontFamily>
 
             <!-- Shape: three radii, used by nesting level. Controls 6, panels 10, floating surfaces 12. -->
@@ -346,6 +363,38 @@
         </Style>
         <Style Selector="Button.textLink:pointerover Path.icon">
             <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <!-- An icon in place of a label: a square button, named by its tooltip. A plain one fills on hover; an accent one stays boxed. -->
+        <Style Selector="Button.icon">
+            <Setter Property="Padding" Value="6" />
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.icon:not(.accent)">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="Button.icon:not(.accent):pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.icon:not(.accent):pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+        </Style>
+        <Style Selector="Button.icon:pointerover Path.icon, Button.icon:focus-visible Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <Style Selector="Button.icon.danger Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource ErrorTextBrush}" />
+        </Style>
+        <Style Selector="Button.icon.accent Path.icon, Button.icon.accent:pointerover Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource OnAccentBrush}" />
+        </Style>
+        <Style Selector="Button.icon:disabled Path.icon">
+            <Setter Property="Opacity" Value="0.5" />
+        </Style>
+        <!-- A label that is an icon: the same 20 by 20 stroke, beside the control it names. -->
+        <Style Selector="Path.icon.label">
+            <Setter Property="Margin" Value="0,0,8,0" />
         </Style>
 
         <!-- Every text box has a limit; a box that needs another one sets its own (the invite box takes 8192). -->
