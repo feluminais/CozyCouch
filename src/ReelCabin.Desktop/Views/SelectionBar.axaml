@@ -10,8 +10,10 @@
         <WrapPanel x:Name="Bar">
             <TextBlock x:Name="CountText" Text="{Binding CountText}" FontWeight="SemiBold" VerticalAlignment="Center"
                        Margin="0,0,16,4" />
-            <Button x:Name="CancelButton" Content="Cancel" Classes="small plain" Margin="8,0,8,4" VerticalAlignment="Center"
-                    Command="{Binding ClearCommand}" />
+            <Button x:Name="CancelButton" Classes="icon" Margin="8,0,8,4" Command="{Binding ClearCommand}"
+                    ToolTip.Tip="Cancel" AutomationProperties.Name="Cancel">
+                <Path Classes="icon" Data="{StaticResource IconClose}" />
+            </Button>
         </WrapPanel>
     </Border>
 </UserControl>

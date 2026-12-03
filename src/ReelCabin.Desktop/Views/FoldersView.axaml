@@ -35,7 +35,7 @@
                                         <Button Classes="plain" Content="{Binding ToggleLabel}"
                                                 Command="{Binding $parent[UserControl].((vm:FoldersViewModel)DataContext).ToggleEnabledCommand}"
                                                 CommandParameter="{Binding}" />
-                                        <Button Classes="icon danger" ToolTip.Tip="Remove" AutomationProperties.Name="Remove"
+                                        <Button Classes="icon" ToolTip.Tip="Remove" AutomationProperties.Name="Remove"
                                                 Command="{Binding $parent[UserControl].((vm:FoldersViewModel)DataContext).RemoveCommand}"
                                                 CommandParameter="{Binding}">
                                             <Path Classes="icon" Data="{StaticResource IconDelete}" />

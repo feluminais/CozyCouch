@@ -1,8 +1,11 @@
 using System.ComponentModel;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using ReelCabin.Desktop.ViewModels;
+using Path = Avalonia.Controls.Shapes.Path;
 
 namespace ReelCabin.Desktop.Views;
 
@@ -12,6 +15,22 @@ namespace ReelCabin.Desktop.Views;
 /// </summary>
 public partial class SelectionBar : UserControl
 {
+    // The icon of each action the bar can offer. The right-click menus show the same actions as words.
+    private static readonly Dictionary<string, string> Icons = new(StringComparer.Ordinal)
+    {
+        ["Add to collection"] = "IconAddToCollection",
+        [CollectionsViewModel.RemoveEntry] = "IconRemoveFromCollection",
+        ["Mark watched"] = "IconWatched",
+        ["Mark episode watched"] = "IconWatched",
+        ["Mark episodes watched"] = "IconWatched",
+        ["Mark unwatched"] = "IconUnwatched",
+        ["Hide"] = "IconHide",
+        ["Show"] = "IconShow",
+        ["Delete from disk"] = "IconDelete",
+        [MissingFiles.Remove] = "IconRemoveFromLibrary",
+        [WatchlistViewModel.RemoveEntry] = "IconRemoveFromList",
+    };
+
     private readonly List<Button> _buttons = [];
     private CardSelection? _selection;
 
@@ -42,8 +61,8 @@ public partial class SelectionBar : UserControl
     private void Build()
     {
         var actions = _selection?.Actions ?? [];
-        var kept = _buttons.ToDictionary(b => (string)b.Content!, StringComparer.Ordinal);
-        foreach (var gone in _buttons.Where(b => actions.All(a => a.Header != (string)b.Content!)))
+        var kept = _buttons.ToDictionary(Header, StringComparer.Ordinal);
+        foreach (var gone in _buttons.Where(b => actions.All(a => a.Header != Header(b))))
             Bar.Children.Remove(gone);
 
         _buttons.Clear();
@@ -61,12 +80,28 @@ public partial class SelectionBar : UserControl
         }
     }
 
+    private static string Header(Button button) => AutomationProperties.GetName(button) ?? "";
+
+    // An action with no icon yet keeps its words, so a new one is never a blank button.
     private Button Make(MenuEntry entry)
     {
         var header = entry.Header;
-        var button = new Button { Content = header, Margin = new(0, 0, 8, 4), VerticalAlignment = VerticalAlignment.Center };
-        button.Classes.Add("small");
-        button.Classes.Add("plain");
+        var button = new Button { Margin = new(0, 0, 8, 4), VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(button, header);
+        if (Icons.TryGetValue(header, out var key) && this.TryFindResource(key, out var icon) && icon is Geometry geometry)
+        {
+            var path = new Path { Data = geometry };
+            path.Classes.Add("icon");
+            button.Content = path;
+            button.Classes.Add("icon");
+            ToolTip.SetTip(button, header);
+        }
+        else
+        {
+            button.Content = header;
+            button.Classes.Add("small");
+            button.Classes.Add("plain");
+        }
         if (entry.IsDanger) button.Classes.Add("danger");
 
         // The actions are made again on every change, so a button asks for the current one when it is pressed.
