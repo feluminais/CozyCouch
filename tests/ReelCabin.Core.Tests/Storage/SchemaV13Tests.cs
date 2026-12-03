@@ -22,6 +22,8 @@ public sealed class SchemaV13Tests : IDisposable
         {
             connection.Execute(
                 """
+                DROP TABLE IF EXISTS title_ids;
+                DROP TABLE IF EXISTS source_answers;
                 DROP TABLE title_order;
                 PRAGMA user_version = 12;
                 INSERT INTO titles(kind, name) VALUES ('movie', 'Heat'), ('movie', 'Ronin'), ('movie', 'Alien');
@@ -38,7 +40,7 @@ public sealed class SchemaV13Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(13, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(14, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM title_order"));
         Assert.True(File.Exists(Path.Combine(_dir, "library.v12.bak")));
     }

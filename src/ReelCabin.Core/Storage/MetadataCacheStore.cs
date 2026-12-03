@@ -25,7 +25,7 @@ public sealed class MetadataCacheStore(LibraryDatabase db, TimeProvider? timePro
 {
     public static readonly TimeSpan SearchLifetime = TimeSpan.FromDays(1);
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() },
     };

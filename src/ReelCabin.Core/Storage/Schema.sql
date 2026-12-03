@@ -277,3 +277,22 @@ CREATE TABLE watchlist (
     added_at TEXT    NOT NULL,
     PRIMARY KEY (kind, tmdb_id)
 );
+
+-- The TMDB id found for a title keyed by its IMDb number (a tmdb_id below zero in the other tables).
+CREATE TABLE title_ids (
+    kind    TEXT    NOT NULL,
+    key     INTEGER NOT NULL,
+    tmdb_id INTEGER,
+    PRIMARY KEY (kind, key)
+);
+CREATE INDEX ix_title_ids_tmdb ON title_ids(kind, tmdb_id);
+
+-- What a source other than the one a title is read from answered for it, kept 30 days so it is not asked again.
+CREATE TABLE source_answers (
+    kind       TEXT    NOT NULL,
+    key        INTEGER NOT NULL,
+    source     TEXT    NOT NULL,
+    json       TEXT    NOT NULL,
+    fetched_at TEXT    NOT NULL,
+    PRIMARY KEY (kind, key, source)
+);
