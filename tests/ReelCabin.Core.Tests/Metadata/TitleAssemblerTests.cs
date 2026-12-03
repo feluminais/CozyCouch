@@ -12,12 +12,16 @@ public sealed class TitleAssemblerTests : IDisposable
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "reelcabin-assembler-" + Guid.NewGuid().ToString("N"));
     private readonly FakeTitleSource _tmdb = new(TitleSource.Tmdb);
     private readonly FakeTitleSource _omdb = new(TitleSource.Omdb);
+    private readonly FakeClock _clock = new();
     private readonly TitleIdStore _ids;
+    private readonly SourceAnswerStore _answers;
 
     public TitleAssemblerTests()
     {
         Directory.CreateDirectory(_dir);
-        _ids = new TitleIdStore(new LibraryDatabase(Path.Combine(_dir, "library.db")));
+        var db = new LibraryDatabase(Path.Combine(_dir, "library.db"));
+        _ids = new TitleIdStore(db);
+        _answers = new SourceAnswerStore(db, _clock);
     }
 
     public void Dispose()
@@ -26,10 +30,17 @@ public sealed class TitleAssemblerTests : IDisposable
         if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
     }
 
-    private TitleAssembler Assembler => new([_tmdb, _omdb], _ids);
+    private TitleAssembler Assembler => new([_tmdb, _omdb], _ids, _answers);
 
-    private static TitleDetails Got(int id, TitleSource from) =>
-        new(id, TitleKind.Show, "Game of Thrones", 2011, 2019, "Nine families.", null, null, 57, [1, 2], From: from);
+    // Nothing to fill: a description, a poster, a genre and an actor.
+    private static TitleDetails Complete(int id, TitleSource from = TitleSource.Tmdb) =>
+        new(id, TitleKind.Movie, "Heat", 1995, null, "A crew of thieves.", null, "/a.jpg", 170, [],
+            Facts: new TitleFacts(["Crime"], [new PersonRef(1, "Al Pacino")], []), From: from);
+
+    private static TitleDetails Got(int id, TitleSource from) => Complete(id, from) with
+    {
+        Kind = TitleKind.Show, Name = "Game of Thrones", Year = 2011, EndYear = 2019, SeasonNumbers = [1, 2],
+    };
 
     [Fact]
     public async Task AnImdbKeyedTitle_IsLinkedAndReadFromTmdb_OnceTmdbIsOn_UnderItsOwnKey()
@@ -118,6 +129,78 @@ public sealed class TitleAssemblerTests : IDisposable
         Assert.Equal(new MetadataProblem(UnavailableReason.NoKey, ApiService.Tmdb), title.Problem);
         Assert.Equal(new MetadataProblem(UnavailableReason.NoKey, ApiService.Tmdb), season.Problem);
         Assert.Empty(_omdb.TitleAsks);
+    }
+
+    [Fact]
+    public async Task ACompleteTmdbAnswer_CostsNoOmdbRequest()
+    {
+        _tmdb.OnTitle(Complete(949) with { ImdbId = "tt0113277" });
+        _omdb.OnTitle(Complete(-113277, TitleSource.Omdb));
+
+        var title = await Assembler.GetTitleAsync(949, TitleKind.Movie, Ct);
+
+        Assert.Equal(TitleSource.Tmdb, title.From);
+        Assert.Empty(_omdb.TitleAsks);
+    }
+
+    [Fact]
+    public async Task AGap_IsFilledFromOmdb_AskedOnceInThirtyDays()
+    {
+        _tmdb.OnTitle(Complete(949) with { Overview = null, ImdbId = "tt0113277" });
+        _omdb.OnTitle(Complete(-113277, TitleSource.Omdb) with { Overview = "OMDb's plot.", ImdbRating = 8.3, ImdbVotes = 700_000 });
+
+        var first = await Assembler.GetTitleAsync(949, TitleKind.Movie, Ct);
+        _clock.Advance(TimeSpan.FromDays(29));
+        var second = await Assembler.GetTitleAsync(949, TitleKind.Movie, Ct);
+
+        Assert.Equal((949, "OMDb's plot.", 8.3), (first.TmdbId, first.Overview, first.ImdbRating));
+        Assert.Equal(TitleSource.Tmdb | TitleSource.Omdb, first.From);
+        Assert.Equal("OMDb's plot.", second.Overview);
+        Assert.Single(_omdb.TitleAsks);
+
+        _clock.Advance(TimeSpan.FromDays(2));
+        await Assembler.GetTitleAsync(949, TitleKind.Movie, Ct);
+
+        Assert.Equal(2, _omdb.TitleAsks.Count);
+    }
+
+    [Fact]
+    public async Task WhenOmdbCannotFillTheGap_TmdbsAnswerComesBackWhole()
+    {
+        _tmdb.OnTitle(Complete(949) with { Overview = null, ImdbId = "tt0113277" });
+        _omdb.Fails = new MetadataUnavailableException(UnavailableReason.RateLimited, "OMDb request limit reached.");
+
+        var title = await Assembler.GetTitleAsync(949, TitleKind.Movie, Ct);
+
+        Assert.Null(title.Overview);
+        Assert.Equal("Heat", title.Name);
+        Assert.Equal(TitleSource.Tmdb, title.From);
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "tt0113277")]
+    public async Task AGap_IsLeft_WhenOmdbIsOffOrTheTitleHasNoImdbId(bool omdbOn, string? imdbId)
+    {
+        _omdb.IsOn = omdbOn;
+        _tmdb.OnTitle(Complete(949) with { Overview = null, ImdbId = imdbId });
+
+        var title = await Assembler.GetTitleAsync(949, TitleKind.Movie, Ct);
+
+        Assert.Null(title.Overview);
+        Assert.Empty(_omdb.TitleAsks);
+    }
+
+    // OMDb's answer is the whole title there: nothing is left to fill it from, and TMDB is not asked for a title it lacks.
+    [Fact]
+    public async Task AGapInOmdbsOwnTitle_AsksNoOtherSource()
+    {
+        _omdb.OnTitle(Complete(-113277, TitleSource.Omdb) with { Overview = null });
+
+        var title = await Assembler.GetTitleAsync(-113277, TitleKind.Movie, Ct);
+
+        Assert.Null(title.Overview);
+        Assert.Empty(_tmdb.TitleAsks);
     }
 
     [Fact]

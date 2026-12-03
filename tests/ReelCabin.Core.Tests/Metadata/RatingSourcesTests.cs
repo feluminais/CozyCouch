@@ -18,13 +18,16 @@ public sealed class MetadataSourcesTests : IDisposable
     private readonly FakeTitleSource _tmdbTitles = new(TitleSource.Tmdb);
     private readonly FakeTitleSource _omdbTitles = new(TitleSource.Omdb);
     private readonly TitleIdStore _ids;
+    private readonly SourceAnswerStore _answers;
     private bool _tmdbKey;
     private bool _omdbKey;
 
     public MetadataSourcesTests()
     {
         Directory.CreateDirectory(_dir);
-        _ids = new TitleIdStore(new LibraryDatabase(Path.Combine(_dir, "library.db")));
+        var db = new LibraryDatabase(Path.Combine(_dir, "library.db"));
+        _ids = new TitleIdStore(db);
+        _answers = new SourceAnswerStore(db);
     }
 
     public void Dispose()
@@ -34,7 +37,7 @@ public sealed class MetadataSourcesTests : IDisposable
     }
 
     private MetadataSources Sources => new(_tmdb, _omdb, () => _tmdbKey, () => _omdbKey,
-        new TitleAssembler([_tmdbTitles, _omdbTitles], _ids), _ids);
+        new TitleAssembler([_tmdbTitles, _omdbTitles], _ids, _answers), _ids);
 
     private static SearchCandidate Candidate(int id, TitleKind kind) => new(id, kind, "Game of Thrones", null, 2011, 90, 8.4, null, null);
 
