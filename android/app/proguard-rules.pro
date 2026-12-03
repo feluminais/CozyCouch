@@ -10,3 +10,13 @@
 
 # BouncyCastle's J-PAKE classes, which pairing must reach exactly as the desktop's library does.
 -keep class org.bouncycastle.crypto.agreement.jpake.** { *; }
+
+# libmpv's JNI side: libplayer.so binds MPVLib's native methods by name, reads its nativeInstance field and calls its
+# event and log methods back. Nothing else of the library is reached by name.
+-keep class dev.jdtech.mpv.MPVLib {
+    native <methods>;
+    long nativeInstance;
+    void eventProperty(...);
+    void event(int);
+    void logMessage(java.lang.String, int, java.lang.String);
+}

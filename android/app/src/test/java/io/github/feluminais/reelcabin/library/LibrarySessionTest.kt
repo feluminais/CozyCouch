@@ -74,7 +74,10 @@ class LibrarySessionTest {
                 runBlocking { eventually { session.monitor.state.value == ConnectionState.SignedOut } }
                 MockResponse().setResponseCode(NO_CONTENT)
             }
-        session = LibrarySession(saved, account, preferences, FakeFinder(), backgroundScope) { error("No posters here.") }
+        val progressFile = folder.root.resolve("progress.json")
+        session = LibrarySession(saved, account, preferences, FakeFinder(), backgroundScope, progressFile, playing = {}) {
+            error("No posters here.")
+        }
         // In the session's store, as LibraryApp makes them, so closing the session ends them.
         val connection: ConnectionViewModel =
             ViewModelProvider(session, ConnectionViewModel.factory(session.monitor, session.signOut))[ConnectionViewModel::class.java]

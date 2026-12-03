@@ -7,6 +7,8 @@ import io.github.feluminais.reelcabin.net.ApiErrorCode
 import io.github.feluminais.reelcabin.net.ConnectionMonitor
 import io.github.feluminais.reelcabin.net.ConnectionState
 import io.github.feluminais.reelcabin.net.ContinueItem
+import io.github.feluminais.reelcabin.net.ExtraReply
+import io.github.feluminais.reelcabin.net.FileReply
 import io.github.feluminais.reelcabin.net.NextReply
 import io.github.feluminais.reelcabin.net.TitleCard
 import io.github.feluminais.reelcabin.net.TitleDetailsView
@@ -109,6 +111,16 @@ public class LibraryRepository(private val api: Api, private val monitor: Connec
         val outcome = told(apiCall { api.get<NextReply>("titles/$titleId/next") })
         return if (outcome.isNotFound()) Outcome.Ok(null) else outcome.map { it.fileId }
     }
+
+    /** A file's name, length and saved progress; null when it is no longer shared with this account. */
+    public suspend fun file(fileId: Int): Outcome<FileReply?> {
+        val outcome = told(apiCall { api.get<FileReply>("files/$fileId") })
+        return if (outcome.isNotFound()) Outcome.Ok(null) else outcome
+    }
+
+    /** The subtitle and audio files beside a video, by their number on the server. */
+    public suspend fun extras(fileId: Int): Outcome<List<ExtraReply>> =
+        told(apiCall { api.get<List<ExtraReply>>("files/$fileId/extras") })
 
     /** No [changed] follows: the page that marks reads the title again itself. */
     public suspend fun setWatched(fileId: Int, watched: Boolean): Outcome<Unit> =

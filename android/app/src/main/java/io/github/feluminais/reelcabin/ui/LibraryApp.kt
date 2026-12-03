@@ -26,7 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -55,6 +58,8 @@ import io.github.feluminais.reelcabin.library.SettingsEvent
 import io.github.feluminais.reelcabin.library.SettingsViewModel
 import io.github.feluminais.reelcabin.library.TitleEvent
 import io.github.feluminais.reelcabin.library.TitleViewModel
+import io.github.feluminais.reelcabin.player.MpvPlayer
+import io.github.feluminais.reelcabin.player.PlayerViewModel
 import io.github.feluminais.reelcabin.ui.library.PageLoading
 import kotlinx.serialization.Serializable
 
@@ -71,6 +76,8 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object SearchRoute
 
 @Serializable internal data class TitleRoute(val id: Int)
+
+@Serializable internal data class PlayerRoute(val titleId: Int, val fileId: Int)
 
 private enum class Tab(val route: Any, val label: Int, val icon: ImageVector) {
     Home(HomeRoute, R.string.tab_home, Icons.Filled.Home),
@@ -201,10 +208,36 @@ private fun Pages(
                     onWatchedChange = title::onWatchedChanged,
                     onRetry = title::onRetry,
                     onBack = { navController.navigateUp() },
+                    onPlay = { fileId -> navController.navigate(PlayerRoute(id, fileId)) },
                 )
             }
+            composable<PlayerRoute> { backStackEntry -> PlayerPage(navController, session, backStackEntry.toRoute()) }
         }
     }
+}
+
+@Composable
+private fun PlayerPage(navController: NavHostController, session: LibrarySession, route: PlayerRoute) {
+    val context = LocalContext.current.applicationContext
+    val player: PlayerViewModel = viewModel(
+        factory = PlayerViewModel.factory(session.library, session.streams, session.progress, route.titleId, route.fileId) {
+            MpvPlayer(context)
+        },
+    )
+    val state by player.state.collectAsStateWithLifecycle()
+    val playback by player.playback.collectAsStateWithLifecycle()
+    // Locked, or another app in front: the film waits where it was.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.onLeft() }
+    PlayerScreen(
+        state = state,
+        playback = playback,
+        output = player.output,
+        actions = player,
+        onPlayNext = { next ->
+            navController.navigate(PlayerRoute(route.titleId, next)) { popUpTo<PlayerRoute> { inclusive = true } }
+        },
+        onBack = { navController.navigateUp() },
+    )
 }
 
 private fun NavGraphBuilder.tabs(navController: NavHostController, session: LibrarySession) {

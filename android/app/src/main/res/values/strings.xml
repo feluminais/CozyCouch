@@ -114,6 +114,37 @@
     <string name="connection_phone_behind">Update ReelCabin on this phone</string>
     <string name="connection_sign_out_failed">Couldn\'t sign out</string>
 
+    <!-- Player -->
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_tracks">Audio and subtitles</string>
+    <string name="player_audio">Audio</string>
+    <string name="player_subtitles">Subtitles</string>
+    <string name="player_subtitles_off">Off</string>
+    <string name="player_track">Track %1$d</string>
+    <string name="player_done">Done</string>
+    <string name="player_next">Next episode</string>
+
+    <!-- Player: why it closed. Title, then a step. -->
+    <string name="player_stopped">The owner stopped this stream</string>
+    <string name="player_stopped_step">Play it again later.</string>
+    <string name="player_gone">This file is no longer on the server</string>
+    <string name="player_drive_off">The drive with this file isn\'t connected</string>
+    <string name="player_drive_off_step">Ask the owner to connect it.</string>
+    <string name="player_too_many">Too many videos are playing on this account</string>
+    <string name="player_too_many_step">Stop one of them and try again.</string>
+    <string name="player_unreachable">Can\'t reach the server</string>
+    <string name="player_unreachable_step">Check that the owner\'s PC is awake and sharing.</string>
+    <string name="player_not_shared">This file isn\'t shared with you anymore</string>
+    <string name="player_cant_play">This file can\'t be played</string>
+    <string name="player_cant_play_step">Try again later.</string>
+    <string name="player_no_player">The player couldn\'t start</string>
+    <string name="player_no_player_step">Restart ReelCabin and try again.</string>
+
+    <!-- Playback notification -->
+    <string name="playback_channel">Playback</string>
+    <string name="playback_notification">Playing from the shared library</string>
+
     <!-- Settings -->
     <string name="settings_player">Player</string>
     <string name="settings_player_built_in">Built-in</string>

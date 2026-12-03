@@ -10,6 +10,8 @@ import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.net.Api
 import io.github.feluminais.reelcabin.net.ConnectionMonitor
 import io.github.feluminais.reelcabin.net.ServerLocator
+import io.github.feluminais.reelcabin.player.ProgressOutbox
+import io.github.feluminais.reelcabin.player.StreamProxy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -18,12 +20,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.time.Instant
 
 /**
  * Everything that talks to the joined server, for as long as the phone stays signed in to it. Its view models live in
  * its own store, so closing it ends them along with its connection.
  *
  * @param parent the app's scope; the session runs in a child of it.
+ * @param progressFile the outbox of this server's progress, which outlives the session until the server has it.
+ * @param playing told true when something starts streaming and false when the last stream is let go.
  * @param images makes the poster loader for this session's [Api].
  */
 public class LibrarySession(
@@ -32,6 +38,8 @@ public class LibrarySession(
     public val preferences: Preferences,
     finder: ServerFinder,
     parent: CoroutineScope,
+    progressFile: File,
+    playing: (Boolean) -> Unit,
     images: (Api) -> ImageLoader,
 ) : ViewModelStoreOwner {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
@@ -45,6 +53,8 @@ public class LibrarySession(
     public val monitor: ConnectionMonitor = ConnectionMonitor(api)
     public val library: LibraryRepository = LibraryRepository(api, monitor, scope)
     public val signOut: SignOut = SignOut(api, monitor, account, scope)
+    public val streams: StreamProxy = StreamProxy(api, onListening = playing)
+    public val progress: ProgressOutbox = ProgressOutbox(api, progressFile, Instant::now)
 
     // Made when a poster is first shown.
     private val loader = lazy { images(api) }
@@ -60,6 +70,7 @@ public class LibrarySession(
             signOut.progress.first { it == SignOutProgress.SignedOut }
             watching.cancel()
         }
+        scope.launch { progress.run(monitor.state) }
     }
 
     /** On the main thread: its view models end there. */

@@ -22,6 +22,8 @@ okhttp = "4.12.0"
 # J-PAKE on the same group, digest and encoding as the desktop's BouncyCastle.Cryptography 2.7.0; the pairing fixture
 # proves the two agree.
 bouncycastle = "1.87"
+# GPL-3.0-or-later, mpv 0.41 and FFmpeg 8.1. 1.1.0 declares minCompileSdk 37: it moves with compileSdk.
+libmpv = "1.0.0"
 junit = "4.13.2"
 # detekt 1.23.x is the newest stable line. Its bundled compiler predates Kotlin 2.3, so type resolution stays off.
 detekt = "1.23.7"
@@ -48,6 +50,7 @@ okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
 okhttp-tls = { module = "com.squareup.okhttp3:okhttp-tls", version.ref = "okhttp" }
 bouncycastle-prov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+libmpv = { module = "dev.jdtech.mpv:libmpv", version.ref = "libmpv" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 detekt-formatting = { module = "io.gitlab.arturbosch.detekt:detekt-formatting", version.ref = "detekt" }

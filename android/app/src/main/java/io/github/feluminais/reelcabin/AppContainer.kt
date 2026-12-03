@@ -15,10 +15,12 @@ import io.github.feluminais.reelcabin.library.Preferences
 import io.github.feluminais.reelcabin.library.Sessions
 import io.github.feluminais.reelcabin.library.posterDiskCache
 import io.github.feluminais.reelcabin.library.posterLoader
+import io.github.feluminais.reelcabin.player.PlaybackService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
+import java.util.Locale
 
 /** Builds what the app is made of, once, and hands each screen what it needs. */
 public class AppContainer(context: Context) {
@@ -40,7 +42,11 @@ public class AppContainer(context: Context) {
     private val posters by lazy { posterDiskCache(app) }
 
     public val sessions: Sessions = Sessions(account) { saved ->
-        LibrarySession(saved, account, preferences, finder, scope) { api -> posterLoader(app, api, posters) }
+        // One outbox per server, so progress kept for a library left behind never goes to another.
+        val progress = File(app.filesDir, "progress/${saved.endpoint.fingerprint.lowercase(Locale.ROOT)}.json")
+        LibrarySession(saved, account, preferences, finder, scope, progress, playing = { PlaybackService.hold(app, it) }) { api ->
+            posterLoader(app, api, posters)
+        }
     }
 
     public fun connectViewModels(): ViewModelProvider.Factory =

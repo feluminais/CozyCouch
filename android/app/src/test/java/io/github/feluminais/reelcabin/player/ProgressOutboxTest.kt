@@ -1,0 +1,167 @@
+package io.github.feluminais.reelcabin.player
+
+import io.github.feluminais.reelcabin.library.TestLibrary
+import io.github.feluminais.reelcabin.library.eventually
+import io.github.feluminais.reelcabin.net.ApiJson
+import io.github.feluminais.reelcabin.net.ConnectionState
+import io.github.feluminais.reelcabin.net.ProgressEntry
+import io.github.feluminais.reelcabin.net.WatchedRequest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockResponse
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The outbox against a MockWebServer, on a clock the test sets. */
+class ProgressOutboxTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val libraries = mutableListOf<TestLibrary>()
+    private var now = Instant.parse("2026-12-03T18:30:00Z")
+    private val file: File by lazy { folder.root.resolve("progress/server.json") }
+
+    @After
+    fun tearDown() {
+        libraries.forEach(TestLibrary::close)
+    }
+
+    @Test
+    fun EntryIsOnDiskBeforeTheSend() = runTest {
+        val test = TestLibrary(this).also(libraries::add)
+        val onDiskAtTheSend = CopyOnWriteArrayList<String>()
+        test.routes.on(PROGRESS) {
+            onDiskAtTheSend += file.readText()
+            noContent()
+        }
+        val outbox = outbox(test)
+
+        outbox.save(FILE_ID, 600.0, 6000.0)
+        outbox.flush()
+
+        assertTrue("600.0" in onDiskAtTheSend.single(), onDiskAtTheSend.single())
+        assertEquals(ProgressEntry(600.0, 6000.0, null, "2026-12-03T18:30:00Z"), sent(test))
+        assertNull(outbox.waiting(FILE_ID))
+        assertNull(outbox(test).waiting(FILE_ID))
+    }
+
+    // Android ends a process in the background without a word: a new one reads the file and sends what it holds.
+    @Test
+    fun SurvivesANewProcess() = runTest {
+        val test = TestLibrary(this).also(libraries::add)
+        test.routes.on(PROGRESS) { noContent() }
+        outbox(test).apply {
+            save(FILE_ID, 5500.0, 6000.0)
+            setWatched(FILE_ID, true)
+        }
+
+        val next = outbox(test)
+
+        assertEquals(PendingProgress(FILE_ID, 5500.0, 6000.0, true, now), next.waiting(FILE_ID))
+        next.flush()
+        assertEquals(ProgressEntry(5500.0, 6000.0, true, "2026-12-03T18:30:00Z"), sent(test))
+        assertNull(next.waiting(FILE_ID))
+    }
+
+    @Test
+    fun SendFails_KeepsTheEntry() = runTest {
+        val test = TestLibrary(this).also(libraries::add)
+        test.routes.on(PROGRESS) { MockResponse().setResponseCode(BAD_GATEWAY) }
+            .on(PROGRESS) { noContent() }
+        val outbox = outbox(test)
+        outbox.save(FILE_ID, 600.0, 6000.0)
+
+        outbox.flush()
+
+        assertEquals(600.0, outbox.waiting(FILE_ID)?.positionS)
+        assertEquals(600.0, outbox(test).waiting(FILE_ID)?.positionS)
+
+        outbox.flush()
+
+        assertEquals(2, test.routes.count(PROGRESS))
+        assertNull(outbox.waiting(FILE_ID))
+    }
+
+    @Test
+    fun NewerEntryForAFileReplacesTheOlder() = runTest {
+        val test = TestLibrary(this).also(libraries::add)
+        test.routes.on(PROGRESS) { noContent() }
+            .on("files/$OTHER_FILE/progress") { noContent() }
+        val outbox = outbox(test)
+        outbox.save(FILE_ID, 10.0, 6000.0)
+        now = now.plusSeconds(10)
+        outbox.save(FILE_ID, 20.0, 6000.0)
+        outbox.save(OTHER_FILE, 5.0, 50.0)
+
+        assertEquals(20.0, outbox(test).waiting(FILE_ID)?.positionS)
+        outbox.flush()
+
+        assertEquals(1, test.routes.count(PROGRESS))
+        assertEquals(ProgressEntry(20.0, 6000.0, null, "2026-12-03T18:30:10Z"), sent(test))
+        assertEquals(1, test.routes.count("files/$OTHER_FILE/progress"))
+    }
+
+    @Test
+    fun WatchedAlone_NeverInventsAPosition() = runTest {
+        val test = TestLibrary(this).also(libraries::add)
+        test.routes.on("files/$FILE_ID/watched") { noContent() }
+        val outbox = outbox(test)
+
+        outbox.setWatched(FILE_ID, true)
+        outbox.flush()
+
+        assertEquals(0, test.routes.count(PROGRESS))
+        val sent = test.routes.last("files/$FILE_ID/watched").body.readUtf8()
+        assertEquals(WatchedRequest(true), ApiJson.decodeFromString<WatchedRequest>(sent))
+    }
+
+    // Wi-Fi drops with progress unsent: it goes out once the connection is back, and every save after it goes at once.
+    @OptIn(ExperimentalCoroutinesApi::class) // runCurrent is still marked experimental.
+    @Test
+    fun FlushesWhenTheConnectionReturns() = runTest {
+        val test = TestLibrary(this).also(libraries::add)
+        test.routes.on(PROGRESS) { noContent() }
+        val connection = MutableStateFlow(ConnectionState.Unreachable)
+        val outbox = outbox(test)
+        backgroundScope.launch { outbox.run(connection) }
+        runCurrent()
+
+        outbox.save(FILE_ID, 600.0, 6000.0)
+        runCurrent()
+
+        assertEquals(0, test.routes.count(PROGRESS))
+        assertEquals(600.0, outbox.waiting(FILE_ID)?.positionS)
+
+        connection.value = ConnectionState.Connected
+        eventually { test.routes.count(PROGRESS) == 1 && outbox.waiting(FILE_ID) == null }
+
+        outbox.save(FILE_ID, 610.0, 6000.0)
+        eventually { test.routes.count(PROGRESS) == 2 }
+        assertEquals(610.0, sent(test).positionS)
+    }
+
+    private fun outbox(test: TestLibrary) = ProgressOutbox(test.api, file) { now }
+
+    private fun sent(test: TestLibrary): ProgressEntry = ApiJson.decodeFromString(test.routes.last(PROGRESS).body.readUtf8())
+
+    private fun noContent() = MockResponse().setResponseCode(NO_CONTENT)
+
+    private companion object {
+        const val FILE_ID = 7
+        const val OTHER_FILE = 8
+        const val PROGRESS = "files/$FILE_ID/progress"
+        const val NO_CONTENT = 204
+        const val BAD_GATEWAY = 502
+    }
+}

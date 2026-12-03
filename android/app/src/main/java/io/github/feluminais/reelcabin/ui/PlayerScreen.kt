@@ -1,0 +1,142 @@
+package io.github.feluminais.reelcabin.ui
+
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import io.github.feluminais.reelcabin.player.PlaybackActions
+import io.github.feluminais.reelcabin.player.PlayerScreenState
+import io.github.feluminais.reelcabin.player.PlayerState
+import io.github.feluminais.reelcabin.player.VideoOutput
+import io.github.feluminais.reelcabin.ui.player.PlayerControls
+import io.github.feluminais.reelcabin.ui.player.PlayerProblemPage
+import io.github.feluminais.reelcabin.ui.player.TrackPicker
+import io.github.feluminais.reelcabin.ui.theme.PlayerTheme
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * The built-in player: the picture edge to edge with the system bars hidden, controls that come with a tap and go after
+ * a few seconds of playing, and a double tap on the left or right half to go back or forward 10 s. The screen stays on
+ * while it plays. When the player closed, the page says why.
+ */
+@Composable
+public fun PlayerScreen(
+    state: PlayerScreenState,
+    playback: PlayerState,
+    output: VideoOutput?,
+    actions: PlaybackActions,
+    onPlayNext: (Int) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val problem = state.problem
+    if (problem != null) {
+        PlayerProblemPage(problem, onBack, modifier)
+        return
+    }
+    HiddenSystemBars()
+    var controls by rememberSaveable { mutableStateOf(true) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(controls, playback.playing, picking) {
+        if (controls && playback.playing && !picking) {
+            delay(HIDE_CONTROLS_AFTER)
+            controls = false
+        }
+    }
+    PlayerTheme {
+        Box(
+            modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.scrim),
+        ) {
+            VideoSurface(output, keepScreenOn = playback.playing, Modifier.fillMaxSize())
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(actions) {
+                        detectTapGestures(
+                            onTap = { controls = !controls },
+                            onDoubleTap = { actions.onSkip(if (it.x < size.width / 2f) -SKIP_S else SKIP_S) },
+                        )
+                    },
+            )
+            if (state.loading || playback.buffering) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            if (controls || state.ended) {
+                PlayerControls(
+                    state = state,
+                    playback = playback,
+                    onPlayPause = actions::onPlayPause,
+                    onSeek = actions::onSeek,
+                    onTracks = { picking = true },
+                    onPlayNext = onPlayNext,
+                    onBack = onBack,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (picking) TrackPicker(playback.tracks, actions::onAudioPicked, actions::onSubtitlePicked, onDismiss = { picking = false })
+        }
+    }
+}
+
+/** Hands the player a surface as it comes and goes, as when the screen turns or the phone is locked. */
+@Composable
+private fun VideoSurface(output: VideoOutput?, keepScreenOn: Boolean, modifier: Modifier = Modifier) {
+    AndroidView(
+        factory = { context ->
+            SurfaceView(context).apply {
+                holder.addCallback(
+                    object : SurfaceHolder.Callback {
+                        override fun surfaceCreated(holder: SurfaceHolder) {
+                            output?.attach(holder.surface)
+                        }
+
+                        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                            output?.resize(width, height)
+                        }
+
+                        override fun surfaceDestroyed(holder: SurfaceHolder) {
+                            output?.detach()
+                        }
+                    },
+                )
+            }
+        },
+        modifier = modifier,
+        update = { it.keepScreenOn = keepScreenOn },
+    )
+}
+
+/** The status and navigation bars stay hidden while the player shows; a swipe from the edge brings them for a moment. */
+@Composable
+private fun HiddenSystemBars() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+private const val SKIP_S = 10.0
+private val HIDE_CONTROLS_AFTER = 3.seconds

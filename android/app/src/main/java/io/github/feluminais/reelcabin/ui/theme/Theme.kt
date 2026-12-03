@@ -24,3 +24,10 @@ public fun ReelCabinTheme(content: @Composable () -> Unit) {
     }
     MaterialTheme(colorScheme = colors, content = content)
 }
+
+/** The dark scheme whatever the phone's setting: the player's controls sit over a film. */
+@Composable
+public fun PlayerTheme(content: @Composable () -> Unit) {
+    val colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) dynamicDarkColorScheme(LocalContext.current) else darkColorScheme()
+    MaterialTheme(colorScheme = colors, content = content)
+}

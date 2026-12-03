@@ -105,6 +105,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.bouncycastle.prov)
+    implementation(libs.libmpv)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
