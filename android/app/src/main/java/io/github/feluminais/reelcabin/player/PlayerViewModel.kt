@@ -15,6 +15,7 @@ import io.github.feluminais.reelcabin.net.ApiErrorCode
 import io.github.feluminais.reelcabin.net.ExtraKind
 import io.github.feluminais.reelcabin.net.ExtraReply
 import io.github.feluminais.reelcabin.net.FileReply
+import io.github.feluminais.reelcabin.party.PartySeat
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +50,9 @@ public data class PlayerScreenState(
  *
  * A downloaded file plays with no connection. Its place then goes to the outbox, which sends it when the server is back.
  *
+ * In a watch-together session on this file the player takes its seat in [party]: it opens where the room is, the room
+ * offers the next episode, and it plays on out of sight until the session lets it go.
+ *
  * @param output where the screen hands the picture, when the player draws one.
  */
 public class PlayerViewModel(
@@ -61,6 +65,7 @@ public class PlayerViewModel(
     private val downloads: LocalDownloads,
     public val output: VideoOutput? = null,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val party: PartySeat? = null,
 ) : ViewModel(), PlaybackActions {
     private val _state = MutableStateFlow(PlayerScreenState())
     public val state: StateFlow<PlayerScreenState> = _state.asStateFlow()
@@ -80,9 +85,16 @@ public class PlayerViewModel(
     private var ended = false
     private var closed = false
 
+    // The screen is out of sight while the session drives the player.
+    private var hidden = false
+
+    private val followed: Boolean get() = party?.followed?.value === player
+
     init {
+        party?.attach(fileId, player)
         viewModelScope.launch { streams.failures.collect { (url, code) -> if (url == video) close(problemOf(code)) } }
         viewModelScope.launch { start() }
+        party?.let { seat -> viewModelScope.launch { followParty(seat) } }
     }
 
     override fun onPlayPause() {
@@ -105,17 +117,40 @@ public class PlayerViewModel(
         player.selectSubtitle(id)
     }
 
-    /** The screen went out of sight, as when the phone is locked: playback waits for the viewer. */
+    /**
+     * The screen went out of sight, as when the phone is locked: playback waits for the viewer. In a session it plays on
+     * with the room, and waits once the session lets it go.
+     */
     public fun onLeft() {
         if (ended || closed) return
-        player.pause()
+        if (followed) {
+            hidden = true
+        } else {
+            player.pause()
+        }
         save()
+    }
+
+    /** The screen is in sight again. */
+    public fun onShown() {
+        hidden = false
     }
 
     override fun onCleared() {
         if (!ended && !closed) save()
+        party?.detach(player)
         player.close()
         urls.forEach(streams::release)
+    }
+
+    // A session that lets the player go while it is out of sight leaves it waiting for the viewer.
+    private suspend fun followParty(seat: PartySeat) {
+        var wasFollowed = false
+        seat.followed.collect { now ->
+            val isFollowed = now === player
+            if (wasFollowed && !isFollowed && hidden) onLeft()
+            wasFollowed = isFollowed
+        }
     }
 
     private suspend fun start() {
@@ -148,12 +183,15 @@ public class PlayerViewModel(
     private fun play(file: FileReply, url: String, subtitles: List<String>) =
         play(file.title, file.episodeLabel, file.durationS ?: 0.0, resumeAt(file, outbox.waiting(fileId)), url, subtitles)
 
+    // In a session the room says where, and whether to wait for Start.
     private fun play(title: String, episode: String?, durationS: Double, startS: Double, url: String, subtitles: List<String>) {
+        val room = party?.startFor(player)
+        val at = room?.startS ?: startS
         this.durationS = durationS
-        savedAtS = startS
+        savedAtS = at
         _state.value = PlayerScreenState(title = title, episode = episode, loading = false)
         viewModelScope.launch { player.state.collect(::onPlayback) }
-        player.open(url, startS, paused = false, subtitleUrls = subtitles)
+        player.open(url, at, paused = room?.paused ?: false, subtitleUrls = subtitles)
     }
 
     /** The video's URL, kept in [video], and those of its subtitle files. */
@@ -193,6 +231,8 @@ public class PlayerViewModel(
             marked = true
             outbox.setWatched(fileId, true)
         }
+        // The room moves everyone on with the host's Next episode.
+        if (followed) return
         viewModelScope.launch {
             // Sent first: asked before the server knows this one is watched, it would answer with this one.
             outbox.flush()
@@ -218,6 +258,8 @@ public class PlayerViewModel(
     public companion object {
         private const val SAVE_EVERY_S = 10.0
 
+        // One per part of the library session the player uses, as the constructor takes them.
+        @Suppress("LongParameterList")
         public fun factory(
             library: LibraryRepository,
             streams: StreamUrls,
@@ -225,11 +267,12 @@ public class PlayerViewModel(
             titleId: Int,
             fileId: Int,
             downloads: LocalDownloads,
+            party: PartySeat,
             makePlayer: () -> MpvPlayer,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val player = makePlayer()
-                PlayerViewModel(library, streams, outbox, player, titleId, fileId, downloads, output = player)
+                PlayerViewModel(library, streams, outbox, player, titleId, fileId, downloads, output = player, party = party)
             }
         }
     }

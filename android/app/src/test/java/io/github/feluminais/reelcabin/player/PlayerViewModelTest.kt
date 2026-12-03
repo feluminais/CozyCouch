@@ -23,6 +23,8 @@ import io.github.feluminais.reelcabin.net.Progress
 import io.github.feluminais.reelcabin.net.ProgressEntry
 import io.github.feluminais.reelcabin.net.TitleDetailsView
 import io.github.feluminais.reelcabin.net.TitleKind
+import io.github.feluminais.reelcabin.party.PartySeat
+import io.github.feluminais.reelcabin.party.PartyStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -138,6 +140,47 @@ class PlayerViewModelTest {
         val sent = ApiJson.decodeFromString<ProgressEntry>(world.test.routes.last(PROGRESS).body.readUtf8())
         assertEquals(true, sent.watched)
         assertEquals(6120.0, sent.positionS)
+    }
+
+    @Test
+    fun InASession_OpensWhereTheRoomIs() = runTest(main) {
+        val world = world(saved = progress(600.0, watched = false))
+
+        world.viewModel(party = FakeSeat(PartyStart(1500.0, paused = true)))
+        val opened = player.opened.filterNotNull().first()
+
+        assertEquals(1500.0, opened.startS)
+        assertEquals(true, opened.paused)
+    }
+
+    @Test
+    fun InASession_OutOfSight_PlaysOnUntilTheSessionLetsGo() = runTest(main) {
+        val world = world(saved = null)
+        val seat = FakeSeat(PartyStart(0.0, paused = false))
+        val vm = world.viewModel(party = seat)
+        player.opened.filterNotNull().first()
+        player.emit(PlayerState(playing = true, positionS = 1234.0, durationS = DURATION))
+
+        vm.onLeft()
+        assertEquals(0, player.pauses)
+
+        seat.followed.value = null
+        eventually { player.pauses == 1 }
+    }
+
+    @Test
+    fun InASession_End_LeavesTheNextEpisodeToTheRoom() = runTest(main) {
+        val world = world(saved = null)
+        world.test.routes.on("titles/$TITLE_ID/next") { json(NextReply(NEXT_FILE)) }
+        val vm = world.viewModel(party = FakeSeat(PartyStart(0.0, paused = false)))
+        player.opened.filterNotNull().first()
+
+        player.emit(PlayerState(playing = true, positionS = 6110.0, durationS = DURATION))
+        player.emit(PlayerState(playing = false, positionS = 6120.0, durationS = DURATION, ended = true))
+
+        val state = vm.state.first { it.ended }
+        assertNull(state.nextFileId)
+        assertTrue(world.test.routes.requests.none { it.path.orEmpty().endsWith("titles/$TITLE_ID/next") })
     }
 
     @Test
@@ -297,8 +340,8 @@ class PlayerViewModelTest {
     }
 
     private inner class World(val test: TestLibrary, val outbox: ProgressOutbox) {
-        fun viewModel(downloads: LocalDownloads = LocalDownloads { null }) =
-            PlayerViewModel(test.library, streams, outbox, player, TITLE_ID, FILE_ID, downloads, io = main)
+        fun viewModel(downloads: LocalDownloads = LocalDownloads { null }, party: PartySeat? = null) =
+            PlayerViewModel(test.library, streams, outbox, player, TITLE_ID, FILE_ID, downloads, io = main, party = party)
     }
 
     private fun file(saved: Progress?) = FileReply(
@@ -332,6 +375,7 @@ class PlayerViewModelTest {
         override val state: StateFlow<PlayerState> = _state.asStateFlow()
         val opened = MutableStateFlow<Opened?>(null)
         var closed = false
+        var pauses = 0
 
         fun emit(next: PlayerState) {
             _state.value = next
@@ -343,7 +387,9 @@ class PlayerViewModelTest {
 
         override fun play() = Unit
 
-        override fun pause() = Unit
+        override fun pause() {
+            pauses++
+        }
 
         override fun seek(positionS: Double) = Unit
 
@@ -353,6 +399,25 @@ class PlayerViewModelTest {
 
         override fun close() {
             closed = true
+        }
+    }
+
+    /** A session on [FILE_ID] that the room puts at [start]. */
+    private class FakeSeat(private val start: PartyStart) : PartySeat {
+        override val followed = MutableStateFlow<Player?>(null)
+        val detached = mutableListOf<Player>()
+
+        override fun attach(fileId: Int, player: Player): Boolean {
+            if (fileId != FILE_ID) return false
+            followed.value = player
+            return true
+        }
+
+        override fun startFor(player: Player): PartyStart? = start.takeIf { followed.value === player }
+
+        override fun detach(player: Player) {
+            detached += player
+            followed.value = null
         }
     }
 

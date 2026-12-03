@@ -35,9 +35,9 @@ import io.github.feluminais.reelcabin.ui.title.TitleHeader
 
 /**
  * One title: a show's seasons and the episodes of the one picked, or a movie's files, each with its watched mark.
- * [onPlay] adds a play button to each row that has a file, [onOpenElsewhere] an Open in another player button and
- * [onDownload] a download button, with Download season above a season's episodes; null leaves it out. [downloads] are
- * this phone's downloads by file id.
+ * [onPlay] adds a play button to each row that has a file, [onWatchTogether] a Watch together button, [onOpenElsewhere]
+ * an Open in another player button and [onDownload] a download button, with Download season above a season's episodes;
+ * null leaves it out. [downloads] are this phone's downloads by file id.
  */
 @OptIn(ExperimentalMaterial3Api::class) // TopAppBar is still marked experimental in Material 3 1.4.
 @Composable
@@ -54,8 +54,9 @@ public fun TitleScreen(
     onOpenElsewhere: ((fileId: Int) -> Unit)? = null,
     downloads: Map<Int, Download> = emptyMap(),
     onDownload: ((fileIds: List<Int>) -> Unit)? = null,
+    onWatchTogether: ((fileId: Int) -> Unit)? = null,
 ) {
-    val actions = FileActions(onPlay, onOpenElsewhere, downloads, onDownload)
+    val actions = FileActions(onPlay, onOpenElsewhere, downloads, onDownload, onWatchTogether)
     Scaffold(
         modifier,
         topBar = {
@@ -118,6 +119,7 @@ private fun LazyListScope.episodes(
             onWatchedChange = onWatchedChange,
             onPlay = actions.onPlay,
             onOpenElsewhere = actions.onOpenElsewhere,
+            onWatchTogether = actions.onWatchTogether,
             download = episode.fileId?.let(actions.downloads::get),
             onDownload = actions.onDownloadOne,
         )
@@ -147,6 +149,7 @@ private fun LazyListScope.files(
             onWatchedChange = onWatchedChange,
             onPlay = actions.onPlay,
             onOpenElsewhere = actions.onOpenElsewhere,
+            onWatchTogether = actions.onWatchTogether,
             download = actions.downloads[file.fileId],
             onDownload = actions.onDownloadOne,
         )
@@ -159,6 +162,7 @@ private class FileActions(
     val onOpenElsewhere: ((fileId: Int) -> Unit)?,
     val downloads: Map<Int, Download>,
     val onDownload: ((fileIds: List<Int>) -> Unit)?,
+    val onWatchTogether: ((fileId: Int) -> Unit)?,
 ) {
     val onDownloadOne: ((fileId: Int) -> Unit)? = onDownload?.let { download -> { fileId -> download(listOf(fileId)) } }
 }

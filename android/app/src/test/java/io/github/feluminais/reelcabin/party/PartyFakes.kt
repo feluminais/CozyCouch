@@ -1,0 +1,186 @@
+package io.github.feluminais.reelcabin.party
+
+import io.github.feluminais.reelcabin.core.AppError
+import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.net.MemberState
+import io.github.feluminais.reelcabin.net.PartyCommand
+import io.github.feluminais.reelcabin.net.PartyControl
+import io.github.feluminais.reelcabin.net.PartyMember
+import io.github.feluminais.reelcabin.net.PartyState
+import io.github.feluminais.reelcabin.net.PartyStatus
+import io.github.feluminais.reelcabin.net.PartySummary
+import io.github.feluminais.reelcabin.player.Player
+import io.github.feluminais.reelcabin.player.PlayerState
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.Collections
+
+internal const val T0 = 1_800_000_000_000L
+internal const val ME = 0
+internal const val HOST_SEAT = 5
+internal const val TITLE_ID = 3
+internal const val FILE_ID = 12
+internal const val HOUR_S = 6_000.0
+
+/**
+ * One room on a server, as the server holds it, with this phone in seat [ME]. [room] null is a room that is gone;
+ * [unreachable] a server that can't be reached. Each reply is the room as this phone sees it, at [now].
+ */
+internal class FakeParties(private val now: () -> Long) : PartyService {
+    var room: PartyState? = null
+    var unreachable: Boolean = false
+    var others: List<PartySummary> = emptyList()
+
+    val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val commands: MutableList<PartyCommand> = Collections.synchronizedList(mutableListOf())
+    val reports: MutableList<PartyStatus> = Collections.synchronizedList(mutableListOf())
+
+    private val _changed = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    override val changed: Flow<Unit> = _changed
+
+    fun raiseChanged() {
+        _changed.tryEmit(Unit)
+    }
+
+    /** A room Anna (the host) started [startedAgoMs] ago at [startS], playing ever since. */
+    fun openStartedRoom(startS: Double = 100.0, startedAgoMs: Long = 10_000, control: PartyControl = PartyControl.Anyone) {
+        room = PartyState(
+            id = ROOM_ID, fileId = FILE_ID, titleId = TITLE_ID, title = "The Film", control = control, started = true,
+            playing = true, positionS = startS, atMs = now() - startedAgoMs, seq = 1, ended = false,
+            members = listOf(PartyMember(HOST_SEAT, "Anna", MemberState.Playing, isHost = true)), you = -1, nowMs = now(),
+        )
+    }
+
+    /** Changes the room as another member's command would, moving its Seq on. */
+    fun change(edit: (PartyState) -> PartyState) {
+        val current = checkNotNull(room)
+        room = edit(current).copy(seq = current.seq + 1)
+    }
+
+    /** The host pauses where the room is now. */
+    fun hostPauses() = change { it.copy(playing = false, positionS = expectedS(it), atMs = now()) }
+
+    fun expectedS(state: PartyState): Double = if (state.playing) state.positionS + (now() - state.atMs) / 1000.0 else state.positionS
+
+    override suspend fun list(): Outcome<List<PartySummary>> = act("list") {
+        Outcome.Ok(others + listOfNotNull(room?.let { PartySummary(it.id, it.fileId, it.titleId, it.title, "Anna", it.members.size) }))
+    }
+
+    override suspend fun create(fileId: Int): Outcome<PartyState?> = act("create") {
+        room = PartyState(
+            id = ROOM_ID, fileId = fileId, titleId = TITLE_ID, title = "The Film", control = PartyControl.Anyone, started = false,
+            playing = false, positionS = 0.0, atMs = now(), seq = 1, ended = false,
+            members = listOf(PartyMember(ME, "Phone", MemberState.Loading, isHost = true)), you = ME, nowMs = now(),
+        )
+        reply()
+    }
+
+    override suspend fun get(id: String): Outcome<PartyState?> = act("get") { reply() }
+
+    override suspend fun join(id: String): Outcome<PartyState?> = act("join") {
+        room = room?.let { r ->
+            if (r.members.any { it.id == ME }) r else r.copy(members = r.members + PartyMember(ME, "Phone", MemberState.Loading, false))
+        }
+        reply()
+    }
+
+    override suspend fun leave(id: String): Outcome<Unit> = act("leave") {
+        room = room?.let { r -> r.copy(members = r.members.filter { it.id != ME }) }
+        Outcome.Ok(Unit)
+    }
+
+    override suspend fun command(id: String, command: PartyCommand): Outcome<PartyState?> = act("command") {
+        commands += command
+        reply()
+    }
+
+    override suspend fun setControl(id: String, control: PartyControl): Outcome<PartyState?> = act("control") {
+        room = room?.copy(control = control)
+        reply()
+    }
+
+    override suspend fun report(id: String, status: PartyStatus): Outcome<PartyState?> = act("status") {
+        reports += status
+        reply()
+    }
+
+    private fun reply(): Outcome<PartyState?> {
+        val r = room ?: return Outcome.Ok(null)
+        return Outcome.Ok(if (r.members.any { it.id == ME }) r.copy(you = ME, nowMs = now()) else null)
+    }
+
+    private fun <T> act(call: String, answer: () -> Outcome<T>): Outcome<T> {
+        calls += call
+        return if (unreachable) Outcome.Err(AppError.Unreachable()) else answer()
+    }
+
+    companion object {
+        const val ROOM_ID = "r1"
+    }
+}
+
+/** A player that runs on the test's clock from where it was last put, and keeps the commands it was given. */
+internal class ClockPlayer(private val now: () -> Long) : Player {
+    private val _state = MutableStateFlow(PlayerState())
+    override val state: StateFlow<PlayerState> = _state.asStateFlow()
+    val commands: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    var closed: Boolean = false
+        private set
+
+    private var anchorS = 0.0
+    private var anchorMs = 0L
+    private var playing = false
+    private var loaded = false
+
+    /** The file is open at [positionS], playing or not. */
+    fun load(positionS: Double, playing: Boolean) {
+        loaded = true
+        put(positionS, playing)
+    }
+
+    /** Shows where it has run to by [atMs]. */
+    fun runTo(atMs: Long) {
+        if (loaded) _state.value = PlayerState(playing = playing, positionS = positionAt(atMs), durationS = HOUR_S)
+    }
+
+    fun ended() {
+        _state.value = _state.value.copy(playing = false, ended = true)
+    }
+
+    override fun open(url: String, startS: Double, paused: Boolean, subtitleUrls: List<String>) = Unit
+
+    override fun play() {
+        commands += "play"
+        put(positionAt(now()), playing = true)
+    }
+
+    override fun pause() {
+        commands += "pause"
+        put(positionAt(now()), playing = false)
+    }
+
+    override fun seek(positionS: Double) {
+        commands += "seek $positionS"
+        put(positionS, playing)
+    }
+
+    override fun selectAudio(id: Int) = Unit
+
+    override fun selectSubtitle(id: Int?) = Unit
+
+    override fun close() {
+        closed = true
+    }
+
+    private fun positionAt(atMs: Long): Double = if (playing) anchorS + (atMs - anchorMs) / 1000.0 else anchorS
+
+    private fun put(positionS: Double, playing: Boolean) {
+        anchorS = positionS
+        anchorMs = now()
+        this.playing = playing
+        runTo(now())
+    }
+}

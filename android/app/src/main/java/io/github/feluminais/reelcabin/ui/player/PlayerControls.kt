@@ -74,8 +74,10 @@ internal fun PlayerControls(
                 IconButton(onClick = menu.onTracks, enabled = playback.tracks.isNotEmpty()) {
                     Icon(Icons.Filled.Subtitles, contentDescription = stringResource(R.string.player_tracks))
                 }
-                IconButton(onClick = menu.onOpenElsewhere, enabled = !state.loading) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.external_open))
+                menu.onOpenElsewhere?.let { open ->
+                    IconButton(onClick = open, enabled = !state.loading) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.external_open))
+                    }
                 }
             }
             if (!state.loading) {

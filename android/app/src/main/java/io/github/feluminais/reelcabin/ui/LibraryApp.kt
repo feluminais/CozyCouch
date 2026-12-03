@@ -24,6 +24,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -35,6 +36,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -69,6 +72,9 @@ import io.github.feluminais.reelcabin.library.SettingsEvent
 import io.github.feluminais.reelcabin.library.SettingsViewModel
 import io.github.feluminais.reelcabin.library.TitleEvent
 import io.github.feluminais.reelcabin.library.TitleViewModel
+import io.github.feluminais.reelcabin.party.PartyBarEvent
+import io.github.feluminais.reelcabin.party.PartyBarViewModel
+import io.github.feluminais.reelcabin.party.PartyProblem
 import io.github.feluminais.reelcabin.player.MpvPlayer
 import io.github.feluminais.reelcabin.player.PlayerViewModel
 import io.github.feluminais.reelcabin.ui.downloads.problemText
@@ -149,6 +155,7 @@ private fun SessionPages(session: LibrarySession, access: DownloadAccess, onLeav
         }
     }
 
+    PartyInBackground(session)
     when (val shown = frame) {
         is Frame.Covered -> CoveredScreen(shown, snackbars, connection::onRetry, connection::onSignOut, modifier)
         is Frame.Pages -> Pages(navController, session, access, shown.banner, connection::onRetry, modifier)
@@ -186,8 +193,13 @@ private fun Pages(
     )
     val downloads: DownloadsViewModel =
         viewModel(factory = DownloadsViewModel.factory(session.downloads, session.downloadSource, access.notifications))
+    val party: PartyBarViewModel = viewModel(factory = PartyBarViewModel.factory(session.party, session.parties))
+    val bar by party.bar.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     DownloadEvents(downloads, snackbars)
+    PartyEvents(party, snackbars)
+    PartyOpens(session, navController)
+    val playing = entry?.destination?.hasRoute<PlayerRoute>() == true
     ExternalPlayback(
         external,
         players,
@@ -200,10 +212,11 @@ private fun Pages(
         modifier,
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbars) },
+        // The player shows the bar above its picture.
+        topBar = { bar?.takeIf { !playing }?.let { PartyBarView(it, party) } },
         bottomBar = {
             Column {
                 // The player fills the screen, and a downloaded film plays on with no connection: no banner over it.
-                val playing = entry?.destination?.hasRoute<PlayerRoute>() == true
                 if (banner != null && !playing) {
                     ConnectionBanner(banner, session.connection.endpoint.serverName, overNavigationBar = tab == null, onRetry = onRetry)
                 }
@@ -218,7 +231,7 @@ private fun Pages(
                 .padding(padding)
                 .consumeWindowInsets(padding),
         ) {
-            tabs(navController, session, players, Shared(external, downloads))
+            tabs(navController, session, players, Shared(external, downloads, party))
             composable<SearchRoute> {
                 val search: SearchViewModel = viewModel(factory = SearchViewModel.factory(session.library))
                 val query by search.query.collectAsStateWithLifecycle()
@@ -233,9 +246,11 @@ private fun Pages(
                 )
             }
             composable<TitleRoute> { backStackEntry ->
-                TitlePage(navController, session, Shared(external, downloads), backStackEntry.toRoute<TitleRoute>().id)
+                TitlePage(navController, session, Shared(external, downloads, party), backStackEntry.toRoute<TitleRoute>().id)
             }
-            composable<PlayerRoute> { backStackEntry -> PlayerPage(navController, session, external, backStackEntry.toRoute()) }
+            composable<PlayerRoute> { backStackEntry ->
+                PlayerPage(navController, session, Shared(external, downloads, party), backStackEntry.toRoute())
+            }
         }
     }
 }
@@ -269,12 +284,14 @@ private fun TitlePage(navController: NavHostController, session: LibrarySession,
         onOpenElsewhere = { fileId -> shared.external.onOpenElsewhere(id, fileId) },
         downloads = byFile,
         onDownload = { fileIds -> shared.downloads.onDownload(id, fileIds) },
+        onWatchTogether = shared.party::onWatchTogether,
     )
 }
 
 @Composable
-private fun PlayerPage(navController: NavHostController, session: LibrarySession, external: ExternalPlaybackViewModel, route: PlayerRoute) {
+private fun PlayerPage(navController: NavHostController, session: LibrarySession, shared: Shared, route: PlayerRoute) {
     val context = LocalContext.current.applicationContext
+    val external = shared.external
     val player: PlayerViewModel = viewModel(
         factory = PlayerViewModel.factory(
             session.library,
@@ -283,16 +300,19 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
             route.titleId,
             route.fileId,
             session.downloads,
+            session.party,
         ) { MpvPlayer(context) },
     )
     val state by player.state.collectAsStateWithLifecycle()
     val playback by player.playback.collectAsStateWithLifecycle()
+    val bar by shared.party.bar.collectAsStateWithLifecycle()
     // Locked, or another app in front: the film waits where it was. A turn of the phone also stops the activity, to
     // make it anew; the player lives on in its view model and only its surface is handed over, so it plays on.
     val activity = LocalActivity.current
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (activity?.isChangingConfigurations != true) player.onLeft()
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { player.onShown() }
     PlayerScreen(
         state = state,
         playback = playback,
@@ -301,17 +321,68 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
         onPlayNext = { next ->
             navController.navigate(PlayerRoute(route.titleId, next)) { popUpTo<PlayerRoute> { inclusive = true } }
         },
-        // Paused and saved while the viewer picks; the other player starts where this one was.
-        onOpenElsewhere = {
-            player.onLeft()
-            external.onOpenElsewhere(route.titleId, route.fileId, playback.positionS.takeIf { it > 0 })
+        // Paused and saved while the viewer picks; the other player starts where this one was. A session plays only
+        // in the built-in player.
+        onOpenElsewhere = if (bar == null) {
+            {
+                player.onLeft()
+                external.onOpenElsewhere(route.titleId, route.fileId, playback.positionS.takeIf { it > 0 })
+            }
+        } else {
+            null
         },
         onBack = { navController.navigateUp() },
+        partyBar = bar?.let { shown -> { PartyBarView(shown, shared.party) } },
     )
 }
 
 /** The view models the pages share, in the session's store. */
-private class Shared(val external: ExternalPlaybackViewModel, val downloads: DownloadsViewModel)
+private class Shared(val external: ExternalPlaybackViewModel, val downloads: DownloadsViewModel, val party: PartyBarViewModel)
+
+/** Says why a session couldn't be started or joined. */
+@Composable
+private fun PartyEvents(party: PartyBarViewModel, snackbars: SnackbarHostState) {
+    val problems = mapOf(
+        PartyProblem.Unreachable to stringResource(R.string.player_unreachable),
+        PartyProblem.Gone to stringResource(R.string.party_gone),
+        PartyProblem.NotShared to stringResource(R.string.player_not_shared),
+        PartyProblem.Failed to stringResource(R.string.party_failed),
+    )
+    LaunchedEffect(party) {
+        party.events.collect { event ->
+            when (event) {
+                is PartyBarEvent.NotEntered -> snackbars.showSnackbar(problems.getValue(event.problem))
+            }
+        }
+    }
+}
+
+/** The room's file opens in the built-in player, in place of one already open. */
+@Composable
+private fun PartyOpens(session: LibrarySession, navController: NavHostController) {
+    LaunchedEffect(session) {
+        session.party.opens.collect { open ->
+            navController.navigate(PlayerRoute(open.titleId, open.fileId)) { popUpTo<PlayerRoute> { inclusive = true } }
+        }
+    }
+}
+
+/** The app out of sight for long leaves the session; back in time, it stays. */
+@Composable
+private fun PartyInBackground(session: LibrarySession) {
+    DisposableEffect(session) {
+        val app = ProcessLifecycleOwner.get().lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> session.party.onBackground()
+                Lifecycle.Event.ON_START -> session.party.onForeground()
+                else -> Unit
+            }
+        }
+        app.addObserver(observer)
+        onDispose { app.removeObserver(observer) }
+    }
+}
 
 /** Says what came of a download asked for, and asks for the notification permission once the first is queued. */
 @Composable
@@ -340,7 +411,16 @@ private fun NavGraphBuilder.tabs(navController: NavHostController, session: Libr
     composable<HomeRoute> {
         val home: HomeViewModel = viewModel(factory = HomeViewModel.factory(session.library))
         val state by home.state.collectAsStateWithLifecycle()
-        HomeScreen(state, session.images, onOpen = open, onSearch = search, onRetry = home::onRetry)
+        val rooms by shared.party.rooms.collectAsStateWithLifecycle()
+        HomeScreen(
+            state,
+            session.images,
+            onOpen = open,
+            onSearch = search,
+            onRetry = home::onRetry,
+            rooms = rooms,
+            onJoin = shared.party::onJoin,
+        )
     }
     composable<MoviesRoute> {
         val movies: GridViewModel = viewModel(factory = GridViewModel.factory(session.library, MediaKind.Movie))

@@ -14,9 +14,13 @@ import io.github.feluminais.reelcabin.net.Api
 import io.github.feluminais.reelcabin.net.ConnectionMonitor
 import io.github.feluminais.reelcabin.net.ConnectionState
 import io.github.feluminais.reelcabin.net.ServerLocator
+import io.github.feluminais.reelcabin.party.PartyService
+import io.github.feluminais.reelcabin.party.PartySession
+import io.github.feluminais.reelcabin.party.RemotePartyService
 import io.github.feluminais.reelcabin.player.ProgressOutbox
 import io.github.feluminais.reelcabin.player.StreamProxy
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -64,6 +68,16 @@ public class LibrarySession(
     public val streams: StreamProxy = StreamProxy(api, onListening = playing)
     public val progress: ProgressOutbox = ProgressOutbox(api, progressFile, places = downloads, clock = Instant::now)
     public val downloadSource: DownloadSource = DownloadSource(api, Owner(connection.accountName, fingerprint))
+    public val parties: PartyService = RemotePartyService(api, monitor, scope)
+
+    /** The watch-together room this phone is in. A session closed without leaving drops out once its reports stop. */
+    public val party: PartySession = PartySession(
+        parties,
+        scope,
+        monotonicMs = { System.nanoTime() / NANOS_PER_MS },
+        wallMs = System::currentTimeMillis,
+        main = Dispatchers.Main,
+    )
 
     // Made when a poster is first shown.
     private val loader = lazy { images(api) }
@@ -101,6 +115,10 @@ public class LibrarySession(
     }
 
     private enum class DownloadsTurn { Lock, Resume }
+
+    private companion object {
+        const val NANOS_PER_MS = 1_000_000L
+    }
 
     /** On the main thread: its view models end there. */
     public fun close() {

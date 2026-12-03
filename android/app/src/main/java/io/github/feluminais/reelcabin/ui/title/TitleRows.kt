@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -76,8 +77,8 @@ internal fun SeasonChips(seasons: List<SeasonView>, picked: Int?, onPick: (Int) 
 
 /**
  * An episode or a file: its name, what it says about the file, and its watched mark when there is a file to mark.
- * [onPlay] adds a play button, [onOpenElsewhere] an Open in another player button and [onDownload] a download button
- * that shows how [download] goes; null leaves it out.
+ * [onPlay] adds a play button, [onWatchTogether] a Watch together button, [onOpenElsewhere] an Open in another player
+ * button and [onDownload] a download button that shows how [download] goes; null leaves it out.
  */
 @Composable
 internal fun FileRow(
@@ -89,6 +90,7 @@ internal fun FileRow(
     modifier: Modifier = Modifier,
     onPlay: ((fileId: Int) -> Unit)? = null,
     onOpenElsewhere: ((fileId: Int) -> Unit)? = null,
+    onWatchTogether: ((fileId: Int) -> Unit)? = null,
     download: Download? = null,
     onDownload: ((fileId: Int) -> Unit)? = null,
 ) {
@@ -119,6 +121,11 @@ internal fun FileRow(
             if (onOpenElsewhere != null && status != FileStatus.Missing) {
                 IconButton(onClick = { onOpenElsewhere(fileId) }) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.external_open))
+                }
+            }
+            if (onWatchTogether != null && status != FileStatus.Missing) {
+                IconButton(onClick = { onWatchTogether(fileId) }) {
+                    Icon(Icons.Filled.Groups, contentDescription = stringResource(R.string.party_watch_together))
                 }
             }
             if (onPlay != null && status != FileStatus.Missing) {

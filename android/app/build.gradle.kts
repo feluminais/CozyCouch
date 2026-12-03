@@ -17,6 +17,9 @@ val fixtures: File = rootProject.projectDir.resolve("../tests/fixtures").canonic
 val manifest: File = file("src/main/AndroidManifest.xml")
 val versions: File = rootProject.file("gradle/libs.versions.toml")
 
+// The thresholds the server judges watch-together members by, which PartyRules.kt copies.
+val partyRules: File = rootProject.projectDir.resolve("../src/ReelCabin.Core/Party/PartyRules.cs").canonicalFile
+
 extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
     namespace = "io.github.feluminais.reelcabin"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -69,6 +72,8 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
                 it.systemProperty("reelcabin.versions", versions.path)
                 it.inputs.file(manifest)
                 it.inputs.file(versions)
+                it.systemProperty("reelcabin.partyRules", partyRules.path)
+                it.inputs.file(partyRules)
             }
         }
     }
@@ -95,6 +100,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.process)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)

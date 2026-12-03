@@ -1,0 +1,219 @@
+package io.github.feluminais.reelcabin.party
+
+import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.library.PlayerChoice
+import io.github.feluminais.reelcabin.library.Preferences
+import io.github.feluminais.reelcabin.net.MemberState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+// advanceTimeBy and runCurrent move the test's clock, which every tick runs on; both are still marked experimental.
+@OptIn(ExperimentalCoroutinesApi::class)
+class PartySessionTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @Test
+    fun LateJoiner_StartsAtTheExpectedPosition() = runTest {
+        val world = World(this)
+        world.parties.openStartedRoom(startS = 100.0, startedAgoMs = 10_000)
+
+        assertNull(world.session.join(FakeParties.ROOM_ID))
+
+        assertEquals(PartyOpen(TITLE_ID, FILE_ID), world.session.opens.first())
+        assertTrue(world.session.attach(FILE_ID, world.player))
+        assertEquals(PartyStart(110.0, paused = false), world.session.startFor(world.player))
+    }
+
+    @Test
+    fun RoomGone_EndsTheSession() = runTest {
+        val world = World(this).joinedStartedRoom()
+
+        world.parties.room = null
+        world.parties.raiseChanged()
+        runCurrent()
+
+        assertNull(world.session.state.value)
+        assertNull(world.session.followed.value)
+        assertFalse("leave" in world.parties.calls)
+        assertFalse(world.player.closed)
+
+        // Nothing more goes to the player or the server.
+        val calls = world.parties.calls.size
+        world.ticks(STATUS_TICKS)
+        assertEquals(calls, world.parties.calls.size)
+        assertEquals(emptyList(), world.player.commands)
+    }
+
+    @Test
+    fun Unreachable_IsOutOfSync_ThenRejoins() = runTest {
+        val world = World(this).joinedStartedRoom()
+        world.parties.unreachable = true
+
+        // The first status finds no server.
+        world.ticks(STATUS_TICKS)
+        assertEquals(true, world.session.state.value?.outOfSync)
+
+        // Meanwhile the host pauses: the player is left alone, and each tick asks to join again.
+        world.parties.hostPauses()
+        val joins = world.parties.calls.count { it == "join" }
+        world.ticks(3)
+        assertEquals(emptyList(), world.player.commands)
+        assertEquals(joins + 3, world.parties.calls.count { it == "join" })
+
+        world.parties.unreachable = false
+        world.ticks(1)
+        assertEquals(false, world.session.state.value?.outOfSync)
+        assertEquals(false, world.session.state.value?.room?.playing)
+
+        // The room paused at 112 s; the player ran on alone to 114.5 s, so it goes back there too.
+        world.ticks(1)
+        assertEquals(listOf("seek 112.0", "pause"), world.player.commands)
+    }
+
+    @Test
+    fun Backgrounded15s_Leaves() = runTest {
+        val world = World(this).joinedStartedRoom()
+
+        world.session.onBackground()
+        world.ticks(29)
+        assertNotNull(world.session.state.value)
+        val reports = world.parties.reports.size
+        assertTrue(reports > 0)
+
+        world.ticks(1)
+
+        assertNull(world.session.state.value)
+        assertTrue("leave" in world.parties.calls)
+        // Out of sight, the player waits for the viewer, as it does when the phone is locked alone.
+        assertEquals("pause", world.player.commands.last())
+        world.ticks(STATUS_TICKS * 2)
+        assertEquals(reports, world.parties.reports.size)
+    }
+
+    @Test
+    fun BackWithin15s_Stays() = runTest {
+        val world = World(this).joinedStartedRoom()
+
+        world.session.onBackground()
+        world.ticks(20)
+        world.session.onForeground()
+        world.ticks(20)
+
+        assertNotNull(world.session.state.value)
+        assertFalse("leave" in world.parties.calls)
+    }
+
+    @Test
+    fun ExternalPlayerSetting_StillUsesTheBuiltInPlayer() = runTest {
+        val preferences = Preferences(folder.newFile("preferences.json"), StandardTestDispatcher(testScheduler))
+        assertEquals(Outcome.Ok(Unit), preferences.setAnotherPlayer("org.videolan.vlc"))
+        val world = World(this)
+
+        assertNull(world.session.start(FILE_ID))
+
+        // The room's file goes to the built-in player, which opens paused at the room's start.
+        assertEquals(PartyOpen(TITLE_ID, FILE_ID), world.session.opens.first())
+        assertTrue(world.session.attach(FILE_ID, world.player))
+        assertEquals(PartyStart(0.0, paused = true), world.session.startFor(world.player))
+        assertEquals(Outcome.Ok(PlayerChoice.AnotherPlayer), preferences.player())
+    }
+
+    @Test
+    fun PlayerClosed_Leaves() = runTest {
+        val world = World(this).joinedStartedRoom()
+
+        world.session.detach(world.player)
+        runCurrent()
+
+        assertNull(world.session.state.value)
+        assertTrue("leave" in world.parties.calls)
+    }
+
+    @Test
+    fun NextEpisode_OpensTheNewFile_AndTheOldPlayerClosingStays() = runTest {
+        val world = World(this).joinedStartedRoom()
+
+        world.parties.change { it.copy(fileId = NEXT_FILE_ID, started = false, playing = false, positionS = 0.0, atMs = world.wallMs()) }
+        world.parties.raiseChanged()
+        world.ticks(1)
+
+        assertEquals(PartyOpen(TITLE_ID, NEXT_FILE_ID), world.session.opens.first())
+        world.session.detach(world.player)
+        runCurrent()
+        assertNotNull(world.session.state.value)
+        val next = ClockPlayer { testScheduler.currentTime }
+        assertTrue(world.session.attach(NEXT_FILE_ID, next))
+        assertEquals(PartyStart(0.0, paused = true), world.session.startFor(next))
+        assertFalse("leave" in world.parties.calls)
+    }
+
+    @Test
+    fun Status_GoesOutEveryTwoSeconds_AndOnAChange() = runTest {
+        val world = World(this).joinedStartedRoom()
+        val first = world.parties.reports.size
+
+        world.ticks(STATUS_TICKS)
+
+        assertEquals(first + 1, world.parties.reports.size)
+        assertEquals(MemberState.Playing, world.parties.reports.last().state)
+    }
+
+    private inner class World(val scope: TestScope) {
+        val parties = FakeParties(::wallMs)
+        val player = ClockPlayer { scope.testScheduler.currentTime }
+        val session = PartySession(
+            parties,
+            scope.backgroundScope,
+            monotonicMs = { scope.testScheduler.currentTime },
+            wallMs = ::wallMs,
+            main = StandardTestDispatcher(scope.testScheduler),
+        )
+
+        init {
+            // The session starts listening for changes.
+            scope.runCurrent()
+        }
+
+        fun wallMs(): Long = T0 + scope.testScheduler.currentTime
+
+        /** Joins a room the host started 10 s ago at 100 s, so it is at 110 s now, with the player playing from there. */
+        suspend fun joinedStartedRoom(): World {
+            parties.openStartedRoom()
+            assertNull(session.join(FakeParties.ROOM_ID))
+            session.opens.first()
+            assertTrue(session.attach(FILE_ID, player))
+            val start = checkNotNull(session.startFor(player))
+            player.load(start.startS, playing = !start.paused)
+            return this
+        }
+
+        /** Lets [count] ticks run, the player running on with the clock up to each. */
+        fun ticks(count: Int) {
+            repeat(count) {
+                player.runTo(scope.testScheduler.currentTime + TICK_MS)
+                scope.advanceTimeBy(TICK_MS)
+                scope.runCurrent()
+            }
+        }
+    }
+
+    private companion object {
+        const val TICK_MS = 500L
+        const val STATUS_TICKS = 4
+        const val NEXT_FILE_ID = 13
+    }
+}

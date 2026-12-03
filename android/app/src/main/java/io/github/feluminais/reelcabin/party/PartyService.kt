@@ -1,0 +1,127 @@
+package io.github.feluminais.reelcabin.party
+
+import io.github.feluminais.reelcabin.core.AppError
+import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.net.Api
+import io.github.feluminais.reelcabin.net.ApiErrorCode
+import io.github.feluminais.reelcabin.net.ConnectionMonitor
+import io.github.feluminais.reelcabin.net.ConnectionState
+import io.github.feluminais.reelcabin.net.CreatePartyRequest
+import io.github.feluminais.reelcabin.net.PartyCommand
+import io.github.feluminais.reelcabin.net.PartyControl
+import io.github.feluminais.reelcabin.net.PartyControlRequest
+import io.github.feluminais.reelcabin.net.PartyState
+import io.github.feluminais.reelcabin.net.PartyStatus
+import io.github.feluminais.reelcabin.net.PartySummary
+import io.github.feluminais.reelcabin.net.apiCall
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import java.net.URLEncoder
+
+/**
+ * The watch-together rooms of the server this phone joined. A room that isn't there, or whose file this account can't
+ * reach, reads as null.
+ */
+public interface PartyService {
+    /** A room changed, or the connection came back after changes may have gone unheard. */
+    public val changed: Flow<Unit>
+
+    public suspend fun list(): Outcome<List<PartySummary>>
+
+    /** Opens a room on the file with this phone as its host, after taking it out of any other room. */
+    public suspend fun create(fileId: Int): Outcome<PartyState?>
+
+    public suspend fun get(id: String): Outcome<PartyState?>
+
+    /** Seats this phone in the room, after taking it out of any other room. */
+    public suspend fun join(id: String): Outcome<PartyState?>
+
+    /** Leaves room [id] only; the server answers the same when this phone isn't in it. */
+    public suspend fun leave(id: String): Outcome<Unit>
+
+    /** The room's state, whether or not the command took. */
+    public suspend fun command(id: String, command: PartyCommand): Outcome<PartyState?>
+
+    public suspend fun setControl(id: String, control: PartyControl): Outcome<PartyState?>
+
+    public suspend fun report(id: String, status: PartyStatus): Outcome<PartyState?>
+}
+
+/**
+ * [PartyService] over the API. Each failure is told to the [monitor], which shows the states that hold.
+ *
+ * Keep in step with RemotePartyService.cs: the routes, a 404 read as null, and a connection that comes back counting
+ * as a change.
+ *
+ * @param scope listens to the [monitor] for as long as the session lasts.
+ */
+public class RemotePartyService(private val api: Api, private val monitor: ConnectionMonitor, scope: CoroutineScope) : PartyService {
+    // Only that something changed matters, and one signal covers any number of changes.
+    private val _changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    override val changed: Flow<Unit> = _changed.asSharedFlow()
+
+    init {
+        scope.launch {
+            monitor.events.collect { if (it == PARTY_CHANGED) _changed.tryEmit(Unit) }
+        }
+        scope.launch {
+            var down = false
+            monitor.state.collect { state ->
+                when {
+                    state == ConnectionState.Connected -> {
+                        if (down) _changed.tryEmit(Unit)
+                        down = false
+                    }
+                    // A retry passes through Connecting, which says nothing about what was missed.
+                    state != ConnectionState.Connecting -> down = true
+                }
+            }
+        }
+    }
+
+    override suspend fun list(): Outcome<List<PartySummary>> = told(apiCall { api.get<List<PartySummary>>(ROOMS) })
+
+    override suspend fun create(fileId: Int): Outcome<PartyState?> =
+        orNull { api.send<PartyState>(POST, ROOMS, CreatePartyRequest(fileId)) }
+
+    override suspend fun get(id: String): Outcome<PartyState?> = orNull { api.get<PartyState>(route(id)) }
+
+    override suspend fun join(id: String): Outcome<PartyState?> = orNull { api.send<PartyState>(POST, route(id, "join")) }
+
+    override suspend fun leave(id: String): Outcome<Unit> = told(apiCall { api.send<Unit>(POST, route(id, "leave")) })
+
+    override suspend fun command(id: String, command: PartyCommand): Outcome<PartyState?> =
+        orNull { api.send<PartyState>(POST, route(id, "command"), command) }
+
+    override suspend fun setControl(id: String, control: PartyControl): Outcome<PartyState?> =
+        orNull { api.send<PartyState>(PUT, route(id, "control"), PartyControlRequest(control)) }
+
+    override suspend fun report(id: String, status: PartyStatus): Outcome<PartyState?> =
+        orNull { api.send<PartyState>(PUT, route(id, "status"), status) }
+
+    private suspend fun orNull(call: suspend () -> PartyState): Outcome<PartyState?> {
+        val outcome = told(apiCall { call() })
+        return if ((outcome as? Outcome.Err)?.error == AppError.Api(ApiErrorCode.NotFound)) Outcome.Ok(null) else outcome
+    }
+
+    private fun <T> told(outcome: Outcome<T>): Outcome<T> {
+        if (outcome is Outcome.Err) monitor.report(outcome.error)
+        return outcome
+    }
+
+    private companion object {
+        const val PARTY_CHANGED = "party-changed"
+        const val ROOMS = "parties"
+        const val POST = "POST"
+        const val PUT = "PUT"
+
+        fun route(id: String, action: String? = null): String {
+            val escaped = URLEncoder.encode(id, Charsets.UTF_8.name()).replace("+", "%20")
+            return if (action == null) "$ROOMS/$escaped" else "$ROOMS/$escaped/$action"
+        }
+    }
+}

@@ -1,0 +1,178 @@
+package io.github.feluminais.reelcabin.party
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.feluminais.reelcabin.core.Outcome
+import io.github.feluminais.reelcabin.net.MemberState
+import io.github.feluminais.reelcabin.net.PartyCommandKind
+import io.github.feluminais.reelcabin.net.PartyControl
+import io.github.feluminais.reelcabin.net.PartySummary
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** One person in the bar and what their player is doing. */
+public data class PartyPerson(val name: String, val state: MemberState)
+
+/** The bar's line under the people, the most pressing first. */
+public sealed interface PartyLine {
+    /** The server can't be reached; the session rejoins by itself. */
+    public data object OutOfSync : PartyLine
+
+    /** Everyone waits for [name], whose player stalled. */
+    public data class WaitingFor(val name: String) : PartyLine
+
+    public data class Notice(val notice: PartyNotice) : PartyLine
+}
+
+/**
+ * The bar across the top of every screen while in a session. [canChangeControl]: this phone is the host, so the control
+ * is a button; a guest sees it as text. [inStep]: the server answers, so the room's buttons work.
+ */
+public data class PartyBar(
+    val title: String,
+    val people: List<PartyPerson>,
+    val line: PartyLine?,
+    val control: PartyControl,
+    val canChangeControl: Boolean,
+    val showStart: Boolean,
+    val showContinue: Boolean,
+    val showNextEpisode: Boolean,
+    val inStep: Boolean,
+)
+
+/** A room on Home that this phone can join: "{hostName} is watching {title}". */
+public data class PartyRoomRow(val id: String, val hostName: String, val title: String)
+
+/** The bar's buttons. */
+public interface PartyBarActions {
+    public fun onStart()
+
+    public fun onContinue()
+
+    public fun onNextEpisode()
+
+    public fun onToggleControl()
+
+    public fun onLeave()
+}
+
+public sealed interface PartyBarEvent {
+    /** Starting or joining a session failed. */
+    public data class NotEntered(val problem: PartyProblem) : PartyBarEvent
+}
+
+/**
+ * The session bar, and the rooms Home offers to join. Starting and joining go through here from every screen. The rooms
+ * are read again whenever one changes; a list that can't be read is empty, as the connection banner speaks for the
+ * server.
+ */
+public class PartyBarViewModel(private val session: PartySession, private val service: PartyService) : ViewModel(), PartyBarActions {
+    public val bar: StateFlow<PartyBar?> =
+        session.state.map { it?.let(::barOf) }.stateIn(viewModelScope, SharingStarted.Eagerly, session.state.value?.let(::barOf))
+
+    private val _all = MutableStateFlow<List<PartySummary>>(emptyList())
+
+    /** Rooms to join, but not the one this phone is in. */
+    public val rooms: StateFlow<List<PartyRoomRow>> =
+        combine(_all, session.state) { all, now ->
+            all.filter { it.id != now?.room?.id }.map { PartyRoomRow(it.id, it.hostName, it.title) }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _events = MutableSharedFlow<PartyBarEvent>(extraBufferCapacity = 1)
+    public val events: SharedFlow<PartyBarEvent> = _events.asSharedFlow()
+
+    private var loading: Job? = null
+    private var entering: Job? = null
+
+    init {
+        loadRooms()
+        viewModelScope.launch { service.changed.collect { loadRooms() } }
+    }
+
+    /** "Watch together" on a title page: a room on the file, with this phone as host. */
+    public fun onWatchTogether(fileId: Int) {
+        enter { session.start(fileId) }
+    }
+
+    public fun onJoin(id: String) {
+        enter { session.join(id) }
+    }
+
+    override fun onStart() {
+        viewModelScope.launch { session.send(PartyCommandKind.Start) }
+    }
+
+    override fun onContinue() {
+        viewModelScope.launch { session.send(PartyCommandKind.Continue) }
+    }
+
+    override fun onNextEpisode() {
+        viewModelScope.launch { session.send(PartyCommandKind.Next) }
+    }
+
+    /** The host switches between Anyone and Host only. */
+    override fun onToggleControl() {
+        val now = bar.value?.control ?: return
+        val other = if (now == PartyControl.HostOnly) PartyControl.Anyone else PartyControl.HostOnly
+        viewModelScope.launch { session.setControl(other) }
+    }
+
+    /** Leaves the room; the player plays on. */
+    override fun onLeave() {
+        viewModelScope.launch { session.leave() }
+    }
+
+    // A start or join while another is on its way is ignored.
+    private fun enter(call: suspend () -> PartyProblem?) {
+        if (entering?.isActive == true) return
+        entering = viewModelScope.launch { call()?.let { _events.tryEmit(PartyBarEvent.NotEntered(it)) } }
+    }
+
+    // Only the newest read is shown: an older answer can arrive after a newer one.
+    private fun loadRooms() {
+        loading?.cancel()
+        loading = viewModelScope.launch {
+            _all.value = (service.list() as? Outcome.Ok)?.value.orEmpty()
+        }
+    }
+
+    public companion object {
+        public fun factory(session: PartySession, service: PartyService): ViewModelProvider.Factory = viewModelFactory {
+            initializer { PartyBarViewModel(session, service) }
+        }
+
+        /** What the bar shows of a session: the line from the most pressing down, and the host's buttons. */
+        internal fun barOf(now: PartySessionState): PartyBar {
+            val room = now.room
+            val host = room.members.any { it.id == room.you && it.isHost }
+            val waiting = room.waitingFor
+            return PartyBar(
+                title = room.title,
+                people = room.members.map { PartyPerson(it.name, it.state) },
+                line = when {
+                    now.outOfSync -> PartyLine.OutOfSync
+                    waiting != null -> PartyLine.WaitingFor(waiting)
+                    else -> now.notice?.let(PartyLine::Notice)
+                },
+                control = room.control,
+                canChangeControl = host,
+                showStart = host && !room.started,
+                showContinue = host && room.started && waiting != null,
+                showNextEpisode = host && room.ended && room.canMoveOn,
+                inStep = !now.outOfSync,
+            )
+        }
+    }
+}

@@ -159,6 +159,28 @@
     <string name="external_no">No</string>
     <string name="external_not_opened">Couldn\'t open %1$s</string>
 
+    <!-- Watch together -->
+    <string name="party_watch_together">Watch together</string>
+    <string name="party_watching">%1$s is watching %2$s</string>
+    <string name="party_join">Join</string>
+    <string name="party_start">Start</string>
+    <string name="party_continue">Continue</string>
+    <string name="party_leave">Leave</string>
+    <string name="party_control">Playback: %1$s</string>
+    <string name="party_anyone">Anyone</string>
+    <string name="party_host_only">Host only</string>
+    <string name="party_loading">Loading</string>
+    <string name="party_ready">Ready</string>
+    <string name="party_playing">Playing</string>
+    <string name="party_buffering">Buffering</string>
+    <string name="party_finished">Finished</string>
+    <string name="party_person">%1$s (%2$s)</string>
+    <string name="party_out_of_sync">Out of sync. Reconnecting.</string>
+    <string name="party_waiting_for">Waiting for %1$s</string>
+    <string name="party_host_only_notice">Only the host can control playback</string>
+    <string name="party_gone">This session has ended</string>
+    <string name="party_failed">Couldn\'t open the session</string>
+
     <!-- Downloads -->
     <string name="downloads_download">Download</string>
     <string name="downloads_season">Download season</string>

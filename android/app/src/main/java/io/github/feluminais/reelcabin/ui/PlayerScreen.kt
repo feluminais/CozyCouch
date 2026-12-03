@@ -6,7 +6,13 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -40,7 +46,8 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * The built-in player: the picture edge to edge with the system bars hidden, controls that come with a tap and go after
  * a few seconds of playing, and a double tap on the left or right half to go back or forward 10 s. The screen stays on
- * while it plays. When the player closed, the page says why. [onOpenElsewhere] hands the file to another player.
+ * while it plays. When the player closed, the page says why. [onOpenElsewhere] hands the file to another player, where
+ * given. [partyBar], in a watch-together session, sits above the picture.
  */
 @Composable
 public fun PlayerScreen(
@@ -49,7 +56,38 @@ public fun PlayerScreen(
     output: VideoOutput?,
     actions: PlaybackActions,
     onPlayNext: (Int) -> Unit,
-    onOpenElsewhere: () -> Unit,
+    onOpenElsewhere: (() -> Unit)?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    partyBar: (@Composable () -> Unit)? = null,
+) {
+    if (partyBar == null) return PlayerContent(state, playback, output, actions, onPlayNext, onOpenElsewhere, onBack, modifier)
+    Column(modifier.fillMaxSize()) {
+        PlayerTheme { partyBar() }
+        PlayerContent(
+            state,
+            playback,
+            output,
+            actions,
+            onPlayNext,
+            onOpenElsewhere,
+            onBack,
+            // The bar keeps clear of the top edge.
+            Modifier
+                .weight(1f)
+                .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+        )
+    }
+}
+
+@Composable
+private fun PlayerContent(
+    state: PlayerScreenState,
+    playback: PlayerState,
+    output: VideoOutput?,
+    actions: PlaybackActions,
+    onPlayNext: (Int) -> Unit,
+    onOpenElsewhere: (() -> Unit)?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
