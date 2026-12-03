@@ -35,6 +35,10 @@ public interface IStoreAppHost
     /// <summary>Whether the app is installed for this user.</summary>
     bool IsInstalled(StoreApp app);
 
+    /// <summary>
+    /// Whether the app has a window, shown or minimized. A process alone does not count: Windows keeps a store app's
+    /// process around, suspended, with no window.
+    /// </summary>
     bool IsRunning(StoreApp app);
 
     /// <summary>
@@ -61,9 +65,13 @@ public sealed partial class StoreAppHost : IStoreAppHost
     {
         try
         {
-            var found = Process.GetProcessesByName(app.ProcessName);
-            foreach (var process in found) process.Dispose();
-            return found.Length > 0;
+            var open = false;
+            foreach (var process in Process.GetProcessesByName(app.ProcessName))
+            {
+                using (process) open |= StoreAppProcess.HasWindow(process.Id);
+            }
+
+            return open;
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -138,8 +146,33 @@ public sealed partial class StoreAppProcess : IPlayerProcess
 
     public int ExitCode => _process.ExitCode;
 
+    /// <summary>
+    /// Whether the process has a window. Its window sits inside a frame while it is shown; once minimized it stands
+    /// alone, hidden by Windows.
+    /// </summary>
+    public static bool HasWindow(int processId)
+    {
+        if (Frames(processId).Count > 0) return true;
+
+        nint core = 0;
+        while ((core = FindWindowExW(0, core, CoreClass, null)) != 0)
+        {
+            GetWindowThreadProcessId(core, out var owner);
+            if (owner == (uint)processId) return true;
+        }
+
+        return false;
+    }
+
     public void CloseMainWindow()
     {
+        foreach (var frame in Frames(_process.Id)) PostMessageW(frame, WM_CLOSE, 0, 0);
+    }
+
+    // The frames that show a window of the process.
+    private static List<nint> Frames(int processId)
+    {
+        var frames = new List<nint>();
         nint frame = 0;
         while ((frame = FindWindowExW(0, frame, FrameClass, null)) != 0)
         {
@@ -147,8 +180,10 @@ public sealed partial class StoreAppProcess : IPlayerProcess
             if (core == 0) continue;
 
             GetWindowThreadProcessId(core, out var owner);
-            if (owner == (uint)_process.Id) PostMessageW(frame, WM_CLOSE, 0, 0);
+            if (owner == (uint)processId) frames.Add(frame);
         }
+
+        return frames;
     }
 
     public void Kill()
