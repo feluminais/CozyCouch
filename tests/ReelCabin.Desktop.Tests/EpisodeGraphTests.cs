@@ -667,11 +667,7 @@ public class EpisodeGraphTests
             var rowTop = row.TranslatePoint(default, window)!.Value.Y;
             var sample = new Point(card.Right - 8, rowTop + 8);
             Assert.True(card.Contains(sample), "The card must extend over the episode list.");
-            using var frame = Assert.IsAssignableFrom<Bitmap>(window.CaptureRenderedFrame());
-            using var png = new MemoryStream();
-            frame.Save(png, PngBitmapEncoderOptions.Default);
-            png.Position = 0;
-            using var pixels = SKBitmap.Decode(png);
+            using var pixels = Frame(window);
             Assert.Equal(SKColors.Magenta, pixels.GetPixel((int)sample.X, (int)sample.Y));
             Assert.Equal(SKColors.Magenta, pixels.GetPixel((int)sample.X, (int)(card.Bottom - 8)));
             Assert.Contains(row, Assert.IsAssignableFrom<Visual>(window.InputHitTest(sample)).GetSelfAndVisualAncestors());
