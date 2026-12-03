@@ -133,6 +133,22 @@ public sealed class TmdbLinkBackfillTests : IDisposable
         Assert.Equal(2, await _backfill.RunAsync(Ct));
     }
 
+    // Only that title waits: it was refreshed by hand a moment ago, or TMDB failed on it.
+    [Theory]
+    [InlineData(RefreshState.Cooldown)]
+    [InlineData(RefreshState.Failed)]
+    public async Task ATitleThatCannotBeRefreshedNow_DoesNotStopTheRun(RefreshState ends)
+    {
+        Held(-944947, TitleKind.Show);
+        Held(-903747, TitleKind.Show);
+        _tmdb.OnFind("tt0944947", 1399).OnFind("tt0903747", 1396);
+        _refreshEnds = ends;
+
+        Assert.Equal(0, await _backfill.RunAsync(Ct));
+
+        Assert.Equal(2, _refreshed.Count);
+    }
+
     [Fact]
     public async Task ATitleTmdbCannotLookUp_IsSkipped_AndSaidInActivity()
     {

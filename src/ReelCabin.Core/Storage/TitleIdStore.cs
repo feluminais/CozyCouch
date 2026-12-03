@@ -44,7 +44,7 @@ public sealed class TitleIdStore(LibraryDatabase db)
         foreach (var (kind, key, tmdbId) in connection.Query<(string Kind, long Key, long TmdbId)>(
                      "SELECT kind, key, tmdb_id FROM title_ids WHERE tmdb_id IS NOT NULL ORDER BY key DESC"))
         {
-            linked[((int)tmdbId, kind == "show" ? TitleKind.Show : TitleKind.Movie)] = (int)key;
+            linked[((int)tmdbId, TitleStore.ParseKind(kind))] = (int)key;
         }
 
         return linked;

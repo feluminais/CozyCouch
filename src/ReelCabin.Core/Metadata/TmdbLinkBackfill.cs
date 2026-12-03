@@ -60,7 +60,7 @@ public sealed class TmdbLinkBackfill(
 
                 var state = await refresh(key, kind, ct).ConfigureAwait(false);
                 if (state == RefreshState.Updated) done++;
-                else if (state != RefreshState.Failed) break;
+                else if (state is RefreshState.Offline or RefreshState.NoKey or RefreshState.KeyRejected or RefreshState.Limited) break;
             }
             catch (MetadataUnavailableException e) when (e.Reason == UnavailableReason.ServerError)
             {
