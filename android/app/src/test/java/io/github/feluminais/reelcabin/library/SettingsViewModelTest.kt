@@ -1,0 +1,111 @@
+package io.github.feluminais.reelcabin.library
+
+import io.github.feluminais.reelcabin.connect.Account
+import io.github.feluminais.reelcabin.connect.ConnectionStore
+import io.github.feluminais.reelcabin.connect.Joined
+import io.github.feluminais.reelcabin.connect.MemoryTokenStore
+import io.github.feluminais.reelcabin.core.AppError
+import io.github.feluminais.reelcabin.net.ServerEndpoint
+import io.github.feluminais.reelcabin.net.TestCertificate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import okhttp3.mockwebserver.MockResponse
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+// setMain and UnconfinedTestDispatcher are the test library's way to run viewModelScope; both are still marked experimental.
+@OptIn(ExperimentalCoroutinesApi::class)
+class SettingsViewModelTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val main = UnconfinedTestDispatcher()
+    private val tokens = MemoryTokenStore()
+    private val connections by lazy { ConnectionStore(folder.root.resolve("connection.json")) }
+    private val preferences by lazy { Preferences(folder.root.resolve("preferences.json"), main) }
+    private val libraries = mutableListOf<TestLibrary>()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(main)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        libraries.forEach(TestLibrary::close)
+    }
+
+    @Test
+    fun Settings_ShowsTheServerAndAccount_AndKeepsThePlayer() = runTest(main) {
+        val test = joined()
+        val vm = settings(test)
+
+        val state = vm.state.first { it.accountName.isNotEmpty() }
+        assertEquals("Anna's PC", state.serverName)
+        assertEquals("192.168.1.20:47880", state.address)
+        assertEquals("Anna", state.accountName)
+        assertEquals(PlayerChoice.BuiltIn, state.player)
+
+        vm.onPlayerChosen(PlayerChoice.Ask)
+
+        assertEquals(PlayerChoice.Ask, vm.state.value.player)
+        assertEquals(PlayerChoice.Ask, settings(test).state.first { it.accountName.isNotEmpty() }.player)
+    }
+
+    @Test
+    fun SignOut_ClearsTokenAndConnection() = runTest(main) {
+        val test = joined()
+        test.routes.on("sign-out") { MockResponse().setResponseCode(204) }
+        val vm = settings(test)
+        val events = mutableListOf<SettingsEvent>()
+        backgroundScope.launch { vm.events.collect { events += it } }
+
+        vm.onSignOut()
+        eventually { events.isNotEmpty() }
+
+        assertEquals(listOf<SettingsEvent>(SettingsEvent.SignedOut), events)
+        assertNull(tokens.read())
+        assertNull(connections.read())
+        val told = test.routes.last("sign-out")
+        assertEquals("POST", told.method)
+        assertEquals("Bearer ${TestLibrary.TOKEN}", told.getHeader("Authorization"))
+    }
+
+    // A server that signed this phone out, or shows another certificate, isn't told anything.
+    @Test
+    fun SignOut_AfterTheServerSignedUsOut_TellsItNothing() = runTest(main) {
+        val test = joined()
+        test.monitor.report(AppError.SignedOut)
+        val vm = settings(test)
+
+        vm.onSignOut()
+        eventually { tokens.read() == null }
+
+        assertEquals(0, test.routes.count("sign-out"))
+        assertNull(connections.read())
+    }
+
+    private suspend fun TestScope.joined(): TestLibrary {
+        val endpoint = ServerEndpoint("Anna's PC", listOf("192.168.1.20:47880"), TestCertificate.fingerprint)
+        Account(connections, tokens, main).save(Joined(endpoint, TestLibrary.TOKEN, "Anna"), "Pixel 9")
+        return TestLibrary(this).also(libraries::add)
+    }
+
+    private fun settings(test: TestLibrary): SettingsViewModel {
+        val account = Account(connections, tokens, main)
+        return SettingsViewModel(account, preferences, SignOut(test.api, test.monitor, account))
+    }
+}

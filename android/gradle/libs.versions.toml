@@ -11,6 +11,10 @@ androidx-lifecycle = "2.10.0"
 # The newest BOM whose libraries compile against SDK 36: from 2026.08.00 on, Compose UI (1.12+) and Material 3 (1.5+)
 # declare minCompileSdk 37, which needs that platform installed. Moves with compileSdk.
 compose-bom = "2026.06.01"
+# The newest Navigation that compiles against SDK 36: 2.10 needs SDK 37 and pulls lifecycle 2.11, which needs it too.
+navigation = "2.9.8"
+# The newest Coil that fits Kotlin 2.3.20 and compileSdk 36: 3.5 needs Kotlin 2.4, and 3.6 needs Compose 1.12 (SDK 37).
+coil = "3.4.0"
 kotlinx-coroutines = "1.10.2"
 kotlinx-serialization = "1.8.1"
 # 4.x: MockWebServer and HeldCertificate of the same release test the pin. 5.x changes both packages.
@@ -33,6 +37,10 @@ compose-ui = { module = "androidx.compose.ui:ui" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
+androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
+# The Compose part without Coil's app-wide loader: every image goes through the session's own loader.
+coil-compose-core = { module = "io.coil-kt.coil3:coil-compose-core", version.ref = "coil" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }

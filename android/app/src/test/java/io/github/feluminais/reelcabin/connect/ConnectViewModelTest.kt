@@ -124,6 +124,22 @@ class ConnectViewModelTest {
     }
 
     @Test
+    fun Left_GoesBackToTheStart_AndSearches() = runTest(main) {
+        Account(connections, tokens, main).save(Joined(ServerEndpoint("Library", listOf("a:1"), PRINT), "token-1", "Anna"), "Pixel 9")
+        val finder = NearbyFinder(nearby("Anna's PC"))
+        val vm = viewModel(finder = finder)
+        assertEquals(ConnectStep.Connected, vm.step.value)
+
+        Account(connections, tokens, main).signOut()
+        vm.onLeft()
+        vm.onOpened()
+
+        assertEquals(ConnectStep.Start, vm.step.value)
+        assertNull(vm.connected.value)
+        assertEquals(1, finder.searches)
+    }
+
+    @Test
     fun LocalAddress_IsToldByItsText() {
         listOf("192.168.1.20:47880", "10.0.0.5:1", "127.0.0.1:47880", "[fd00::20]:47880", "[fe80::1]:47880", "pc.local:47880")
             .forEach { assertTrue(isLocalAddress(it), it) }

@@ -1,0 +1,153 @@
+package io.github.feluminais.reelcabin.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import io.github.feluminais.reelcabin.R
+import io.github.feluminais.reelcabin.library.HomeState
+import io.github.feluminais.reelcabin.net.ContinueItem
+import io.github.feluminais.reelcabin.net.TitleCard
+import io.github.feluminais.reelcabin.ui.library.PageLoading
+import io.github.feluminais.reelcabin.ui.library.PageMessage
+import io.github.feluminais.reelcabin.ui.library.PosterCard
+import io.github.feluminais.reelcabin.ui.library.TabBar
+import io.github.feluminais.reelcabin.ui.library.yearsText
+
+/** Home: Continue watching, then Recently added, each a row of posters. */
+@Composable
+public fun HomeScreen(
+    state: HomeState,
+    images: ImageLoader,
+    onOpen: (titleId: Int) -> Unit,
+    onSearch: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(modifier, topBar = { TabBar(stringResource(R.string.tab_home), onSearch = onSearch) }) { padding ->
+        val page = Modifier
+            .padding(padding)
+            .consumeWindowInsets(padding)
+        when {
+            state.failed -> PageMessage(stringResource(R.string.library_load_failed), page, onRetry)
+            state.isEmpty -> PageMessage(stringResource(R.string.library_nothing_shared), page)
+            state.loading && state.continueWatching.isEmpty() && state.recent.isEmpty() -> PageLoading(page)
+            else -> HomeRows(state, images, onOpen, padding)
+        }
+    }
+}
+
+@Composable
+private fun HomeRows(
+    state: HomeState,
+    images: ImageLoader,
+    onOpen: (titleId: Int) -> Unit,
+    padding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier
+            .fillMaxSize()
+            .consumeWindowInsets(padding),
+        contentPadding = padding,
+    ) {
+        if (state.continueWatching.isNotEmpty()) {
+            item(key = KEY_CONTINUE, contentType = TYPE_SECTION) {
+                Section(stringResource(R.string.library_continue)) {
+                    items(state.continueWatching, key = { it.fileId }, contentType = { TYPE_CONTINUE }) { item ->
+                        ContinueCard(item, images, onClick = { onOpen(item.titleId) })
+                    }
+                }
+            }
+        }
+        if (state.continueWatching.isNotEmpty() && state.recent.isNotEmpty()) {
+            item(key = KEY_RULE, contentType = TYPE_RULE) {
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
+        }
+        if (state.recent.isNotEmpty()) {
+            item(key = KEY_RECENT, contentType = TYPE_SECTION) {
+                Section(stringResource(R.string.library_recent)) {
+                    items(state.recent, key = { it.titleId }, contentType = { TYPE_CARD }) { card ->
+                        RecentCard(card, images, onClick = { onOpen(card.titleId) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A heading over one row of cards that scrolls sideways. */
+@Composable
+private fun Section(
+    heading: String,
+    modifier: Modifier = Modifier,
+    content: LazyListScope.() -> Unit,
+) {
+    Column(modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(heading, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun ContinueCard(item: ContinueItem, images: ImageLoader, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.width(CARD_WIDTH), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        PosterCard(
+            name = item.titleName,
+            detail = item.episodeLabel,
+            posterPath = item.posterPath,
+            images = images,
+            onClick = onClick,
+        )
+        if (item.durationS > 0 && item.positionS > 0) {
+            LinearProgressIndicator(
+                progress = { (item.positionS / item.durationS).toFloat().coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentCard(card: TitleCard, images: ImageLoader, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    PosterCard(
+        name = card.name,
+        detail = yearsText(card.year, card.endYear),
+        posterPath = card.posterPath,
+        images = images,
+        onClick = onClick,
+        modifier = modifier.width(CARD_WIDTH),
+    )
+}
+
+private val CARD_WIDTH = 120.dp
+private const val KEY_CONTINUE = "continue"
+private const val KEY_RECENT = "recent"
+private const val KEY_RULE = "rule"
+private const val TYPE_SECTION = "section"
+private const val TYPE_RULE = "rule"
+private const val TYPE_CONTINUE = "continue"
+private const val TYPE_CARD = "card"

@@ -43,7 +43,6 @@ import io.github.feluminais.reelcabin.connect.AndroidLocalNetwork
 import io.github.feluminais.reelcabin.connect.ConnectEvent
 import io.github.feluminais.reelcabin.connect.ConnectStep
 import io.github.feluminais.reelcabin.connect.ConnectViewModel
-import io.github.feluminais.reelcabin.connect.Connected
 import io.github.feluminais.reelcabin.connect.Form
 import io.github.feluminais.reelcabin.connect.Notice
 import io.github.feluminais.reelcabin.ui.connect.InviteSection
@@ -52,7 +51,7 @@ import io.github.feluminais.reelcabin.ui.connect.NoticeView
 import io.github.feluminais.reelcabin.ui.connect.noticeText
 import kotlinx.coroutines.flow.onSubscription
 
-/** Joining a library: a nearby server and its code, or an invite; then a password; then the connected placeholder. */
+/** Joining a library: a nearby server and its code, or an invite; then a password. */
 @Composable
 public fun ConnectScreen(viewModel: ConnectViewModel, modifier: Modifier = Modifier) {
     val step by viewModel.step.collectAsStateWithLifecycle()
@@ -61,7 +60,6 @@ public fun ConnectScreen(viewModel: ConnectViewModel, modifier: Modifier = Modif
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val serverName by viewModel.serverName.collectAsStateWithLifecycle()
-    val connected by viewModel.connected.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val askLocalNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -96,7 +94,6 @@ public fun ConnectScreen(viewModel: ConnectViewModel, modifier: Modifier = Modif
                 ConnectStep.Loading -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                ConnectStep.Connected -> connected?.let { ConnectedPlaceholder(it) }
                 else -> {
                     Text(stringResource(R.string.connect_title), style = MaterialTheme.typography.headlineSmall)
                     if (step == ConnectStep.Start) {
@@ -202,17 +199,5 @@ private fun Actions(
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
         if (canGoBack) TextButton(onClick = onBack, enabled = !busy) { Text(stringResource(R.string.connect_back)) }
         Button(onClick = onContinue, enabled = !busy) { Text(stringResource(label)) }
-    }
-}
-
-@Composable
-private fun ConnectedPlaceholder(connected: Connected, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.connect_connected, connected.serverName), style = MaterialTheme.typography.headlineSmall)
-        Text(
-            stringResource(R.string.connect_signed_in_as, connected.accountName),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

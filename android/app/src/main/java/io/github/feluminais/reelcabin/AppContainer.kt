@@ -10,6 +10,11 @@ import io.github.feluminais.reelcabin.connect.ConnectionStore
 import io.github.feluminais.reelcabin.connect.KeystoreTokenStore
 import io.github.feluminais.reelcabin.connect.ServerJoiner
 import io.github.feluminais.reelcabin.connect.UdpServerFinder
+import io.github.feluminais.reelcabin.library.LibrarySession
+import io.github.feluminais.reelcabin.library.Preferences
+import io.github.feluminais.reelcabin.library.Sessions
+import io.github.feluminais.reelcabin.library.posterDiskCache
+import io.github.feluminais.reelcabin.library.posterLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +33,15 @@ public class AppContainer(context: Context) {
         ConnectionStore(File(app.filesDir, "connection.json")),
         KeystoreTokenStore(File(app.noBackupFilesDir, "token")),
     )
+
+    private val preferences = Preferences(File(app.filesDir, "preferences.json"))
+
+    // One for every session's loader: two caches on one folder would corrupt it.
+    private val posters by lazy { posterDiskCache(app) }
+
+    public val sessions: Sessions = Sessions(account) { saved ->
+        LibrarySession(saved, account, preferences, finder, scope) { api -> posterLoader(app, api, posters) }
+    }
 
     public fun connectViewModels(): ViewModelProvider.Factory =
         ConnectViewModel.factory(account, ServerJoiner(finder, scope), finder, AndroidLocalNetwork(app), Build.MODEL)

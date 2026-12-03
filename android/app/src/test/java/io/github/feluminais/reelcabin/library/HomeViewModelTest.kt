@@ -1,0 +1,62 @@
+package io.github.feluminais.reelcabin.library
+
+import io.github.feluminais.reelcabin.net.fixtureList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+// setMain and UnconfinedTestDispatcher are the test library's way to run viewModelScope; both are still marked experimental.
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeViewModelTest {
+    private val main = UnconfinedTestDispatcher()
+    private val libraries = mutableListOf<TestLibrary>()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(main)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        libraries.forEach(TestLibrary::close)
+    }
+
+    @Test
+    fun Home_ShowsContinueAndRecent() = runTest(main) {
+        val test = TestLibrary(this).also(libraries::add)
+        test.routes.on("continue") { json(fixtureList("ContinueItem")) }.on("recent") { json(fixtureList("TitleCard")) }
+
+        val state = HomeViewModel(test.library).state.first { !it.loading }
+
+        assertEquals(listOf("The Wire"), state.continueWatching.map { it.titleName })
+        assertEquals(listOf("Heat"), state.recent.map { it.name })
+        assertFalse(state.failed)
+        assertFalse(state.isEmpty)
+    }
+
+    @Test
+    fun Home_NothingShared_IsEmpty_AndAFailureBeforeAnyAnswerIsFailed() = runTest(main) {
+        val test = TestLibrary(this).also(libraries::add)
+        test.routes.on("continue") { json("[]") }.on("recent") { json("[]") }
+
+        assertTrue(HomeViewModel(test.library).state.first { !it.loading }.isEmpty)
+
+        val away = TestLibrary(this).also(libraries::add)
+        away.server.shutdown()
+
+        val state = HomeViewModel(away.library).state.first { !it.loading }
+        assertTrue(state.failed)
+        assertFalse(state.isEmpty)
+    }
+}

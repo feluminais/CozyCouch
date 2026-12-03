@@ -4,20 +4,37 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.feluminais.reelcabin.connect.ConnectStep
 import io.github.feluminais.reelcabin.connect.ConnectViewModel
 import io.github.feluminais.reelcabin.ui.ConnectScreen
+import io.github.feluminais.reelcabin.ui.LibraryApp
 import io.github.feluminais.reelcabin.ui.theme.ReelCabinTheme
 
 public class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The tab bar draws to the bottom edge itself, so the system adds no scrim over it.
+        window.isNavigationBarContrastEnforced = false
         val container = (application as ReelCabinApp).container
         setContent {
             ReelCabinTheme {
                 val connect: ConnectViewModel = viewModel(factory = container.connectViewModels())
-                ConnectScreen(connect)
+                val step by connect.step.collectAsStateWithLifecycle()
+                if (step == ConnectStep.Connected) {
+                    LibraryApp(
+                        container.sessions,
+                        onLeave = {
+                            container.sessions.close()
+                            connect.onLeft()
+                        },
+                    )
+                } else {
+                    ConnectScreen(connect)
+                }
             }
         }
     }

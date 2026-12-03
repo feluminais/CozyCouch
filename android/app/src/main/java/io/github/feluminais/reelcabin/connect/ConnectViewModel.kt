@@ -170,6 +170,23 @@ public class ConnectViewModel(
         if (_nearby.value == Nearby.Refused && !localNetwork.needsAsking()) onSearch()
     }
 
+    /**
+     * The phone signed out of the library it had joined: back to the first step. The nearby list fills once the screen
+     * is open again and listening.
+     */
+    public fun onLeft() {
+        opened = false
+        joined = null
+        askedForInvite = false
+        waitingForAnswer = false
+        forget()
+        stopSearching(Nearby.Searching)
+        _notice.value = null
+        _busy.value = false
+        _connected.value = null
+        moveTo(ConnectStep.Start)
+    }
+
     public fun onLocalNetworkAnswer(granted: Boolean) {
         if (granted) onSearch() else stopSearching(Nearby.Refused)
 
