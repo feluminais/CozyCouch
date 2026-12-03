@@ -206,7 +206,7 @@ public class PlayerViewModel(
             ended = false
             _state.update { it.copy(ended = false, nextFileId = null) }
         }
-        if (ended || closed) return
+        if (ended || closed || isFalseEnd(now)) return
         if (now.failed) return close(PlayerProblem.CantPlay)
         if (now.durationS > 0) {
             durationS = now.durationS
@@ -225,6 +225,13 @@ public class PlayerViewModel(
             !now.playing && !now.ended && position != savedAtS -> save()
         }
         if (now.ended) end()
+    }
+
+    // In a session, an end the room is nowhere near, as from a stream cut short, is the session's to undo: neither its
+    // place nor a watched mark is kept.
+    private fun isFalseEnd(now: PlayerState): Boolean {
+        val seat = party ?: return false
+        return now.ended && followed && !seat.isRoomsEnd(now.durationS)
     }
 
     private fun end() {

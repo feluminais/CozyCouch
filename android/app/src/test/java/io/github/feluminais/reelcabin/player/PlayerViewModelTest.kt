@@ -39,6 +39,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.yield
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.After
@@ -178,6 +179,38 @@ class PlayerViewModelTest {
 
         assertFalse(vm.state.first { !it.ended }.ended)
         eventually { world.outbox.waiting(FILE_ID)?.positionS == 42.0 }
+    }
+
+    // A stream cut short, or a player opened past the end: the session sends it back to the room.
+    @Test
+    fun InASession_AnEndAwayFromTheRoom_KeepsNothing() = runTest(main) {
+        // Nothing leaves the outbox, so all that was saved stays readable there.
+        val world = world(saved = null, sends = false)
+        val vm = world.viewModel(party = FakeSeat(PartyStart(0.0, paused = true), roomsEnd = false))
+        player.opened.filterNotNull().first()
+
+        player.emit(PlayerState(playing = false, positionS = DURATION, durationS = DURATION, ended = true))
+        // The view model takes the end in before the session's seek moves the player.
+        yield()
+        player.emit(PlayerState(playing = false, positionS = 30.0, durationS = DURATION))
+
+        eventually { world.outbox.waiting(FILE_ID)?.positionS == 30.0 }
+        assertNull(world.outbox.waiting(FILE_ID)?.watched)
+        assertFalse(vm.state.value.ended)
+    }
+
+    @Test
+    fun InASession_AnEndWithTheRoom_IsKeptAsAlone() = runTest(main) {
+        val world = world(saved = null)
+        val vm = world.viewModel(party = FakeSeat(PartyStart(0.0, paused = true), roomsEnd = true))
+        player.opened.filterNotNull().first()
+
+        player.emit(PlayerState(playing = true, positionS = 6110.0, durationS = DURATION))
+        player.emit(PlayerState(playing = false, positionS = 6120.0, durationS = DURATION, ended = true))
+
+        vm.state.first { it.ended }
+        eventually { world.outbox.waiting(FILE_ID)?.positionS == 6120.0 }
+        assertEquals(true, world.outbox.waiting(FILE_ID)?.watched)
     }
 
     @Test
@@ -429,8 +462,8 @@ class PlayerViewModelTest {
         }
     }
 
-    /** A session on [FILE_ID] that the room puts at [start]. */
-    private class FakeSeat(private val start: PartyStart) : PartySeat {
+    /** A session on [FILE_ID] that the room puts at [start]. [roomsEnd]: the room is at the end of the file too. */
+    private class FakeSeat(private val start: PartyStart, private val roomsEnd: Boolean = true) : PartySeat {
         override val followed = MutableStateFlow<Player?>(null)
         val detached = mutableListOf<Player>()
 
@@ -441,6 +474,8 @@ class PlayerViewModelTest {
         }
 
         override fun startFor(player: Player): PartyStart? = start.takeIf { followed.value === player }
+
+        override fun isRoomsEnd(durationS: Double): Boolean = roomsEnd
 
         override fun detach(player: Player) {
             detached += player

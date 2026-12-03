@@ -182,7 +182,7 @@ class StreamProxyTest {
 
         withContext(Dispatchers.IO) { ask(url).close() }
 
-        eventually { lines.any { "Proxy" in it } }
+        eventually { lines.any { "Proxy" in it && "player had left" in it } }
         assertEquals(emptyList(), failures)
     }
 

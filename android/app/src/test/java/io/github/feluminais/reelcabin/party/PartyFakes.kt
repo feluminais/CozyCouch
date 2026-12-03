@@ -4,6 +4,7 @@ import io.github.feluminais.reelcabin.core.AppError
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.net.MemberState
 import io.github.feluminais.reelcabin.net.PartyCommand
+import io.github.feluminais.reelcabin.net.PartyCommandKind
 import io.github.feluminais.reelcabin.net.PartyControl
 import io.github.feluminais.reelcabin.net.PartyMember
 import io.github.feluminais.reelcabin.net.PartyState
@@ -94,6 +95,9 @@ internal class FakeParties(private val now: () -> Long) : PartyService {
 
     override suspend fun command(id: String, command: PartyCommand): Outcome<PartyState?> = act("command") {
         commands += command
+        // A seek moves the room, as the server's would.
+        val to = command.positionS
+        if (command.kind == PartyCommandKind.Seek && to != null) change { it.copy(positionS = to, atMs = now()) }
         reply()
     }
 

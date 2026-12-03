@@ -4,6 +4,7 @@ import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.library.PlayerChoice
 import io.github.feluminais.reelcabin.library.Preferences
 import io.github.feluminais.reelcabin.net.MemberState
+import io.github.feluminais.reelcabin.net.PartyCommandKind
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -162,6 +163,19 @@ class PartySessionTest {
 
         assertEquals(listOf("seek 0.0"), world.player.commands)
         assertTrue(world.parties.commands.isEmpty())
+    }
+
+    @Test
+    fun PersonSkipsToTheEnd_UnderAnyone_MovesTheRoom() = runTest {
+        val world = World(this).joinedStartedRoom()
+        world.ticks(2)
+
+        world.player.load(HOUR_S, playing = true)
+        world.player.ended()
+        world.ticks(STATUS_TICKS)
+
+        assertEquals(HOUR_S, world.parties.commands.firstOrNull { it.kind == PartyCommandKind.Seek }?.positionS)
+        assertFalse(world.player.commands.any { it.startsWith("seek") }, "${world.player.commands}")
     }
 
     @Test

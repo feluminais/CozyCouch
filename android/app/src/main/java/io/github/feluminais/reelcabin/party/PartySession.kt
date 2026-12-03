@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -58,6 +59,12 @@ public interface PartySeat {
 
     /** The player closed. Closing on the room's file leaves the session. */
     public fun detach(player: Player)
+
+    /**
+     * Whether a seated player's end of a file [durationS] long is the room's end too: the room has ended, or is within
+     * [PartyRules.endMargin] of the end. Any other end the session sends back to where the room is.
+     */
+    public fun isRoomsEnd(durationS: Double): Boolean
 }
 
 /**
@@ -95,6 +102,10 @@ public class PartySession(
     private var requested: Int? = null
     private var endedPlayer: Player? = null
     private var rewoundAtMs: Long? = null
+    private var seen: Seen? = null
+
+    // The player a person skipped to the end of the file, while it stays there.
+    private var personEnd: Player? = null
 
     @Volatile
     private var clock = ServerClock(monotonicMs, wallMs)
@@ -204,6 +215,14 @@ public class PartySession(
         if (left.fileId == _state.value?.room?.fileId) scope.launch { leave() }
     }
 
+    override fun isRoomsEnd(durationS: Double): Boolean {
+        val room = _state.value?.room ?: return true
+        return isRoomsEnd(room, durationS)
+    }
+
+    private fun isRoomsEnd(room: PartyState, durationS: Double): Boolean =
+        room.ended || durationS - PartyReconciler.expectedS(room, clock.nowMs) <= PartyRules.endMargin.inWholeMilliseconds / MS_PER_S
+
     private suspend fun enter(missing: PartyProblem, call: suspend () -> Outcome<PartyState?>): PartyProblem? = gate.withLock {
         leaveCore()
         val fresh = ServerClock(monotonicMs, wallMs)
@@ -256,26 +275,32 @@ public class PartySession(
 
     /**
      * Called with the gate held. What the player shows, or null until it has opened the file. Its end of the file is
-     * told to the reconciler once, when the room has ended or is within [PartyRules.endMargin] of it too. An end the room
-     * is nowhere near, as from a stream cut short or a file opened past its end, is no person's move: the player goes
-     * back to where the room is, at most once per [PartyRules.seekGap], and shows nothing meanwhile.
+     * told to the reconciler once, when the room has ended or is within [PartyRules.endMargin] of it too. A person who
+     * skipped to the end, seen as a jump, is the reconciler's like any seek. Any other end the room is nowhere near, as
+     * from a stream cut short or a file opened past its end, is no person's move: the player goes back to where the room
+     * is, at most once per [PartyRules.seekGap], and shows nothing meanwhile.
      */
     private suspend fun snapshotOf(player: Player, room: PartyState): PlayerSnapshot? {
         val now = player.state.value
         if (now.failed || now.durationS <= 0) return null
-        val expectedS = PartyReconciler.expectedS(room, clock.nowMs)
-        val roomsEnd = room.ended || now.durationS - expectedS <= PartyRules.endMargin.inWholeMilliseconds / MS_PER_S
-        if (now.ended && !roomsEnd) {
+        val nowMs = monotonicMs()
+        val jumped = seen?.let { it.player === player && abs(now.positionS - it.predictedS(nowMs)) > DRIFT_LIMIT_S } == true
+        if (!now.ended) personEnd = null else if (jumped) personEnd = player
+        val roomsEnd = now.ended && isRoomsEnd(room, now.durationS)
+        if (now.ended && !roomsEnd && personEnd !== player) {
             endedPlayer = null
-            val nowMs = monotonicMs()
+            seen = null
             if (rewoundAtMs?.let { nowMs - it < PartyRules.seekGap.inWholeMilliseconds } != true) {
                 rewoundAtMs = nowMs
+                val expectedS = PartyReconciler.expectedS(room, clock.nowMs)
                 toPlayer(player) { it.seek(max(0.0, expectedS)) }
             }
             return null
         }
-        if (now.ended && endedPlayer !== player) reconciler.playerEnded()
-        endedPlayer = player.takeIf { now.ended }
+        // A person's skip goes to the room first, as a seek; the reconciler hears of the end once the room is there too.
+        if (roomsEnd && endedPlayer !== player) reconciler.playerEnded()
+        endedPlayer = player.takeIf { roomsEnd }
+        seen = Seen(player, now.positionS, now.playing, nowMs)
         return PlayerSnapshot(now.playing, now.positionS)
     }
 
@@ -378,6 +403,8 @@ public class PartySession(
         reported = null
         endedPlayer = null
         rewoundAtMs = null
+        seen = null
+        personEnd = null
         synchronized(seatGate) { seat = null }
         _followed.value = null
         _state.value = null
@@ -389,12 +416,18 @@ public class PartySession(
 
     private class Seat(val fileId: Int, val player: Player)
 
+    /** Where the session last saw [player], at [atMs] on the monotonic clock. */
+    private class Seen(val player: Player, val positionS: Double, val playing: Boolean, val atMs: Long) {
+        fun predictedS(nowMs: Long): Double = if (playing) positionS + (nowMs - atMs) / MS_PER_S else positionS
+    }
+
     public companion object {
         /** How long the app may be out of sight before it leaves the session. */
         public val LEAVE_IN_BACKGROUND_AFTER: Duration = 15.seconds
 
         private const val TAG = "Party"
         private const val MS_PER_S = 1000.0
+        private val DRIFT_LIMIT_S = PartyRules.driftLimit.inWholeMilliseconds / MS_PER_S
         private val HOST_COMMANDS = setOf(PartyCommandKind.Start, PartyCommandKind.Continue, PartyCommandKind.Next)
 
         private fun problemOf(error: AppError): PartyProblem =
