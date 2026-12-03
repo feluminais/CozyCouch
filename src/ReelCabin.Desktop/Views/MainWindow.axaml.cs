@@ -57,6 +57,11 @@ public partial class MainWindow : Window
 
     private void OnClose(object? sender, RoutedEventArgs e) => Close();
 
+    // The collection message stays while the pointer is over it, on its way to Undo.
+    private void OnNoticeEntered(object? sender, PointerEventArgs e) => (CollectionNotice.DataContext as UndoNoticeViewModel)?.Hold();
+
+    private void OnNoticeExited(object? sender, PointerEventArgs e) => (CollectionNotice.DataContext as UndoNoticeViewModel)?.Release();
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         if (_vm is not null)

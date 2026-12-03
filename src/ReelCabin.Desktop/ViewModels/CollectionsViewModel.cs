@@ -318,23 +318,26 @@ public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISe
     /// What titles dragged in an open collection can be dropped on: out of this collection, a new collection, then the
     /// other collections by name. Tiles have none.
     /// </summary>
-    public IReadOnlyList<DropTarget> DropTargets() => _openId is { } id
+    public IReadOnlyList<DropTarget> DropTargets(IReadOnlyList<PosterItemViewModel> carried) => _openId is { } id
         ?
         [
             new DropTarget(id, "Remove from this collection", Removes: true),
             new DropTarget(null, "New collection"),
-            .. _collections.Where(c => c.Tile.Id != id).Select(c => new DropTarget(c.Tile.Id, c.Tile.Name)),
+            .. DropTarget.For(_menu.Collections.Where(c => c.Id != id), carried),
         ]
         : [];
 
-    /// <summary>Adds the dropped titles to the collection, or takes them out of the open one; a new one asks for its name first.</summary>
+    /// <summary>
+    /// Adds the dropped titles to the collection, or takes them out of the open one or of one that holds them all; a new
+    /// one asks for its name first.
+    /// </summary>
     public Task DropOnAsync(DropTarget target, IReadOnlyList<PosterItemViewModel> items)
     {
         var cards = items.OfType<PosterCardViewModel>().ToList();
         if (cards.Count == 0) return Task.CompletedTask;
         if (target.Id is not { } id) return _menu.NewCollectionAsync(cards, this);
 
-        return _menu.SetMembershipAsync(id, cards, member: !target.Removes, this);
+        return _menu.SetMembershipAsync(id, cards, target.Adds, this);
     }
 
     private BulkObservableCollection<PosterItemViewModel>? GroupOf(PosterItemViewModel item) =>

@@ -37,9 +37,9 @@ public partial class CollectionsView : UserControl
         _ = new CardGestures(this, Locate);
         var drag = new CardDrag(this, item => _page?.Carried(item) ?? [], PlaceAt, Scroller);
         drag.DistanceToTargets = at => Overlay.DistanceToStrip(this, at);
-        drag.Started += _ =>
+        drag.Started += carried =>
         {
-            if (_page is { } page) Overlay.Show(page.DropTargets(), page.SortHint);
+            if (_page is { } page) Overlay.Show(page.DropTargets(carried), page.SortHint);
             UpdateLayout();
         };
         drag.Ended += () => Overlay.Hide();
