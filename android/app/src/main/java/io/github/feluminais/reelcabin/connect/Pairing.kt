@@ -110,14 +110,13 @@ public class PairingExchange(code: String, random: SecureRandom = SecureRandom()
     private fun tagOf(side: String, session: String, fingerprint: String): String {
         val key = checkNotNull(key) { "The exchange hasn't finished." }
         val mac = Mac.getInstance(HMAC).apply { init(SecretKeySpec(key, HMAC)) }
-        val message = "cozycouch-pair|$side|$session|${fingerprint.lowercase(Locale.ROOT)}"
+        val message = "reelcabin-pair|$side|$session|${fingerprint.lowercase(Locale.ROOT)}"
         return Base64.getEncoder().encodeToString(mac.doFinal(message.encodeToByteArray()))
     }
 
     private companion object {
-        // The protocol's original identities, which every server checks the proofs against.
-        const val DEVICE_ID = "cozycouch-device"
-        const val SERVER_ID = "cozycouch-server"
+        const val DEVICE_ID = "reelcabin-device"
+        const val SERVER_ID = "reelcabin-server"
         const val HMAC = "HmacSHA256"
 
         // The group's numbers are 3072 bits. Anything longer is no answer of an honest peer, and costs time to work on.

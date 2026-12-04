@@ -104,7 +104,7 @@ class PairingClientTest {
         private val invitedFingerprint: String = TestCertificate.fingerprint,
     ) : Dispatcher() {
         private val participant =
-            JPAKEParticipant("cozycouch-server", code.toCharArray(), JPAKEPrimeOrderGroups.NIST_3072, SHA256Digest(), SecureRandom())
+            JPAKEParticipant("reelcabin-server", code.toCharArray(), JPAKEPrimeOrderGroups.NIST_3072, SHA256Digest(), SecureRandom())
         private var key = ByteArray(0)
 
         override fun dispatch(request: RecordedRequest): MockResponse {
@@ -121,7 +121,7 @@ class PairingClientTest {
             val mine = participant.createRound1PayloadToSend()
             participant.validateRound1PayloadReceived(
                 JPAKERound1Payload(
-                    "cozycouch-device",
+                    "reelcabin-device",
                     number(device.gx1),
                     number(device.gx2),
                     device.proof1.map(::number).toTypedArray(),
@@ -144,7 +144,7 @@ class PairingClientTest {
         private fun round2(device: PairRound2): MockResponse {
             val mine = participant.createRound2PayloadToSend()
             participant.validateRound2PayloadReceived(
-                JPAKERound2Payload("cozycouch-device", number(device.a), device.proof.map(::number).toTypedArray()),
+                JPAKERound2Payload("reelcabin-device", number(device.a), device.proof.map(::number).toTypedArray()),
             )
             key = MessageDigest.getInstance("SHA-256").digest(BigIntegers.asUnsignedByteArray(participant.calculateKeyingMaterial()))
             val reply = buildJsonObject {
@@ -177,7 +177,7 @@ class PairingClientTest {
 
         private fun tag(side: String, fingerprint: String): String {
             val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
-            return Base64.getEncoder().encodeToString(mac.doFinal("cozycouch-pair|$side|$SESSION|$fingerprint".encodeToByteArray()))
+            return Base64.getEncoder().encodeToString(mac.doFinal("reelcabin-pair|$side|$SESSION|$fingerprint".encodeToByteArray()))
         }
 
         private fun number(text: String) = BigInteger(1, Base64.getDecoder().decode(text))

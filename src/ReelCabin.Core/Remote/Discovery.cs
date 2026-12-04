@@ -31,8 +31,7 @@ public static class Discovery
 
     public const int MaxBytes = 512;
 
-    // Protocol v1 uses the original tag so an upgraded client and an older server can still find each other.
-    private const string App = "cozycouch";
+    private const string App = "reelcabin";
     private const int Version = 1;
     private const int MaxNonce = 64;
     private const int MaxName = 64;

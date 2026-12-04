@@ -29,7 +29,7 @@ ReelCabin is for a Windows PC that plays local files. To stream to TVs, use a me
 ## Quick start
 
 Download the installer ending in `win-x64-setup.exe` from the [latest release](https://github.com/feluminais/ReelCabin/releases)
-and run it. Releases up to 0.2 name it `CozyCouch-…`. It needs no .NET and no administrator rights, and the release also
+and run it. It needs no .NET and no administrator rights, and the release also
 has a zip you can unpack anywhere. The installer is unsigned, so Windows SmartScreen warns once: choose **More info**,
 then **Run anyway**.
 
@@ -132,7 +132,7 @@ Both are in [docs/sharing.md](docs/sharing.md#android).
 
 ## Your data
 
-Everything is under `%LOCALAPPDATA%\ReelCabin`, or `%LOCALAPPDATA%\CozyCouch` on a PC that ran CozyCouch before: the
+Everything is under `%LOCALAPPDATA%\ReelCabin`: the
 SQLite library (with the stored title data, your collections and your search history and watchlist), cached posters, the
 pictures you chose as posters and the settings file, which holds your TMDB and OMDb keys.
 

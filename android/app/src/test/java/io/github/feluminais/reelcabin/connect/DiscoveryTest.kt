@@ -135,7 +135,7 @@ class DiscoveryTest {
 
         fun reply(nonce: String, port: Int, fingerprint: String, name: String?): String {
             val named = name?.let { ""","name":${Json.encodeToString(String.serializer(), it)}""" }.orEmpty()
-            return """{"app":"cozycouch","v":1,"nonce":"$nonce","port":$port,"fingerprint":"$fingerprint","api":1$named}"""
+            return """{"app":"reelcabin","v":1,"nonce":"$nonce","port":$port,"fingerprint":"$fingerprint","api":1$named}"""
         }
     }
 }

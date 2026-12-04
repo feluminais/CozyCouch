@@ -73,8 +73,6 @@ Some players have to be set up to listen:
   input-ipc-server=\\.\pipe\reelcabin-mpv
   ```
 
-  An `mpv.conf` with the older `cozycouch-mpv` pipe name still works.
-
 - **MPC-HC and MPC-BE:** turn on the web interface under *Options › Player* and enter its port in Settings (default 13579).
 - **VLC:** turn on *Web* under *Interface › Main interfaces* (show all settings), set its Lua password, and enter the port
   (default 8080) and password in Settings.

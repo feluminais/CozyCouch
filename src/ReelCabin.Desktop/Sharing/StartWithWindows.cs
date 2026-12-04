@@ -17,14 +17,12 @@ public sealed class RegistryRunKey : IRunKey
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "ReelCabin";
-    private const string LegacyValueName = "CozyCouch";
 
     public void Set(string? command)
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath);
         if (command is null) key.DeleteValue(ValueName, throwOnMissingValue: false);
         else key.SetValue(ValueName, command);
-        key.DeleteValue(LegacyValueName, throwOnMissingValue: false);
     }
 }
 
