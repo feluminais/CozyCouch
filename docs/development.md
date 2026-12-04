@@ -67,7 +67,9 @@ cd android
 `qualityCheck` runs detekt, Android lint and the unit tests, which also decode the JSON samples the C# tests write to
 `tests/fixtures/`. `scripts/release-android.ps1` builds the signed release APKs, commits the new version and tags it
 `android-v<version>`, locally. It reads `RELEASE_KEYSTORE_PATH`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` and
-`RELEASE_KEY_PASSWORD` from `android/local.properties` or the environment, and stops without them.
+`RELEASE_KEY_PASSWORD` from `android/local.properties` or the environment, and stops without them. The passwords can
+stay out of both: `scripts/release-android.ps1 -SavePassword` saves the keystore password in Windows Credential
+Manager once, and later runs take it from there.
 `./gradlew :app:assembleR8check` builds the same shrunk APKs signed with the debug key, as "ReelCabin R8" under its own
 application id, to check R8's output without the release key.
 
