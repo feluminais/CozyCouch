@@ -95,6 +95,29 @@ public sealed class SharingViewTests
     }
 
     [AvaloniaFact]
+    public async Task SaveButton_SaysSaved_UntilAFieldChanges()
+    {
+        await using var world = new SharingWorld();
+        var page = SharingViewModelTests.Build(world);
+        page.Opened();
+        var window = await Show(page);
+        page.ToggleConnectionCommand.Execute(null);
+        Settle(window);
+
+        page.ServerName = "The den";
+        Button(window, "Save").Command!.Execute(null);
+        await Ui.WaitUntil(() => page.SaveLabel == "Saved");
+        Settle(window);
+        Assert.Contains(Buttons(window), b => b.Content as string == "Saved");
+        Assert.Null(page.ConnectionMessage);
+
+        page.ServerName = "The attic";
+        Settle(window);
+        Assert.Contains(Buttons(window), b => b.Content as string == "Save");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task FirewallProblem_ShowsItsFixButton_AndGoesOnceFixed()
     {
         await using var world = new SharingWorld();

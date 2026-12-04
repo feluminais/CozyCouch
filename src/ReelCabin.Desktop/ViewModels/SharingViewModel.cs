@@ -265,6 +265,10 @@ public sealed partial class SharingViewModel : PageViewModel
 
     public bool HasConnectionMessage => ConnectionMessage is not null;
 
+    /// <summary>"Saved" from a save until a field changes, so the button itself shows that it worked.</summary>
+    [ObservableProperty]
+    public partial string SaveLabel { get; private set; } = "Save";
+
     [ObservableProperty]
     public partial IReadOnlyList<string> RouterSteps { get; private set; } = [];
 
@@ -582,18 +586,24 @@ public sealed partial class SharingViewModel : PageViewModel
 
     partial void OnPublicAddressChanged(string value)
     {
-        ConnectionMessage = null;
+        FieldEdited();
         ClearCheckResult();
     }
 
-    partial void OnHomeAddressChanged(string value) => ConnectionMessage = null;
+    partial void OnHomeAddressChanged(string value) => FieldEdited();
 
-    partial void OnServerNameChanged(string value) => ConnectionMessage = null;
+    partial void OnServerNameChanged(string value) => FieldEdited();
 
     partial void OnPortTextChanged(string value)
     {
-        ConnectionMessage = null;
+        FieldEdited();
         ClearCheckResult();
+    }
+
+    private void FieldEdited()
+    {
+        ConnectionMessage = null;
+        SaveLabel = "Save";
     }
 
     // A check under way keeps saying so, and drops its own answer when it ends.
@@ -658,6 +668,7 @@ public sealed partial class SharingViewModel : PageViewModel
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task SaveConnectionAsync()
     {
+        SaveLabel = "Save";
         if (!PortNumber.TryRead(PortText, out var port))
         {
             ConnectionMessage = PortNumber.Problem;
@@ -698,16 +709,17 @@ public sealed partial class SharingViewModel : PageViewModel
         PortText = port.ToString(CultureInfo.InvariantCulture);
         RouterSteps = StepsFor(port);
         ApplyStatus();
-        ConnectionMessage = SavedMessage(_s.Controller.Port is { } running && running != port, nameChanged && _s.Controller.Status == SharingStatus.On);
+        ConnectionMessage = SavedNote(_s.Controller.Port is { } running && running != port, nameChanged && _s.Controller.Status == SharingStatus.On);
+        SaveLabel = "Saved";
     }
 
     // The server took its port and name as it started.
-    private static string SavedMessage(bool newPort, bool newName) => (newPort, newName) switch
+    private static string? SavedNote(bool newPort, bool newName) => (newPort, newName) switch
     {
-        (true, true) => "Saved. The new port and library name apply the next time sharing starts.",
-        (true, false) => "Saved. The new port applies the next time sharing starts.",
-        (false, true) => "Saved. The new library name applies the next time sharing starts.",
-        _ => "Saved",
+        (true, true) => "Restart sharing to use the new port and library name.",
+        (true, false) => "Restart sharing to use the new port.",
+        (false, true) => "Restart sharing to use the new library name.",
+        _ => null,
     };
 
     private static string? NullIfBlank(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();

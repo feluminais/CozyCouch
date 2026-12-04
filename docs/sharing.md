@@ -195,6 +195,6 @@ their own, so a 36 GB remux of a 2 h 20 min film needs about 34 Mbit/s of upload
 - Send each invite in a private chat, and cancel the ones nobody used.
 - Use long passwords that you use nowhere else.
 - Forward TCP port `47880` only if someone outside your home needs it. Never forward anything else for ReelCabin.
-- Look through the **Sharing log** and each person's devices now and then.
+- Check the **Sharing log** when something seems off.
 - Install a new version when the status bar announces one.
 - Turn sharing off when nobody needs it.

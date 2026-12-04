@@ -1586,7 +1586,11 @@ public sealed class SharingViewModelTests
         Assert.Null(saved.PublicAddress);
         Assert.Equal("The den", saved.ServerName);
         Assert.Equal(48000, saved.Port);
-        Assert.Equal("Saved", page.ConnectionMessage);
+        Assert.Equal("Saved", page.SaveLabel);
+        Assert.Null(page.ConnectionMessage);
+
+        page.ServerName = "The attic";
+        Assert.Equal("Save", page.SaveLabel);
     }
 
     [AvaloniaFact]
@@ -1613,7 +1617,7 @@ public sealed class SharingViewModelTests
         page.PortText = SharingWorld.FreePort().ToString(CultureInfo.InvariantCulture);
         await page.SaveConnectionCommand.ExecuteAsync(null);
 
-        Assert.Contains("next", page.ConnectionMessage);
+        Assert.Equal("Restart sharing to use the new port.", page.ConnectionMessage);
         Assert.Equal($"Sharing on port {world.Port}", page.StatusLine); // the port in use, not the one saved
     }
 
@@ -1654,21 +1658,21 @@ public sealed class SharingViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task Connection_NewNameWhileOn_SaysWhenItApplies_AndWhileOffSaysSaved()
+    public async Task Connection_NewNameWhileOn_SaysWhenItApplies_AndWhileOffSaysNothing()
     {
         await using var world = new SharingWorld();
         var page = await OpenLoaded(world);
 
         page.ServerName = "The den";
         await page.SaveConnectionCommand.ExecuteAsync(null);
-        Assert.Equal("Saved", page.ConnectionMessage);
+        Assert.Null(page.ConnectionMessage);
 
         await world.Sharing.SetOnAsync(true);
         await Ui.WaitUntil(() => page.StatusLine.StartsWith("Sharing on", StringComparison.Ordinal));
         page.ServerName = "The attic";
         await page.SaveConnectionCommand.ExecuteAsync(null);
         Assert.Contains("library name", page.ConnectionMessage);
-        Assert.Contains("next time", page.ConnectionMessage);
+        Assert.Contains("Restart sharing", page.ConnectionMessage);
 
         page.ServerName = "The cellar";
         page.PortText = SharingWorld.FreePort().ToString(CultureInfo.InvariantCulture);
