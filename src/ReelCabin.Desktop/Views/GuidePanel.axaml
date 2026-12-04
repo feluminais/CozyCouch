@@ -53,6 +53,16 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="FontSize" Value="{DynamicResource RowTitleFontSize}" />
         </Style>
+        <!-- A table on a page: a hairline under each row, as on API keys. -->
+        <Style Selector="Grid.guideTable > Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="Grid.guideTable :is(TextBlock)">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,5,8,5" />
+            <Setter Property="FontSize" Value="{DynamicResource SmallFontSize}" />
+        </Style>
     </UserControl.Styles>
 
     <!-- Takes the focus from a key box when the viewer presses empty space (it is no tab stop). -->
@@ -152,7 +162,12 @@
                                         <StackPanel Spacing="10">
                                             <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="{Binding Heading}"
                                                        IsVisible="{Binding Heading, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                            <ItemsControl ItemsSource="{Binding Items}">
+                                            <!-- A table or picture ends with more space than lies between lines, so the text under it reads as its own. -->
+                                            <views:GuidePictureView Picture="{Binding Picture}" Margin="0,0,0,10"
+                                                                    IsVisible="{Binding Picture, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                            <views:GuideTableView Table="{Binding Table}" Margin="0,0,0,10"
+                                                                  IsVisible="{Binding Table, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                            <ItemsControl ItemsSource="{Binding Items}" IsVisible="{Binding HasLines}">
                                                 <ItemsControl.ItemsPanel>
                                                     <ItemsPanelTemplate>
                                                         <StackPanel Spacing="10" />

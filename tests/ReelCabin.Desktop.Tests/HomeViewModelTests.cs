@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
@@ -11,6 +13,7 @@ using ReelCabin.Core.Party;
 using ReelCabin.Core.Players;
 using ReelCabin.Core.Remote;
 using ReelCabin.Core.Settings;
+using ReelCabin.Desktop.Controls;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
 using ReelCabin.Desktop.Views;
@@ -309,43 +312,43 @@ public class HomeViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task ContinueCard_Remove_DropsItFromTheRowOnly()
+    public async Task RecentCard_Remove_DropsItFromTheRowOnly()
     {
-        _library.Continue.Add(FakeLibrary.Resume(1, "Klaus"));
-        _library.Continue.Add(FakeLibrary.Resume(2, "Arcane"));
-        _library.Recent.Add(FakeLibrary.Card(3, "Coco"));
+        _library.Recent.Add(FakeLibrary.Card(1, "Klaus"));
+        _library.Recent.Add(FakeLibrary.Card(2, "Arcane"));
+        _library.Continue.Add(FakeLibrary.Resume(3, "Coco"));
         var (_, home) = await LoadedHome();
-        Assert.All(home.ContinueWatching, c => Assert.True(c.CanRemove));
-        Assert.False(home.RecentlyAdded[0].CanRemove);
+        Assert.All(home.RecentlyAdded, c => Assert.True(c.CanRemove));
+        Assert.False(home.ContinueWatching[0].CanRemove);
 
-        home.ContinueWatching.Single(c => c.Name == "Klaus").RemoveCommand.Execute(null);
+        home.RecentlyAdded.Single(c => c.Name == "Klaus").RemoveCommand.Execute(null);
 
-        await Ui.WaitUntil(() => home.ContinueWatching.Count == 1);
-        Assert.Equal("Arcane", home.ContinueWatching[0].Name);
+        await Ui.WaitUntil(() => home.RecentlyAdded.Count == 1);
+        Assert.Equal("Arcane", home.RecentlyAdded[0].Name);
         Assert.Contains("dismiss:1", _library.Edits);
-        Assert.Single(home.RecentlyAdded);
+        Assert.Single(home.ContinueWatching);
     }
 
     [AvaloniaFact]
-    public async Task ContinueCard_Remove_Failure_IsLogged()
+    public async Task RecentCard_Remove_Failure_IsLogged()
     {
-        _library.Continue.Add(FakeLibrary.Resume(1, "Klaus"));
+        _library.Recent.Add(FakeLibrary.Card(1, "Klaus"));
         _library.DismissFailure = new InvalidOperationException("The server can't be reached.");
         var (_, home) = await LoadedHome();
 
-        home.ContinueWatching.Single().RemoveCommand.Execute(null);
+        home.RecentlyAdded.Single().RemoveCommand.Execute(null);
 
         await Ui.WaitUntil(() => _hub.Recent.Any(e => e.Level == ActivityLevel.Error && e.Message.Contains("The server can't be reached.", StringComparison.Ordinal)));
-        Assert.Single(home.ContinueWatching);
+        Assert.Single(home.RecentlyAdded);
     }
 
     [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
-    public void PosterCard_RightClick_OpensTheMenuOnlyOnAContinueCard(bool continueCard)
+    public void PosterCard_RightClick_OpensTheMenuOnlyOnARemovableCard(bool removable)
     {
-        var card = continueCard
-            ? PosterCardViewModel.For(FakeLibrary.Resume(1, "Klaus"), Posters.None(), _ => { }, _ => { })
+        var card = removable
+            ? PosterCardViewModel.For(FakeLibrary.Card(1, "Klaus"), Posters.None(), _ => { }, remove: _ => { })
             : PosterCardViewModel.For(FakeLibrary.Card(1, "Klaus"), Posters.None(), _ => { });
         var view = new PosterCard { DataContext = card };
         var window = new Window { Content = view };
@@ -357,8 +360,8 @@ public class HomeViewModelTests : IDisposable
         {
             button.RaiseEvent(new ContextRequestedEventArgs());
 
-            Assert.Equal(continueCard, view.ContextMenu!.IsOpen);
-            if (continueCard) Assert.Equal(["Remove from list"], view.ContextMenu.Items.OfType<MenuItem>().Select(i => i.Header));
+            Assert.Equal(removable, view.ContextMenu!.IsOpen);
+            if (removable) Assert.Equal(["Remove from recently added"], view.ContextMenu.Items.OfType<MenuItem>().Select(i => i.Header));
             view.ContextMenu.Close();
         }
     }
@@ -468,19 +471,27 @@ public class HomeViewModelTests : IDisposable
         Assert.False(home.ShowNothingAdded);
     }
 
+    // Cards 100 wide with a gap of 20: card n runs from 120n to 120n + 100.
+    private static readonly (double, double)[] Cards = Enumerable.Range(0, 10).Select(n => (120.0 * n, 120.0 * n + 100)).ToArray();
+
     [Theory]
-    [InlineData(-1, 0, 500, 0, 300, false)]   // down, page not at the bottom: the page scrolls
-    [InlineData(-1, 0, 500, 300, 300, true)]  // down, page at the bottom: the row scrolls
-    [InlineData(-1, 500, 500, 300, 300, false)] // down, row at its end: nothing left to scroll
-    [InlineData(1, 0, 500, 300, 300, false)]  // up, row at its start: the page scrolls up
-    [InlineData(1, 200, 500, 300, 300, true)] // up, row scrolled sideways: back to its start first
-    [InlineData(-1, 0, 0, 300, 300, false)]   // a row that fits never takes the wheel
-    [InlineData(-1, 0, 500, 0, 0, true)]      // a page that fits is always at its bottom
-    public void RowTakesWheel_OnlyAtTheBottomOfThePage(double deltaY, double rowX, double rowMax, double pageY, double pageMax, bool expected) =>
-        Assert.Equal(expected, HomeView.RowTakesWheel(deltaY, rowX, rowMax, pageY, pageMax));
+    [InlineData(0, 300, 1100, 240)]    // cards 0 and 1 whole, card 2 cut off: the next page starts at card 2
+    [InlineData(0, 360, 1100, 360)]    // card 2 ends at 340, inside the room: the next page starts at card 3
+    [InlineData(1000, 300, 1100, 1100)] // near the end: no further than the row goes
+    [InlineData(0, 60, 1100, 60)]      // a card wider than the room: on by the room
+    public void NextPage_StartsAtTheFirstCardNotShownWhole(double offset, double viewport, double max, double expected) =>
+        Assert.Equal(expected, RowPager.NextPage(Cards, offset, viewport, max));
+
+    [Theory]
+    [InlineData(240, 300, 1100, 0)]    // back from card 2: cards 0 and 1 fill the room
+    [InlineData(600, 300, 1100, 280)]  // card 4 (480 to 580) is the last cut off: the page ends with it
+    [InlineData(250, 300, 1100, 40)]   // card 2 (240 to 340) cut off on the left: the page ends with it
+    [InlineData(0, 300, 1100, 0)]      // at the start: stays
+    public void PreviousPage_EndsAtTheLastCardNotShownWhole(double offset, double viewport, double max, double expected) =>
+        Assert.Equal(expected, RowPager.PreviousPage(Cards, offset, viewport, max));
 
     [AvaloniaFact]
-    public async Task Wheel_ScrollsThePageFirst_ThenTheRowSideways_AndBack()
+    public async Task Rows_PageWithTheArrows_AndLeaveTheWheelToThePage()
     {
         for (var i = 1; i <= 14; i++)
         {
@@ -494,36 +505,82 @@ public class HomeViewModelTests : IDisposable
         Ui.Flush();
 
         var page = view.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.Name == "Page");
-        var rows = view.GetVisualDescendants().OfType<ScrollViewer>().Where(s => s.Classes.Contains("row")).ToList();
-        var row = rows[^1];
-        Assert.True(page.Extent.Height > page.Viewport.Height, "the page must overflow for this test");
+        var row = view.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.Name == "RecentRow");
+        var items = view.GetVisualDescendants().OfType<ItemsControl>().First(s => s.Name == "RecentItems");
+        var previous = view.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RecentPrevious");
+        var next = view.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RecentNext");
         Assert.True(row.Extent.Width > row.Viewport.Width, "the row must overflow for this test");
+        Assert.Equal(ScrollBarVisibility.Hidden, row.HorizontalScrollBarVisibility);
 
-        void Wheel(double y, ScrollViewer over)
-        {
-            var at = over.TranslatePoint(new Point(40, 40), window) ?? default;
-            window.MouseWheel(at, new Vector(0, y));
-            Ui.Flush();
-        }
-
-        Wheel(-1, rows[0]);
-        Assert.True(page.Offset.Y > 0);
-        Assert.Equal(0, rows[0].Offset.X);
-        Assert.Equal(0, row.Offset.X);
-
+        // The wheel over a row scrolls the page, never the row, even at the bottom of the page.
         page.ScrollToEnd();
         Ui.Flush();
         var bottom = page.Offset.Y;
-        Wheel(-1, row);
-        Assert.Equal(bottom, page.Offset.Y);
-        Assert.True(row.Offset.X > 0);
-
-        Wheel(1, row);
+        var at = row.TranslatePoint(new Point(40, 40), window) ?? default;
+        window.MouseWheel(at, new Vector(0, -1));
+        window.MouseWheel(at, new Vector(0, 1));
+        Ui.Flush();
         Assert.Equal(0, row.Offset.X);
-        Assert.Equal(bottom, page.Offset.Y);
-
-        Wheel(1, row);
         Assert.True(page.Offset.Y < bottom);
+
+        Assert.True(next.IsVisible && next.IsEnabled);
+        Assert.False(previous.IsEnabled);
+
+        // Next starts the row at the first card the room cut off.
+        var cut = Enumerable.Range(0, items.ItemCount).Select(items.ContainerFromIndex)
+            .First(c => c!.Bounds.Right > row.Viewport.Width)!;
+        next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Ui.WaitUntil(() => Math.Abs(row.Offset.X - cut.Bounds.Left) < 1);
+        await Ui.WaitUntil(() => previous.IsEnabled);
+
+        previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Ui.WaitUntil(() => row.Offset.X == 0 && !previous.IsEnabled);
+
+        // Paging on to the end turns Next off.
+        for (var i = 0; i < 20 && next.IsEnabled; i++)
+        {
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Ui.Flush();
+        }
+        Assert.False(next.IsEnabled);
+        await Ui.WaitUntil(() => Math.Abs(row.Extent.Width - row.Viewport.Width - row.Offset.X) < 0.5);
+
+        // Arrows over the row's ends: shown only with the pointer near an end the row can move towards.
+        for (var i = 0; i < 20 && previous.IsEnabled; i++)
+        {
+            previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Ui.Flush();
+        }
+        await Ui.WaitUntil(() => row.Offset.X == 0);
+        var edges = view.GetVisualDescendants().OfType<Panel>().First(p => p.Name == "RecentEdges");
+        var edgePrevious = view.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RecentEdgePrevious");
+        var edgeNext = view.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RecentEdgeNext");
+        Point Over(double x) => edges.TranslatePoint(new Point(x, 100), window) ?? default;
+        Assert.DoesNotContain("shown", edgeNext.Classes);
+        window.MouseMove(Over(edges.Bounds.Width / 2));
+        Ui.Flush();
+        Assert.DoesNotContain("shown", edgeNext.Classes);
+        window.MouseMove(Over(edges.Bounds.Width - 20));
+        Ui.Flush();
+        Assert.Contains("shown", edgeNext.Classes);
+        window.MouseMove(Over(20));
+        Ui.Flush();
+        Assert.DoesNotContain("shown", edgeNext.Classes);
+        Assert.DoesNotContain("shown", edgePrevious.Classes); // at the start, nothing to go back to
+
+        edgeNext.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Ui.WaitUntil(() => Math.Abs(row.Offset.X - cut.Bounds.Left) < 1);
+        window.MouseMove(Over(21));
+        Ui.Flush();
+        Assert.Contains("shown", edgePrevious.Classes);
+        edgePrevious.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Ui.WaitUntil(() => row.Offset.X == 0 && !edgePrevious.Classes.Contains("shown"));
+
+        // A wide window fits the row: no arrows.
+        window.Width = 4000;
+        Ui.Flush();
+        Assert.False(next.IsVisible);
+        Assert.False(previous.IsVisible);
     }
 
     [AvaloniaFact]
@@ -532,7 +589,7 @@ public class HomeViewModelTests : IDisposable
         _library.Recent.Add(FakeLibrary.Card(7, "Coco"));
         _library.Details[7] = FakeLibrary.Movie(7, "Coco");
         var (shell, home) = await LoadedHome();
-        home.RecentlyAdded[0].OpenCommand.Execute(null);
+        home.RecentlyAdded[0].OpenTitleCommand.Execute(null);
         var page = Assert.IsType<TitleViewModel>(shell.CurrentPage);
         await Ui.WaitUntil(() => page.IsLoaded);
         Assert.Equal("Coco", page.Header.Name);
@@ -548,7 +605,7 @@ public class HomeViewModelTests : IDisposable
         _library.Recent.Add(FakeLibrary.Card(7, "Coco"));
         _library.Details[7] = FakeLibrary.Movie(7, "Coco");
         var (shell, home) = await LoadedHome();
-        home.RecentlyAdded[0].OpenCommand.Execute(null);
+        home.RecentlyAdded[0].OpenTitleCommand.Execute(null);
         var page = Assert.IsType<TitleViewModel>(shell.CurrentPage);
         await Ui.WaitUntil(() => page.IsLoaded);
 
@@ -564,7 +621,7 @@ public class HomeViewModelTests : IDisposable
     {
         _library.Recent.Add(FakeLibrary.Card(7, "Coco"));
         var (shell, home) = await LoadedHome();
-        home.RecentlyAdded[0].OpenCommand.Execute(null);
+        home.RecentlyAdded[0].OpenTitleCommand.Execute(null);
 
         shell.NavigateCommand.Execute(MainWindowViewModel.MoviesPage);
         Assert.IsType<TitleGridViewModel>(shell.CurrentPage);
@@ -606,15 +663,37 @@ public class HomeViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task TitleCard_Text_OpensTheTitlePage_LikeThePoster()
+    public async Task RecentCard_Poster_PlaysTheTitle_AndTheTextOpensItsPage()
     {
         _library.Recent.Add(FakeLibrary.Card(7, "Coco"));
         _library.Details[7] = FakeLibrary.Movie(7, "Coco");
+        _library.Next[7] = 70;
         var (shell, home) = await LoadedHome();
+        var card = home.RecentlyAdded[0];
+        Assert.True(card.CanPlay);
 
-        home.RecentlyAdded[0].OpenTitleCommand.Execute(null);
+        card.OpenCommand.Execute(null);
+        await Ui.WaitUntil(() => _playback.Played.Count == 1);
+        Assert.Equal(70, _playback.Played.Single().FileId);
+        Assert.Same(home, shell.CurrentPage);
+
+        card.OpenTitleCommand.Execute(null);
+        Assert.IsType<TitleViewModel>(shell.CurrentPage);
+        Assert.Single(_playback.Played);
+    }
+
+    [AvaloniaFact]
+    public async Task RecentCard_OfAMissingTitle_OpensItsPage()
+    {
+        _library.Recent.Add(FakeLibrary.Card(7, "Coco") with { Missing = true, State = new CardState(false, false, false, false, false, false) });
+        _library.Details[7] = FakeLibrary.Movie(7, "Coco");
+        var (shell, home) = await LoadedHome();
+        Assert.False(home.RecentlyAdded[0].CanPlay);
+
+        home.RecentlyAdded[0].OpenCommand.Execute(null);
 
         Assert.IsType<TitleViewModel>(shell.CurrentPage);
+        Assert.Empty(_playback.Played);
     }
 
     [AvaloniaFact]

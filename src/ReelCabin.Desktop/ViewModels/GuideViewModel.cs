@@ -21,6 +21,9 @@ public sealed partial class GuideViewModel : ObservableObject
     private bool _closed;
     private bool _muted;
 
+    // Once is enough: a PC with no player finds none the next time either, and Settings looks again when it opens.
+    private bool _playersAsked;
+
     /// <param name="settings">Where the keys and the choice to stop reminding are.</param>
     /// <param name="keys">The Settings page's view model: a key saved in the guide is a key saved there.</param>
     /// <param name="hub">Hears about a choice that couldn't be saved.</param>
@@ -34,6 +37,10 @@ public sealed partial class GuideViewModel : ObservableObject
             .GroupBy(c => c.Group)
             .Select(g => new GuideGroup(g.Key, g.Select(c => new GuideEntry(c.Page, c.Title)).ToList()))
             .ToList();
+        keys.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SettingsViewModel.Players) && Current.Page == GuidePage.Players) Show(GuidePage.Players);
+        };
         var saved = settings.Load();
         Show(saved.TitleKey is null ? GuidePage.Keys : GuidePage.Overview);
         Apply(saved);
@@ -41,6 +48,9 @@ public sealed partial class GuideViewModel : ObservableObject
     }
 
     public SettingsViewModel Keys { get; }
+
+    /// <summary>The look for players that showing the Players page started; a finished task until then.</summary>
+    public Task PlayersLookup { get; private set; } = Task.CompletedTask;
 
     /// <summary>The sidebar, in order.</summary>
     public IReadOnlyList<GuideGroup> Groups { get; }
@@ -68,9 +78,15 @@ public sealed partial class GuideViewModel : ObservableObject
             GuidePage.Overview => GuideTopics.Overview,
             GuidePage.Keys => _keys,
             GuidePage.SharingSafety => new GuideSharingSafety(SharingPort()),
-            _ => Linked(GuideTopics.Articles.Single(a => a.Page == page)),
+            _ => WithIcons(Linked(GuideTopics.Articles.Single(a => a.Page == page))),
         };
         Select(page);
+        // The players' own icons come from the players found on this PC; nothing has looked for them before Settings opens.
+        if (page == GuidePage.Players && Keys.Players.Count == 0 && !_playersAsked)
+        {
+            _playersAsked = true;
+            PlayersLookup = Keys.LoadPlayersAsync();
+        }
     }
 
     /// <summary>Opens the guide at a page.</summary>
@@ -103,6 +119,17 @@ public sealed partial class GuideViewModel : ObservableObject
     private GuideArticle Linked(GuideArticle article) =>
         article.Link is { } link && !_targets.ContainsKey(link.Target) ? article with { Link = null } : article;
 
+    private GuideArticle WithIcons(GuideArticle article) => article with
+    {
+        Sections = article.Sections.Select(section => section.Table is not { } table ? section : section with
+        {
+            Table = table with
+            {
+                Rows = table.Rows.Select(row => row.PlayerIds is { } ids ? row with { IconPath = Keys.FoundPath(ids) } : row).ToList(),
+            },
+        }).ToList(),
+    };
+
     private int SharingPort() => _settings.TryLoad() is SettingsReadResult.Ok ok ? ok.Settings.Sharing.Port : new SharingSettings().Port;
 
     private void Select(GuidePage page)
@@ -112,6 +139,10 @@ public sealed partial class GuideViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool IsOpen { get; private set; }
+
+    /// <summary>The guide's window stays in front of the app's, until the app closes.</summary>
+    [ObservableProperty]
+    public partial bool IsPinned { get; set; }
 
     /// <summary>No key is saved and the guide still opens by itself, so there is a reminder to stop.</summary>
     [ObservableProperty]

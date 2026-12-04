@@ -220,6 +220,11 @@ public static class Composition
             sp.GetRequiredService<TitleStore>(),
             sp.GetRequiredService<ActivityHub>()));
 
+        services.AddSingleton(sp => new SeasonsBackfill(
+            sp.GetRequiredService<MetadataCache>(),
+            sp.GetRequiredService<TitleStore>(),
+            sp.GetRequiredService<ActivityHub>()));
+
         services.AddSingleton(sp =>
         {
             var settings = sp.GetRequiredService<SettingsStore>();
@@ -484,9 +489,10 @@ public static class Composition
                 {
                     var current = settings.Load();
                     var chosen = detector.Resolve(current)?.Id;
-                    return detector.Installed(current).Select(p => new PlayerChoice(p.Id, p.Name, p.Id == chosen)).ToList();
+                    return detector.Installed(current).Select(p => new PlayerChoice(p.Id, p.Name, p.Id == chosen, p.ExePath)).ToList();
                 },
                 Ratings = ratings,
+                Looks = new ListLooks(settings),
                 EpisodeRatings = sp.GetService<EpisodeRatingStore>(),
                 LeadRating = () => ratings.Lead,
                 Owner = sp.GetService<IOwnerLibrary>(), // only this PC's own library takes edits

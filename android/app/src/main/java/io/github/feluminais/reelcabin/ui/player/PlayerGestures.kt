@@ -10,8 +10,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -61,9 +65,16 @@ import kotlin.time.Duration.Companion.milliseconds
  * adding up over taps in a row. With [Gestures.swipes], a vertical swipe on the left half sets the screen's brightness
  * and on the right half the volume, with a bar on that side; the brightness goes back to the phone's own when the
  * player closes. A swipe that starts at the top or bottom edge is left to the system, which shows its bars from there.
+ * While [locked], a tap is all it takes.
  */
 @Composable
-internal fun PlayerGestures(gestures: Gestures, onSkip: (Double) -> Unit, onTap: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PlayerGestures(
+    gestures: Gestures,
+    onSkip: (Double) -> Unit,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+    locked: Boolean = false,
+) {
     val window = LocalActivity.current?.window
     val audio = LocalContext.current.getSystemService(AudioManager::class.java)
     val context = LocalContext.current
@@ -92,18 +103,23 @@ internal fun PlayerGestures(gestures: Gestures, onSkip: (Double) -> Unit, onTap:
     Box(
         modifier
             .fillMaxSize()
-            .pointerInput(gestures.skipSeconds) {
-                detectTapGestures(
+            .pointerInput(gestures.skipSeconds, locked) {
+                tapsAtOnce(
                     onTap = { tap() },
-                    onDoubleTap = { at ->
-                        val seconds = if (at.x < size.width / 2f) -gestures.skipSeconds else gestures.skipSeconds
-                        skip(seconds.toDouble())
-                        skipped = skipped.adding(seconds)
+                    onSideTap = if (locked) {
+                        null
+                    } else {
+                        { at ->
+                            val seconds = if (at.x < size.width / 2f) -gestures.skipSeconds else gestures.skipSeconds
+                            skip(seconds.toDouble())
+                            skipped = skipped.adding(seconds)
+                        }
                     },
+                    skipping = { skipped != null },
                 )
             }
             .then(
-                if (gestures.swipes) {
+                if (gestures.swipes && !locked) {
                     Modifier.levelSwipes(window, audio, context, onLevel = { level = it }, onDragging = { dragging = it })
                 } else {
                     Modifier
@@ -112,6 +128,31 @@ internal fun PlayerGestures(gestures: Gestures, onSkip: (Double) -> Unit, onTap:
     ) {
         SkipText(skipped, Modifier.align(Alignment.Center).offset(y = -SKIP_ABOVE_CENTER))
         LevelBar(level)
+    }
+}
+
+/**
+ * Taps with no wait for a second one: a tap is [onTap] at once, so the controls come as the finger lifts. A second tap
+ * soon after is a double tap: it takes the first one back with another [onTap] and goes to [onSideTap]. While
+ * [skipping] holds, as while the time skipped shows, every tap goes to [onSideTap], so taps in a row keep skipping.
+ * With [onSideTap] null, every tap is [onTap].
+ */
+private suspend fun PointerInputScope.tapsAtOnce(onTap: () -> Unit, onSideTap: ((Offset) -> Unit)?, skipping: () -> Boolean) {
+    awaitEachGesture {
+        awaitFirstDown()
+        val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+        up.consume()
+        if (onSideTap != null && skipping()) {
+            onSideTap(up.position)
+            return@awaitEachGesture
+        }
+        onTap()
+        if (onSideTap == null) return@awaitEachGesture
+        withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() } ?: return@awaitEachGesture
+        val second = waitForUpOrCancellation() ?: return@awaitEachGesture
+        second.consume()
+        onTap()
+        onSideTap(second.position)
     }
 }
 

@@ -65,19 +65,70 @@ public sealed class GuidePanelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void ATile_OnTheOverview_OpensItsPage()
+    public async Task ThePlayersPage_ComparesEveryPlayer_WithItsIcon()
     {
         var (window, guide) = Shown();
-        var tile = window.GetVisualDescendants().OfType<Button>().First(b => b.DataContext is GuideTile { Page: GuidePage.Players });
+        guide.ShowCommand.Execute(GuidePage.Players);
+        Ui.Flush();
 
-        Click(tile);
+        var table = Body(window).GetVisualDescendants().OfType<GuideTableView>().Single(t => t.Table is not null);
+        var texts = Texts(table);
+        foreach (var player in new[] { "MPC-HC, MPC-BE", "mpv, mpv.net", "VLC", "PotPlayer", "Kodi", "Media Player", "Movies & TV", "Other program" })
+            Assert.Contains(player, texts);
+        Assert.Equal(["Player", "Position saved", "Opened yourself", "Joined library", "Watch together"], texts.Take(5));
+        // No player is installed here, so each row but Other program shows its drawn icon.
+        Assert.Equal(7, table.GetVisualDescendants().OfType<Image>().Count(i => i.Source is not null));
 
-        Assert.Equal(GuidePage.Players, guide.Current.Page);
+        await guide.PlayersLookup; // the Players page looks for players in the background
         window.Close();
     }
 
     [AvaloniaFact]
-    public void EveryPage_Shows_AndFitsTheWidth()
+    public async Task ATile_OnTheOverview_OpensItsPage()
+    {
+        var (window, guide) = Shown();
+        var tile = window.GetVisualDescendants().OfType<Button>().First(b => b.DataContext is GuideTile { Page: GuidePage.Folders });
+
+        Click(tile);
+
+        Assert.Equal(GuidePage.Folders, guide.Current.Page);
+        await guide.PlayersLookup;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheRatingPages_ShowTheirTableAndTheGraphSample()
+    {
+        var (window, guide) = Shown();
+
+        guide.ShowCommand.Execute(GuidePage.Ratings);
+        Ui.Flush();
+        var table = Body(window).GetVisualDescendants().OfType<GuideTableView>().Single(t => t.Table is not null);
+        Assert.Equal(["Not showing", "Fix"], Texts(table).Take(2));
+        Assert.Contains("IMDb ratings", Texts(table));
+
+        guide.ShowCommand.Execute(GuidePage.EpisodeRatings);
+        Ui.Flush();
+        var picture = Body(window).GetVisualDescendants().OfType<GuidePictureView>().Single(p => p.Picture is not null);
+        Assert.Equal(6, picture.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Text?.StartsWith('E') == true));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheFolderButtons_ShowTheBinBesideRemove()
+    {
+        var (window, guide) = Shown();
+        guide.ShowCommand.Execute(GuidePage.Folders);
+        Ui.Flush();
+
+        var table = Body(window).GetVisualDescendants().OfType<GuideTableView>().Single(t => t.Table is not null);
+        var icon = Assert.Single(table.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
+        Assert.Same(Application.Current!.FindResource("IconDelete"), icon.Data);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task EveryPage_Shows_AndFitsTheWidth()
     {
         var (window, guide) = Shown();
 
@@ -92,11 +143,12 @@ public sealed class GuidePanelTests : IDisposable
             Assert.True(body.Extent.Width <= body.Viewport.Width + 1, $"{page} is wider than the guide");
         }
 
+        await guide.PlayersLookup; // the Players page looks for players in the background
         window.Close();
     }
 
     [AvaloniaFact]
-    public void EveryPage_TextCanBeSelected_ExceptLinksAndListMarkers()
+    public async Task EveryPage_TextCanBeSelected_ExceptLinksAndListMarkers()
     {
         var (window, guide) = Shown();
 
@@ -107,11 +159,13 @@ public sealed class GuidePanelTests : IDisposable
 
             var plain = Body(window).GetVisualDescendants().OfType<TextBlock>()
                 .Where(t => t is not SelectableTextBlock && t.IsEffectivelyVisible && (t.Text?.Length ?? 0) > 2)
-                .Where(t => t.FindAncestorOfType<Button>() is null && t.FindAncestorOfType<TextBox>() is null && t.FindAncestorOfType<SharingDiagram>() is null)
+                .Where(t => t.FindAncestorOfType<Button>() is null && t.FindAncestorOfType<TextBox>() is null && t.FindAncestorOfType<SharingDiagram>() is null
+                            && t.FindAncestorOfType<GuidePictureView>() is null)
                 .Select(t => t.Text);
             Assert.True(!plain.Any(), $"{page}: {string.Join(" | ", plain)}");
         }
 
+        await guide.PlayersLookup; // the Players page looks for players in the background
         window.Close();
     }
 

@@ -138,6 +138,7 @@ public sealed class RemoteUiTests : IDisposable
 
         var window = Show(new TitleView { DataContext = page });
         var buttons = ButtonsShown((Control)window.Content!);
+        var text = TextShown((Control)window.Content!);
         var rowPlay = ((Control)window.Content!).GetVisualDescendants().OfType<Button>()
             .Count(b => b.IsEffectivelyVisible && ReferenceEquals(b.Command, page.Seasons[0].Episodes[0].PlayCommand));
         var more = ((Control)window.Content!).GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
@@ -149,7 +150,7 @@ public sealed class RemoteUiTests : IDisposable
         Assert.True(menuShown);
         Assert.Equal(["Mark every episode watched"], menu);
         foreach (var edit in new[] { "Rename", "Hide", "Show", "Fix match", "Not a movie or show", "Delete from disk", "Remove from library" }) Assert.DoesNotContain(edit, buttons);
-        Assert.Contains(page.PlayText, buttons);
+        Assert.Contains(page.PlayText, text);
         Assert.Equal(1, rowPlay);
         Assert.Contains("Mark watched", buttons);
     }
@@ -222,6 +223,7 @@ public sealed class RemoteUiTests : IDisposable
         await grid.RefreshAsync();
 
         Assert.False(grid.CanShowHidden);
+        Assert.False(grid.Filter.ShowHiddenSwitch);
         Assert.Equal("No movies yet", grid.EmptyTitle);
         Assert.False(grid.HasEmptyHint);
     }

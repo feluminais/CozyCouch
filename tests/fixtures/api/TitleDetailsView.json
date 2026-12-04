@@ -58,5 +58,6 @@
   "pickedByHand": true,
   "showMarkedWatched": true,
   "canRemoveMissing": true,
-  "watched": false
+  "watched": false,
+  "runtimeMin": null
 }

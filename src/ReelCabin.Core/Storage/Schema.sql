@@ -172,15 +172,15 @@ CREATE TABLE episode_watched (
 CREATE INDEX ix_episode_watched_episode ON episode_watched(episode_id);
 CREATE INDEX ix_episode_watched_file ON episode_watched(via_file_id);
 
--- A title the user removed from Continue watching. played_at is the last_played of what the row showed then: the
--- title comes back once something is played after it. Progress itself is left alone.
-CREATE TABLE continue_dismissed (
-    user_id   INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
-    title_id  INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
-    played_at TEXT    NOT NULL,
+-- A title the user removed from Recently added. added_at is the date added the title showed then: the title comes
+-- back once a file of it is added after that.
+CREATE TABLE recent_dismissed (
+    user_id  INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+    title_id INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+    added_at TEXT    NOT NULL,
     PRIMARY KEY (user_id, title_id)
 );
-CREATE INDEX ix_continue_dismissed_title ON continue_dismissed(title_id);
+CREATE INDEX ix_recent_dismissed_title ON recent_dismissed(title_id);
 
 -- target_id points at a title or a file depending on target_kind, so it has no foreign key. poster_path is a
 -- title's chosen poster: another TMDB image, or a picture copied into the app's data (see CustomPosters).

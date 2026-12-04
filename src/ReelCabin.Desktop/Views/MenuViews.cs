@@ -16,6 +16,8 @@ internal static class MenuViews
         // An underscore in a header marks an access key, and a name may hold one.
         var item = new MenuItem { Header = entry.Header.Replace("_", "__", StringComparison.Ordinal) };
         if (entry.IsDanger) item.Classes.Add("danger");
+        if (entry.IconPath is { } program && PlayerIcons.For(program) is { } icon)
+            item.Icon = new Image { Source = icon, Classes = { "playerIcon" } };
         if (entry.IsChecked)
         {
             item.ToggleType = MenuItemToggleType.CheckBox;

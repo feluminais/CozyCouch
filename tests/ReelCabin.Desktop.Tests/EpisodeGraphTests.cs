@@ -688,6 +688,90 @@ public class EpisodeGraphTests
         }
     }
 
+    // A library show with a short overview leaves the page narrower than its cap, so the page takes the width of
+    // what is on it; the Progress and Ratings split must not change the width it was split from.
+    [AvaloniaFact]
+    public async Task ProgressAndRatings_OnANarrowPage_KeepOneWidth_AndTheHover()
+    {
+        var library = new FakeLibrary();
+        var titles = new Titles(library, _hub);
+        var episodes = Enumerable.Range(1, 6).Select(i => FakeLibrary.Episode(i, 1, i, $"Episode {i}", i)).ToArray();
+        library.Details[2] = FakeLibrary.Show(2, "Dark", FakeLibrary.Season(2, 1, episodes));
+        titles.Search.Seasons[(102, 1)] = Season(1, episodes.Length);
+        var page = titles.Page(2);
+        await page.RefreshAsync();
+        await Ui.WaitUntil(() => page.Graph!.IsComplete);
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1100, Height = 700, Content = view };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            window.UpdateLayout();
+            var graphView = view.GetVisualDescendants().OfType<EpisodeGraphView>().Single();
+            var plots = graphView.FindControl<Grid>("Plots")!;
+            var plot = graphView.FindControl<EpisodeGraph>("ProgressPlot")!;
+            var changes = 0;
+            plots.SizeChanged += (_, e) => { if (e.WidthChanged) changes++; };
+            for (var i = 0; i < 5; i++)
+            {
+                Ui.Flush();
+                window.UpdateLayout();
+            }
+
+            Assert.Equal(0, changes);
+            Assert.True(plot.IsEffectivelyVisible, "the progress plot shows beside the ratings");
+            var cell = plot.Layout.CellRect(plot.Layout.Columns[0], 0);
+            window.MouseMove(plot.TranslatePoint(cell.Center, window)!.Value);
+            Ui.Flush();
+            Assert.True(graphView.FindControl<Border>("CardBox")!.IsVisible, "the hover card stays");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // A progress graph's first cells sit at the page's left edge, and the ring around a hovered one draws past that edge.
+    [AvaloniaFact]
+    public void HoverRing_OnACellAtThePagesLeftEdge_ShowsOnBothSides()
+    {
+        var graph = new EpisodeGraph
+        {
+            Mode = GraphMode.Progress,
+            IsCompact = true,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+            Seasons = [new GraphSeason(1, [new GraphEpisode(1, 1, "Pilot", null, 0, null, null, EpisodeState.Unwatched)])],
+        };
+        var scroller = new ScrollViewer { Content = graph };
+        scroller.Classes.Add("page");
+        var window = new Window { Width = 400, Height = 300, Content = new Border { Padding = new Thickness(32, 12, 32, 0), Child = scroller } };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var cell = graph.Layout.CellRect(graph.Layout.Columns[0], 0);
+            var at = graph.TranslatePoint(cell.Position, window)!.Value;
+            graph.Hover((0, 0));
+            Ui.Flush();
+
+            using var pixels = Frame(window);
+            var y = (int)(at.Y + cell.Height / 2);
+            var left = pixels.GetPixel((int)Math.Floor(at.X - 1.5), y);
+            var right = pixels.GetPixel((int)Math.Floor(at.X + cell.Width + 1.5), y);
+            var page = pixels.GetPixel((int)(at.X + cell.Width + 8), y);
+
+            Assert.True(Distance(right, page) > 100, $"The ring shows on the right: {right} against the page {page}");
+            Assert.True(Distance(left, right) <= 30, $"The ring's left side is {left}, its right side {right}");
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        static int Distance(SKColor a, SKColor b) => Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue);
+    }
+
     [AvaloniaTheory]
     [InlineData(320, 140)]
     [InlineData(820, 220)]

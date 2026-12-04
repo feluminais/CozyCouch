@@ -11,20 +11,23 @@ import io.github.feluminais.reelcabin.net.ConnectionState
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** A line over the pages while the link is down; they stay usable underneath. */
-public enum class Banner { Unreachable, Connecting }
+/** The link to the server as the status icon shows it. The pages stay usable whatever it is. */
+public enum class Link { Connected, Connecting, Unreachable }
 
 /** Why the pages are replaced, each with what the viewer can do. */
 public enum class Lost { SignedOut, IdentityChanged, ServerBehind, PhoneBehind }
 
 public sealed interface Frame {
-    public data class Pages(val banner: Banner?) : Frame
+    public data object Pages : Frame
 
     /** [retrying]: a retry is on its way, and the screen stays until it is answered. */
     public data class Covered(val lost: Lost, val retrying: Boolean) : Frame
@@ -40,8 +43,13 @@ public sealed interface ConnectionEvent {
 
 /** What the connection lets the library screens show, and the ways out of a connection that holds. */
 public class ConnectionViewModel(private val monitor: ConnectionMonitor, private val signOut: SignOut) : ViewModel() {
-    private val _frame = MutableStateFlow<Frame>(Frame.Pages(banner = null))
+    private val _frame = MutableStateFlow<Frame>(Frame.Pages)
     public val frame: StateFlow<Frame> = _frame.asStateFlow()
+
+    /** How the link is now. A state that replaces the pages counts as Unreachable. */
+    public val link: StateFlow<Link> = monitor.state
+        .map(::linkOf)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, linkOf(monitor.state.value))
 
     private val _events = MutableSharedFlow<ConnectionEvent>(extraBufferCapacity = 1)
     public val events: SharedFlow<ConnectionEvent> = _events.asSharedFlow()
@@ -77,9 +85,15 @@ public class ConnectionViewModel(private val monitor: ConnectionMonitor, private
     }
 }
 
+internal fun linkOf(state: ConnectionState): Link = when (state) {
+    ConnectionState.Connected -> Link.Connected
+    ConnectionState.Connecting -> Link.Connecting
+    else -> Link.Unreachable
+}
+
 /**
  * The frame for [state], given the one before. A state that waits for the viewer replaces the pages, and stays through
- * a retry until the next state arrives; a link that is down puts a banner over them.
+ * a retry until the next state arrives; any other leaves the pages, with the link shown by [linkOf].
  *
  * While this phone signs out, the frame stays as it was: the server ends the session as it takes the sign-out, and its
  * signed-out event can arrive before its answer. Once signed out, nothing else counts.
@@ -99,12 +113,10 @@ internal fun frameAfter(
 }
 
 private fun frameFor(previous: Frame, state: ConnectionState, serverVersion: Int?): Frame = when (state) {
-    ConnectionState.Connected -> Frame.Pages(banner = null)
-    ConnectionState.Unreachable -> Frame.Pages(Banner.Unreachable)
+    ConnectionState.Connected, ConnectionState.Unreachable -> Frame.Pages
     ConnectionState.Connecting -> when (previous) {
         is Frame.Covered -> previous.copy(retrying = true)
-        is Frame.Pages -> Frame.Pages(if (previous.banner == null) null else Banner.Connecting)
-        Frame.Left -> previous
+        Frame.Pages, Frame.Left -> previous
     }
     ConnectionState.SignedOut -> Frame.Covered(Lost.SignedOut, retrying = false)
     ConnectionState.IdentityChanged -> Frame.Covered(Lost.IdentityChanged, retrying = false)

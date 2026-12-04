@@ -39,6 +39,7 @@ import io.github.feluminais.reelcabin.downloads.DownloadState
 import io.github.feluminais.reelcabin.downloads.DownloadedTitle
 import io.github.feluminais.reelcabin.downloads.DownloadsState
 import io.github.feluminais.reelcabin.ui.downloads.downloadText
+import io.github.feluminais.reelcabin.ui.library.ConnectionStatus
 import io.github.feluminais.reelcabin.ui.library.PageMessage
 import io.github.feluminais.reelcabin.ui.library.TabBar
 import io.github.feluminais.reelcabin.ui.library.yearsText
@@ -55,8 +56,9 @@ public fun DownloadsScreen(
     onRetry: (fileId: Int) -> Unit,
     onRemove: (fileId: Int) -> Unit,
     modifier: Modifier = Modifier,
+    status: ConnectionStatus? = null,
 ) {
-    Scaffold(modifier, topBar = { TabBar(stringResource(R.string.tab_downloads)) }) { padding ->
+    Scaffold(modifier, topBar = { TabBar(stringResource(R.string.tab_downloads), status = status) }) { padding ->
         if (state.titles.isEmpty()) {
             PageMessage(
                 stringResource(R.string.library_no_downloads),

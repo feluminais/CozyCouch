@@ -40,6 +40,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private IReadOnlyList<(int FileId, bool Watched)> _files = [];
     private bool _showMarked; // the show's own watched mark; its episodes say what each of them is
     private bool _movieWatched; // the movie's mark, which outlives the copy it was watched on
+    private bool _anyProgress; // something of the title is watched or started, so "Reset progress" changes something
     private string? _posterPath;
     private (RatingVisibility Visibility, RatingSource Lead)? _onlineRatings;
     private bool _headerLoaded;
@@ -287,6 +288,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     [ObservableProperty]
     public partial string? YearText { get; private set; }
 
+    /// <summary>A movie's length under the year, "1 h 35 min"; null for a show or while unknown.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLengthText))]
+    public partial string? LengthText { get; private set; }
+
+    public bool HasLengthText => LengthText is not null;
+
     /// <summary>"★ 8.4": the rating shown first.</summary>
     [ObservableProperty]
     public partial string? RatingText { get; private set; }
@@ -323,6 +331,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     [ObservableProperty]
     public partial string PlayText { get; private set; }
+
+    /// <summary>The progress of what Resume starts, 0 to 1, drawn as a bar under <see cref="PlayText"/>; 0 for Play.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPlayProgress))]
+    public partial double PlayProgress { get; private set; }
+
+    public bool HasPlayProgress => PlayProgress > 0;
 
     /// <summary>The Play button works: a file can start, or there is no player and the button opens Settings.</summary>
     [ObservableProperty]
@@ -370,11 +385,15 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     /// <summary>The title has files on this PC for File Explorer to show.</summary>
     public bool CanReveal => _s.FilesHere && _files.Count > 0;
 
-    /// <summary>The "⋯" menu has something in it: the owner's edits, or the entries a viewer may use too.</summary>
-    public bool ShowMore => CanEdit || CanReveal || CanMarkEpisodesWatched || CanMarkEpisodesUnwatched;
+    /// <summary>Something of the title is watched or started.</summary>
+    public bool CanResetProgress => _anyProgress;
 
-    /// <summary>The line between the episode entries and what follows, when the menu holds both.</summary>
-    public bool ShowEpisodeMarksSeparator => (CanEdit || CanReveal) && (CanMarkEpisodesWatched || CanMarkEpisodesUnwatched);
+    /// <summary>The "⋯" menu has something in it: the owner's edits, or the entries a viewer may use too.</summary>
+    public bool ShowMore => CanEdit || CanReveal || CanMarkEpisodesWatched || CanMarkEpisodesUnwatched || CanResetProgress;
+
+    /// <summary>The line between the watched entries and what follows, when the menu holds both.</summary>
+    public bool ShowEpisodeMarksSeparator =>
+        (CanEdit || CanReveal) && (CanMarkEpisodesWatched || CanMarkEpisodesUnwatched || CanResetProgress);
 
     /// <summary>The line between "Open in File Explorer" and the edits.</summary>
     public bool ShowRevealSeparator => CanEdit && CanReveal;
@@ -455,11 +474,14 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             Rows.Clear();
             ListHeight = 0;
             CanPlay = false;
+            PlayProgress = 0;
+            LengthText = null;
             RaiseWatchTogetherChanged();
             PlayReason = null;
             ShowRemoveMissing = false;
             _showMarked = false;
             _movieWatched = false;
+            _anyProgress = false;
             RaiseWatchedChanged();
             return;
         }
@@ -473,6 +495,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         Tag = d.Offline ? NotIdentified.Label(_s.Hub.Current.IdentificationPause) : null;
         YearText = YearOf(d.Year, d.EndYear);
+        LengthText = LengthOf(d.Kind, d.RuntimeMin);
         ShowRatings(d.Rating, d.RatingFrom, d.TmdbRating, d.ImdbRating);
         Overview = d.Overview;
         ShowPoster(d.PosterPath);
@@ -523,6 +546,9 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         var rows = seasons.SelectMany(s => s.Episodes).SelectMany(e => e.Parts.Prepend(e)).Concat(files).Where(i => i.FileId is not null).ToList();
         _files = rows.GroupBy(i => i.FileId!.Value).Select(g => (g.Key, g.Any(i => i.IsWatched))).ToList();
+        // Episodes with no file count too: their marks outlive the files.
+        _anyProgress = _showMarked || _movieWatched
+            || seasons.SelectMany(s => s.Episodes).SelectMany(e => e.Parts.Prepend(e)).Concat(files).Any(i => i.IsWatched || i.PositionS > 0);
         OnPropertyChanged(nameof(HideText));
         RaiseWatchedChanged();
 
@@ -538,6 +564,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         OnPropertyChanged(nameof(CanMarkWatched));
         OnPropertyChanged(nameof(CanMarkEpisodesWatched));
         OnPropertyChanged(nameof(CanMarkEpisodesUnwatched));
+        OnPropertyChanged(nameof(CanResetProgress));
         OnPropertyChanged(nameof(CanReveal));
         OnPropertyChanged(nameof(ShowMore));
         OnPropertyChanged(nameof(ShowEpisodeMarksSeparator));
@@ -661,9 +688,11 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (item is not null) item.IsNext = true;
 
         var code = item?.Code is { } c ? c + " " : "";
+        var started = _playerName is not null && item is { IsWatched: false, PositionS: > 0 } ? item : null;
         PlayText = _playerName is null ? "Choose a player"
-            : item is { IsWatched: false, PositionS: > 0 } started ? $"Resume {code}| {ResumeTime(started)}"
+            : started is not null ? $"Resume {code}from {TimeText.Clock(started.PositionS)}"
             : $"Play {code}".TrimEnd();
+        PlayProgress = started?.Progress ?? 0;
         PlayReason = _playFileId is not null ? null
             : next is null && !d.Missing ? "Nothing to play"
             : FailureText.FileMissing;
@@ -671,12 +700,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         RaiseWatchTogetherChanged();
     }
 
-    /// <summary>"00:47:39/01:58:00", or the place alone while the length is unknown.</summary>
-    private static string ResumeTime(EpisodeItem item) => item.DurationS > 0
-        ? $"{TimeText.Clock(item.PositionS)}/{TimeText.Clock(item.DurationS)}"
-        : TimeText.Clock(item.PositionS);
-
-        private void ApplyOnline(OnlineAnswer<TitleDetails> answer)
+    private void ApplyOnline(OnlineAnswer<TitleDetails> answer)
     {
         IsLoaded = true;
         Tag = NotInLibraryTag;
@@ -697,6 +721,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         OfflineAdvice = null;
         Header = new EditableItem(null, TargetKind.Title, 0, details.Name, false);
         YearText = YearOf(details.Year, details.EndYear);
+        LengthText = LengthOf(details.Kind, details.RuntimeMin);
         ShowRatings(details.Rating, details.RatingFrom, details.TmdbValue, details.ImdbRating);
         Overview = details.Overview;
         ShowPoster(details.PosterPath);
@@ -803,6 +828,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         year is not { } y ? null
         : endYear is { } end && end != y ? string.Create(CultureInfo.InvariantCulture, $"{y}–{end}")
         : y.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>"1 h 35 min", or "45 min" under an hour; null for a show.</summary>
+    private static string? LengthOf(TitleKind kind, int? runtimeMin) =>
+        kind != TitleKind.Movie || runtimeMin is not ({ } m and > 0) ? null
+        : m < 60 ? string.Create(CultureInfo.InvariantCulture, $"{m} min")
+        : m % 60 == 0 ? string.Create(CultureInfo.InvariantCulture, $"{m / 60} h")
+        : string.Create(CultureInfo.InvariantCulture, $"{m / 60} h {m % 60} min");
 
     private static string? RatingOf(double? rating) =>
         rating is { } r && r > 0 ? "★ " + r.ToString("0.0", CultureInfo.InvariantCulture) : null;
@@ -940,6 +972,15 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (!await _s.Confirm(prompt)) return;
 
         await EditAsync("change the watched state", () => _s.Library.SetShowEpisodesWatched(_titleId, watched));
+    }
+
+    // Everything watched of the title goes back to unwatched. A show asks first: it can be many episodes.
+    [RelayCommand]
+    private async Task ResetTitleProgressAsync()
+    {
+        if (_kind == TitleKind.Show && !await _s.Confirm(ProgressReset.Prompt(Header.Name))) return;
+
+        await EditAsync("reset the progress", () => _s.Library.ResetTitles([_titleId]));
     }
 
     // ---- Playing ----

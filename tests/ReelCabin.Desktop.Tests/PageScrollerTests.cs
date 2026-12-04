@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -44,6 +45,30 @@ public sealed class PageScrollerTests
         var right = scroller.TranslatePoint(new Point(scroller.Bounds.Width, 0), window)!.Value.X;
 
         Assert.Equal(window.ClientSize.Width, right, 1.0);
+        window.Close();
+    }
+
+    // A hover ring around the first episode cell, or a focus ring around a button at the page's left edge, draws a few
+    // pixels left of the content; the scroller clips at its presenter, so the presenter starts that far left of the content.
+    [AvaloniaTheory]
+    [InlineData(MainWindowViewModel.MoviesPage)]
+    [InlineData(MainWindowViewModel.SettingsPage)]
+    public async Task APagesContent_LeavesRoomForARingOnTheLeft(string page)
+    {
+        using var stack = new ShellStack();
+        var shell = stack.Services.GetRequiredService<MainWindowViewModel>();
+        shell.NavigateCommand.Execute(page);
+        var window = new MainWindow { DataContext = shell, Width = 1000, Height = 640 };
+        window.Show();
+        await Settle(window);
+
+        var scroller = PageScroller(window);
+        var presenter = scroller.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
+        var content = Assert.IsAssignableFrom<Visual>(presenter.Child);
+        var clipLeft = presenter.TranslatePoint(default, window)!.Value.X;
+        var contentLeft = content.TranslatePoint(default, window)!.Value.X;
+
+        Assert.True(contentLeft - clipLeft >= Sizing.UiSizes.RingRoom - 0.5, $"content {contentLeft}, clip {clipLeft}");
         window.Close();
     }
 

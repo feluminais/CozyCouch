@@ -40,6 +40,7 @@ import io.github.feluminais.reelcabin.external.ExternalPlayer
 import io.github.feluminais.reelcabin.library.Gestures
 import io.github.feluminais.reelcabin.library.PlayerChoice
 import io.github.feluminais.reelcabin.library.SettingsState
+import io.github.feluminais.reelcabin.ui.library.ConnectionStatus
 import io.github.feluminais.reelcabin.ui.library.TabBar
 
 /**
@@ -58,12 +59,13 @@ public fun SettingsScreen(
     onSkipChange: (Int) -> Unit = {},
     onSwipesChange: (Boolean) -> Unit = {},
     onShareLog: () -> Unit = {},
+    status: ConnectionStatus? = null,
 ) {
     var confirming by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         modifier,
-        topBar = { TabBar(stringResource(R.string.tab_settings)) },
+        topBar = { TabBar(stringResource(R.string.tab_settings), status = status) },
         snackbarHost = { SnackbarHost(snackbars) },
     ) { padding ->
         Column(
@@ -80,7 +82,11 @@ public fun SettingsScreen(
                     PlayerOption(
                         choice,
                         selected = choice == state.player,
-                        app = state.anotherPlayer.takeIf { choice == PlayerChoice.AnotherPlayer },
+                        detail = when (choice) {
+                            PlayerChoice.BuiltIn -> stringResource(R.string.settings_player_built_in_detail)
+                            PlayerChoice.AnotherPlayer -> state.anotherPlayer
+                            PlayerChoice.Ask -> null
+                        },
                         onClick = { onPlayerChange(choice) },
                     )
                 }
@@ -88,12 +94,9 @@ public fun SettingsScreen(
             Rule()
             Heading(stringResource(R.string.settings_playback))
             SkipChoice(state.gestures.skipSeconds, onSkipChange)
-            SwitchRow(
-                stringResource(R.string.settings_swipes),
-                stringResource(R.string.settings_swipes_detail),
-                checked = state.gestures.swipes,
-                onChange = onSwipesChange,
-            )
+            SwitchRow(stringResource(R.string.settings_swipes), checked = state.gestures.swipes, onChange = onSwipesChange) {
+                SwipeSketch(on = state.gestures.swipes, description = stringResource(R.string.settings_swipes_detail))
+            }
             Rule()
             Heading(stringResource(R.string.settings_server))
             Line(state.serverName)
@@ -152,9 +155,9 @@ private fun SignOutDialog(state: SettingsState, onConfirm: () -> Unit, onDismiss
     )
 }
 
-/** [app]: the name of the app the choice uses, shown under it. */
+/** [detail], under the choice: why to pick it, or the name of the app it uses. */
 @Composable
-private fun PlayerOption(choice: PlayerChoice, selected: Boolean, app: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlayerOption(choice: PlayerChoice, selected: Boolean, detail: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = when (choice) {
         PlayerChoice.BuiltIn -> R.string.settings_player_built_in
         PlayerChoice.AnotherPlayer -> R.string.settings_player_another
@@ -171,7 +174,7 @@ private fun PlayerOption(choice: PlayerChoice, selected: Boolean, app: String?, 
         RadioButton(selected = selected, onClick = null)
         Column {
             Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
-            app?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -193,8 +196,15 @@ private fun SkipChoice(seconds: Int, onChange: (Int) -> Unit, modifier: Modifier
     }
 }
 
+/** A switch named by [title], with [content] under the name. */
 @Composable
-private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+private fun SwitchRow(
+    title: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit = {},
+) {
     Row(
         modifier
             .fillMaxWidth()
@@ -203,7 +213,10 @@ private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange:
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TwoLines(title, detail, Modifier.weight(1f))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            content()
+        }
         Switch(checked = checked, onCheckedChange = null)
     }
 }

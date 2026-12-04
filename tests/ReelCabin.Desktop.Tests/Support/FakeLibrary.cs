@@ -33,7 +33,7 @@ internal sealed class FakeLibrary : IOwnerLibrary
     /// <summary>Runs on the querying thread at the start of each read query, with its name: a test can block or throw.</summary>
     public Action<string>? OnQuery { get; set; }
 
-    /// <summary>Thrown by <see cref="DismissContinue"/>, as a viewer's library does when the server doesn't answer.</summary>
+    /// <summary>Thrown by <see cref="DismissRecent"/>, as a viewer's library does when the server doesn't answer.</summary>
     public Exception? DismissFailure { get; set; }
 
     public event Action? Changed;
@@ -60,13 +60,13 @@ internal sealed class FakeLibrary : IOwnerLibrary
         return Continue.OrderByDescending(i => i.LastPlayed).Take(limit).ToList();
     }
 
-    /// <summary>Removes the title's entry from <see cref="Continue"/> and raises <see cref="Changed"/>, as the real library does.</summary>
-    public void DismissContinue(int titleId)
+    /// <summary>Removes the title from <see cref="Recent"/> and raises <see cref="Changed"/>, as the real library does.</summary>
+    public void DismissRecent(int titleId)
     {
         if (DismissFailure is { } failure) throw failure;
 
         lock (Edits) Edits.Add($"dismiss:{titleId}");
-        Continue.RemoveAll(i => i.TitleId == titleId);
+        Recent.RemoveAll(c => c.TitleId == titleId);
         RaiseChanged();
     }
 
@@ -400,6 +400,25 @@ internal sealed class FakeLibrary : IOwnerLibrary
                 })
                 .ToList(); // the rows and each row's ids are in the custom order
         }
+    }
+
+    /// <summary>Clears every mark and place of the titles' pages and takes them off <see cref="Continue"/>, as the real library does.</summary>
+    public void ResetTitles(IReadOnlyCollection<int> titleIds)
+    {
+        Log($"resettitles:{Ids(titleIds)}");
+        foreach (var (id, details) in Details.Where(d => titleIds.Contains(d.Key)).ToList())
+        {
+            var reset = WithFiles(details, _ => true, watched: false, reset: true);
+            Details[id] = reset with
+            {
+                Watched = false,
+                ShowMarkedWatched = false,
+                Seasons = reset.Seasons.Select(s => s with { Episodes = s.Episodes.Select(e => e with { Watched = false }).ToList() }).ToList(),
+            };
+        }
+
+        Continue.RemoveAll(i => titleIds.Contains(i.TitleId));
+        RaiseChanged();
     }
 
     public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched)

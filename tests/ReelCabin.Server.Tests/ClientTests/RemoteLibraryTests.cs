@@ -336,7 +336,23 @@ public sealed class RemoteLibraryTests
     }
 
     [Fact]
-    public async Task Dismiss_ReachesServer()
+    public async Task DismissRecent_ReachesServer()
+    {
+        await using var world = await World.StartAsync();
+        var server = world.Fixture.Owner.ForViewer(world.SamViewer);
+        Assert.Contains(server.RecentlyAdded(10), c => c.TitleId == world.Heat);
+        var changed = 0;
+        world.Library.Changed += () => changed++;
+
+        world.Library.DismissRecent(world.Heat);
+        world.Library.DismissRecent(9999);
+
+        Assert.DoesNotContain(server.RecentlyAdded(10), c => c.TitleId == world.Heat);
+        Assert.Equal(1, changed);
+    }
+
+    [Fact]
+    public async Task ResetTitles_ReachesServer()
     {
         await using var world = await World.StartAsync();
         world.Fixture.Progress.Save(world.Sam.Id, world.HeatFile, 60, 6000);
@@ -345,12 +361,11 @@ public sealed class RemoteLibraryTests
         var changed = 0;
         world.Library.Changed += () => changed++;
 
-        world.Library.DismissContinue(world.Heat);
-        world.Library.DismissContinue(9999);
+        world.Library.ResetTitles([world.Heat]);
 
         Assert.Empty(server.ContinueWatching(10));
         Assert.Equal(1, changed);
-        Assert.Equal(60, world.Fixture.Progress.Get(world.Sam.Id, world.HeatFile)!.PositionS);
+        Assert.Equal(0, world.Fixture.Progress.Get(world.Sam.Id, world.HeatFile)!.PositionS);
     }
 
     [Fact]
@@ -822,7 +837,8 @@ public sealed class RemoteLibraryTests
         Assert.Throws<ServerUnreachableException>(() => gone.RecentlyAdded(10));
         Assert.Throws<ServerUnreachableException>(() => gone.Titles(TitleKind.Movie, TitleSort.Name, includeHidden: false));
         Assert.Throws<ServerUnreachableException>(() => gone.Title(1));
-        Assert.Throws<ServerUnreachableException>(() => gone.DismissContinue(1));
+        Assert.Throws<ServerUnreachableException>(() => gone.DismissRecent(1));
+        Assert.Throws<ServerUnreachableException>(() => gone.ResetTitles([1]));
         Assert.Throws<ServerUnreachableException>(() => gone.SetWatched(1, true));
         Assert.Throws<ApiException>(() => world.Library.SetWatched(9999, true));
         await Assert.ThrowsAsync<ServerUnreachableException>(() => new RemoteSearchService(world.DeadClient()).SearchAsync("heat", Ct));

@@ -37,8 +37,6 @@ public sealed partial class LocalLibrary
         {
             if (snapshot.IsTitleHidden(titleId)) continue;
             if (ResumePoint(snapshot, title, snapshot.FilesByTitle[titleId]) is not { } point) continue;
-            // Removed by the user; it returns when the title is played again.
-            if (snapshot.ContinueDismissed.TryGetValue(titleId, out var dismissedAt) && point.LastPlayed <= dismissedAt) continue;
             // A show marked watched is done with until something of it is played after the mark.
             if (snapshot.MarkedShows.TryGetValue(titleId, out var markedAt) && point.LastPlayed <= markedAt) continue;
             items.Add(ContinueItemOf(snapshot, title, point, unread));
@@ -47,24 +45,25 @@ public sealed partial class LocalLibrary
         return items.OrderByDescending(i => i.LastPlayed).ThenBy(i => i.TitleName, StringComparer.OrdinalIgnoreCase).Take(limit).ToList();
     }
 
-    public void DismissContinue(int titleId)
-    {
-        var snapshot = Snapshot();
-        if (!snapshot.Titles.TryGetValue(titleId, out var title)) return;
-        if (ResumePoint(snapshot, title, snapshot.FilesByTitle[titleId]) is not { } point) return;
-
-        _progress.DismissContinue(_viewer.UserId, titleId, point.LastPlayed);
-        NotifyProgressChanged();
-    }
-
     public IReadOnlyList<TitleCard> RecentlyAdded(int limit)
     {
         if (limit <= 0) return [];
 
         var snapshot = Snapshot();
         return Cards(snapshot, includeHidden: false)
+            // Removed by the user; it returns when a file of the title is added later.
+            .Where(c => !snapshot.RecentDismissed.TryGetValue(c.TitleId, out var dismissedAt) || c.DateAdded > dismissedAt)
             .OrderByDescending(c => c.DateAdded).ThenBy(c => SortKey(c.Name), StringComparer.Ordinal)
             .Take(limit).ToList();
+    }
+
+    public void DismissRecent(int titleId)
+    {
+        var snapshot = Snapshot();
+        if (Cards(snapshot, includeHidden: false).FirstOrDefault(c => c.TitleId == titleId) is not { } card) return;
+
+        _progress.DismissRecent(_viewer.UserId, titleId, card.DateAdded);
+        NotifyProgressChanged();
     }
 
     public IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden)
@@ -188,7 +187,17 @@ public sealed partial class LocalLibrary
             title.Rating, snapshot.PosterPath(title), title.TmdbId is null, snapshot.IsTitleHidden(titleId), files.All(f => f.Missing),
             seasons, loose, UpdatedOf(title), title.TmdbRating, title.ImdbRating, title.RatingFrom,
             files.Any(f => f.PickedByHand), snapshot.MarkedShows.ContainsKey(titleId), CanRemove(files, unread),
-            snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(snapshot, title, files));
+            snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(snapshot, title, files), RuntimeOf(title, files));
+    }
+
+    // A movie's length: the source's runtime, else its longest played file's, in whole minutes.
+    private static int? RuntimeOf(TitleRow title, List<FileEntry> files)
+    {
+        if (title.Kind != TitleKind.Movie) return null;
+        if (title.Facts?.RuntimeMin is { } listed and > 0) return listed;
+
+        var seconds = files.Select(f => f.Progress?.DurationS ?? 0).DefaultIfEmpty().Max();
+        return seconds >= 60 ? (int)Math.Round(seconds / 60) : null;
     }
 
     // When the title's data last came from the source: the cache's time, else when the library row itself was written.

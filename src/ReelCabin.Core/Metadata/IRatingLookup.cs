@@ -18,4 +18,11 @@ public interface IRatingLookup
     /// </summary>
     Task<IReadOnlyDictionary<int, ImdbRating>?> GetOmdbSeasonAsync(string showImdbId, int season, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<int, ImdbRating>?>(null);
+
+    /// <summary>
+    /// IMDb's episodes of one season with their titles and air dates, as OMDb's API lists them; null from a source that
+    /// does not ask OMDb, or has no key for it. <see cref="ImdbNumbering"/> places TMDB's episodes on them.
+    /// </summary>
+    Task<IReadOnlyList<ImdbListedEpisode>?> GetEpisodeListAsync(string showImdbId, int season, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ImdbListedEpisode>?>(null);
 }

@@ -952,6 +952,31 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
+    public async Task FiltersAndSort_AreUnboxedIconAndLabelOfOneHeight()
+    {
+        var grid = await _world.Grid();
+        var view = new GridView { DataContext = grid };
+        var window = Show(view);
+        try
+        {
+            var filters = view.FindControl<FilterBar>("Filters")!.FindControl<Button>("FiltersButton")!;
+            var sort = view.GetVisualDescendants().OfType<ComboBox>().Single(box => AutomationProperties.GetName(box) == "Sort");
+            Assert.Contains(filters.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Filters");
+            Assert.Equal(filters.Bounds.Height, sort.Bounds.Height);
+            Assert.DoesNotContain(sort.GetVisualDescendants().OfType<PathIcon>(), glyph => glyph.IsEffectivelyVisible);
+
+            // No empty arrow column after the order's name: the gap on the right matches the button's padding.
+            var label = sort.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "Name");
+            var labelEnd = label.TranslatePoint(new Point(label.Bounds.Width, 0), sort)!.Value.X;
+            Assert.InRange(sort.Bounds.Width - labelEnd, 4, 12);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task SortIcon_OpensTheSameDropdownAsTheSelectedLabel()
     {
         var grid = await _world.Grid();
@@ -1144,7 +1169,7 @@ public class CardGestureTests
 
         var bar = view.GetVisualDescendants().OfType<SelectionBar>().Single();
         var buttons = BarButtons(bar);
-        Assert.Equal(7, buttons.Length);
+        Assert.Equal(8, buttons.Length);
         Assert.All(buttons, b =>
         {
             var left = b.TranslatePoint(new Point(0, 0), bar)!.Value.X;
@@ -1298,6 +1323,47 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
+    public async Task AListAsTiles_Selects_AndKeepsTheFocusAfterAnEdit()
+    {
+        for (var i = 1; i <= 30; i++) _world.Library.Recent.Add(FakeLibrary.Card(i, $"Film {i:000}", added: new DateTime(2026, 5, 1).AddMinutes(-i)));
+        var list = await _world.List(ListKind.RecentlyAdded);
+        list.ShowAsTilesCommand.Execute(null);
+        var view = new ListView { DataContext = list };
+        var window = Show(view);
+
+        Assert.IsType<PosterCard>(Host<PosterHost>(view, "Film 002"));
+        Click(window, Poster(view, "Film 002"), RawInputModifiers.Control);
+        Click(window, Poster(view, "Film 004"), RawInputModifiers.Shift);
+        Assert.Equal(3, list.Selection.Count);
+
+        await list.Selection.Actions.Choose("Hide");
+        Settle(window);
+
+        Assert.Contains("titleshidden:2,3,4:True", _world.Library.Edits);
+        Assert.IsType<PosterCardViewModel>(Assert.IsAssignableFrom<Control>(Focused(window)).DataContext);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AList_SwitchedToTiles_ShowsPosterCards_AndBackToRows()
+    {
+        _world.Library.Recent.Add(FakeLibrary.Card(1, "Klaus"));
+        var list = await _world.List(ListKind.RecentlyAdded);
+        var view = new ListView { DataContext = list };
+        var window = Show(view);
+        Assert.IsType<PosterRow>(Host<PosterHost>(view, "Klaus"));
+
+        Click(window, view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TilesButton"));
+        Settle(window);
+        Assert.IsType<PosterCard>(Host<PosterHost>(view, "Klaus"));
+
+        Click(window, view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ListButton"));
+        Settle(window);
+        Assert.IsType<PosterRow>(Host<PosterHost>(view, "Klaus"));
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task OnTheContinueWatchingList_CtrlClickSelects_AndPlaysNothing()
     {
         _world.Library.Continue.Add(FakeLibrary.Resume(1, "Klaus"));
@@ -1317,18 +1383,18 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
-    public async Task RemoveFromList_OnHome_MovesTheFocusToTheNextCard()
+    public async Task RemoveFromRecentlyAdded_OnHome_MovesTheFocusToTheNextCard()
     {
-        for (var i = 1; i <= 3; i++) _world.Library.Continue.Add(FakeLibrary.Resume(i, $"Film {i}")); // newest first: 3, 2, 1
+        for (var i = 1; i <= 3; i++) _world.Library.Recent.Add(FakeLibrary.Card(i, $"Film {i}")); // newest first: 3, 2, 1
         var home = await _world.Home();
         var view = new HomeView { DataContext = home };
         var window = Show(view);
         Poster(view, "Film 2").Focus();
 
-        await home.ContinueWatching.Single(c => c.Name == "Film 2").MenuEntries().Choose("Remove from list");
+        await home.RecentlyAdded.Single(c => c.Name == "Film 2").MenuEntries().Choose("Remove from recently added");
         Settle(window);
 
-        Assert.Equal(["Film 3", "Film 1"], home.ContinueWatching.Select(c => c.Name));
+        Assert.Equal(["Film 3", "Film 1"], home.RecentlyAdded.Select(c => c.Name));
         Assert.Contains("dismiss:2", _world.Library.Edits);
         Assert.Same(Poster(view, "Film 1"), Focused(window));
         window.Close();

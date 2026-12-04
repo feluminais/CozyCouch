@@ -37,6 +37,9 @@ public sealed record TitleServices(
     /// <summary>Which ratings are shown; null shows all.</summary>
     public RatingSwitches? Ratings { get; init; }
 
+    /// <summary>Tiles or rows on the Continue watching and Recently added pages.</summary>
+    public ListLooks Looks { get; init; } = new();
+
     public RatingVisibility VisibleRatings => Ratings?.Current ?? RatingVisibility.All;
 
     public EpisodeRatingStore? EpisodeRatings { get; init; }
@@ -104,7 +107,8 @@ public sealed record TitleServices(
 
 /// <summary>A player a file can be opened in.</summary>
 /// <param name="IsDefault">It is the one Play starts.</param>
-public sealed record PlayerChoice(string Id, string Name, bool IsDefault)
+/// <param name="Path">The player's exe, or its <c>shell:AppsFolder</c> path for a Microsoft Store app, which its icon is read from.</param>
+public sealed record PlayerChoice(string Id, string Name, bool IsDefault, string? Path = null)
 {
     /// <summary>"Play in" and its players, or nothing when Play's own player is the only one.</summary>
     /// <param name="header">The entry's name: "Play in" or "Resume in".</param>
@@ -113,7 +117,12 @@ public sealed record PlayerChoice(string Id, string Name, bool IsDefault)
     {
         var others = players.Where(p => !p.IsDefault).ToList();
         if (others.Count > 0)
-            yield return new MenuEntry(header) { Submenu = () => others.Select(p => new MenuEntry(p.Name, () => play(p.Id))).ToList() };
+        {
+            yield return new MenuEntry(header)
+            {
+                Submenu = () => others.Select(p => new MenuEntry(p.Name, () => play(p.Id)) { IconPath = p.Path }).ToList(),
+            };
+        }
     }
 }
 

@@ -112,15 +112,36 @@ public sealed class MetadataRefresherTests : IDisposable
     {
         var id = await LibraryShowAsync(Show(20, "Show", ongoing: true, 1, 2), Season(1, "Pilot", "Second"));
         var before = _titles.EpisodeIds(id, [(1, 1), (1, 2)]);
-        _tmdb.OnSeason(20, Season(1, "Pilot (renamed)", "Second", "Third")).OnSeason(20, Season(2, "Never stored"));
+        _tmdb.OnSeason(20, Season(1, "Pilot (renamed)", "Second", "Third")).OnSeason(20, Season(2, "No file"));
 
         await Refresher().RefreshAsync(20, TitleKind.Show, Ct);
 
-        // Only the season the library holds is fetched and stored; season 2 was never read.
-        Assert.Equal([(20, 1)], _tmdb.SeasonFetches);
         Assert.Equal(["Pilot (renamed)", "Second", "Third"], _titles.GetSeason(id, 1)!.Episodes.Select(e => e.Name));
         Assert.Equal(before, _titles.EpisodeIds(id, [(1, 1), (1, 2)]));
-        Assert.Null(_titles.GetSeason(id, 2));
+        Assert.Equal(["No file"], _titles.GetSeason(id, 2)!.Episodes.Select(e => e.Name));
+    }
+
+    [Fact]
+    public async Task Refresh_Show_StoresTheSeasonsItHasNoFilesOf_ButNotTheSpecials()
+    {
+        var id = await LibraryShowAsync(Show(21, "Show", ongoing: false, 0, 1, 2, 3), Season(1, "Pilot"));
+        _tmdb.OnSeason(21, Season(0, "Special")).OnSeason(21, Season(2, "Two")).OnSeason(21, Season(3, "Three"));
+
+        await Refresher().RefreshAsync(21, TitleKind.Show, Ct);
+
+        Assert.Equal([1, 2, 3], _titles.StoredSeasons(id));
+    }
+
+    [Fact]
+    public async Task Confirm_StoresANewSeason_AsWellAsTheNewestKnownOne()
+    {
+        var id = await LibraryShowAsync(Show(22, "Show", ongoing: true, 1, 2), Season(1, "Pilot"), Season(2, "Two"));
+        _tmdb.OnTitle(Show(22, "Show", ongoing: true, 1, 2, 3)).OnSeason(22, Season(3, "Renewed"));
+
+        await Refresher().ConfirmAsync(22, TitleKind.Show, Ct);
+
+        Assert.Equal([(22, 2), (22, 3)], _tmdb.SeasonFetches);
+        Assert.Equal(["Renewed"], _titles.GetSeason(id, 3)!.Episodes.Select(e => e.Name));
     }
 
     [Fact]

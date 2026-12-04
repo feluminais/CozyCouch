@@ -332,15 +332,39 @@ public class TitleViewModelTests
         Assert.Equal("Play", (await Loaded(1)).PlayText);
 
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus", position: 3730);
-        Assert.Equal("Resume | 01:02:10/01:40:00", (await Loaded(1)).PlayText);
+        var resumed = await Loaded(1);
+        Assert.Equal("Resume from 01:02:10", resumed.PlayText);
+        Assert.Equal(3730 / 6000.0, resumed.PlayProgress, 3);
 
         AddShow();
         _library.Next[2] = 24;
-        Assert.Equal("Resume S01E04 | 00:23:10/00:45:00", (await Loaded(2)).PlayText);
+        Assert.Equal("Resume S01E04 from 00:23:10", (await Loaded(2)).PlayText);
 
         _library.Next[2] = 25;
-        Assert.Equal("Play S01E05", (await Loaded(2)).PlayText);
+        var next = await Loaded(2);
+        Assert.Equal("Play S01E05", next.PlayText);
+        Assert.False(next.HasPlayProgress);
 
+    }
+
+    [AvaloniaFact]
+    public async Task Length_ShowsUnderTheYear_ForAMovieOnly()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus") with { RuntimeMin = 95 };
+        Assert.Equal("1 h 35 min", (await Loaded(1)).LengthText);
+
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus") with { RuntimeMin = 120 };
+        Assert.Equal("2 h", (await Loaded(1)).LengthText);
+
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus") with { RuntimeMin = 42 };
+        Assert.Equal("42 min", (await Loaded(1)).LengthText);
+
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
+        Assert.False((await Loaded(1)).HasLengthText);
+
+        AddShow();
+        _library.Details[2] = _library.Details[2] with { RuntimeMin = 45 };
+        Assert.Null((await Loaded(2)).LengthText);
     }
 
     [AvaloniaFact]
@@ -1084,7 +1108,7 @@ public class TitleViewModelTests
         Assert.Equal(["watched:10:False"], _library.Edits);
         var file = Assert.Single(_library.Details[1].Files);
         Assert.Equal((false, 1500.0), (file.Watched, file.PositionS));
-        Assert.Equal("Resume | 00:25:00/01:40:00", page.PlayText);
+        Assert.Equal("Resume from 00:25:00", page.PlayText);
     }
 
     [AvaloniaFact]
@@ -1123,6 +1147,38 @@ public class TitleViewModelTests
         Assert.Equal(1390, page.Seasons[0].Episodes[0].PositionS); // E04 keeps the place it was left at
         Assert.Equal("Mark watched", page.WatchedText); // the show's own mark is another thing, and stays as it was
         Assert.Equal((!watched, watched), (page.CanMarkEpisodesWatched, page.CanMarkEpisodesUnwatched));
+    }
+
+    [AvaloniaFact]
+    public async Task ResetProgress_OfAShow_AsksFirst_ThenEveryEpisodeIsUnwatched()
+    {
+        AddShow();
+        var page = await Loaded(2);
+        Assert.True(page.CanResetProgress);
+
+        await page.ResetTitleProgressCommand.ExecuteAsync(null);
+
+        Assert.Equal("Every episode becomes unwatched. This can't be undone.", Assert.Single(_t.Confirmations).Detail);
+        Assert.Equal(["resettitles:2"], _library.Edits);
+        Assert.All(EpisodeStates(page), e => Assert.False(e.Watched));
+        Assert.Equal(0, page.Seasons[0].Episodes[0].PositionS);
+        Assert.False(page.CanResetProgress);
+    }
+
+    [AvaloniaFact]
+    public async Task ResetProgress_OfAMovie_AsksNothing_AndIsOfferedOnlyWithProgress()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", fileId: 10) with { Watched = true };
+        _library.Details[3] = FakeLibrary.Movie(3, "Coco", fileId: 30);
+        var page = await Loaded(1);
+        Assert.True(page.ShowMore);
+
+        await page.ResetTitleProgressCommand.ExecuteAsync(null);
+
+        Assert.Empty(_t.Confirmations);
+        Assert.Equal(["resettitles:1"], _library.Edits);
+        Assert.Equal("Mark watched", page.WatchedText);
+        Assert.False((await Loaded(3)).CanResetProgress);
     }
 
     [AvaloniaFact]
@@ -1600,12 +1656,12 @@ public class TitleViewModelTests
         Assert.Contains("Season 1", texts);
         Assert.Contains("Dark Matter", texts);
         Assert.Contains("Watched", texts);
-        Assert.Contains("Resume S01E04 | 00:23:10/00:45:00", buttons);
+        Assert.Contains("Resume S01E04 from 00:23:10", texts);
         Assert.Contains("Mark watched", buttons);
         Assert.DoesNotContain("Not in library", texts);
         var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
         Assert.Equal(
-            ["Mark every episode watched", "Mark every episode unwatched", "Open in File Explorer", "Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
+            ["Mark every episode watched", "Mark every episode unwatched", "Reset progress", "Open in File Explorer", "Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
             MoreMenu.Open(more).Select(i => i.Header as string));
         window.Close();
     }

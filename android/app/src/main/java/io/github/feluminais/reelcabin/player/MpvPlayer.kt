@@ -123,6 +123,16 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
         if (id == null) mpv?.setPropertyString("sid", "no") else mpv?.setPropertyInt("sid", id)
     }
 
+    override fun setSpeed(speed: Double) {
+        mpv?.setPropertyString("speed", speed.toString())
+    }
+
+    override fun setFit(fit: VideoFit) {
+        val lib = mpv ?: return
+        lib.setPropertyString("keepaspect", if (fit == VideoFit.Stretch) "no" else "yes")
+        lib.setPropertyString("panscan", if (fit == VideoFit.Crop) "1.0" else "0.0")
+    }
+
     // A surface still held is taken back first, in the order that can't hang, so destroy has no decoder on it to wait for.
     override fun close() {
         val lib = synchronized(gate) { mpv.also { mpv = null } } ?: return

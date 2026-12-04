@@ -87,11 +87,12 @@ public sealed partial class FilterBarViewModel : ObservableObject
 
     private bool _quiet;
 
-    public FilterBarViewModel(bool showType = false, bool showDownloaded = false, bool showSeen = false)
+    public FilterBarViewModel(bool showType = false, bool showDownloaded = false, bool showSeen = false, bool showHiddenSwitch = false)
     {
         ShowType = showType;
         ShowDownloaded = showDownloaded;
         ShowSeen = showSeen;
+        ShowHiddenSwitch = showHiddenSwitch;
         SeenOptions =
         [
             new("Any", null) { IsSelected = true },
@@ -122,8 +123,10 @@ public sealed partial class FilterBarViewModel : ObservableObject
 
     public bool ShowSeen { get; }
 
-    /// <summary>The Downloaded box or the watch-state switch is shown, so the panel has a part above the lists.</summary>
-    public bool ShowStatePart => ShowDownloaded || ShowSeen;
+    public bool ShowHiddenSwitch { get; }
+
+    /// <summary>A box or the watch-state switch is shown, so the panel has a part above the lists.</summary>
+    public bool ShowStatePart => ShowDownloaded || ShowSeen || ShowHiddenSwitch;
 
     /// <summary>The watch-state switch: Any, Unwatched, Started, Watched.</summary>
     public IReadOnlyList<SeenOption> SeenOptions { get; }
@@ -180,6 +183,10 @@ public sealed partial class FilterBarViewModel : ObservableObject
     [ObservableProperty]
     public partial bool DownloadedOnly { get; set; }
 
+    /// <summary>Also list the titles the user hid. The page loads them, so it is not part of <see cref="Current"/>.</summary>
+    [ObservableProperty]
+    public partial bool ShowHidden { get; set; }
+
     /// <summary>The watch state picked; null is Any.</summary>
     [ObservableProperty]
     public partial WatchState? Seen { get; set; }
@@ -209,7 +216,7 @@ public sealed partial class FilterBarViewModel : ObservableObject
                 filter.Kind, filter.Genre, filter.Actor, filter.Director, filter.Decade, filter.MinRating, filter.Runtime,
                 filter.Language, filter.DownloadedOnly ? true : null, filter.Seen,
             ];
-            return picked.Count(value => value is not null);
+            return picked.Count(value => value is not null) + (ShowHidden ? 1 : 0);
         }
     }
 
@@ -271,6 +278,7 @@ public sealed partial class FilterBarViewModel : ObservableObject
         SelectedLanguage = Languages[0];
         DownloadedOnly = false;
         Seen = null;
+        ShowHidden = false;
         _quiet = false;
         Raise();
     }
@@ -294,6 +302,8 @@ public sealed partial class FilterBarViewModel : ObservableObject
     partial void OnSelectedLanguageChanged(FilterChoice? value) => Raise();
 
     partial void OnDownloadedOnlyChanged(bool value) => Raise();
+
+    partial void OnShowHiddenChanged(bool value) => Raise();
 
     partial void OnSeenChanged(WatchState? value)
     {

@@ -32,7 +32,15 @@ public sealed partial class EpisodeGraphViewModel
     internal Action? OpenRatingGuide { get; init; }
     internal int? LibraryTitleId { get; init; }
     internal string? ShowImdbId { get; init; }
-    internal RatingSource LeadRating { get; init; }
+    internal RatingSource LeadRating
+    {
+        get;
+        init
+        {
+            field = value;
+            UpdateAutoLabel();
+        }
+    }
 
     private string ShowName => _showName ?? "this show";
 

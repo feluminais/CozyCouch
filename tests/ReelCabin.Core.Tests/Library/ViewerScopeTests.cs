@@ -146,17 +146,15 @@ public sealed class ViewerScopeTests : IDisposable
     public async Task Dismiss_OnlyForThatViewer()
     {
         var heat = Movie("Heat");
-        var file = await FileIn(_folderA, _rootA, "Heat (1995).mkv", heat);
-        _progress.Save(Viewer.Owner.UserId, file, 600, 7200);
-        _progress.Save(_samEverywhere.UserId, file, 600, 7200);
+        await FileIn(_folderA, _rootA, "Heat (1995).mkv", heat);
 
-        As(_samEverywhere).DismissContinue(heat);
+        As(_samEverywhere).DismissRecent(heat);
 
-        Assert.Empty(As(_samEverywhere).ContinueWatching(10));
-        Assert.Single(_owner.ContinueWatching(10));
+        Assert.Empty(As(_samEverywhere).RecentlyAdded(10));
+        Assert.Single(_owner.RecentlyAdded(10));
 
-        _owner.DismissContinue(heat);
-        Assert.Empty(_owner.ContinueWatching(10));
+        _owner.DismissRecent(heat);
+        Assert.Empty(_owner.RecentlyAdded(10));
     }
 
     [Theory]

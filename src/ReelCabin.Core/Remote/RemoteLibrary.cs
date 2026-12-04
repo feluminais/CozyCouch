@@ -32,11 +32,11 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
 
     public IReadOnlyList<ContinueItem> ContinueWatching(int limit) => _client.Get<List<ContinueItem>>(Limited("continue", limit));
 
-    public void DismissContinue(int titleId)
+    public void DismissRecent(int titleId)
     {
         try
         {
-            _client.Send(HttpMethod.Post, Route("continue/{0}/dismiss", titleId));
+            _client.Send(HttpMethod.Post, Route("recent/{0}/dismiss", titleId));
         }
         catch (ApiException e) when (e.Code == ApiErrorCode.NotFound)
         {
@@ -104,6 +104,13 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
         _client.Send(HttpMethod.Put, Route("titles/{0}/watched", titleId), new TitleWatchedRequest(watched, [.. fileIds]));
 
     public void ResetProgress(int fileId) => _client.Send(HttpMethod.Delete, Route("files/{0}/progress", fileId));
+
+    /// <summary>The server resets one title at a time.</summary>
+    public void ResetTitles(IReadOnlyCollection<int> titleIds)
+    {
+        foreach (var titleId in titleIds.Distinct()) _client.Send(HttpMethod.Delete, Route("titles/{0}/progress", titleId));
+        Changed?.Invoke();
+    }
 
     public void SetShowWatched(int titleId, bool watched) =>
         _client.Send(HttpMethod.Put, Route("titles/{0}/show-watched", titleId), new WatchedRequest(watched));

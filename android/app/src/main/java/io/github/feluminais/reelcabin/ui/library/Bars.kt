@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,14 +29,15 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import io.github.feluminais.reelcabin.R
 
-/** A tab's bar: its name, and Search where [onSearch] is given. */
+/** A tab's bar: its name, the connection's [status] where given, and Search where [onSearch] is given. */
 @OptIn(ExperimentalMaterial3Api::class) // TopAppBar is still marked experimental in Material 3 1.4.
 @Composable
-internal fun TabBar(title: String, modifier: Modifier = Modifier, onSearch: (() -> Unit)? = null) {
+internal fun TabBar(title: String, modifier: Modifier = Modifier, onSearch: (() -> Unit)? = null, status: ConnectionStatus? = null) {
     TopAppBar(
         title = { Text(title) },
         modifier = modifier,
         actions = {
+            status?.let { ConnectionButton(it) }
             if (onSearch != null) {
                 IconButton(onClick = onSearch) {
                     Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.library_search))
@@ -97,10 +99,13 @@ internal fun ProgressEdge(progress: Float, modifier: Modifier = Modifier) {
             Modifier
                 .fillMaxWidth(progress.coerceIn(0f, 1f))
                 .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.primary),
+                .background(progressFill(MaterialTheme.colorScheme.primary)),
         )
     }
 }
 
+/** The accent from dim at the start to full at the head, as the player's seek bar is lit. */
+internal fun progressFill(accent: Color): Brush = Brush.horizontalGradient(listOf(accent.copy(alpha = PROGRESS_FILL_START), accent))
 private val PROGRESS_HEIGHT = 4.dp
 private const val PROGRESS_TRACK_ALPHA = 0.6f
+private const val PROGRESS_FILL_START = 0.55f

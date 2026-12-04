@@ -18,7 +18,6 @@ public partial class MainWindow : Window
     private GuideWindow? _guide;
     private bool _guideAsked;
     private InputElement? _guideOpener;
-    private bool _guideReleased;
 
     private const string MaximizeIcon = "M5.5 5.5 H14.5 V14.5 H5.5 Z";
     private const string RestoreIcon = "M7.5 5.5 H14.5 V12.5 M5.5 7.5 H12.5 V14.5 H5.5 Z";
@@ -41,7 +40,7 @@ public partial class MainWindow : Window
 
         if (change.Property != WindowStateProperty) return;
 
-        // Minimised, the system hides an owned guide along with this window, but not a released one.
+        // Minimised, the system hides a pinned guide along with this window, and PutGuideAway the others.
         if (WindowState == WindowState.Minimized) PutGuideAway();
         else Dispatcher.UIThread.Post(SyncGuide, DispatcherPriority.Loaded);
 
@@ -110,7 +109,6 @@ public partial class MainWindow : Window
         _guideOpener = FocusedHere() ?? _guideOpener;
         if (_guide is { IsVisible: true } open)
         {
-            open.Hold();
             open.WindowState = WindowState.Normal;
             open.Activate();
             open.TakeFocus();
@@ -118,24 +116,19 @@ public partial class MainWindow : Window
         else _guideAsked = true;
     }
 
-    // A link in the guide opened a page here: this window comes in front, and the guide stays open behind it until it
-    // is asked for again.
+    // A link in the guide opened a page here: this window comes in front, over the guide unless it is pinned.
     private void OnGuideFollowed()
     {
-        if (_guide is not { IsVisible: true } open) return;
-
-        open.Release();
-        Activate();
+        if (_guide is { IsVisible: true }) Activate();
     }
 
-    // A released guide would stay on screen without the app. It goes, and SyncGuide brings it back with the app, where it
-    // was and still behind it.
+    // A guide that isn't pinned would stay on screen without the app. It goes, and SyncGuide brings it back with the app,
+    // where it was.
     private void PutGuideAway()
     {
-        if (_guide is not { IsVisible: true, IsReleased: true } released) return;
+        if (_guide is not { IsVisible: true } open || _vm?.Guide is { IsPinned: true }) return;
 
-        _guideReleased = true;
-        released.Hide();
+        open.Hide();
     }
 
     private void OnGuideChanged(object? sender, PropertyChangedEventArgs e)
@@ -152,7 +145,6 @@ public partial class MainWindow : Window
             if (_guide is not { } leaving) return;
 
             _guide = null;
-            _guideReleased = false;
             leaving.Close();
             GiveFocusBack();
             return;
@@ -165,8 +157,7 @@ public partial class MainWindow : Window
         var window = _guide ?? NewGuideWindow(guide);
         window.ShowActivated = asked;
         window.Show(this);
-        if (_guideReleased && !asked) window.Release();
-        _guideReleased = false;
+        window.ApplyPin();
         if (asked) Dispatcher.UIThread.Post(window.TakeFocus, DispatcherPriority.Loaded);
     }
 
@@ -252,9 +243,9 @@ public partial class MainWindow : Window
 
     // Escape peels one layer, after the focused control had its turn (a text box clears its text): the palette when focus
     // is not in it, a page's selection, the page's Back link (a page the sidebar opens has none), then the guide while it
-    // is in front of this window, such as the one that opened by itself without the focus. A bubbling handler, not a
-    // KeyBinding: a binding would run before every handler below the window. A page with a selection takes Escape and
-    // Ctrl+A even with the focus outside it, such as on the sidebar button that opened it.
+    // is pinned in front of this window. A bubbling handler, not a KeyBinding: a binding would run before every handler
+    // below the window. A page with a selection takes Escape and Ctrl+A even with the focus outside it, such as on the
+    // sidebar button that opened it.
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
@@ -289,7 +280,7 @@ public partial class MainWindow : Window
 
     private bool CloseGuideInFront()
     {
-        if (_guide is not { IsVisible: true, IsReleased: false } || _vm?.Guide is not { IsOpen: true } guide) return false;
+        if (_guide is not { IsVisible: true } || _vm?.Guide is not { IsOpen: true, IsPinned: true } guide) return false;
 
         guide.CloseCommand.Execute(null);
         return true;

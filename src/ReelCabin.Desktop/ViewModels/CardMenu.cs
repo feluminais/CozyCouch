@@ -38,7 +38,7 @@ public sealed record CollectionName(int Id, string Name)
 /// </summary>
 public sealed class CardMenu
 {
-    public const string RemoveFromList = "Remove from list";
+    public const string RemoveFromRecent = "Remove from recently added";
 
     private const string NameUsed = "Name already used";
     private const int MaxCollectionName = CollectionStore.MaxNameLength;
@@ -104,6 +104,7 @@ public sealed class CardMenu
         }
 
         entries.AddRange(WatchedEntries(cards, page, one: true));
+        entries.AddRange(ResetEntries(cards, page));
 
         // A Continue watching card stands for its file; any other for every file of the title.
         if (_s.FilesHere && (card.FileId is not null || card.State.OnDisk || card.State.CanRemoveMissing))
@@ -125,8 +126,8 @@ public sealed class CardMenu
         // A viewer may take a card off their own list too.
         if (card.CanRemove)
         {
-            remove.Add(new MenuEntry(RemoveFromList, () => EditAsync(
-                "remove it from Continue watching", library => library.DismissContinue(card.TitleId), cards, page)));
+            remove.Add(new MenuEntry(RemoveFromRecent, () => EditAsync(
+                "remove it from Recently added", library => library.DismissRecent(card.TitleId), cards, page)));
         }
 
         if (CanEdit) remove.AddRange(DeleteEntries(cards, page));
@@ -148,6 +149,7 @@ public sealed class CardMenu
         [
             .. CollectionEntries(cards, page),
             .. WatchedEntries(cards, page, one: false),
+            .. ResetEntries(cards, page),
             .. HideEntries(cards, page),
             .. DeleteEntries(cards, page),
         ];
@@ -243,6 +245,44 @@ public sealed class CardMenu
         var titles = cards.Where(c => c.FileId is null).Select(c => c.TitleId).Distinct().ToList();
         var files = cards.Where(c => c.FileId is not null).Select(c => c.FileId!.Value).Distinct().ToList();
         return EditAsync("change the watched state", library => library.MarkWatched(titles, files, watched), cards, page);
+    }
+
+    private IEnumerable<MenuEntry> ResetEntries(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    {
+        // A Continue watching card resets its own file, unless it stands for the next episode, which isn't started.
+        var started = cards.Where(c => c.Source is ContinueItem { IsNext: false }).ToList();
+        if (started.Count > 0)
+        {
+            var label = cards.Count == 1 && started[0].Kind == TitleKind.Show ? ProgressReset.ResetEpisode : ProgressReset.Reset;
+            var files = started.Select(c => c.FileId!.Value).Distinct().ToList();
+            yield return new MenuEntry(label, () => EditAsync("reset the progress", library =>
+            {
+                foreach (var file in files) library.ResetProgress(file);
+            }, cards, page));
+        }
+
+        // A show's Continue watching card can also take the whole show back, which is the only way off the list for
+        // a card that stands for the next episode.
+        var shows = cards.Where(c => c.FileId is not null && c.Kind == TitleKind.Show).ToList();
+        if (shows.Count > 0) yield return new MenuEntry(ProgressReset.ResetShow, () => ResetTitlesAsync(shows, page));
+
+        var titles = cards.Where(c => c.FileId is null && SavedOf(c) is null && HasProgress(c)).ToList();
+        if (titles.Count > 0) yield return new MenuEntry(ProgressReset.Reset, () => ResetTitlesAsync(titles, page));
+    }
+
+    private static bool HasProgress(PosterCardViewModel card) => card.State.AnyWatched || card.State.Resumes || card.State.ShowMarkedWatched;
+
+    // A single movie goes back without a question: little is lost. A show or several titles ask first.
+    private async Task ResetTitlesAsync(IReadOnlyList<PosterCardViewModel> cards, ICardPage page)
+    {
+        var titles = cards.DistinctBy(c => c.TitleId).ToList();
+        var prompt = titles.Count > 1 ? ProgressReset.Prompt(titles.Count)
+            : titles[0].Kind == TitleKind.Show ? ProgressReset.Prompt(Shorten(titles[0].Name))
+            : null;
+        if (prompt is not null && !await _s.Confirm(prompt)) return;
+
+        var ids = IdsOf(titles);
+        await EditAsync("reset the progress", library => library.ResetTitles(ids), cards, page);
     }
 
     /// <summary>"Add to collection" for library titles and watchlist titles; nothing for a viewer.</summary>
@@ -404,13 +444,18 @@ public sealed class CardMenu
         if (anyKept) await Dialogs.Message(string.Join(Environment.NewLine, lines));
     }
 
+    /// <summary>Plays or resumes a title, as its menu's Play does: a film's file, or a show's next episode.</summary>
+    public Task PlayTitleAsync(int titleId) => PlayAsync(null, titleId);
+
+    private Task PlayAsync(PosterCardViewModel card, string? playerId = null) => PlayAsync(card.FileId, card.TitleId, playerId);
+
     /// <param name="playerId">The player for this one start; null for the chosen one.</param>
-    private async Task PlayAsync(PosterCardViewModel card, string? playerId = null)
+    private async Task PlayAsync(int? fileId, int titleId, string? playerId = null)
     {
         try
         {
             // Finding the player and the next file can touch a slow drive.
-            var (player, file) = await Task.Run(() => (playerId ?? _s.PlayerName(), card.FileId ?? _s.Library.NextEpisodeFileId(card.TitleId)));
+            var (player, file) = await Task.Run(() => (playerId ?? _s.PlayerName(), fileId ?? _s.Library.NextEpisodeFileId(titleId)));
             if (player is null) _openSettings();
             else if (file is { } id) await _s.Launcher.PlayAsync(id, playerId);
             else await Dialogs.Message("Nothing to play");

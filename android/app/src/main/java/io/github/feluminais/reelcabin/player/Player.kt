@@ -4,6 +4,9 @@ import kotlinx.coroutines.flow.StateFlow
 
 public enum class TrackKind { Video, Audio, Subtitle }
 
+/** How the picture fills the screen: whole with bars, cropped to fill it, or stretched to fill it. */
+public enum class VideoFit { Fit, Crop, Stretch }
+
 /** A track of the open file. [id] is the player's number for it within its [kind]. */
 public data class Track(
     val id: Int,
@@ -28,8 +31,16 @@ public data class PlayerState(
     val tracks: List<Track> = emptyList(),
 )
 
+/** How the picture plays: its speed and how it fills the screen. */
+public interface PlaybackTuning {
+    /** Plays at [speed] times the normal rate, the sound kept at its pitch. */
+    public fun setSpeed(speed: Double)
+
+    public fun setFit(fit: VideoFit)
+}
+
 /** Plays one file at a time from a URL. Kept as an interface so everything that drives it is tested on the JVM. */
-public interface Player {
+public interface Player : PlaybackTuning {
     public val state: StateFlow<PlayerState>
 
     /** Opens [url] at [startS] seconds, with [subtitleUrls] offered as extra subtitle tracks. */
@@ -64,4 +75,9 @@ public interface PlaybackActions {
 
     /** Null turns subtitles off. */
     public fun onSubtitlePicked(id: Int?)
+
+    /** Ignored while a watch-together room drives the player: the room plays at one speed. */
+    public fun onSpeedPicked(speed: Double)
+
+    public fun onFitPicked(fit: VideoFit)
 }

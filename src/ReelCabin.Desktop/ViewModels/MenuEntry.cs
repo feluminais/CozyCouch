@@ -13,6 +13,9 @@ public sealed record MenuEntry(string Header, Func<Task>? Run = null)
 
     public bool IsSeparator { get; init; }
 
+    /// <summary>A program whose icon is drawn before the header (see <see cref="PlayerIcons"/>); null for none.</summary>
+    public string? IconPath { get; init; }
+
     /// <summary>Drawn with a tick: what it switches is on now, and choosing it switches that off.</summary>
     public bool IsChecked { get; init; }
 

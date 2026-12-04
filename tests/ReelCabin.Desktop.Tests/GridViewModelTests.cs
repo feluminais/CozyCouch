@@ -154,6 +154,25 @@ public class GridViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task Grid_ShowHidden_IsAFilter_ThatClearTurnsOff()
+    {
+        _library.TitleCards.Add(FakeLibrary.Card(1, "Coco"));
+        _library.TitleCards.Add(FakeLibrary.Card(2, "Hidden Figures", hidden: true));
+        var grid = await Loaded();
+        Assert.True(grid.Filter.ShowHiddenSwitch);
+
+        grid.Filter.ShowHidden = true;
+        await Ui.WaitUntil(() => grid.Items.Count == 2);
+        Assert.True(grid.ShowHidden);
+        Assert.Equal("Filters (1)", grid.Filter.ButtonText);
+
+        grid.Filter.ClearCommand.Execute(null);
+        await Ui.WaitUntil(() => grid.Items.Count == 1);
+        Assert.False(grid.ShowHidden);
+        Assert.False(_library.TitleQueries[^1].IncludeHidden);
+    }
+
+    [AvaloniaFact]
     public async Task Grid_Empty_SaysWhy()
     {
         var movies = await Loaded();
@@ -261,11 +280,11 @@ public class GridViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task List_ContinueWatching_Remove_Failure_IsLogged()
+    public async Task List_RecentlyAdded_Remove_Failure_IsLogged()
     {
-        _library.Continue.Add(FakeLibrary.Resume(1, "Klaus"));
+        _library.Recent.Add(FakeLibrary.Card(1, "Klaus"));
         _library.DismissFailure = new InvalidOperationException("The server can't be reached.");
-        var list = new ListViewModel(ListKind.ContinueWatching, _library, _hub, Posters.None(), new PageActions(_ => { }, _ => { }, _ => { }));
+        var list = new ListViewModel(ListKind.RecentlyAdded, _library, _hub, Posters.None(), new PageActions(_ => { }, _ => { }, _ => { }));
         await list.RefreshAsync();
 
         list.Items.Single().RemoveCommand.Execute(null);

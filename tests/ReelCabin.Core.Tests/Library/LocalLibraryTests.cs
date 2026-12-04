@@ -263,55 +263,113 @@ public sealed class LocalLibraryTests : IDisposable
     }
 
     [Fact]
-    public async Task DismissContinue_RemovesTheTitleButKeepsItsProgress()
+    public async Task ResetTitles_Movie_ForgetsItsProgressAndLeavesContinueWatching()
     {
-        var heat = await Linked(@"Heat (1995).mkv", MovieTitle("Heat", 949, 1995));
+        var heatTitle = MovieTitle("Heat", 949, 1995);
+        var heat = await Linked(@"Heat (1995).mkv", heatTitle);
+        var copy = await Linked(@"Heat (1995) 4K.mkv", heatTitle);
         Played(heat, 600, 7200, false, 11);
+        Played(copy, 7000, 7200, true, 9);
         var titleId = _library.ContinueWatching(10).Single().TitleId;
         _changed = 0;
 
-        _library.DismissContinue(titleId);
+        _library.ResetTitles([titleId]);
 
         Assert.Empty(_library.ContinueWatching(10));
         Assert.Equal(1, _changed);
-        Assert.Equal(600, Scalar<double>("SELECT position_s FROM progress WHERE file_id = @heat", new { heat }));
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM progress WHERE watched = 1 OR position_s > 0"));
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM title_watched"));
+        Assert.False(_library.Title(titleId)!.Watched);
+        // When it was played stays, as resetting one file keeps it.
         Assert.Equal(Utc(11), Scalar<string>("SELECT last_played FROM progress WHERE file_id = @heat", new { heat }));
     }
 
     [Fact]
-    public async Task DismissContinue_ReturnsWhenTheTitleIsPlayedAgain()
+    public async Task ResetTitles_Show_ForgetsEveryEpisodeAndItsOwnMark()
     {
         var show = ShowTitle("Skippy", 5, 4);
         var e1 = await Linked(@"Skippy\Skippy.S01E01.mkv", show, (1, 1));
         var e2 = await Linked(@"Skippy\Skippy.S01E02.mkv", show, (1, 2));
-        var e3 = await Linked(@"Skippy\Skippy.S01E03.mkv", show, (1, 3));
+        var other = ShowTitle("Other", 6, 2);
+        var o1 = await Linked(@"Other\Other.S01E01.mkv", other, (1, 1));
         Played(e1, 0, 2000, true, 10);
-        _library.DismissContinue(show); // the next episode, e2, was on the list
+        Played(e2, 300, 2000, false, 11);
+        Played(o1, 0, 2000, true, 12);
+        _library.SetShowWatched(show, true);
+        // An episode watched on a file that is gone keeps its mark with no file.
+        var gone = Scalar<int>("SELECT id FROM episodes WHERE title_id = @show AND number = 3", new { show });
+        Sql("INSERT INTO episode_watched(user_id, episode_id, watched_at) VALUES (1, @gone, @at)", new { gone, at = Utc(9) });
 
-        Assert.Empty(_library.ContinueWatching(10));
+        _library.ResetTitles([show]);
 
-        Played(e2, 300, 2000, false, 12);
-        Assert.Equal(e2, Assert.Single(_library.ContinueWatching(10)).FileId);
-
-        // Removing it again hides what is shown now, not the earlier play.
-        _library.DismissContinue(show);
-        Assert.Empty(_library.ContinueWatching(10));
-        Played(e2, 0, 2000, true, 13);
-        Assert.Equal(e3, Assert.Single(_library.ContinueWatching(10)).FileId);
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM progress WHERE file_id IN (@e1, @e2) AND (watched = 1 OR position_s > 0)", new { e1, e2 }));
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM title_watched WHERE title_id = @show", new { show }));
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM episode_watched e JOIN episodes ep ON ep.id = e.episode_id WHERE ep.title_id = @show", new { show }));
+        // Another show keeps what was watched of it.
+        Assert.Equal(1, Scalar<int>("SELECT COUNT(*) FROM progress WHERE file_id = @o1 AND watched = 1", new { o1 }));
+        Assert.DoesNotContain(_library.ContinueWatching(10), i => i.TitleId == show);
     }
 
     [Fact]
-    public async Task DismissContinue_TitleNotOnTheList_ChangesNothing()
+    public async Task ResetTitles_TitleNotInTheLibrary_ChangesNothing()
     {
         var klaus = await Linked(@"Klaus (2019).mkv", MovieTitle("Klaus", 508439, 2019));
         Played(klaus, 5000, 5400, true, 12);
         _changed = 0;
 
-        _library.DismissContinue(Scalar<int>("SELECT id FROM titles LIMIT 1"));
-        _library.DismissContinue(9999);
+        _library.ResetTitles([9999]);
+        _library.ResetTitles([]);
 
         Assert.Equal(0, _changed);
-        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM continue_dismissed"));
+        Assert.Equal(1, Scalar<int>("SELECT COUNT(*) FROM progress WHERE watched = 1"));
+    }
+
+    [Fact]
+    public async Task DismissRecent_TakesTheTitleOffRecentlyAddedOnly()
+    {
+        var heat = await Linked(@"Heat (1995).mkv", MovieTitle("Heat", 949, 1995));
+        var klaus = await Linked(@"Klaus (2019).mkv", MovieTitle("Klaus", 508439, 2019));
+        SeenAt(heat, 8);
+        SeenAt(klaus, 10);
+        var heatId = Scalar<int>("SELECT id FROM titles WHERE name = 'Heat'");
+        _changed = 0;
+
+        _library.DismissRecent(heatId);
+
+        Assert.Equal(["Klaus"], _library.RecentlyAdded(10).Select(c => c.Name));
+        Assert.Equal(1, _changed);
+        // The Movies page lists it as before.
+        Assert.Equal(["Klaus", "Heat"], _library.Titles(TitleKind.Movie, TitleSort.DateAdded, false).Select(c => c.Name));
+    }
+
+    [Fact]
+    public async Task DismissRecent_ReturnsWhenAFileOfTheTitleIsAddedLater()
+    {
+        var show = ShowTitle("Growing Show", 9, 3);
+        var e1 = await Linked(@"Growing\Growing.S01E01.mkv", show, (1, 1));
+        SeenAt(e1, 6);
+        _library.DismissRecent(show);
+
+        Assert.Empty(_library.RecentlyAdded(10));
+
+        var e2 = await Linked(@"Growing\Growing.S01E02.mkv", show, (1, 2));
+        SeenAt(e2, 18);
+        Assert.Equal(["Growing Show"], _library.RecentlyAdded(10).Select(c => c.Name));
+    }
+
+    [Fact]
+    public async Task DismissRecent_TitleNotOnTheList_ChangesNothing()
+    {
+        await Linked(@"Klaus (2019).mkv", MovieTitle("Klaus", 508439, 2019));
+        var klaus = Scalar<int>("SELECT id FROM titles LIMIT 1");
+        _library.SetHidden(TargetKind.Title, klaus, true);
+        _changed = 0;
+
+        _library.DismissRecent(klaus);
+        _library.DismissRecent(9999);
+
+        Assert.Equal(0, _changed);
+        Assert.Equal(0, Scalar<int>("SELECT COUNT(*) FROM recent_dismissed"));
     }
 
     // ---- Recently added ----
@@ -418,6 +476,27 @@ public sealed class LocalLibraryTests : IDisposable
         var shown = Assert.Single(movieView.Files);
         Assert.Equal(movieFile, shown.FileId);
         Assert.Equal(100, shown.PositionS);
+    }
+
+    [Fact]
+    public async Task Title_GivesAMoviesLength_FromTheSourceElseItsPlayedFile()
+    {
+        var listed = _titles.Upsert(new TitleDetails(949, TitleKind.Movie, "Heat", 1995, null, null, 7.0, null, 170, [],
+            Facts: new TitleFacts([], [], [], RuntimeMin: 170)));
+        var heat = await Linked(@"Heat (1995).mkv", listed);
+        Played(heat, 100, 7000, false, 12);
+
+        var unlisted = MovieTitle("Klaus", 508439, 2019);
+        var klaus = await Linked(@"Klaus (2019).mkv", unlisted);
+        Played(klaus, 100, 5730, false, 12);
+
+        var show = ShowTitle("Lost", 4607, 1);
+        var episode = await Linked(@"Lost\Season 1\Lost.S01E01.mkv", show, (1, 1));
+        Played(episode, 100, 2700, false, 12);
+
+        Assert.Equal(170, _library.Title(listed)!.RuntimeMin);
+        Assert.Equal(96, _library.Title(unlisted)!.RuntimeMin);
+        Assert.Null(_library.Title(show)!.RuntimeMin);
     }
 
     // ---- Overrides ----

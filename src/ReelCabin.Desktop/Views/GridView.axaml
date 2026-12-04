@@ -11,7 +11,7 @@
         <DockPanel x:Name="Header" DockPanel.Dock="Top" Margin="0,0,0,20">
             <WrapPanel x:Name="HeaderControls" DockPanel.Dock="Right" VerticalAlignment="Center">
                 <views:FilterBar x:Name="Filters" DataContext="{Binding Filter}" Margin="0,0,12,0" />
-                <ComboBox Classes="sort" Margin="0,0,12,0" ItemsSource="{Binding SortOptions}"
+                <ComboBox Classes="sort" ItemsSource="{Binding SortOptions}"
                           SelectedItem="{Binding SelectedSort}">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:SortOption">
@@ -19,7 +19,6 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <CheckBox Content="Show hidden" IsChecked="{Binding ShowHidden}" IsVisible="{Binding CanShowHidden}" />
             </WrapPanel>
             <TextBlock x:Name="HeadingText" Classes="pageTitle" Text="{Binding Title}" VerticalAlignment="Center" Margin="0,0,16,0"
                        TextTrimming="CharacterEllipsis" />

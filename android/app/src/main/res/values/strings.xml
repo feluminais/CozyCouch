@@ -112,7 +112,7 @@
     <string name="title_resume_episode">Resume %1$s · %2$s</string>
     <string name="title_resume_at">Resume · %1$s</string>
     <string name="title_play_episode">Play %1$s</string>
-    <string name="title_other_player">Other player</string>
+    <string name="title_other_player">Third-party player</string>
     <string name="title_more">More</string>
     <string name="title_mark_watched">Mark watched</string>
     <string name="title_mark_unwatched">Mark unwatched</string>
@@ -126,6 +126,7 @@
     <string name="title_mark_not_saved">Couldn\'t save the change</string>
 
     <!-- Library: the connection. Title, then steps. -->
+    <string name="connection_connected">Connected to %1$s</string>
     <string name="connection_connecting">Connecting to %1$s…</string>
     <string name="connection_signed_out">You\'ve been signed out of this library</string>
     <string name="connection_sign_in">Sign in</string>
@@ -147,6 +148,24 @@
     <string name="player_skipped_back">−%1$d s</string>
     <string name="player_brightness">Brightness</string>
     <string name="player_volume">Volume</string>
+    <string name="player_lock">Lock controls</string>
+    <string name="player_unlock">Unlock</string>
+    <string name="player_slide_to_unlock">Slide to unlock</string>
+    <string name="player_rotate">Rotate</string>
+    <plurals name="player_back_seconds">
+        <item quantity="one">Back %1$d second</item>
+        <item quantity="other">Back %1$d seconds</item>
+    </plurals>
+    <plurals name="player_forward_seconds">
+        <item quantity="one">Forward %1$d second</item>
+        <item quantity="other">Forward %1$d seconds</item>
+    </plurals>
+    <string name="player_speed">Speed</string>
+    <string name="player_speed_value">%1$s×</string>
+    <string name="player_fit">Fit</string>
+    <string name="player_crop">Crop</string>
+    <string name="player_stretch">Stretch</string>
+    <string name="player_picture_in_picture">Picture-in-picture</string>
 
     <!-- Player: why it closed. Title, then a step. -->
     <string name="player_stopped">The owner stopped this stream</string>
@@ -165,7 +184,7 @@
     <string name="player_no_player_step">Restart ReelCabin and try again.</string>
 
     <!-- Other players -->
-    <string name="external_open">Open in another player</string>
+    <string name="external_open">Open in a third-party player</string>
     <string name="external_pick_title">Play with</string>
     <string name="external_built_in">Built-in player</string>
     <string name="external_cancel">Cancel</string>
@@ -227,7 +246,8 @@
     <!-- Settings -->
     <string name="settings_player">Player</string>
     <string name="settings_player_built_in">Built-in</string>
-    <string name="settings_player_another">Another player</string>
+    <string name="settings_player_built_in_detail">Recommended. Needed for Watch together.</string>
+    <string name="settings_player_another">Third-party player</string>
     <string name="settings_player_ask">Ask each time</string>
     <string name="settings_player_not_saved">Couldn\'t save the player choice</string>
     <string name="settings_server">Server</string>

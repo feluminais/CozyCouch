@@ -96,14 +96,12 @@ public sealed class SharedLibraryBaseTests : IDisposable
     [Fact]
     public async Task Dismissed_BelongsToTheViewerWhoDidIt()
     {
-        var (title, heat) = await MovieAsync("Heat");
-        _progress.Save(_sam.UserId, heat, 600, 6000);
-        _progress.Save(_ann.UserId, heat, 600, 6000);
+        var (title, _) = await MovieAsync("Heat");
 
-        _owner.ForViewer(_sam).DismissContinue(title);
+        _owner.ForViewer(_sam).DismissRecent(title);
 
-        Assert.Empty(_owner.ForViewer(_sam).ContinueWatching(10));
-        Assert.Single(_owner.ForViewer(_ann).ContinueWatching(10));
+        Assert.Empty(_owner.ForViewer(_sam).RecentlyAdded(10));
+        Assert.Single(_owner.ForViewer(_ann).RecentlyAdded(10));
     }
 
     [Fact]
@@ -121,7 +119,7 @@ public sealed class SharedLibraryBaseTests : IDisposable
         _owner.ContentChanged += () => content++;
         _owner.ProgressChanged += accounts.Add;
 
-        viewer.DismissContinue(title);
+        viewer.DismissRecent(title);
         viewer.SetWatched(heat, watched: true);
 
         Assert.Same(kept, _owner.SharedBase.Get());

@@ -182,6 +182,17 @@ public sealed partial class LocalLibrary : IOwnerLibrary
         NotifyProgressChanged();
     }
 
+    /// <summary>A title that is not in the library is left alone.</summary>
+    public void ResetTitles(IReadOnlyCollection<int> titleIds)
+    {
+        var snapshot = Snapshot();
+        var titles = titleIds.Where(snapshot.Titles.ContainsKey).Distinct().ToList();
+        if (titles.Count == 0) return;
+
+        _progress.ResetTitles(_viewer.UserId, titles);
+        NotifyProgressChanged();
+    }
+
     public void SetShowWatched(int titleId, bool watched) => MarkShow(titleId, watched);
 
     /// <summary>What <see cref="SetShowWatched"/> does. A show already that way is left alone.</summary>

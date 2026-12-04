@@ -52,6 +52,30 @@ public class DropDownShapeTests
         }
     }
 
+    // The highlight alone marks the chosen row: no accent strip along one of its sides.
+    [AvaloniaFact]
+    public void ChosenMenuRow_HasNoSideStrip()
+    {
+        var button = new Button { Content = "More", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        var play = new MenuItem { Header = "Play" };
+        var menu = new ContextMenu { ItemsSource = new[] { play, new MenuItem { Header = "Remove" } } };
+        button.ContextMenu = menu;
+        var window = new Window { Width = 400, Height = 300, Content = button };
+        window.Show();
+        try
+        {
+            menu.Open(button);
+            play.IsSelected = true;
+            Ui.Flush();
+            Assert.Equal(default, play.BorderThickness);
+        }
+        finally
+        {
+            menu.Close();
+            window.Close();
+        }
+    }
+
     private static List<T> Rows<T>(Control owner) where T : TemplatedControl =>
         owner.GetVisualDescendants().OfType<T>()
             .Concat(TopLevel.GetTopLevel(owner)!.GetVisualDescendants().OfType<T>()).Distinct().ToList();

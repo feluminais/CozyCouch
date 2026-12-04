@@ -1,10 +1,13 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
+using ReelCabin.Desktop.Views;
 using SkiaSharp;
 
 namespace ReelCabin.Desktop.Tests;
@@ -62,7 +65,7 @@ public class CardMenuTests
 
         var headers = card.MenuEntries().Headers();
 
-        Assert.Equal(["Open", "Mark unwatched", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide"], headers);
+        Assert.Equal(["Open", "Mark unwatched", "Reset progress", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide"], headers);
     }
 
     private async Task<PosterCardViewModel> OneShow(CardState state)
@@ -129,13 +132,13 @@ public class CardMenuTests
         var (_, card) = await One(State(any: true));
         var home = await _world.Home();
 
-        Assert.Equal(["Open", "Play", "Mark watched", "Mark unwatched"], card.MenuEntries().Headers());
-        Assert.Equal(["Open", "Resume", "Mark watched", "-", "Remove from list"], home.ContinueWatching[0].MenuEntries().Headers());
+        Assert.Equal(["Open", "Play", "Mark watched", "Mark unwatched", "Reset progress"], card.MenuEntries().Headers());
+        Assert.Equal(["Open", "Resume", "Mark watched", "Reset progress"], home.ContinueWatching[0].MenuEntries().Headers());
         Assert.Empty(_world.Menu.ForSelection([card], await _world.Grid()));
     }
 
     [AvaloniaFact]
-    public async Task AContinueCard_KeepsRemoveFromList_AndMarksItsOwnEpisode()
+    public async Task AContinueShowCard_MarksAndResetsItsOwnEpisode()
     {
         _world.Library.Continue.Add(FakeLibrary.Resume(1, "Dark", "S01E04") with
         {
@@ -145,12 +148,77 @@ public class CardMenuTests
         var card = home.ContinueWatching[0];
 
         Assert.Equal(
-            ["Open", "Resume", "Mark episode watched", "Open in File Explorer", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Remove from list", "Delete from disk"],
+            ["Open", "Resume", "Mark episode watched", "Reset episode progress", "Reset show progress", "Open in File Explorer", "-", "Rename", "Change poster", "Fix match", "-", "Add to collection", "Hide", "-", "Delete from disk"],
             card.MenuEntries().Headers());
 
         await card.MenuEntries().Choose("Mark episode watched");
+        await card.MenuEntries().Choose("Reset episode progress");
 
         Assert.Contains("markwatched::10:True", _world.Library.Edits); // the file, not the show
+        Assert.Contains("reset:10", _world.Library.Edits);
+        Assert.Empty(_world.Titles.Confirmations); // one episode asks nothing
+    }
+
+    [AvaloniaFact]
+    public async Task AContinueCardOfTheNextEpisode_ResetsOnlyTheWholeShow_AfterAsking()
+    {
+        _world.Library.Continue.Add(FakeLibrary.Resume(1, "Dark", "S01E05") with
+        {
+            Kind = TitleKind.Show, IsNext = true, State = State(any: true),
+        });
+        var home = await _world.Home();
+        var card = home.ContinueWatching[0];
+
+        Assert.DoesNotContain("Reset episode progress", card.MenuEntries().Headers());
+        _world.Titles.ConfirmAnswer = false;
+        await card.MenuEntries().Choose("Reset show progress");
+        Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("resettitles", StringComparison.Ordinal));
+
+        _world.Titles.ConfirmAnswer = true;
+        await card.MenuEntries().Choose("Reset show progress");
+
+        Assert.Equal("Reset progress of \"Dark\"?", _world.Titles.Confirmations[^1].Question);
+        Assert.Contains("resettitles:1", _world.Library.Edits);
+        Assert.Empty(home.ContinueWatching);
+    }
+
+    [AvaloniaFact]
+    public async Task AStartedMovieCard_ResetsWithoutAsking()
+    {
+        var (_, card) = await One(State(resumes: true));
+
+        await card.MenuEntries().Choose("Reset progress");
+
+        Assert.Contains("resettitles:1", _world.Library.Edits);
+        Assert.Empty(_world.Titles.Confirmations);
+    }
+
+    [AvaloniaFact]
+    public async Task AShowCard_AsksBeforeResetting()
+    {
+        var show = await OneShow(State(any: true));
+        _world.Titles.ConfirmAnswer = false;
+
+        await show.MenuEntries().Choose("Reset progress");
+
+        Assert.Single(_world.Titles.Confirmations);
+        Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("resettitles", StringComparison.Ordinal));
+    }
+
+    [AvaloniaFact]
+    public async Task ARecentlyAddedCard_CanBeTakenOffTheList()
+    {
+        _world.Library.Recent.Add(FakeLibrary.Card(2, "Coco"));
+        _world.Library.Continue.Add(FakeLibrary.Resume(3, "Klaus"));
+        var home = await _world.Home();
+
+        Assert.Contains("Remove from recently added", home.RecentlyAdded[0].MenuEntries().Headers());
+        Assert.DoesNotContain("Remove from recently added", home.ContinueWatching[0].MenuEntries().Headers());
+
+        await home.RecentlyAdded[0].MenuEntries().Choose("Remove from recently added");
+
+        Assert.Contains("dismiss:2", _world.Library.Edits);
+        Assert.Empty(home.RecentlyAdded);
     }
 
     [AvaloniaFact]
@@ -336,6 +404,33 @@ public class CardMenuTests
 
         Assert.Equal(42, Assert.Single(_world.Titles.Playback.Played).FileId);
         Assert.Equal(["vlc"], _world.Titles.Playback.Players);
+    }
+
+    [AvaloniaFact]
+    public async Task PlayIn_DrawsEachPlayersIcon_FromItsProgram()
+    {
+        _world.Library.Next[1] = 42;
+        var (_, card) = await One(State());
+        var program = Path.Combine(Environment.SystemDirectory, "notepad.exe"); // a custom player is any exe
+        _world.Titles.Players.AddRange([new("mpc-hc", "MPC-HC", true), new("custom", "notepad", false, program), new("gone", "Gone", false)]);
+        await _world.Menu.RefreshPlayersAsync();
+
+        var players = card.MenuEntries().Entry("Play in").Submenu!();
+        Assert.Equal([program, null], players.Select(p => p.IconPath));
+
+        var items = MenuViews.Items(players).Cast<MenuItem>().ToList();
+        Assert.IsType<Image>(items[0].Icon);
+        Assert.Null(items[1].Icon); // no program, no icon
+
+        var menu = new ContextMenu { ItemsSource = items };
+        var host = new Border { ContextMenu = menu };
+        var window = new Window { Content = host };
+        window.Show();
+        menu.Open(host);
+        var slot = items[0].GetVisualDescendants().OfType<Control>().Single(c => c.Name == "PART_IconPresenter");
+        Assert.Equal((20d, 20d), (slot.Width, slot.Height)); // drawn at its own size, not shrunk to 16
+        menu.Close();
+        window.Close();
     }
 
     [AvaloniaFact]

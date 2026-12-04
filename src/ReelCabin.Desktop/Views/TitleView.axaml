@@ -127,6 +127,8 @@
                                     </Border>
                                 </StackPanel>
 
+                                <TextBlock Text="{Binding LengthText}" Classes="muted" Margin="0,-6,0,0" IsVisible="{Binding HasLengthText}" />
+
                                 <!-- When the data last came from the source, and the button that fetches it again -->
                                 <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding ShowUpdated}">
                                     <TextBlock Text="{Binding UpdatedText}" Classes="muted" VerticalAlignment="Center"
@@ -151,10 +153,24 @@
                                 <StackPanel Spacing="12" IsVisible="{Binding ShowActions}">
                                     <!-- Play, watch together, the watched mark and a menu with the rest; a narrow page wraps them. -->
                                     <WrapPanel ItemSpacing="8" LineSpacing="8">
-                                        <Button Classes="accent" Content="{Binding PlayText}" Command="{Binding PlayCommand}" Padding="18,8" />
-                                        <Button Content="Watch together" Command="{Binding WatchTogetherCommand}"
+                                        <!-- Resume draws how far the file was watched along its bottom edge, as a Home poster does,
+                                             clipped to the button's corners so the button is no taller than Play. -->
+                                        <Button Classes="accent" Command="{Binding PlayCommand}" Padding="0"
+                                                AutomationProperties.Name="{Binding PlayText}">
+                                            <Border CornerRadius="5" ClipToBounds="True">
+                                                <Panel>
+                                                    <TextBlock Text="{Binding PlayText}" Margin="18,8" HorizontalAlignment="Center" />
+                                                    <ProgressBar VerticalAlignment="Bottom" Height="4" MinWidth="0" MinHeight="0" Minimum="0" Maximum="1"
+                                                                 Value="{Binding PlayProgress}" IsVisible="{Binding HasPlayProgress}"
+                                                                 Foreground="{DynamicResource AccentButtonForeground}" />
+                                                </Panel>
+                                            </Border>
+                                        </Button>
+                                        <Button Content="Watch together" Command="{Binding WatchTogetherCommand}" VerticalAlignment="Stretch"
+                                                VerticalContentAlignment="Center"
                                                 IsVisible="{Binding CanWatchTogether}" />
-                                        <Button Content="{Binding WatchedText}" Command="{Binding ToggleWatchedCommand}"
+                                        <Button Content="{Binding WatchedText}" Command="{Binding ToggleWatchedCommand}" VerticalAlignment="Stretch"
+                                                VerticalContentAlignment="Center"
                                                 IsEnabled="{Binding CanMarkWatched}" />
                                         <Button x:Name="MoreButton" Width="44" Padding="0" HorizontalContentAlignment="Center"
                                                 VerticalContentAlignment="Center" VerticalAlignment="Stretch" IsVisible="{Binding ShowMore}"
@@ -167,6 +183,8 @@
                                                               IsVisible="{Binding CanMarkEpisodesWatched}" />
                                                     <MenuItem Header="Mark every episode unwatched" Command="{Binding MarkEpisodesUnwatchedCommand}"
                                                               IsVisible="{Binding CanMarkEpisodesUnwatched}" />
+                                                    <MenuItem Header="Reset progress" Command="{Binding ResetTitleProgressCommand}"
+                                                              IsVisible="{Binding CanResetProgress}" />
                                                     <Separator IsVisible="{Binding ShowEpisodeMarksSeparator}" />
                                                     <MenuItem Header="Open in File Explorer" Command="{Binding RevealFilesCommand}"
                                                               IsVisible="{Binding CanReveal}" />

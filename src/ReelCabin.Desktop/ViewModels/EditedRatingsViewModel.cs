@@ -177,12 +177,13 @@ public sealed partial class EditedRatingsViewModel(
                 {
                     var number = edit.Episode.Episode;
                     var episode = stored?.Episodes.FirstOrDefault(e => e.Number == number);
+                    var imdbNumber = episode?.ImdbNumber ?? number; // IMDb's own number where it numbers the season differently
                     var scores = new List<SourceScore>(3);
                     if (on.Tmdb) scores.Add(new("TMDB", episode?.TmdbValue is > 0 and var tmdb ? tmdb : null));
                     if (on.Omdb && omdb is not null)
-                        scores.Add(new("OMDb", fromOmdb?.GetValueOrDefault(number) is > 0 and var fromApi ? fromApi : null));
+                        scores.Add(new("OMDb", fromOmdb?.GetValueOrDefault(imdbNumber) is > 0 and var fromApi ? fromApi : null));
                     if (on.Pack && pack is not null)
-                        scores.Add(new("IMDb pack", fromPack?.GetValueOrDefault(number)?.Value is > 0 and var fromFile ? fromFile : null));
+                        scores.Add(new("IMDb pack", fromPack?.GetValueOrDefault(imdbNumber)?.Value is > 0 and var fromFile ? fromFile : null));
                     return new EditedRatingRow(edit, name, episode?.Name, ScoreOf(stored, edit.Episode), scores);
                 });
             });

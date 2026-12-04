@@ -145,6 +145,30 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun Speed_Changes() = runTest(main) {
+        val viewModel = world(saved = null).viewModel()
+        player.opened.filterNotNull().first()
+
+        viewModel.onSpeedPicked(1.5)
+
+        assertEquals(listOf(1.5), player.speeds)
+        assertEquals(1.5, viewModel.state.value.speed)
+    }
+
+    // The room plays everyone at one speed.
+    @Test
+    fun InASession_SpeedStaysAtNormal() = runTest(main) {
+        val viewModel = world(saved = null).viewModel(party = FakeSeat(PartyStart(0.0, paused = true)))
+        player.opened.filterNotNull().first()
+        viewModel.state.first { it.inRoom }
+
+        viewModel.onSpeedPicked(2.0)
+
+        assertEquals(emptyList(), player.speeds)
+        assertEquals(1.0, viewModel.state.value.speed)
+    }
+
+    @Test
     fun InASession_OpensWhereTheRoomIs() = runTest(main) {
         val world = world(saved = progress(600.0, watched = false))
 
@@ -465,6 +489,7 @@ class PlayerViewModelTest {
         val opened = MutableStateFlow<Opened?>(null)
         var closed = false
         var pauses = 0
+        val speeds = mutableListOf<Double>()
 
         fun emit(next: PlayerState) {
             _state.value = next
@@ -485,6 +510,12 @@ class PlayerViewModelTest {
         override fun selectAudio(id: Int) = Unit
 
         override fun selectSubtitle(id: Int?) = Unit
+
+        override fun setSpeed(speed: Double) {
+            speeds += speed
+        }
+
+        override fun setFit(fit: VideoFit) = Unit
 
         override fun close() {
             closed = true

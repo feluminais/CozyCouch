@@ -81,8 +81,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _rescanAll = rescanAll;
         Action? openRatingGuide = guide is null ? null : () => guide.OpenAt(GuidePage.EpisodeRatings);
         _titleNavigation = new TitleNavigation(GoBack, () => Navigate(SettingsPage), ReplaceTitle, openRatingGuide, OpenRatingSources);
-        _actions = new PageActions(OpenTitle, PlayFile, OpenList);
         _cards = new CardMenu(titles, () => Navigate(SettingsPage));
+        _actions = new PageActions(OpenTitle, PlayFile, OpenList, titleId => _ = _cards.PlayTitleAsync(titleId));
         _home = new HomeViewModel(
             library,
             hub,
@@ -361,7 +361,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     // A Home row's arrow. The list reads the library once it is open and again whenever the library changes.
     private void OpenList(ListKind kind)
     {
-        var list = new ListViewModel(kind, _library, _hub, _posters, _actions, _capabilities, _cards, _titles.Ratings);
+        var list = new ListViewModel(kind, _library, _hub, _posters, _actions, _capabilities, _cards, _titles.Ratings, _titles.Looks);
         Leave(list);
         CurrentPage = list;
         _ = list.RefreshAsync();
