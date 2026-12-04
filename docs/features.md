@@ -1,0 +1,103 @@
+# Features
+
+## Browse and search
+
+- Home shows what you started, the next episode of what you finished, and what was added recently.
+- `Ctrl+F` opens one search box over your library (instant, works offline) and over TMDB, so you can read the description and
+  rating of a show outside your library. Type `>` for commands such as *Rescan library*. With nothing typed it lists your
+  last 20 searches.
+- `Ctrl+F` also finds genres, actors, directors and decades ("90s") among your titles and your watchlist, and picking
+  one lists what has it. A person found online lists their films and shows.
+- **Movies**, **Shows** and the **Watchlist** filter by name, and under **Filters** by genre, actor, director or
+  creator, decade, rating, length and language. Movies and shows can be narrowed to unwatched ones.
+- A show's page has an episode graph: its seasons as a grid, coloured by TMDB rating or by how far you got.
+- Right-click a poster (or press the Menu key or `Shift+F10`) to play, mark watched or unwatched, rename, change the
+  poster, fix a wrong match, hide or delete a title without opening its page.
+- A new poster can be another one from TMDB or a picture from your PC. The app keeps its own copy of the picture, and
+  people watching your shared library see it too.
+- A name, episode or rating line too long for its card scrolls slowly, resting at each end. **Settings > Display >
+  Scroll long text** turns that off, as does switching off Windows' animation effects; then the line is cut short and
+  pointing at a name shows all of it.
+- To act on several titles at once, `Ctrl+click` one or hold the mouse button on it. Further clicks add and remove
+  titles, `Shift+click` takes a range, `Ctrl+A` takes everything shown and `Escape` ends the selection.
+
+## Watchlist
+
+The **Watchlist** keeps films and shows you want to get or watch later. Find one with `Ctrl+F`, open its page and choose
+**Add to Watchlist**. Its description, rating, poster, seasons, genres and cast are stored, so the list works offline.
+
+A title whose files are in your library is marked **Downloaded**. It leaves the list once you watch the film, or start
+the show, after adding it. People watching your shared library don't have a watchlist.
+
+A saved film's data stays as it was fetched; **Refresh** on its page fetches it again.
+
+## Collections
+
+Collections group titles that belong together, such as a film series and its spin-off show. They have their own page,
+**Collections**, where each one is a folder. Make one there with **New collection**, or with **Add to collection** on a
+title or a selection. A title can be in several collections and stays on **Movies** or **Shows**.
+
+Inside a collection, **Add titles** lists your library and your watchlist: type a name and click each title to add it,
+or click it again to take it out. Watchlist titles you don't have yet are listed under **On the watchlist**, and move up
+once their files are in your library.
+
+Drag a title inside a collection to put it where you want it, and drag a collection on the **Collections** page the same
+way. **Sort** switches between **Custom**, the order you made, and **Name**; sorting by name keeps the custom order for
+when you switch back. Titles you never moved go newest first, and a title you add goes to the end. On **Movies** and
+**Shows**, dragging a title, or a selection, shows your collections in a strip at the bottom: drop it on one to add it.
+
+**Movies** and **Shows** have a **Custom** sort too. It starts in the order the titles were added, newest first, and
+dragging a title there moves it. A title added later goes to the top.
+
+Collections live in ReelCabin's database, so no file is moved or renamed, and deleting a collection keeps its titles.
+People watching your shared library don't see collections.
+
+## Ratings and fresh data
+
+**IMDb and TMDB ratings.** Every rating carries a small TMDB or IMDb label, and cards show it under the title. A
+**Continue watching** card shows the rating of the film or show, whichever episode it is on. With both keys, cards,
+full lists, title pages and the episode hover card show both ratings, and **Show IMDb ratings first** decides which one
+leads on cards and in search. Under **Episode graph ratings**, **Auto** follows that order and fills gaps from the other source.
+Choose **IMDb** (via OMDb), **TMDB** or **IMDb pack** to colour the graph using one source.
+Switching needs no new requests. Search results show an IMDb rating only for titles ReelCabin already has stored.
+
+**Hiding ratings.** **Settings > Ratings** has a switch for the cards of **Continue watching**, **Recently added**,
+**Movies** and **Shows**. With both keys it also has **TMDB ratings** and **IMDb ratings**, which cover every place a
+rating appears: turn one off to see only the other, or both to see none. **TMDB icon** and **IMDb icon** take the
+label off that source's ratings and leave the number. The rating filter and the watchlist's rating sort keep working
+while ratings are hidden.
+
+**Adding an OMDb key to a TMDB library.** Titles stored before the OMDb key have no IMDb rating yet. Saving the key asks
+whether to fetch them, with the number of requests and how long that takes: one request per title and one per stored
+season, in the background and within the limits below. It carries on after a restart until every title has one.
+
+**Switching keys.** Titles and their stored data stay when keys change. Each title keeps the source it was found with: one
+found through TMDB updates through TMDB, and one found through OMDb (stored under its IMDb id) through OMDb.
+
+**What is kept and when it is checked.**
+
+- Everything fetched about a title is stored: description, poster, ratings, genres, cast, seasons and episodes. A library
+  from an earlier version gets genres and cast once in the background, one request per title.
+- A movie or a finished show is fetched once. An ongoing show is checked at most once a day, and only when you open it.
+- Titles you only looked at through search are kept for one day.
+- Opening a show from search that is already in your library fetches it again first, so you can confirm it was not renewed.
+
+**Refresh.** A title's page says when its data last came from the source ("Updated 3 h ago", exact time on hover) and has a
+**Refresh** button. It fetches the whole show or film again: description, ratings, episodes, and whether a show is still
+airing. It works once a minute per title. A viewer on a shared library sees the time but cannot refresh.
+
+**Request limits.** ReelCabin counts its requests and keeps them under 900 a day and 150 an hour for OMDb (its free key
+allows 1,000 a day) and 2,000 an hour for TMDB. The counts survive a restart. Over a limit it shows what it has stored and
+says when requests are possible again.
+
+## Library
+
+- The library rescans on startup and skips files whose size and modified time are unchanged. A file watcher picks up new,
+  changed and removed files while the app is open. While a folder keeps changing, as during a long copy, the app rescans
+  it every five minutes. A file still being copied at the first of those rescans is also picked up as soon as the copy
+  finishes. **Rescan library** on the status bar scans at once.
+- If a drive is unplugged or a file moves, the title keeps its progress and edits and recovers when the file returns. A file
+  with the same name and size that turns up elsewhere in a library folder is relinked automatically.
+- **Delete from disk** is a separate, explicit action, for one title or a selection. It names the files, asks first and
+  sends them to the Recycle Bin.
+- The status bar shows what the app is doing, such as scanning, identifying, offline or key missing.
