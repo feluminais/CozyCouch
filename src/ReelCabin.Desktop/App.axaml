@@ -545,6 +545,12 @@
                 </DataTemplate>
             </Setter>
         </Style>
+        <!-- Rows of a dropdown or menu sit inside its rounded frame with rounded corners of their own, so a highlighted
+             row follows the frame's shape. -->
+        <Style Selector="ComboBoxItem, MenuItem">
+            <Setter Property="Margin" Value="4,1" />
+            <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+        </Style>
         <!-- A player's mark beside the lines about it, in the accent so a reader finds their own player at a glance. -->
         <!-- A player's own icon, at the size of the stroke icons. -->
         <Style Selector="Image.playerIcon">
