@@ -65,6 +65,24 @@ public sealed class GuidePanelTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void ThePlayersPage_ComparesEveryPlayer_WithItsIcon()
+    {
+        var (window, guide) = Shown();
+        guide.ShowCommand.Execute(GuidePage.Players);
+        Ui.Flush();
+
+        var table = Body(window).GetVisualDescendants().OfType<GuideTableView>().Single(t => t.Table is not null);
+        var texts = Texts(table);
+        foreach (var player in new[] { "MPC-HC, MPC-BE", "mpv, mpv.net", "VLC", "PotPlayer", "Kodi", "Media Player", "Movies & TV", "Other program" })
+            Assert.Contains(player, texts);
+        Assert.Equal(["Player", "Position saved", "Opened yourself", "Joined library", "Watch together"], texts.Take(5));
+        // No player is installed here, so each row but Other program shows its drawn icon.
+        Assert.Equal(7, table.GetVisualDescendants().OfType<Image>().Count(i => i.Source is not null));
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void ATile_OnTheOverview_OpensItsPage()
     {
         var (window, guide) = Shown();

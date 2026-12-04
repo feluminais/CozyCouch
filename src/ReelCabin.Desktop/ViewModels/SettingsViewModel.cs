@@ -545,7 +545,8 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <inheritdoc cref="MpvIconPath"/>
     public string? VlcIconPath => FoundPath("vlc");
 
-    private string? FoundPath(params string[] ids) =>
+    /// <summary>The program of the first of these players found on this PC; null when none is.</summary>
+    public string? FoundPath(params IEnumerable<string> ids) =>
         ids.Select(id => Players.FirstOrDefault(p => p.Id == id)?.ExePath).FirstOrDefault(path => path is not null);
 
     public string MpvLine => @"input-ipc-server=\\.\pipe\" + PlayerWatcher.MpvPipeName;

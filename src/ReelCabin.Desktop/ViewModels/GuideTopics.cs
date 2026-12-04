@@ -1,4 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.MediaControls;
 
 namespace ReelCabin.Desktop.ViewModels;
 
@@ -67,13 +69,27 @@ public sealed record GuideGroup(string? Name, IReadOnlyList<GuideEntry> Entries)
 
 /// <param name="Heading">Null for a section right under the intro.</param>
 /// <param name="Numbered">Steps to follow in order; otherwise points.</param>
-public sealed record GuideSection(string? Heading, IReadOnlyList<string> Lines, bool Numbered = false)
+/// <param name="Table">A table under the heading, in place of lines or above them.</param>
+public sealed record GuideSection(string? Heading, IReadOnlyList<string> Lines, bool Numbered = false, GuideTable? Table = null)
 {
+    public bool HasLines => Lines.Count > 0;
+
     public IReadOnlyList<GuideLine> Items { get; } =
         Lines.Select((text, i) => new GuideLine(Numbered ? $"{i + 1}." : "•", text)).ToList();
 }
 
 public sealed record GuideLine(string Marker, string Text);
+
+/// <summary>A comparison: a header row, then one row per thing compared.</summary>
+/// <param name="Columns">The header, the first column's included.</param>
+public sealed record GuideTable(IReadOnlyList<string> Columns, IReadOnlyList<GuideTableRow> Rows);
+
+/// <summary>One row of a <see cref="GuideTable"/>: its name, with an icon when it is a player, and a cell per other column.</summary>
+/// <param name="PlayerIds">The players the row is about: the icon is the first one found on this PC.</param>
+/// <param name="FallbackIcon">The key of the drawn icon for when none of them is on this PC; null for no icon.</param>
+/// <param name="IconPath">The program of the player found, filled in when the page is shown.</param>
+public sealed record GuideTableRow(
+    string Name, IReadOnlyList<string> Cells, IReadOnlyList<string>? PlayerIds = null, string? FallbackIcon = null, string? IconPath = null);
 
 /// <param name="Target">A page key of <see cref="MainWindowViewModel"/>, or <see cref="GuideTopics.SearchTarget"/>.</param>
 public sealed record GuideLink(string Label, string Target);
@@ -117,6 +133,20 @@ public static class GuideTopics
             new(GuidePage.Share, "Sharing", "Watch your library from another PC."),
         ]),
     ]);
+
+    /// <summary>What each player does, as docs/players.md tells it.</summary>
+    public static GuideTable PlayerTable { get; } = new(
+        ["Player", "Position saved", "Opened yourself", "Joined library", "Watch together"],
+        [
+            new("MPC-HC, MPC-BE", ["Yes", "Web interface on", "Yes", "Yes"], ["mpc-hc", "mpc-be"], "PlayerIconMpc"),
+            new("mpv, mpv.net", ["Yes", "Line in mpv.conf", "Yes", "Yes"], ["mpv", PlayerDetector.MpvNetId], "PlayerIconMpv"),
+            new("VLC", ["Yes", "Web interface, password", "Yes", "Yes"], ["vlc"], "PlayerIconVlc"),
+            new("PotPlayer", ["Yes", "Yes", "Yes", "Yes"], [PlayerDetector.PotPlayerId], "PlayerIconPotPlayer"),
+            new("Kodi", ["Yes", "Yes", "Yes", "Yes"], [PlayerDetector.KodiId], "PlayerIconKodi"),
+            new("Media Player", ["Yes", "Yes", "No", "Sharing PC only"], [StoreApp.MediaPlayer.Id], "PlayerIconMediaPlayer"),
+            new("Movies & TV", ["Yes", "Yes", "No", "Sharing PC only"], [StoreApp.MoviesAndTv.Id], "PlayerIconMoviesTv"),
+            new("Other program", ["No", "No", "Yes", "No"]),
+        ]);
 
     public static IReadOnlyList<GuideArticle> Articles { get; } =
     [
@@ -360,14 +390,13 @@ public static class GuideTopics
                 new(null,
                 [
                     "Open Settings.",
-                    "Under Player, pick a detected player or browse to a program.",
+                    "Under Player, pick a player, or choose Other program… for any other.",
                 ], Numbered: true),
-                new("Position tracking",
+                new("Player capabilities", [], Table: PlayerTable),
+                new("Notes",
                 [
-                    "MPC-HC, MPC-BE, mpv, VLC: the position is read while you watch.",
-                    "Other programs: ReelCabin asks whether you finished when the player closes.",
-                    "A player you start yourself is followed too.",
-                    "mpv needs one line in mpv.conf. The others need their web interface on, at the port Settings shows.",
+                    "Opened yourself: needs Follow players you start yourself, under Settings > Other players, which also shows each player's setup.",
+                    "Other program: ReelCabin asks whether you finished when it closes.",
                 ]),
             ],
             new("Open Settings", MainWindowViewModel.SettingsPage)),
