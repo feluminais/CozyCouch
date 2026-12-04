@@ -42,10 +42,12 @@ dotnet run --project src/ReelCabin.Desktop
 
 Then:
 
-1. Get your own TMDB key, OMDb key, or both, and paste them into the guide that opens on the first start (see
+1. The first start asks where your movies and shows are. Choose **Add folder** for files on this PC, or **Join a shared
+   library** to watch someone else's (see [Sharing](#sharing)) and skip the next two steps.
+2. On **Home**, choose **Add key** and paste your own TMDB key, OMDb key, or both (see
    [Your own API keys](#your-own-api-keys)). A key switches on identification and online search.
-2. Open **Folders** and add the folders that hold your media. Removing a folder removes its titles from the library.
-3. Pick a player in **Settings**, or leave the detected one.
+3. Choose **Add folder** and pick the folders that hold your media. Removing a folder removes its titles from the library.
+4. Pick a player in **Settings**, or leave the detected one.
 
 Building also keeps a ReelCabin shortcut on your desktop pointed at the latest build. A build in a linked git worktree leaves the shortcut alone. Set `ReelCabinNoShortcut=true` to skip it everywhere.
 
@@ -127,9 +129,9 @@ rules are in [docs/identification.md](docs/identification.md).
   poster, fix a wrong match, hide or delete a title without opening its page.
 - A new poster can be another one from TMDB or a picture from your PC. The app keeps its own copy of the picture, and
   people watching your shared library see it too.
-- A name, episode or rating line too long for its card scrolls, resting at each end, at the pace the EU sets for
-  scrolling rail displays. **Settings > Display > Scroll long text** turns that off, as does switching off Windows'
-  animation effects; then the line is cut short and pointing at a name shows all of it.
+- A name, episode or rating line too long for its card scrolls slowly, resting at each end. **Settings > Display >
+  Scroll long text** turns that off, as does switching off Windows' animation effects; then the line is cut short and
+  pointing at a name shows all of it.
 - To act on several titles at once, `Ctrl+click` one or hold the mouse button on it. Further clicks add and remove
   titles, `Shift+click` takes a range, `Ctrl+A` takes everything shown and `Escape` ends the selection.
 
