@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
@@ -159,6 +160,56 @@ public sealed class PhotoEditorTests : IDisposable
         Assert.Equal(new SKColor(0xF2, 0xF2, 0xF2), poster.GetPixel(PosterPhoto.Width / 2, 10));
         Assert.Equal(SKColors.Red, poster.GetPixel(PosterPhoto.Width / 2, PosterPhoto.Height - 100));
         owner.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(2.0)]
+    public async Task ThePreview_MatchesTheSavedFraming_AtDisplayScaling(double scale)
+    {
+        using var photo = Solid(400, 200, SKColors.Red);
+        var editor = new PhotoEditorViewModel(photo);
+        var owner = new Window();
+        owner.Show();
+        try
+        {
+            var dialog = new PhotoEditorDialog(editor);
+            dialog.SetRenderScaling(scale);
+            var closed = dialog.ShowDialog<bool>(owner);
+            dialog.UpdateLayout();
+            editor.Choose(editor.Swatches[1]);
+            editor.Zoom = 1.5;
+            editor.MoveBy(0, -35, 260, 390);
+            Ui.Flush();
+
+            var image = dialog.FindControl<Image>("Preview")!;
+            using var capture = Assert.IsAssignableFrom<Bitmap>(dialog.CaptureRenderedFrame());
+            using var png = new MemoryStream();
+            capture.Save(png, PngBitmapEncoderOptions.Default);
+            png.Position = 0;
+            using var preview = SKBitmap.Decode(png);
+            var origin = image.TranslatePoint(new Point(0, 0), dialog)!.Value;
+            var bounds = image.Bounds;
+
+            dialog.FindControl<Button>("SaveButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.True(await closed);
+            using var saved = SKBitmap.Decode(editor.ToPng());
+
+            // The zoomed photo spans the middle half of the frame, shifted up by the drag.
+            foreach (var (height, colour) in new[] { (0.21, SKColors.Red), (0.5, SKColors.Red), (0.73, SKColors.Black) })
+            {
+                var x = (int)((origin.X + (bounds.Width / 2)) * scale);
+                var y = (int)((origin.Y + (bounds.Height * height)) * scale);
+                Assert.Equal(colour, saved.GetPixel(saved.Width / 2, (int)(saved.Height * height)));
+                Assert.Equal(colour, preview.GetPixel(x, y));
+            }
+        }
+        finally
+        {
+            owner.Close();
+        }
     }
 
     [AvaloniaFact]

@@ -133,7 +133,8 @@ public partial class PhotoEditorDialog : Window
         if (_bitmap?.PixelSize != size)
         {
             _bitmap?.Dispose();
-            _bitmap = new WriteableBitmap(size, new Vector(96 * scale, 96 * scale), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            // Keep the source rectangle in pixels. The Image fits the full bitmap to the preview frame.
+            _bitmap = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         }
 
         using (var buffer = _bitmap.Lock())
