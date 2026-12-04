@@ -20,11 +20,8 @@
                        TextTrimming="CharacterEllipsis" />
             <views:FilterBar DataContext="{Binding Filter}" IsVisible="{Binding $parent[views:CardPageView].((vm:CardPageViewModel)DataContext).HasFilter}"
                              Margin="0,0,12,0" VerticalAlignment="Center" />
-            <StackPanel Orientation="Horizontal" IsVisible="{Binding HasSort}" VerticalAlignment="Center">
-                <Path Classes="icon label" Data="{StaticResource IconSort}" ToolTip.Tip="Sort" />
-                <ComboBox MinWidth="120" ItemsSource="{Binding SortLabels}" SelectedIndex="{Binding SortIndex}"
-                          AutomationProperties.Name="Sort" />
-            </StackPanel>
+            <ComboBox Classes="sort" IsVisible="{Binding HasSort}" ItemsSource="{Binding SortLabels}"
+                      SelectedIndex="{Binding SortIndex}" />
         </WrapPanel>
 
         <TextBlock DockPanel.Dock="Top" Classes="muted" Text="{Binding Note}" Margin="0,0,0,12" IsVisible="{Binding HasNote}" />

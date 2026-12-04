@@ -950,6 +950,51 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
+    public async Task SortIcon_OpensTheSameDropdownAsTheSelectedLabel()
+    {
+        var grid = await _world.Grid();
+        var collections = await _world.Collections();
+        var watchlist = new WatchlistViewModel(_world.Watchlist, _world.Hub, Posters.None(), _ => { }, (_, _) => { });
+        (UserControl View, string Label, Func<bool> SelectionChanged)[] pages =
+        [
+            (new GridView { DataContext = grid }, "Name", () => grid.SelectedSort.Sort == TitleSort.Year),
+            (new CollectionsView { DataContext = collections }, "Custom", () => collections.SelectedSort.Sort == CollectionSort.Name),
+            (new CardPageView { DataContext = watchlist }, "Date added", () => watchlist.SortIndex == 1),
+        ];
+
+        foreach (var (view, label, selectionChanged) in pages)
+        {
+            var window = Show(view);
+            try
+            {
+                var sort = view.GetVisualDescendants().OfType<ComboBox>()
+                    .Single(box => AutomationProperties.GetName(box) == "Sort");
+                var icon = Assert.Single(sort.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>(),
+                    path => path.Classes.Contains("icon"));
+                Assert.Contains(sort.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == label);
+
+                Click(window, icon);
+                Assert.True(sort.IsDropDownOpen);
+                Press(window, PhysicalKey.Escape);
+                Assert.False(sort.IsDropDownOpen);
+                Assert.Same(sort, Focused(window));
+                Assert.False(selectionChanged());
+
+                Press(window, PhysicalKey.Space);
+                Assert.True(sort.IsDropDownOpen);
+                Press(window, PhysicalKey.ArrowDown);
+                Press(window, PhysicalKey.Enter);
+                Assert.False(sort.IsDropDownOpen);
+                Assert.True(selectionChanged());
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
     public async Task DraggingACard_OutsideTheCustomSort_SaysWhichSortRearranges_WithoutMovingTheCards()
     {
         var (grid, view, window) = await ShownGrid();
