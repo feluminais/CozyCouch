@@ -19,37 +19,6 @@ public sealed class RemoteLibraryTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> AdminCalls => new()
-    {
-        "Rename",
-        "SetHidden",
-        "FixMatch",
-        "ForgetMatch",
-        "TitleOfFile",
-        "MarkNotMedia",
-        "FileIdsOf",
-        "RestoreNotMedia",
-        "RemoveMissing",
-        "PreviewDelete",
-        "DeleteFromDisk",
-        "SetTitlesHidden",
-        "CreateCollection",
-        "RenameCollection",
-        "DeleteCollection",
-        "AddToCollection",
-        "RemoveFromCollection",
-        "AddSavedToCollection",
-        "RemoveSavedFromCollection",
-        "ReorderCollections",
-        "ReorderCollection",
-        "ReorderSavedInCollection",
-        "ReorderTitles",
-        "Poster",
-        "SetPoster",
-        "SetPosterImage",
-        "PreviewDeleteSeveral",
-    };
-
     private sealed class World : IAsyncDisposable
     {
         private readonly string _imagesDir = Path.Combine(Path.GetTempPath(), "reelcabin-remote-images-" + Guid.NewGuid().ToString("N"));
@@ -382,48 +351,6 @@ public sealed class RemoteLibraryTests
         Assert.Empty(server.ContinueWatching(10));
         Assert.Equal(1, changed);
         Assert.Equal(60, world.Fixture.Progress.Get(world.Sam.Id, world.HeatFile)!.PositionS);
-    }
-
-    [Theory]
-    [MemberData(nameof(AdminCalls))]
-    public async Task Admin_Methods_NotSupported(string call)
-    {
-        await using var world = await World.StartAsync();
-        var library = world.Library;
-
-        Action act = call switch
-        {
-            "Rename" => () => library.Rename(TargetKind.Title, 1, "x"),
-            "SetHidden" => () => library.SetHidden(TargetKind.Title, 1, hidden: true),
-            "FixMatch" => () => library.FixMatchAsync(1, 1, TitleKind.Movie, Ct).GetAwaiter().GetResult(),
-            "ForgetMatch" => () => library.ForgetMatch(1),
-            "TitleOfFile" => () => library.TitleOfFile(1),
-            "MarkNotMedia" => () => library.MarkNotMedia(1),
-            "FileIdsOf" => () => library.FileIdsOf(1),
-            "RestoreNotMedia" => () => library.RestoreNotMedia(1),
-            "RemoveMissing" => () => library.RemoveMissing(TargetKind.Title, 1),
-            "PreviewDelete" => () => library.PreviewDelete(1),
-            "DeleteFromDisk" => () => library.DeleteFromDiskAsync(new DeletePreview(1, "x", [])).GetAwaiter().GetResult(),
-            "SetTitlesHidden" => () => library.SetTitlesHidden([1], hidden: true),
-            "CreateCollection" => () => library.CreateCollection("x", [1]),
-            "RenameCollection" => () => library.RenameCollection(1, "x"),
-            "DeleteCollection" => () => library.DeleteCollection(1),
-            "AddToCollection" => () => library.AddToCollection(1, [1]),
-            "RemoveFromCollection" => () => library.RemoveFromCollection(1, [1]),
-            "AddSavedToCollection" => () => library.AddSavedToCollection(1, 1, TitleKind.Movie),
-            "RemoveSavedFromCollection" => () => library.RemoveSavedFromCollection(1, 1, TitleKind.Movie),
-            "ReorderCollections" => () => library.ReorderCollections([1]),
-            "ReorderCollection" => () => library.ReorderCollection(1, [1]),
-            "ReorderSavedInCollection" => () => library.ReorderSavedInCollection(1, [new SavedRef(1, TitleKind.Movie)]),
-            "ReorderTitles" => () => library.ReorderTitles([1]),
-            "Poster" => () => library.Poster(1),
-            "SetPoster" => () => library.SetPoster(1, null),
-            "SetPosterImage" => () => library.SetPosterImage(1, [1]),
-            "PreviewDeleteSeveral" => () => library.PreviewDelete([1, 2]),
-            _ => throw new ArgumentOutOfRangeException(nameof(call), call, null),
-        };
-
-        Assert.Throws<NotSupportedException>(act);
     }
 
     [Fact]

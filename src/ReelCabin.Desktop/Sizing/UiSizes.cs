@@ -14,7 +14,7 @@ public sealed record UiSizes(
     bool ScrollText = true, bool Motion = true, bool LightPosters = false)
 {
     /// <summary>Window widths, in device-independent pixels, at which the layout steps up once more.</summary>
-    public static readonly IReadOnlyList<double> StepWidths = [1600, 2200, 3000];
+    public static readonly IReadOnlyList<double> StepWidths = [1400, 1700, 2200, 3000];
 
     /// <summary>The UI size choices on the Settings page, in percent.</summary>
     public static readonly IReadOnlyList<int> UiSizeChoices = [90, 100, 115, 130, 150];

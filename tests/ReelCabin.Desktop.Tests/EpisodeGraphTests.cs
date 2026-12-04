@@ -855,7 +855,7 @@ public class EpisodeGraphTests
         window.Show();
         try
         {
-            foreach (var variant in new[] { Avalonia.Styling.ThemeVariant.Light, Avalonia.Styling.ThemeVariant.Dark, Appearance.Haze })
+            foreach (var variant in new[] { Avalonia.Styling.ThemeVariant.Light, Avalonia.Styling.ThemeVariant.Dark, Appearance.Haze, Appearance.Gruvbox })
             {
                 app.RequestedThemeVariant = variant;
                 Ui.Flush();
@@ -899,7 +899,7 @@ public class EpisodeGraphTests
         window.Show();
         try
         {
-            foreach (var variant in new[] { Avalonia.Styling.ThemeVariant.Light, Avalonia.Styling.ThemeVariant.Dark, Appearance.Haze })
+            foreach (var variant in new[] { Avalonia.Styling.ThemeVariant.Light, Avalonia.Styling.ThemeVariant.Dark, Appearance.Haze, Appearance.Gruvbox })
             {
                 app.RequestedThemeVariant = variant;
                 Ui.Flush();

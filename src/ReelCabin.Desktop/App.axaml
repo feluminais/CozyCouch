@@ -356,6 +356,96 @@
                     <StaticResource x:Key="MenuFlyoutItemKeyboardAcceleratorTextForeground" ResourceKey="MutedTextBrush" />
                     <StaticResource x:Key="MenuFlyoutItemKeyboardAcceleratorTextForegroundPointerOver" ResourceKey="MutedTextBrush" />
                 </ResourceDictionary>
+                <!-- Dark: the Gruvbox palette (github.com/morhetz/gruvbox, MIT; the name belongs to that project). Warm grey surfaces, cream text, aqua accent.
+                     Errors are its orange: its red reads under 4.5:1 on panels. The aqua is light, so text and glyphs on it are dark. -->
+                <ResourceDictionary x:Key="{x:Static local:Appearance.Gruvbox}">
+                    <ResourceDictionary.MergedDictionaries>
+                        <ColorPaletteResources Accent="#8EC07C" RegionColor="#1D2021" BaseHigh="#EBDBB2" ErrorText="#FE8019" />
+                    </ResourceDictionary.MergedDictionaries>
+                    <SolidColorBrush x:Key="SidebarBrush" Color="#282828" />
+                    <SolidColorBrush x:Key="StripBrush" Color="#282828" />
+                    <SolidColorBrush x:Key="PanelBrush" Color="#32302F" />
+                    <SolidColorBrush x:Key="FieldBrush" Color="#1D2021" />
+                    <SolidColorBrush x:Key="DividerBrush" Color="#3C3836" />
+                    <SolidColorBrush x:Key="SelectedNavBrush" Color="#504945" />
+                    <SolidColorBrush x:Key="HoverBrush" Color="#3C3836" />
+                    <SolidColorBrush x:Key="MutedTextBrush" Color="#BDAE93" />
+                    <SolidColorBrush x:Key="WarningTextBrush" Color="#FABD2F" />
+                    <SolidColorBrush x:Key="WarningSurfaceBrush" Color="#33290F" />
+                    <SolidColorBrush x:Key="ErrorTextBrush" Color="#FE8019" />
+                    <SolidColorBrush x:Key="AccentBrush" Color="#8EC07C" />
+                    <SolidColorBrush x:Key="OnAccentBrush" Color="#1D2021" />
+                    <SolidColorBrush x:Key="LinkTextBrush" Color="#8EC07C" />
+                    <SolidColorBrush x:Key="AccentTextBrush" Color="#8EC07C" />
+                    <SolidColorBrush x:Key="OverlayBrush" Color="#B3000000" />
+                    <SolidColorBrush x:Key="PosterPlaceholderBrush" Color="#3C3836" />
+                    <SolidColorBrush x:Key="FolderBrush" Color="#504945" />
+
+                    <SolidColorBrush x:Key="ButtonBackground" Color="#3C3836" />
+                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#504945" />
+                    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#32302F" />
+                    <SolidColorBrush x:Key="ButtonBorderBrush" Color="#665C54" />
+                    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#7C6F64" />
+                    <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#665C54" />
+                    <SolidColorBrush x:Key="ToggleButtonBackground" Color="#3C3836" />
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#504945" />
+                    <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#32302F" />
+                    <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="#665C54" />
+                    <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="#7C6F64" />
+                    <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="#665C54" />
+                    <SolidColorBrush x:Key="AccentButtonBackground" Color="#8EC07C" />
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#7DAF73" />
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#689D6A" />
+                    <SolidColorBrush x:Key="AccentButtonForeground" Color="#1D2021" />
+                    <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#1D2021" />
+                    <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#1D2021" />
+                    <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="AccentButtonBorderBrushPressed" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBackground" Color="#1D2021" />
+                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#1D2021" />
+                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1D2021" />
+                    <SolidColorBrush x:Key="TextControlBorderBrush" Color="#665C54" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#7C6F64" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#8EC07C" />
+                    <!-- Gruvbox's own selection colour: cream text stays readable on it, which it would not on the light aqua. -->
+                    <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#665C54" />
+                    <SolidColorBrush x:Key="ComboBoxBackground" Color="#3C3836" />
+                    <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#504945" />
+                    <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#32302F" />
+                    <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#665C54" />
+                    <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#7C6F64" />
+                    <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#3C3836" />
+                    <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#665C54" />
+                    <SolidColorBrush x:Key="ProgressBarBackground" Color="#504945" />
+                    <SolidColorBrush x:Key="ToolTipBackground" Color="#3C3836" />
+                    <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#665C54" />
+                    <!-- Marks Fluent draws on the accent: white on the light aqua would read at 2:1. -->
+                    <StaticResource x:Key="CheckBoxCheckGlyphForegroundChecked" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="ToggleSwitchKnobFillOn" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="ToggleSwitchKnobFillOnPointerOver" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="ToggleSwitchKnobFillOnPressed" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="RadioButtonCheckGlyphFill" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="RadioButtonCheckGlyphFillPointerOver" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="RadioButtonCheckGlyphFillPressed" ResourceKey="OnAccentBrush" />
+                    <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#8EC07C" />
+                    <SolidColorBrush x:Key="PageBrush" Color="#1D2021" />
+                    <SolidColorBrush x:Key="SystemControlForegroundBaseHighBrush" Color="#EBDBB2" />
+                    <StaticResource x:Key="SystemControlFocusVisualSecondaryBrush" ResourceKey="PageBrush" />
+                    <StaticResource x:Key="MenuFlyoutItemForeground" ResourceKey="SystemControlForegroundBaseHighBrush" />
+                    <StaticResource x:Key="MenuFlyoutItemForegroundPointerOver" ResourceKey="SystemControlForegroundBaseHighBrush" />
+                    <StaticResource x:Key="MenuFlyoutItemForegroundPressed" ResourceKey="SystemControlForegroundBaseHighBrush" />
+
+                    <StaticResource x:Key="NavIndicatorBrush" ResourceKey="AccentBrush" />
+                    <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="PanelBrush" />
+                    <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="ButtonBorderBrush" />
+                    <StaticResource x:Key="MenuFlyoutItemBackgroundPointerOver" ResourceKey="SelectedNavBrush" />
+                    <StaticResource x:Key="MenuFlyoutItemBackgroundPressed" ResourceKey="ButtonBackgroundPointerOver" />
+                    <StaticResource x:Key="MenuFlyoutItemKeyboardAcceleratorTextForeground" ResourceKey="MutedTextBrush" />
+                    <StaticResource x:Key="MenuFlyoutItemKeyboardAcceleratorTextForegroundPointerOver" ResourceKey="MutedTextBrush" />
+                </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
     </Application.Resources>

@@ -339,7 +339,7 @@ public sealed partial class ReviewViewModel : PageViewModel
 
         try
         {
-            await Task.Run(() => _s.Library.FixMatchAsync(row.FileId, tmdbId, kind, CancellationToken.None));
+            await Task.Run(() => _s.Edits.FixMatchAsync(row.FileId, tmdbId, kind, CancellationToken.None));
         }
         catch (MetadataUnavailableException e)
         {
@@ -370,7 +370,7 @@ public sealed partial class ReviewViewModel : PageViewModel
 
         try
         {
-            await Task.Run(() => _s.Library.MarkNotMedia(row.FileId));
+            await Task.Run(() => _s.Edits.MarkNotMedia(row.FileId));
         }
         catch (Exception e)
         {

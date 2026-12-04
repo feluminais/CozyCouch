@@ -257,7 +257,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     }
 
     /// <summary>False for a viewer: Rename, Hide, Fix match, Not a movie or show and Delete belong to the owner's PC.</summary>
-    public bool CanEdit => _s.Capabilities.CanEditLibrary;
+    public bool CanEdit => _s.Owner is not null;
 
     /// <summary>The name, with its inline rename and hide.</summary>
     [ObservableProperty]
@@ -876,10 +876,10 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     // ---- Edits ----
 
-    internal Task RenameAsync(TargetKind kind, int id, string? name) => EditAsync("rename", () => _s.Library.Rename(kind, id, name));
+    internal Task RenameAsync(TargetKind kind, int id, string? name) => EditAsync("rename", () => _s.Edits.Rename(kind, id, name));
 
     internal Task SetHiddenAsync(TargetKind kind, int id, bool hidden) =>
-        EditAsync(hidden ? "hide" : "show", () => _s.Library.SetHidden(kind, id, hidden));
+        EditAsync(hidden ? "hide" : "show", () => _s.Edits.SetHidden(kind, id, hidden));
 
     internal Task SetWatchedAsync(int fileId, bool watched) =>
         EditAsync("change the watched state", () => _s.Library.SetWatched(fileId, watched));
@@ -1034,7 +1034,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         var fileIds = await AllFilesAsync();
         if (fileIds.Count == 0) return;
 
-        var (moved, problem) = await MatchMover.MoveAsync(_s.Library, _s.Hub, fileIds, choice);
+        var (moved, problem) = await MatchMover.MoveAsync(_s.Edits, _s.Hub, fileIds, choice);
         if (problem is not null)
         {
             Notice = problem;
@@ -1049,7 +1049,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private async Task MatchAutomaticallyAsync()
     {
         Picker = null;
-        var (files, problem) = await MatchMover.ForgetAsync(_s.Library, _s.Hub, _titleId);
+        var (files, problem) = await MatchMover.ForgetAsync(_s.Edits, _s.Hub, _titleId);
         Notice = problem;
         if (files.Count == 0) return;
 
@@ -1060,7 +1060,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         var stays = true;
         (bool Stays, int? Target) Find() => _s.Library.Title(_titleId) is not null
             ? (true, null)
-            : (false, files.Select(_s.Library.TitleOfFile).FirstOrDefault(id => id is not null));
+            : (false, files.Select(_s.Edits.TitleOfFile).FirstOrDefault(id => id is not null));
         await _relocateQuery.RunAsync(Find, found => (stays, target) = found);
 
         if (stays)
@@ -1117,7 +1117,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         NamedParts named;
         try
         {
-            (show, named) = await Task.Run(() => (_s.Library.Title(_titleId), _s.Library.PartsNamedLike(fileId)));
+            (show, named) = await Task.Run(() => (_s.Library.Title(_titleId), _s.Edits.PartsNamedLike(fileId)));
         }
         catch (Exception e)
         {
@@ -1133,8 +1133,8 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         var others = picker.OthersToSet;
         await EditAsync("set the episode", () =>
         {
-            _s.Library.SetEpisode(fileId, answer.EpisodeId, answer.Part);
-            foreach (var other in others) _s.Library.SetEpisode(other.FileId, answer.EpisodeId, other.Part);
+            _s.Edits.SetEpisode(fileId, answer.EpisodeId, answer.Part);
+            foreach (var other in others) _s.Edits.SetEpisode(other.FileId, answer.EpisodeId, other.Part);
         });
     }
 
@@ -1152,7 +1152,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         if (await _s.Dialogs.ChooseMatch(name, _kind, false) is not { Pick: { } choice }) return;
 
-        var (moved, failure) = await MatchMover.MoveAsync(_s.Library, _s.Hub, [fileId], choice, alone: true);
+        var (moved, failure) = await MatchMover.MoveAsync(_s.Edits, _s.Hub, [fileId], choice, alone: true);
         Notice = failure;
         if (moved > 0) await ShowFixedMatchAsync(choice);
     }
@@ -1163,7 +1163,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     {
         try
         {
-            return await Task.Run(() => _s.Library.FileIdsOf(_titleId));
+            return await Task.Run(() => _s.Edits.FileIdsOf(_titleId));
         }
         catch (Exception e)
         {
@@ -1191,7 +1191,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         {
             await Task.Run(() =>
             {
-                foreach (var fileId in fileIds) _s.Library.MarkNotMedia(fileId);
+                foreach (var fileId in fileIds) _s.Edits.MarkNotMedia(fileId);
             });
         }
         catch (Exception e)
@@ -1219,7 +1219,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         var removed = 0;
         try
         {
-            removed = await Task.Run(() => _s.Library.RemoveMissing(kind, id));
+            removed = await Task.Run(() => _s.Edits.RemoveMissing(kind, id));
         }
         catch (Exception e)
         {
@@ -1238,7 +1238,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     {
         DeleteSummary = [];
         DeletePreview? preview = null;
-        await _previewQuery.RunAsync(() => _s.Library.PreviewDelete(_titleId), p => preview = p);
+        await _previewQuery.RunAsync(() => _s.Edits.PreviewDelete(_titleId), p => preview = p);
         if (preview is null) return;
 
         if (preview.Files.Count == 0)
@@ -1249,7 +1249,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         if (!await _s.ConfirmDelete(preview)) return;
 
-        (DeleteSummary, _) = await DiskDelete.RunAsync(_s.Library, _s.Hub, preview);
+        (DeleteSummary, _) = await DiskDelete.RunAsync(_s.Edits, _s.Hub, preview);
         await RefreshAsync();
         if (NotFound) _nav.Back();
     }

@@ -22,14 +22,14 @@ public sealed partial class PosterPickerViewModel : ObservableObject
     private readonly PosterState _state;
     private readonly IPosterSource? _source;
     private readonly PosterLoader _posters;
-    private readonly ILibrary _library;
+    private readonly IOwnerLibrary _library;
     private readonly ActivityHub _hub;
     private readonly Func<Task<byte[]?>> _pickImage;
     private readonly CancellationTokenSource _closed = new();
     private Task? _loading;
 
     public PosterPickerViewModel(
-        string name, PosterState state, ILibrary library, IPosterSource? source, PosterLoader posters, ActivityHub hub,
+        string name, PosterState state, IOwnerLibrary library, IPosterSource? source, PosterLoader posters, ActivityHub hub,
         Func<Task<byte[]?>> pickImage)
     {
         Name = name;

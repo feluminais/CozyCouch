@@ -40,7 +40,7 @@ public sealed record SharingServices(
     StreamRegistry Streams,
     SharingLog Log,
     SignInGuard Guard,
-    ILibrary Library,
+    IOwnerLibrary Library,
     SettingsStore Settings,
     StartWithWindows StartWithWindows,
     ActivityHub Hub,

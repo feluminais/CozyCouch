@@ -49,6 +49,9 @@ public sealed class LibraryNewerException(long found, int supported)
 public sealed class LibraryDatabase
 {
     private const int CurrentVersion = 18;
+
+    // The first release shipped version 4. An older file only exists on a development PC and is not upgraded.
+    private const int OldestUpgradable = 4;
     private const string SchemaResource = "Schema.sql";
 
     // SQLite's primary result codes that say whose problem a failed open is.
@@ -200,21 +203,9 @@ public sealed class LibraryDatabase
         {
             Interlocked.Exchange(ref _upgradingFrom, version);
             _step = Step.Upgrading;
-            if (version < 2)
-            {
-                // v1 to v2: the meta table. No parser version is recorded, so the stored parses are redone once.
-                Execute(connection, "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
-            }
+            if (version < OldestUpgradable)
+                throw new InvalidOperationException($"It's from a build before the first release (file version {version}).");
 
-            if (version < 3)
-            {
-                // v2 to v3: titles removed from Continue watching.
-                Execute(connection,
-                    "CREATE TABLE continue_dismissed (" +
-                    "title_id INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE, played_at TEXT NOT NULL)");
-            }
-
-            if (version < 4) MigrateToV4(connection);
             if (version < 5) MigrateToV5(connection);
             if (version < 6) MigrateToV6(connection);
             if (version < 7) MigrateToV7(connection);
@@ -238,7 +229,7 @@ public sealed class LibraryDatabase
 
     /// <summary>
     /// An upgrade can't be undone, so an older database is backed up first, once, and the backup is never replaced:
-    /// library.v3.bak for versions 1 to 3, library.vN.bak for each later version N. The SQLite backup API reads
+    /// library.vN.bak for version N. The SQLite backup API reads
     /// through the connection, so commits that are still only in the WAL are included. It writes to a .tmp name and
     /// moves it into place, so an interrupted backup is never mistaken for a finished one. A failure here stops the
     /// migration, which then retries on the next launch.
@@ -246,7 +237,7 @@ public sealed class LibraryDatabase
     private void BackUpBeforeUpgrade(SqliteConnection connection)
     {
         var version = ReadVersion(connection);
-        if (version is < 1 or >= CurrentVersion) return;
+        if (version is < OldestUpgradable or >= CurrentVersion) return;
 
         var backup = BackupPath(version);
         if (File.Exists(backup)) return;
@@ -318,7 +309,7 @@ public sealed class LibraryDatabase
     private string WeeklyBeforePath => Path.Combine(BackupFolder, "library.weekly.old.bak");
 
     private string BackupPath(long version) =>
-        Path.Combine(BackupFolder, string.Create(CultureInfo.InvariantCulture, $"library.v{Math.Max(version, 3)}.bak"));
+        Path.Combine(BackupFolder, string.Create(CultureInfo.InvariantCulture, $"library.v{version}.bak"));
 
     private string? ExistingBackup(long version) => version >= 1 && File.Exists(BackupPath(version)) ? BackupPath(version) : null;
 
@@ -342,90 +333,6 @@ public sealed class LibraryDatabase
         {
             return null;
         }
-    }
-
-    private static void MigrateToV4(SqliteConnection connection)
-    {
-        // SQLite can't change a primary key in place, so progress and continue_dismissed are rebuilt:
-        // create, copy, drop, rename. The owner row comes first because the copies point at it.
-        Execute(connection,
-            """
-            CREATE TABLE users (
-                id            INTEGER PRIMARY KEY AUTOINCREMENT,
-                name          TEXT    NOT NULL UNIQUE COLLATE NOCASE,
-                password_hash TEXT,
-                role          TEXT    NOT NULL CHECK (role IN ('owner', 'viewer')),
-                disabled      INTEGER NOT NULL DEFAULT 0,
-                all_folders   INTEGER NOT NULL DEFAULT 1,
-                created_at    TEXT    NOT NULL,
-                last_seen     TEXT
-            );
-            INSERT INTO users(id, name, role, created_at) VALUES (1, 'Owner', 'owner', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
-
-            CREATE TABLE user_folders (
-                user_id   INTEGER NOT NULL REFERENCES users(id)   ON DELETE CASCADE,
-                folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
-                PRIMARY KEY (user_id, folder_id)
-            );
-            CREATE INDEX ix_user_folders_folder ON user_folders(folder_id);
-
-            CREATE TABLE devices (
-                id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                name         TEXT    NOT NULL,
-                token_hash   TEXT    NOT NULL UNIQUE,
-                created_at   TEXT    NOT NULL,
-                last_seen    TEXT,
-                last_address TEXT
-            );
-            CREATE INDEX ix_devices_user ON devices(user_id);
-
-            CREATE TABLE invites (
-                id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                code_hash  TEXT    NOT NULL UNIQUE,
-                created_at TEXT    NOT NULL,
-                expires_at TEXT    NOT NULL,
-                used_at    TEXT
-            );
-            CREATE INDEX ix_invites_user ON invites(user_id);
-
-            CREATE TABLE sharing_log (
-                id      INTEGER PRIMARY KEY AUTOINCREMENT,
-                at      TEXT    NOT NULL,
-                user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                kind    TEXT    NOT NULL,
-                detail  TEXT    NOT NULL
-            );
-
-            CREATE TABLE progress_v4 (
-                user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                file_id     INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
-                position_s  REAL    NOT NULL DEFAULT 0,
-                duration_s  REAL    NOT NULL DEFAULT 0,
-                watched     INTEGER NOT NULL DEFAULT 0,
-                last_played TEXT,
-                PRIMARY KEY (user_id, file_id)
-            );
-            INSERT INTO progress_v4(user_id, file_id, position_s, duration_s, watched, last_played)
-                SELECT 1, file_id, position_s, duration_s, watched, last_played FROM progress;
-            DROP TABLE progress;
-            ALTER TABLE progress_v4 RENAME TO progress;
-            CREATE INDEX ix_progress_last_played ON progress(last_played);
-            CREATE INDEX ix_progress_file ON progress(file_id);
-
-            CREATE TABLE continue_dismissed_v4 (
-                user_id   INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
-                title_id  INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
-                played_at TEXT    NOT NULL,
-                PRIMARY KEY (user_id, title_id)
-            );
-            INSERT INTO continue_dismissed_v4(user_id, title_id, played_at)
-                SELECT 1, title_id, played_at FROM continue_dismissed;
-            DROP TABLE continue_dismissed;
-            ALTER TABLE continue_dismissed_v4 RENAME TO continue_dismissed;
-            CREATE INDEX ix_continue_dismissed_title ON continue_dismissed(title_id);
-            """);
     }
 
     // v4 to v5: the metadata caches, the request counters and the recent searches. Same text as Schema.sql.

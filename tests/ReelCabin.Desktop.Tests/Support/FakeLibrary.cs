@@ -5,12 +5,14 @@ using ReelCabin.Core.Playback;
 
 namespace ReelCabin.Desktop.Tests.Support;
 
-/// <summary>An in-memory <see cref="ILibrary"/>: tests set the lists and raise <see cref="Changed"/> themselves.</summary>
-internal sealed class FakeLibrary : ILibrary
+/// <summary>An in-memory <see cref="IOwnerLibrary"/>: tests set the lists and raise <see cref="Changed"/> themselves.</summary>
+internal sealed class FakeLibrary : IOwnerLibrary
 {
     public int LinkedFiles { get; set; }
 
     public int FilesBehindLinks() => LinkedFiles;
+
+    public IReadOnlyList<string> FilePaths(IReadOnlyCollection<int> fileIds) => [];
 
     public List<FolderRow> FolderRows { get; } = [];
 

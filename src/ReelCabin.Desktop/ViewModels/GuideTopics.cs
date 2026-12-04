@@ -105,7 +105,7 @@ public static class GuideTopics
     [
         new("Getting started",
         [
-            new(GuidePage.Keys, "API keys", "Get a free key to identify titles."),
+            new(GuidePage.Keys, "API keys", "Add a TMDB or OMDb API key."),
             new(GuidePage.Folders, "Add folders", "Choose the folders that hold your media."),
         ]),
         new("More features",

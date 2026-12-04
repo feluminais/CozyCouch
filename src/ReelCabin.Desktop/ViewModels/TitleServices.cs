@@ -28,6 +28,9 @@ public sealed record TitleServices(
     /// <summary>What this run of the app can do, which decides the edits a page offers.</summary>
     public AppCapabilities Capabilities { get; init; } = AppCapabilities.Local;
 
+    /// <summary>This PC's own library, the same one as <see cref="Library"/>, which takes the edits; null for a viewer, whose pages offer none.</summary>
+    public IOwnerLibrary? Owner { get; init; }
+
     /// <summary>The owner's watchlist; null for a viewer, whose pages offer none.</summary>
     public IWatchlist? Watchlist { get; init; }
 
@@ -55,6 +58,9 @@ public sealed record TitleServices(
     /// <summary>The session bar, which "Watch together" opens a room through; null for a run without watch together.</summary>
     public PartyBarViewModel? Party { get; init; }
 
+    // Only an edit the page offered reaches this, and a page offers edits only when Owner is set.
+    internal IOwnerLibrary Edits => Owner ?? throw new InvalidOperationException("A viewer's library takes no edits.");
+
     public const string RevealEntry = "Open in File Explorer";
 
     /// <summary>The library's files are on this PC, so File Explorer can show them.</summary>
@@ -66,7 +72,7 @@ public sealed record TitleServices(
         PosterState? state;
         try
         {
-            state = await Task.Run(() => Library.Poster(titleId));
+            state = await Task.Run(() => Edits.Poster(titleId));
         }
         catch (Exception e)
         {
@@ -76,18 +82,18 @@ public sealed record TitleServices(
 
         if (state is null) return false;
 
-        var picker = new PosterPickerViewModel(name, state, Library, PosterSource, Posters, Hub, Dialogs.PickImage);
+        var picker = new PosterPickerViewModel(name, state, Edits, PosterSource, Posters, Hub, Dialogs.PickImage);
         await Dialogs.ChoosePoster(picker);
         return picker.Changed;
     }
 
     /// <summary>Shows the files in File Explorer (see <see cref="FileExplorer.Reveal"/>). Call on the UI thread.</summary>
     /// <param name="fileIds">The files, looked up off the UI thread.</param>
-    public async Task RevealAsync(Func<ILibrary, IReadOnlyCollection<int>> fileIds)
+    public async Task RevealAsync(Func<IOwnerLibrary, IReadOnlyCollection<int>> fileIds)
     {
         try
         {
-            if (!await Task.Run(() => FileExplorer.Reveal(Library.FilePaths(fileIds(Library))))) await Dialogs.Message("File not found");
+            if (!await Task.Run(() => FileExplorer.Reveal(Edits.FilePaths(fileIds(Edits))))) await Dialogs.Message("File not found");
         }
         catch (Exception e)
         {
