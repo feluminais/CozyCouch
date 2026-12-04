@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.ui.connect
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -44,47 +45,26 @@ internal fun noticeText(message: ConnectMessage, serverName: String?): NoticeTex
         stringResource(R.string.connect_not_an_invite),
         listOf(stringResource(R.string.connect_not_an_invite_step, Invite.PREFIX)),
     )
-    ConnectMessage.ScanFailed -> NoticeText(
-        stringResource(R.string.connect_scan_failed),
-        listOf(stringResource(R.string.connect_scan_failed_step)),
-    )
-    ConnectMessage.EnterCode -> NoticeText(stringResource(R.string.connect_enter_code))
-    ConnectMessage.WrongCode -> NoticeText(
-        stringResource(R.string.connect_wrong_code),
-        listOf(stringResource(R.string.connect_wrong_code_step)),
-    )
-    ConnectMessage.DeadCode -> NoticeText(
-        stringResource(R.string.connect_dead_code),
-        listOf(stringResource(R.string.connect_step_new_code)),
-        stringResource(R.string.connect_dead_code_why),
-    )
-    ConnectMessage.NoNearbyAnswer -> NoticeText(
-        stringResource(R.string.connect_no_answer),
-        listOf(stringResource(R.string.connect_step_same_network), stringResource(R.string.connect_step_keep_open)),
-    )
-    ConnectMessage.NotVerified -> NoticeText(
-        stringResource(R.string.connect_not_verified),
-        listOf(stringResource(R.string.connect_step_new_code), stringResource(R.string.connect_step_try_again)),
-        stringResource(R.string.connect_not_verified_why),
+    ConnectMessage.ScanFailed -> notice(R.string.connect_scan_failed, R.string.connect_scan_failed_step)
+    ConnectMessage.EnterCode -> notice(R.string.connect_enter_code)
+    ConnectMessage.WrongCode -> notice(R.string.connect_wrong_code, R.string.connect_wrong_code_step)
+    ConnectMessage.DeadCode -> notice(R.string.connect_dead_code, R.string.connect_step_new_code, why = R.string.connect_dead_code_why)
+    ConnectMessage.NoNearbyAnswer -> notice(R.string.connect_no_answer, R.string.connect_step_same_network, R.string.connect_step_keep_open)
+    ConnectMessage.NotVerified -> notice(
+        R.string.connect_not_verified,
+        R.string.connect_step_new_code,
+        R.string.connect_step_try_again,
+        why = R.string.connect_not_verified_why,
     )
     ConnectMessage.Unreachable -> NoticeText(
         stringResource(R.string.connect_unreachable, serverName.orEmpty()),
         listOf(stringResource(R.string.connect_unreachable_step)),
     )
-    ConnectMessage.IdentityChanged -> NoticeText(
-        stringResource(R.string.connect_identity_changed),
-        listOf(stringResource(R.string.connect_step_new_invite)),
-    )
-    ConnectMessage.InviteDead -> NoticeText(
-        stringResource(R.string.connect_invite_dead),
-        listOf(stringResource(R.string.connect_step_new_invite)),
-    )
-    ConnectMessage.Locked -> NoticeText(stringResource(R.string.connect_locked), listOf(stringResource(R.string.connect_locked_step)))
-    ConnectMessage.Busy -> NoticeText(stringResource(R.string.connect_busy), listOf(stringResource(R.string.connect_busy_step)))
-    ConnectMessage.Disabled -> NoticeText(
-        stringResource(R.string.connect_disabled),
-        listOf(stringResource(R.string.connect_disabled_step)),
-    )
+    ConnectMessage.IdentityChanged -> notice(R.string.connect_identity_changed, R.string.connect_step_new_invite)
+    ConnectMessage.InviteDead -> notice(R.string.connect_invite_dead, R.string.connect_step_new_invite)
+    ConnectMessage.Locked -> notice(R.string.connect_locked, R.string.connect_locked_step)
+    ConnectMessage.Busy -> notice(R.string.connect_busy, R.string.connect_busy_step)
+    ConnectMessage.Disabled -> notice(R.string.connect_disabled, R.string.connect_disabled_step)
     ConnectMessage.PasswordTooShort -> NoticeText(
         pluralStringResource(
             R.plurals.connect_password_too_short,
@@ -92,31 +72,18 @@ internal fun noticeText(message: ConnectMessage, serverName: String?): NoticeTex
             ConnectViewModel.MIN_PASSWORD_LENGTH,
         ),
     )
-    ConnectMessage.PasswordTooEasy -> NoticeText(
-        stringResource(R.string.connect_password_too_easy),
-        listOf(stringResource(R.string.connect_password_too_easy_step)),
-    )
-    ConnectMessage.PasswordsDiffer -> NoticeText(stringResource(R.string.connect_passwords_differ))
-    ConnectMessage.EnterPassword -> NoticeText(stringResource(R.string.connect_enter_password))
-    ConnectMessage.WrongPassword -> NoticeText(
-        stringResource(R.string.connect_wrong_password),
-        listOf(stringResource(R.string.connect_step_try_again)),
-    )
-    ConnectMessage.Refused -> NoticeText(
-        stringResource(R.string.connect_refused_by_server),
-        listOf(stringResource(R.string.connect_step_try_again)),
-    )
-    ConnectMessage.SaveFailed -> NoticeText(
-        stringResource(R.string.connect_save_failed),
-        listOf(stringResource(R.string.connect_save_failed_step)),
-    )
-    ConnectMessage.OtherDownloads -> NoticeText(
-        stringResource(R.string.connect_other_downloads),
-        listOf(stringResource(R.string.connect_other_downloads_step)),
-    )
-    ConnectMessage.NotDeleted -> NoticeText(
-        stringResource(R.string.connect_not_deleted),
-        listOf(stringResource(R.string.connect_step_try_again)),
-    )
-    ConnectMessage.Failed -> NoticeText(stringResource(R.string.connect_failed), listOf(stringResource(R.string.connect_step_try_again)))
+    ConnectMessage.PasswordTooEasy -> notice(R.string.connect_password_too_easy, R.string.connect_password_too_easy_step)
+    ConnectMessage.PasswordsDiffer -> notice(R.string.connect_passwords_differ)
+    ConnectMessage.EnterPassword -> notice(R.string.connect_enter_password)
+    ConnectMessage.WrongPassword -> notice(R.string.connect_wrong_password, R.string.connect_step_try_again)
+    ConnectMessage.Refused -> notice(R.string.connect_refused_by_server, R.string.connect_step_try_again)
+    ConnectMessage.SaveFailed -> notice(R.string.connect_save_failed, R.string.connect_save_failed_step)
+    ConnectMessage.OtherDownloads -> notice(R.string.connect_other_downloads, R.string.connect_other_downloads_step)
+    ConnectMessage.NotDeleted -> notice(R.string.connect_not_deleted, R.string.connect_step_try_again)
+    ConnectMessage.Failed -> notice(R.string.connect_failed, R.string.connect_step_try_again)
 }
+
+/** A notice whose strings take no arguments. */
+@Composable
+private fun notice(@StringRes title: Int, @StringRes vararg steps: Int, @StringRes why: Int? = null): NoticeText =
+    NoticeText(stringResource(title), steps.map { stringResource(it) }, why?.let { stringResource(it) })
