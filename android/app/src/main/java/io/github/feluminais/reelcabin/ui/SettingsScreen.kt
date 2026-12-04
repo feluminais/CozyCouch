@@ -2,6 +2,7 @@ package io.github.feluminais.reelcabin.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -196,7 +197,7 @@ private fun SkipChoice(seconds: Int, onChange: (Int) -> Unit, modifier: Modifier
     }
 }
 
-/** A switch named by [title], with [content] under the name. */
+/** A switch named by [title], with [content] under the name and the switch centred beside it. */
 @Composable
 private fun SwitchRow(
     title: String,
@@ -205,19 +206,18 @@ private fun SwitchRow(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit = {},
 ) {
-    Row(
+    Column(
         modifier
             .fillMaxWidth()
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            content()
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { content() }
+            Switch(checked = checked, onCheckedChange = null)
         }
-        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
