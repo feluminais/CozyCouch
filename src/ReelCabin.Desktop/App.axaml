@@ -826,11 +826,14 @@
             <Setter Property="Padding" Value="10,4" />
             <Setter Property="FontSize" Value="{DynamicResource SmallFontSize}" />
         </Style>
-        <!-- A button that belongs to a text field sits inside it, so the two read as one control. -->
+        <!-- A button that belongs to a text field sits inside it, so the two read as one control.
+             Its hover fill is inset from the field's border, with corners 3 smaller than the field's 6. -->
         <Style Selector="Button.inField, ToggleButton.inField">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Margin" Value="2,3" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Padding" Value="8,0" />
             <Setter Property="VerticalAlignment" Value="Stretch" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>

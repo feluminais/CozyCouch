@@ -165,7 +165,14 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     /// <summary>The key is shown as dots until this is on.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KeyMask))]
     public partial bool ShowKey { get; set; }
+
+    /// <summary>
+    /// The key box's PasswordChar. TextBox.RevealPassword is not used: the TextBox turns it off whenever it loses
+    /// focus, and a masked box refuses Copy.
+    /// </summary>
+    public char KeyMask => ShowKey ? default : '•';
 
     /// <summary>"Saved", "Key removed" or why saving failed; empty while the user edits.</summary>
     [ObservableProperty]

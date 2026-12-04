@@ -127,8 +127,8 @@
                     <TextBlock Classes="rowTitle" Text="TMDB key" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Finds titles, posters, episodes and TMDB ratings." />
-                    <TextBox x:Name="KeyBox" Text="{Binding TmdbKey}" PasswordChar="&#x2022;"
-                             RevealPassword="{Binding ShowKey}" PlaceholderText="Paste your key">
+                    <TextBox x:Name="KeyBox" Text="{Binding TmdbKey}" PasswordChar="{Binding KeyMask}"
+                             PlaceholderText="Paste your key">
                         <TextBox.InnerRightContent>
                             <StackPanel Orientation="Horizontal">
                                 <ToggleButton Classes="inField" Content="Show" IsChecked="{Binding ShowKey}" />
