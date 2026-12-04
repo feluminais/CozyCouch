@@ -329,6 +329,55 @@ public sealed class MetadataCacheTests : IDisposable
         Assert.Equal([6.0, 6.5], tmdbMode.Episodes.Select(e => e.Rating));
     }
 
+    // TMDB lists each 11-minute segment, IMDb each half-hour holding two of them (SpongeBob SquarePants).
+    private static SeasonDetails Segments() => new(1,
+    [
+        new EpisodeDetails(1, 1, "Fear of a Krabby Patty", 11, new DateOnly(2005, 5, 6), Rating: 9.1, VoteCount: 10),
+        new EpisodeDetails(1, 2, "Shell of a Man", 11, new DateOnly(2005, 5, 6), Rating: 7.8, VoteCount: 10),
+        new EpisodeDetails(1, 3, "The Lost Mattress", 11, new DateOnly(2005, 5, 13), Rating: 8.7, VoteCount: 10),
+        new EpisodeDetails(1, 4, "Krabs vs. Plankton", 11, new DateOnly(2005, 5, 13), Rating: 9.2, VoteCount: 10),
+    ]);
+
+    private void HalfHours() => _imdb.OnSeason("tt100", 1, (1, 7.9), (2, 8.6)).OnEpisodeList("tt100", 1,
+        new ImdbListedEpisode(1, "Fear of a Krabby Patty/Shell of a Man", new DateOnly(2005, 5, 6)),
+        new ImdbListedEpisode(2, "The Lost Mattress/Krabs vs. Plankton", new DateOnly(2005, 5, 13)));
+
+    [Fact]
+    public async Task SegmentsTmdbListsApart_TakeTheRatingOfTheirImdbEpisode_ListedOnce()
+    {
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false)).OnSeason(1, Segments());
+        HalfHours();
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+
+        var season = await _cache.GetSeasonAsync(1, 1, Ct);
+        await _cache.RefreshAsync(1, TitleKind.Show, full: true, Ct);
+        var refreshed = await _cache.GetSeasonAsync(1, 1, Ct);
+
+        Assert.Equal([7.9, 7.9, 8.6, 8.6], season.Episodes.Select(e => e.ImdbRating));
+        Assert.Equal([7.9, 7.9, 8.6, 8.6], refreshed.Episodes.Select(e => e.ImdbRating));
+        Assert.Single(_imdb.ListCalls); // the refresh kept the numbers it found
+    }
+
+    [Fact]
+    public async Task SegmentsStoredWithRatingsByNumber_AreRenumberedAtTheWeeklyRecheck_AsBackgroundWork()
+    {
+        InLibrary(1);
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(1, ongoing: false)).OnSeason(1, Segments());
+        _imdb.OnSeason("tt100", 1, (1, 7.9), (2, 8.6)); // no list: OMDb has no key yet
+        await _cache.GetTitleAsync(1, TitleKind.Show, Ct);
+        Assert.Equal([7.9, 8.6, null, null], (await _cache.GetSeasonAsync(1, 1, Ct)).Episodes.Select(e => e.ImdbRating));
+
+        HalfHours();
+        _clock.Advance(TimeSpan.FromDays(7));
+        var season = await _cache.GetSeasonAsync(1, 1, Ct);
+
+        Assert.Equal([7.9, 7.9, 8.6, 8.6], season.Episodes.Select(e => e.ImdbRating));
+        Assert.True(_imdb.ListCalls[^1].Background);
+    }
+
     [Fact]
     public async Task APartialImdbRefresh_KeepsThePreviousScoreForTheOmittedEpisode()
     {

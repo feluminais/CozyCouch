@@ -62,6 +62,15 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider, ITitleSource
         return ratings;
     }
 
+    public async Task<IReadOnlyList<ImdbListedEpisode>?> GetEpisodeListAsync(string showImdbId, int season, CancellationToken ct)
+    {
+        var dto = await GetSeasonDtoAsync(showImdbId, season, ct).ConfigureAwait(false);
+        if (dto?.Episodes is not { Count: > 0 } episodes) return null; // OMDb has no such season
+
+        return [.. episodes.Select(e => EpisodeNumber(e) is { } number ? new ImdbListedEpisode(number, Text(e.Title) ?? "", DateOf(e.Released)) : null)
+            .OfType<ImdbListedEpisode>()];
+    }
+
     // ---- IMetadataProvider ----------------------------------------------------------------------
 
     public async Task<IReadOnlyList<SearchCandidate>> SearchAsync(string title, int? year, TitleKind kind, CancellationToken ct)

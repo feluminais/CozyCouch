@@ -176,6 +176,18 @@ public sealed record EpisodeDetails(
     public int OmdbVotes { get; init; }
 
     /// <summary>
+    /// IMDb's number for this episode in a season IMDb numbers differently (one IMDb episode holding two of TMDB's, as
+    /// SpongeBob's segments), 0 when IMDb has no episode for it, null while the season is not placed; see
+    /// <see cref="ImdbNumbering"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ImdbEpisode { get; init; }
+
+    /// <summary>The episode number IMDb's ratings are keyed by: <see cref="ImdbEpisode"/>, else TMDB's own.</summary>
+    [JsonIgnore]
+    public int ImdbNumber => ImdbEpisode ?? Number;
+
+    /// <summary>
     /// IMDb's score as OMDb's API gave it: the one kept beside the pack's, else <see cref="ImdbRating"/> itself; null
     /// when OMDb gave none.
     /// </summary>
