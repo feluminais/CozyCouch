@@ -201,7 +201,7 @@ public static class GuideTopics
                 [
                     "Continue watching: titles you started, with the next episode of each show.",
                     "Recently added: titles most recently added to the library.",
-                    "Tiles, List (beside the heading of a full Continue watching or Recently added list): shows the list as posters or as rows. Each list keeps its choice.",
+                    "List, Tiles (icons beside the heading of a full Continue watching or Recently added list): show the list as rows or as posters. Each list keeps its choice.",
                     "Reset episode progress, Reset show progress (right-click a show's Continue watching card): the episode or the whole show becomes unwatched.",
                     "Remove from recently added (right-click a Recently added card): takes the title off the list until a new file of it is added.",
                 ]),

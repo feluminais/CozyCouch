@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using ReelCabin.Desktop.Controls;
 using ReelCabin.Desktop.ViewModels;
 
@@ -17,6 +19,23 @@ public partial class ListView : UserControl
         _ = new PosterRepeater(this, Cards, Scroller);
         _ = new ScrollMemory(this, Scroller);
         _ = new CardGestures(this, Locate);
+        Heading.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.FontSizeProperty || e.Property == TextBlock.FontFamilyProperty
+                || e.Property == TextBlock.FontWeightProperty) CenterSwitchOnCapitals();
+        };
+        CenterSwitchOnCapitals();
+    }
+
+    // A centred switch lines up with the middle of the heading's line box, which sits above the middle of its
+    // capitals by the room the font keeps for accents. A top margin of twice that gap moves the switch down by it.
+    // Capitals of Segoe UI and Segoe UI Variable stand 0.7 em above the baseline.
+    private void CenterSwitchOnCapitals()
+    {
+        var line = new FormattedText("H", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(Heading.FontFamily, Heading.FontStyle, Heading.FontWeight), Heading.FontSize, null);
+        var gap = line.Baseline - 0.35 * Heading.FontSize - line.Height / 2;
+        LookSwitch.Margin = new Thickness(0, Math.Max(0, 2 * gap), 0, 0);
     }
 
     protected override void OnDataContextChanged(EventArgs e)

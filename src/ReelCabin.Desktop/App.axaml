@@ -663,7 +663,7 @@
         <Style Selector="Button.icon:pointerover Path.icon, Button.icon:focus-visible Path.icon">
             <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
         </Style>
-        <!-- The chosen one of a pair of icon buttons (Tiles, List): filled and in the accent colour. -->
+        <!-- The chosen one of a pair of icon buttons (List, Tiles): filled and in the accent colour. -->
         <Style Selector="Button.icon.current /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
         </Style>

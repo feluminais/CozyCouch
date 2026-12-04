@@ -6,18 +6,19 @@
              x:DataType="vm:ListViewModel"
              Classes.selecting="{Binding Selection.IsActive}">
     <DockPanel>
-        <!-- The switch sits beside the heading, or under it when the window leaves it too little room. -->
+        <!-- The switch sits beside the heading, or under it when the window leaves it too little room. List comes
+             first, as the look a list starts in. Its top margin, set in code, centres it on the heading's capitals. -->
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,20">
-            <TextBlock Classes="pageTitle" Text="{Binding Title}" VerticalAlignment="Center" Margin="0,0,24,0"
+            <TextBlock x:Name="Heading" Classes="pageTitle" Text="{Binding Title}" VerticalAlignment="Center" Margin="0,0,24,0"
                        TextTrimming="CharacterEllipsis" />
-            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                <Button x:Name="TilesButton" Classes="icon" Classes.current="{Binding ShowTiles}" Command="{Binding ShowAsTilesCommand}"
-                        ToolTip.Tip="Tiles" AutomationProperties.Name="Tiles">
-                    <Path Classes="icon" Data="{StaticResource IconTiles}" />
-                </Button>
+            <StackPanel x:Name="LookSwitch" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                 <Button x:Name="ListButton" Classes="icon" Classes.current="{Binding ShowRows}" Command="{Binding ShowAsListCommand}"
                         ToolTip.Tip="List" AutomationProperties.Name="List">
                     <Path Classes="icon" Data="{StaticResource IconList}" />
+                </Button>
+                <Button x:Name="TilesButton" Classes="icon" Classes.current="{Binding ShowTiles}" Command="{Binding ShowAsTilesCommand}"
+                        ToolTip.Tip="Tiles" AutomationProperties.Name="Tiles">
+                    <Path Classes="icon" Data="{StaticResource IconTiles}" />
                 </Button>
             </StackPanel>
         </WrapPanel>
