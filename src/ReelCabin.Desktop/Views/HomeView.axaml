@@ -55,20 +55,31 @@
                     </ItemsControl>
                 </ScrollViewer>
 
+                <!-- A row moves a page at a time with the arrows beside its heading; the wheel scrolls the page. -->
                 <StackPanel Spacing="8">
-                    <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"
-                            Command="{Binding OpenContinueAllCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="2">
-                            <TextBlock Classes="rowTitle" Text="Continue watching" VerticalAlignment="Center" />
-                            <Viewbox Height="{DynamicResource RowTitleFontSize}" VerticalAlignment="Center">
-                                <Path Classes="headingChevron" />
-                            </Viewbox>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <Button x:Name="ContinuePrevious" Classes="icon" ToolTip.Tip="Previous" AutomationProperties.Name="Previous">
+                                <Path Classes="icon" Data="M12 4.5 L6.5 10 L12 15.5" />
+                            </Button>
+                            <Button x:Name="ContinueNext" Classes="icon" ToolTip.Tip="Next" AutomationProperties.Name="Next">
+                                <Path Classes="icon" Data="M8 4.5 L13.5 10 L8 15.5" />
+                            </Button>
                         </StackPanel>
-                    </Button>
+                        <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"
+                                Command="{Binding OpenContinueAllCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <TextBlock Classes="rowTitle" Text="Continue watching" VerticalAlignment="Center" />
+                                <Viewbox Height="{DynamicResource RowTitleFontSize}" VerticalAlignment="Center">
+                                    <Path Classes="headingChevron" />
+                                </Viewbox>
+                            </StackPanel>
+                        </Button>
+                    </DockPanel>
                     <TextBlock Classes="muted" Text="Nothing in progress" IsVisible="{Binding NothingInProgress}" />
-                    <ScrollViewer Classes="row" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                    <ScrollViewer x:Name="ContinueRow" Classes="row" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                                   IsVisible="{Binding !NothingInProgress}">
-                        <ItemsControl ItemsSource="{Binding ContinueWatching}">
+                        <ItemsControl x:Name="ContinueItems" ItemsSource="{Binding ContinueWatching}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <StackPanel Orientation="Horizontal" Spacing="{DynamicResource PosterGap}" Margin="0,0,0,12" />
@@ -79,23 +90,33 @@
                 </StackPanel>
 
                 <StackPanel Spacing="8">
-                    <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"
-                            Command="{Binding OpenRecentAllCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="2">
-                            <TextBlock Classes="rowTitle" Text="Recently added" VerticalAlignment="Center" />
-                            <Viewbox Height="{DynamicResource RowTitleFontSize}" VerticalAlignment="Center">
-                                <Path Classes="headingChevron" />
-                            </Viewbox>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <Button x:Name="RecentPrevious" Classes="icon" ToolTip.Tip="Previous" AutomationProperties.Name="Previous">
+                                <Path Classes="icon" Data="M12 4.5 L6.5 10 L12 15.5" />
+                            </Button>
+                            <Button x:Name="RecentNext" Classes="icon" ToolTip.Tip="Next" AutomationProperties.Name="Next">
+                                <Path Classes="icon" Data="M8 4.5 L13.5 10 L8 15.5" />
+                            </Button>
                         </StackPanel>
-                    </Button>
+                        <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"
+                                Command="{Binding OpenRecentAllCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <TextBlock Classes="rowTitle" Text="Recently added" VerticalAlignment="Center" />
+                                <Viewbox Height="{DynamicResource RowTitleFontSize}" VerticalAlignment="Center">
+                                    <Path Classes="headingChevron" />
+                                </Viewbox>
+                            </StackPanel>
+                        </Button>
+                    </DockPanel>
                     <TextBlock Classes="muted" Text="Nothing added yet" IsVisible="{Binding ShowNothingAdded}" />
                     <StackPanel Spacing="2" IsVisible="{Binding ShowBusy}">
                         <TextBlock Text="{Binding BusyTitle}" />
                         <TextBlock Classes="muted" Text="{Binding BusyLine}" />
                     </StackPanel>
-                    <ScrollViewer Classes="row" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                    <ScrollViewer x:Name="RecentRow" Classes="row" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                                   IsVisible="{Binding !NothingAdded}">
-                        <ItemsControl ItemsSource="{Binding RecentlyAdded}">
+                        <ItemsControl x:Name="RecentItems" ItemsSource="{Binding RecentlyAdded}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <StackPanel Orientation="Horizontal" Spacing="{DynamicResource PosterGap}" Margin="0,0,0,12" />
