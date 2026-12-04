@@ -41,7 +41,7 @@
                             <Path Classes="icon" Data="M3.5 5.5 Q3.5 5 4 5 H8 L9.8 7 H16 Q16.5 7 16.5 7.5 V14.5 Q16.5 15 16 15 H4 Q3.5 15 3.5 14.5 Z" />
                             <StackPanel Grid.Column="1" Spacing="2">
                                 <TextBlock Text="Add folder" FontWeight="SemiBold" />
-                                <TextBlock Classes="muted" Text="They're on this PC." TextWrapping="Wrap" />
+                                <TextBlock Classes="muted" Text="Media is on this PC." TextWrapping="Wrap" />
                             </StackPanel>
                         </Grid>
                     </Button>
