@@ -1235,6 +1235,69 @@ public sealed class SharingViewModelTests
     }
 
     [AvaloniaFact]
+    public void Invite_OnceUsed_HidesItsCode_AndClosesWithoutWarning()
+    {
+        var clock = new ManualClock();
+        var live = true;
+        var step = new InviteStep("Invite for Anna", "Send this.", "mb1-x", _ => Task.CompletedTask, null, () => live, clock);
+        var panel = new SharingPanel { Step = step };
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(step.IsShown);
+
+        live = false;
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Assert.True(step.IsUsed);
+        Assert.False(step.IsShown);
+        Assert.Equal(0, clock.PendingTimers);
+        Assert.True(panel.MayClose());
+    }
+
+    [AvaloniaFact]
+    public void Invite_ReplacedByAnotherStep_StopsChecking()
+    {
+        var clock = new ManualClock();
+        var panel = new SharingPanel { Step = new InviteStep("Invite for Anna", "Send this.", "mb1-x", _ => Task.CompletedTask, null, () => true, clock) };
+        Assert.Equal(1, clock.PendingTimers);
+
+        panel.Step = null;
+
+        Assert.Equal(0, clock.PendingTimers);
+    }
+
+    [AvaloniaFact]
+    public async Task Invite_UsedByADevice_IsUsedUp_AndItsStepSaysSo()
+    {
+        await using var world = new SharingWorld();
+        world.LocalAddresses = ["192.168.1.20"];
+        await world.Sharing.SetOnAsync(true);
+        var owner = new OwnerAtDialogs();
+        InviteStep? shown = null;
+        owner.InPanel = async panel =>
+        {
+            var step = (AddPersonStep)panel.Step!;
+            step.Name = "Anna";
+            await step.CreateCommand.ExecuteAsync(null);
+            shown = (InviteStep)panel.Step!;
+            Assert.True(InviteString.TryDecode(shown.Invite, out var payload));
+
+            Assert.NotNull(Invites(world).Consume(payload.Code));
+            Assert.Null(Invites(world).Consume(payload.Code)); // a second device gets nowhere
+
+            await Ui.WaitUntil(() => shown.IsUsed);
+        };
+        var page = await OpenLoaded(world, owner);
+
+        await page.AddPersonCommand.ExecuteAsync(null);
+
+        Assert.NotNull(shown);
+        Assert.True(shown.IsUsed);
+    }
+
+    [AvaloniaFact]
     public async Task Panel_FinishedByItsStep_ClosesWhileBusy()
     {
         var closed = 0;

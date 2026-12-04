@@ -24,6 +24,9 @@ public sealed partial class SharingPanel : ObservableObject
     [ObservableProperty]
     public partial object? Step { get; set; }
 
+    // A step that checks on something stops when another takes its place.
+    partial void OnStepChanged(object? oldValue, object? newValue) => (oldValue as IDisposable)?.Dispose();
+
     /// <summary>
     /// Whether the owner's Close, Escape or X may go ahead. While a step runs the answer is no, since its result would be
     /// lost. An invite not copied gets one warning first, since it can't be shown again.
@@ -148,22 +151,86 @@ public sealed partial class SetPasswordStep(Func<SetPasswordStep, Task> save) : 
     }
 }
 
-/// <summary>Shows an invite, the one time it can be seen.</summary>
-/// <param name="heading">Who it's for.</param>
-/// <param name="note">What to do with it.</param>
-/// <param name="invite">The invite.</param>
-/// <param name="copy">Puts text on the clipboard.</param>
-/// <param name="nearby">Moves on to a code for a device on this network, or null when none could join now.</param>
-public sealed partial class InviteStep(string heading, string note, string invite, Func<string, Task> copy, Action? nearby = null) : ObservableObject
+/// <summary>
+/// Shows an invite, the one time it can be seen, as text and as a QR code. While it shows, it checks every few seconds
+/// whether the invite is still live, and once a device has used it the code goes.
+/// </summary>
+public sealed partial class InviteStep : ObservableObject, IDisposable
 {
+    private static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(2);
+
+    private readonly Func<string, Task> _copy;
+    private readonly Action? _nearby;
+    private readonly Func<bool>? _isLive;
+    private readonly ITimer? _check;
     private bool _copied;
     private bool _warned;
+    private int _disposed;
 
-    public string Heading { get; } = heading;
+    /// <param name="heading">Who it's for.</param>
+    /// <param name="note">What to do with it.</param>
+    /// <param name="invite">The invite.</param>
+    /// <param name="copy">Puts text on the clipboard.</param>
+    /// <param name="nearby">Moves on to a code for a device on this network, or null when none could join now.</param>
+    /// <param name="isLive">Whether the invite can still be used. Called off the UI thread.</param>
+    /// <param name="time">The timer of that check.</param>
+    public InviteStep(string heading, string note, string invite, Func<string, Task> copy, Action? nearby = null,
+        Func<bool>? isLive = null, TimeProvider? time = null)
+    {
+        Heading = heading;
+        Note = note;
+        Invite = invite;
+        _copy = copy;
+        _nearby = nearby;
+        _isLive = isLive;
+        if (isLive is not null) _check = (time ?? TimeProvider.System).CreateTimer(_ => Check(), null, CheckEvery, Timeout.InfiniteTimeSpan);
+    }
 
-    public string Note { get; } = note;
+    public string Heading { get; }
 
-    public string Invite { get; } = invite;
+    public string Note { get; }
+
+    public string Invite { get; }
+
+    /// <summary>A device used the invite, so it and its code are no longer shown.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsShown))]
+    public partial bool IsUsed { get; private set; }
+
+    public bool IsShown => !IsUsed;
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0) _check?.Dispose();
+    }
+
+    private void Check()
+    {
+        bool live;
+        try
+        {
+            live = _isLive!();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            live = true; // The next check tries again.
+        }
+
+        if (live)
+        {
+            // One check at a time: the next is armed once this one is done.
+            if (Volatile.Read(ref _disposed) == 0) _check!.Change(CheckEvery, Timeout.InfiniteTimeSpan);
+            return;
+        }
+
+        Dispose();
+        Dispatcher.UIThread.Post(() =>
+        {
+            IsUsed = true;
+            Message = null;
+            DoneLabel = "Done";
+        });
+    }
 
     [ObservableProperty]
     public partial string CopyLabel { get; private set; } = "Copy";
@@ -178,15 +245,15 @@ public sealed partial class InviteStep(string heading, string note, string invit
 
     public bool HasMessage => Message is not null;
 
-    public bool HasNearby => nearby is not null;
+    public bool HasNearby => _nearby is not null;
 
     [RelayCommand]
-    private void Nearby() => nearby?.Invoke();
+    private void Nearby() => _nearby?.Invoke();
 
-    /// <summary>The first try to close an invite that wasn't copied says so, and the next goes ahead.</summary>
+    /// <summary>The first try to close an invite that wasn't copied or used says so, and the next goes ahead.</summary>
     internal bool MayClose()
     {
-        if (_copied || _warned) return true;
+        if (_copied || _warned || IsUsed) return true;
 
         _warned = true;
         Message = "You haven't copied this invite, and you won't see it again.";
@@ -201,7 +268,7 @@ public sealed partial class InviteStep(string heading, string note, string invit
         Message = null;
         try
         {
-            await copy(Invite);
+            await _copy(Invite);
             _copied = true;
             CopyLabel = "Copied";
             DoneLabel = "Done";

@@ -1118,9 +1118,14 @@ public sealed partial class SharingViewModel : PageViewModel
         var life = "Works once, for 24 hours. Copy it now; it's shown only once.";
         if (SwitchedOnButNotRunning) life += " Sharing isn't running, so it won't work until sharing starts.";
         else if (_s.Controller.Status != SharingStatus.On) life += " Turn sharing on before it's used.";
+        Func<bool>? isLive = InviteString.TryDecode(invite, out var payload) ? () => _s.Invites.Peek(payload.Code) is not null : null;
         return isOwner
-            ? new InviteStep("Invite for your other PC", $"Paste this into ReelCabin on your other PC. {life}", invite, _dialogs.Copy, nearby)
-            : new InviteStep($"Invite for {name}", $"Send this to {name}. {life}", invite, _dialogs.Copy, nearby);
+            ? new InviteStep("Invite for your other device",
+                $"Paste this into ReelCabin on your other PC or scan the code in the phone app. {life}",
+                invite, _dialogs.Copy, nearby, isLive, _s.Time)
+            : new InviteStep($"Invite for {name}",
+                $"Send this to {name} or have them scan the code in the phone app. {life}",
+                invite, _dialogs.Copy, nearby, isLive, _s.Time);
     }
 
     // An invite can't be read back, so it goes when the panel does.
