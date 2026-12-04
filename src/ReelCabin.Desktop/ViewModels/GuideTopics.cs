@@ -540,7 +540,7 @@ public static class GuideTopics
                     "Low-spec mode: turn it on to pick No animations or shadows, Use less memory for posters, or both.",
                     "Close to tray (title bar): keeps the app running without a window, so sharing continues.",
                     "Check for new versions: asks GitHub once a day. The status bar announces a newer version, and you install it yourself.",
-                    "Library, settings and keys are kept in %LOCALAPPDATA%\\ReelCabin, or CozyCouch on older installs.",
+                    "Library, settings and keys are kept in %LOCALAPPDATA%\\ReelCabin.",
                 ]),
             ],
             new("Open Settings", MainWindowViewModel.SettingsPage)),

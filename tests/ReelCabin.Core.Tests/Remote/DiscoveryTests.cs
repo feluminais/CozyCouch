@@ -83,9 +83,9 @@ public sealed class DiscoveryTests
     [InlineData("null")]
     [InlineData("{}")]
     [InlineData("{\"app\":\"other\",\"v\":1,\"nonce\":\"abc\"}")]
-    [InlineData("{\"app\":\"cozycouch\",\"v\":2,\"nonce\":\"abc\"}")]
-    [InlineData("{\"app\":\"cozycouch\",\"v\":1,\"nonce\":\"\"}")]
-    [InlineData("{\"app\":\"cozycouch\",\"v\":1,\"nonce\":\"abc\",\"fingerprint\":\"zz\"}")]
+    [InlineData("{\"app\":\"reelcabin\",\"v\":2,\"nonce\":\"abc\"}")]
+    [InlineData("{\"app\":\"reelcabin\",\"v\":1,\"nonce\":\"\"}")]
+    [InlineData("{\"app\":\"reelcabin\",\"v\":1,\"nonce\":\"abc\",\"fingerprint\":\"zz\"}")]
     public void ReadProbe_RefusesAnythingElse(string text) => Assert.Null(Discovery.ReadProbe(Encoding.UTF8.GetBytes(text)));
 
     // Two servers on one network would otherwise answer each other's replies, back and forth.
@@ -96,10 +96,10 @@ public sealed class DiscoveryTests
     public void ReadReply_RefusesOtherApp_BadFingerprint_BadPort_Oversize()
     {
         static DiscoveryReply? Read(string json) => Discovery.ReadReply(Encoding.UTF8.GetBytes(json));
-        var good = $"{{\"app\":\"cozycouch\",\"v\":1,\"nonce\":\"abc\",\"port\":47880,\"fingerprint\":\"{Print}\",\"api\":1}}";
+        var good = $"{{\"app\":\"reelcabin\",\"v\":1,\"nonce\":\"abc\",\"port\":47880,\"fingerprint\":\"{Print}\",\"api\":1}}";
 
         Assert.NotNull(Read(good));
-        Assert.Null(Read(good.Replace("cozycouch", "other", StringComparison.Ordinal)));
+        Assert.Null(Read(good.Replace("reelcabin", "other", StringComparison.Ordinal)));
         Assert.Null(Read(good.Replace(Print, "short", StringComparison.Ordinal)));
         Assert.Null(Read(good.Replace("47880", "0", StringComparison.Ordinal)));
         Assert.Null(Read(good.Replace("47880", "70000", StringComparison.Ordinal)));

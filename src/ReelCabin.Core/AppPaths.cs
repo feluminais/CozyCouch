@@ -21,10 +21,7 @@ public static class AppPaths
     {
         if (!string.IsNullOrWhiteSpace(dataDirOverride)) return dataDirOverride;
 
-        var current = Path.Combine(localAppData, "ReelCabin");
-        var legacy = Path.Combine(localAppData, "CozyCouch");
-        // Keep upgrades on their original library, settings, and sharing keys, including during a rollback.
-        return !Directory.Exists(current) && Directory.Exists(legacy) ? legacy : current;
+        return Path.Combine(localAppData, "ReelCabin");
     }
 
     public static string DatabasePath => Path.Combine(DataDir, "library.db");

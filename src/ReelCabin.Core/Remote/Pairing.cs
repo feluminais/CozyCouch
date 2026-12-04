@@ -27,9 +27,8 @@ public sealed class PairingMessageException(Exception? innerException = null) : 
 /// </summary>
 public sealed class PairingExchange
 {
-    // Keep the original protocol v1 identities and proof label for mixed-version pairing.
-    private const string DeviceId = "cozycouch-device";
-    private const string ServerId = "cozycouch-server";
+    private const string DeviceId = "reelcabin-device";
+    private const string ServerId = "reelcabin-server";
 
     // The group's numbers are 3072 bits. Anything longer is no answer of an honest peer, and costs time to work on.
     private const int MaxNumberBytes = 384;
@@ -91,7 +90,7 @@ public sealed class PairingExchange
         if (_key is null) throw new InvalidOperationException("The exchange hasn't finished.");
 
         var side = of == PairingSide.Device ? "device" : "server";
-        var message = $"cozycouch-pair|{side}|{session}|{fingerprint.ToLowerInvariant()}";
+        var message = $"reelcabin-pair|{side}|{session}|{fingerprint.ToLowerInvariant()}";
         return Convert.ToBase64String(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes(message)));
     }
 

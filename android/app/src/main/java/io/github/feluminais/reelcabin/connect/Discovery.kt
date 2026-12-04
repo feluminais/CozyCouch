@@ -80,8 +80,7 @@ public object Discovery {
     public const val PORT: Int = 47880
     public const val MAX_BYTES: Int = 512
 
-    // Protocol v1 keeps the original tag so every version of the server answers.
-    private const val APP = "cozycouch"
+    private const val APP = "reelcabin"
     private const val VERSION = 1
     private const val MAX_NONCE = 64
     private const val MAX_NAME = 64

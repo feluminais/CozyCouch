@@ -30,8 +30,7 @@ public sealed class SingleInstance : IDisposable
     {
         var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataDir)).ToUpperInvariant();
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
-        // The old executable uses this same event for the same library during an upgrade.
-        return new SingleInstance(string.Create(CultureInfo.InvariantCulture, $@"Local\CozyCouch-{hash}"));
+        return new SingleInstance(string.Create(CultureInfo.InvariantCulture, $@"Local\ReelCabin-{hash}"));
     }
 
     /// <summary>

@@ -26,7 +26,6 @@ public sealed class PlayerWatcher : IAsyncDisposable
 
     /// <summary>The pipe name ReelCabin looks for; the viewer puts it in <c>mpv.conf</c>.</summary>
     public const string MpvPipeName = "reelcabin-mpv";
-    private const string LegacyMpvPipeName = "cozycouch-mpv";
 
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromSeconds(3);
 
@@ -71,14 +70,12 @@ public sealed class PlayerWatcher : IAsyncDisposable
     }
 
     /// <summary>
-    /// mpv or mpv.net on its fixed pipe (including the original name); VLC on its web interface, when VLC runs and a password is set; MPC-HC or MPC-BE on its
-    /// web interface, when one of them runs; PotPlayer through its window, when it runs; Kodi on its JSON-RPC port, when
-    /// it runs.
+    /// mpv or mpv.net on its fixed pipe. VLC uses its web interface when running with a password set. MPC-HC and
+    /// MPC-BE use their web interfaces, PotPlayer uses its window, and Kodi uses its JSON-RPC port.
     /// </summary>
     public static IReadOnlyList<Probe> DefaultProbes { get; } =
     [
         _ => MpvSession.CreateAttached(MpvPipeName, RunningMpvNet()),
-        _ => MpvSession.CreateAttached(LegacyMpvPipeName, RunningMpvNet()),
         s => !string.IsNullOrEmpty(s.VlcWebPassword) && IsRunning("vlc")
             ? VlcSession.CreateAttached(s.VlcWebPort, s.VlcWebPassword)
             : null,
