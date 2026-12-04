@@ -20,8 +20,6 @@
     <StackPanel Spacing="24">
         <StackPanel Spacing="6">
             <SelectableTextBlock IsTabStop="False" Classes="emptyTitle" Text="Sharing security" />
-            <SelectableTextBlock IsTabStop="False" Classes="muted" TextWrapping="Wrap"
-                       Text="Your PC holds the library. Others watch it from their own PCs, on your network or over the internet." />
         </StackPanel>
 
         <views:SharingDiagram x:Name="Diagram" />
@@ -30,11 +28,11 @@
             <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="Protection" />
             <StackPanel>
                 <SelectableTextBlock IsTabStop="False" Classes="name" Text="Encrypted connection" />
-                <SelectableTextBlock IsTabStop="False" Classes="muted" Text="A PC that joins remembers your PC's certificate and connects only to it, so nobody in between can read the traffic or pose as your PC." />
+                <SelectableTextBlock IsTabStop="False" Classes="muted" Text="A device that joins remembers your PC's certificate and connects only to it, so nobody in between can read the traffic or pose as your PC." />
             </StackPanel>
             <StackPanel>
                 <SelectableTextBlock IsTabStop="False" Classes="name" Text="Joining needs you" />
-                <SelectableTextBlock IsTabStop="False" Classes="muted" Text="An invite works once and lasts 24 hours. A 6-digit code lasts 10 minutes, allows 3 tries and works only on your own network." />
+                <SelectableTextBlock IsTabStop="False" Classes="muted" Text="Only someone with your invite or code can join. A code allows 3 tries and works only on your own network." />
             </StackPanel>
             <StackPanel>
                 <SelectableTextBlock IsTabStop="False" Classes="name" Text="Password limits" />
@@ -42,7 +40,7 @@
             </StackPanel>
             <StackPanel>
                 <SelectableTextBlock IsTabStop="False" Classes="name" Text="Private networks only" />
-                <SelectableTextBlock IsTabStop="False" Classes="muted" Text="Connections over a network Windows calls Public are refused, unless you allow them under Connection." />
+                <SelectableTextBlock IsTabStop="False" Classes="muted" Text="Connections over a network Windows calls Public are refused, unless you turn on Allow connections on Public networks in Sharing &gt; Connection." />
             </StackPanel>
             <StackPanel>
                 <SelectableTextBlock IsTabStop="False" Classes="name" Text="Only what you pick" />

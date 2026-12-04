@@ -162,6 +162,8 @@
                                         <StackPanel Spacing="10">
                                             <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="{Binding Heading}"
                                                        IsVisible="{Binding Heading, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                            <views:GuidePictureView Picture="{Binding Picture}"
+                                                                    IsVisible="{Binding Picture, Converter={x:Static ObjectConverters.IsNotNull}}" />
                                             <views:GuideTableView Table="{Binding Table}"
                                                                   IsVisible="{Binding Table, Converter={x:Static ObjectConverters.IsNotNull}}" />
                                             <ItemsControl ItemsSource="{Binding Items}" IsVisible="{Binding HasLines}">
