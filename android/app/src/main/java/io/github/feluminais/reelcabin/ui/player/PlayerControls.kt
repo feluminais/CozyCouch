@@ -11,23 +11,19 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.findRootCoordinates
@@ -45,7 +41,8 @@ import io.github.feluminais.reelcabin.ui.library.BackButton
 import kotlin.math.roundToInt
 
 /**
- * Back, the title and the [menu] along the top; play or pause in the middle; the time and Next along the bottom.
+ * Back, the title, the tracks and another player along the top; play or pause in the middle; Next, the seek bar between
+ * the time and the length, then Lock and Rotate along the bottom.
  * [onBottomCover] gets how far the bottom strip reaches up from the bottom edge, in pixels.
  */
 @Composable
@@ -106,38 +103,28 @@ internal fun PlayerControls(
                         Text(stringResource(R.string.player_next))
                     }
                 }
-                SeekBar(playback.positionS, playback.durationS, actions::onSeek)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Time(playback.positionS)
+                    SeekBar(playback.positionS, playback.durationS, actions::onSeek, Modifier.weight(1f))
+                    Time(playback.durationS)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    IconButton(onClick = menu.onLock) {
+                        Icon(Icons.Filled.LockOpen, contentDescription = stringResource(R.string.player_lock))
+                    }
+                    IconButton(onClick = menu.onRotate) {
+                        Icon(Icons.Filled.ScreenRotation, contentDescription = stringResource(R.string.player_rotate))
+                    }
+                }
             }
         }
     }
 }
 
-/** Follows the player, and a drag shows where it will land; the seek goes once the finger lifts. */
+/** A time beside the seek bar, in figures of one width so it doesn't shift as it counts. */
 @Composable
-private fun SeekBar(positionS: Double, durationS: Double, onSeek: (Double) -> Unit, modifier: Modifier = Modifier) {
-    var dragging by remember { mutableStateOf(false) }
-    var dragS by remember { mutableFloatStateOf(0f) }
-    val end = durationS.toFloat().coerceAtLeast(1f)
-    val shownS = if (dragging) dragS else positionS.toFloat().coerceIn(0f, end)
-    Column(modifier) {
-        Slider(
-            value = shownS,
-            onValueChange = {
-                dragging = true
-                dragS = it
-            },
-            onValueChangeFinished = {
-                if (dragging) onSeek(dragS.toDouble())
-                dragging = false
-            },
-            valueRange = 0f..end,
-            enabled = durationS > 0,
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(timeText(shownS.toDouble()), style = MaterialTheme.typography.labelMedium)
-            Text(timeText(durationS), style = MaterialTheme.typography.labelMedium)
-        }
-    }
+private fun Time(seconds: Double) {
+    Text(timeText(seconds), style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
 }
 
 private const val SHADE = 0.45f

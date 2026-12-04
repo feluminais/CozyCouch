@@ -39,6 +39,9 @@ import io.github.feluminais.reelcabin.ui.player.PlayerGestures
 import io.github.feluminais.reelcabin.ui.player.PlayerMenu
 import io.github.feluminais.reelcabin.ui.player.PlayerProblemPage
 import io.github.feluminais.reelcabin.ui.player.TrackPicker
+import io.github.feluminais.reelcabin.ui.player.UnlockLayer
+import io.github.feluminais.reelcabin.ui.player.rememberPlayerLock
+import io.github.feluminais.reelcabin.ui.player.rememberRotate
 import io.github.feluminais.reelcabin.ui.theme.PlayerTheme
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.seconds
@@ -46,7 +49,8 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * The built-in player: the picture edge to edge with the system bars hidden, controls that come with a tap and go after
  * a few seconds of playing, and the [gestures]: a double tap on the left or right half to go back or forward, and swipes
- * for brightness and volume. The screen stays on while it plays. When the player closed, the page says why.
+ * for brightness and volume. Lock in the controls stops every touch until the viewer slides to unlock; Rotate turns
+ * the app alone. The screen stays on while it plays. When the player closed, the page says why.
  * [onOpenElsewhere] hands the file to another player, where given. [partyBar], in a watch-together session, sits above the picture.
  */
 @Composable
@@ -99,13 +103,15 @@ private fun PlayerContent(
     HiddenSystemBars()
     var controls by rememberSaveable { mutableStateOf(true) }
     var picking by rememberSaveable { mutableStateOf(false) }
+    val lock = rememberPlayerLock(state.ended)
+    val rotate = rememberRotate()
     LaunchedEffect(controls, playback.playing, picking) {
         if (controls && playback.playing && !picking) {
             delay(HIDE_CONTROLS_AFTER)
             controls = false
         }
     }
-    val shown = controls || state.ended
+    val shown = !lock.locked && (controls || state.ended)
     // Subtitles in the margin under the picture would sit under the seek bar: they move up while it shows.
     var covered by remember { mutableIntStateOf(0) }
     LaunchedEffect(output, shown, covered) { output?.coverBottom(if (shown) covered else 0) }
@@ -116,20 +122,31 @@ private fun PlayerContent(
                 .background(MaterialTheme.colorScheme.scrim),
         ) {
             VideoSurface(output, keepScreenOn = playback.playing, Modifier.fillMaxSize())
-            PlayerGestures(gestures, onSkip = actions::onSkip, onTap = { controls = !controls })
+            PlayerGestures(
+                gestures,
+                onSkip = actions::onSkip,
+                onTap = { if (lock.locked) lock.onTap() else controls = !controls },
+                locked = lock.locked,
+            )
             if (state.loading || playback.buffering) CircularProgressIndicator(Modifier.align(Alignment.Center))
             if (shown) {
                 PlayerControls(
                     state = state,
                     playback = playback,
                     actions = actions,
-                    menu = PlayerMenu(onTracks = { picking = true }, onOpenElsewhere = exits.onOpenElsewhere),
+                    menu = PlayerMenu(
+                        onTracks = { picking = true },
+                        onOpenElsewhere = exits.onOpenElsewhere,
+                        onLock = lock::lock,
+                        onRotate = rotate,
+                    ),
                     onPlayNext = exits.onPlayNext,
                     onBack = exits.onBack,
                     onBottomCover = { covered = it },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            UnlockLayer(lock, onUnlock = { controls = true })
             if (picking) TrackPicker(playback.tracks, actions::onAudioPicked, actions::onSubtitlePicked, onDismiss = { picking = false })
         }
     }

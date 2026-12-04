@@ -144,6 +144,10 @@
     <string name="player_skipped_back">−%1$d s</string>
     <string name="player_brightness">Brightness</string>
     <string name="player_volume">Volume</string>
+    <string name="player_lock">Lock controls</string>
+    <string name="player_unlock">Unlock</string>
+    <string name="player_slide_to_unlock">Slide to unlock</string>
+    <string name="player_rotate">Rotate</string>
 
     <!-- Player: why it closed. Title, then a step. -->
     <string name="player_stopped">The owner stopped this stream</string>
