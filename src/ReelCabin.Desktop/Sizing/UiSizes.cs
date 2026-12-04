@@ -114,10 +114,14 @@ public sealed record UiSizes(
         // The title strip stays 40 px (the window buttons are drawn for it), so the search pill stops short of it.
         resources["SearchPillHeight"] = Math.Min(34, Math.Round(28 * TextScale));
         resources["PageMargin"] = new Thickness(PageGutter, 12, PageGutter, 0);
-        // A page's scroller reaches back across the right gutter, to the window's edge, and pads its content by it.
-        resources["PageScrollerMargin"] = new Thickness(0, 0, -PageGutter, 0);
-        resources["PageScrollerPadding"] = new Thickness(0, 0, PageGutter, 0);
+        // A page's scroller reaches back across the right gutter, to the window's edge, and pads its content by it. On the
+        // left it reaches back a few pixels, so a hover or focus ring around a control at the page's left edge is not cut.
+        resources["PageScrollerMargin"] = new Thickness(-RingRoom, 0, -PageGutter, 0);
+        resources["PageScrollerPadding"] = new Thickness(RingRoom, 0, PageGutter, 0);
     }
+
+    /// <summary>How far a ring drawn around a control may reach past its edge and still show.</summary>
+    public const double RingRoom = 6;
 
     private static double Even(double value) => Math.Round(value / 2) * 2;
 

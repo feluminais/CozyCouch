@@ -688,6 +688,46 @@ public class EpisodeGraphTests
         }
     }
 
+    // A progress graph's first cells sit at the page's left edge, and the ring around a hovered one draws past that edge.
+    [AvaloniaFact]
+    public void HoverRing_OnACellAtThePagesLeftEdge_ShowsOnBothSides()
+    {
+        var graph = new EpisodeGraph
+        {
+            Mode = GraphMode.Progress,
+            IsCompact = true,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+            Seasons = [new GraphSeason(1, [new GraphEpisode(1, 1, "Pilot", null, 0, null, null, EpisodeState.Unwatched)])],
+        };
+        var scroller = new ScrollViewer { Content = graph };
+        scroller.Classes.Add("page");
+        var window = new Window { Width = 400, Height = 300, Content = new Border { Padding = new Thickness(32, 12, 32, 0), Child = scroller } };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var cell = graph.Layout.CellRect(graph.Layout.Columns[0], 0);
+            var at = graph.TranslatePoint(cell.Position, window)!.Value;
+            graph.Hover((0, 0));
+            Ui.Flush();
+
+            using var pixels = Frame(window);
+            var y = (int)(at.Y + cell.Height / 2);
+            var left = pixels.GetPixel((int)Math.Floor(at.X - 1.5), y);
+            var right = pixels.GetPixel((int)Math.Floor(at.X + cell.Width + 1.5), y);
+            var page = pixels.GetPixel((int)(at.X + cell.Width + 8), y);
+
+            Assert.True(Distance(right, page) > 100, $"The ring shows on the right: {right} against the page {page}");
+            Assert.True(Distance(left, right) <= 30, $"The ring's left side is {left}, its right side {right}");
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        static int Distance(SKColor a, SKColor b) => Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue);
+    }
+
     [AvaloniaTheory]
     [InlineData(320, 140)]
     [InlineData(820, 220)]
