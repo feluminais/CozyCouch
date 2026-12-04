@@ -94,12 +94,9 @@ public fun SettingsScreen(
             Rule()
             Heading(stringResource(R.string.settings_playback))
             SkipChoice(state.gestures.skipSeconds, onSkipChange)
-            SwitchRow(stringResource(R.string.settings_swipes), detail = null, checked = state.gestures.swipes, onChange = onSwipesChange)
-            SwipeSketch(
-                on = state.gestures.swipes,
-                description = stringResource(R.string.settings_swipes_detail),
-                modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 12.dp),
-            )
+            SwitchRow(stringResource(R.string.settings_swipes), checked = state.gestures.swipes, onChange = onSwipesChange) {
+                SwipeSketch(on = state.gestures.swipes, description = stringResource(R.string.settings_swipes_detail))
+            }
             Rule()
             Heading(stringResource(R.string.settings_server))
             Line(state.serverName)
@@ -199,8 +196,15 @@ private fun SkipChoice(seconds: Int, onChange: (Int) -> Unit, modifier: Modifier
     }
 }
 
+/** A switch named by [title], with [content] under the name. */
 @Composable
-private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+private fun SwitchRow(
+    title: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit = {},
+) {
     Row(
         modifier
             .fillMaxWidth()
@@ -209,7 +213,10 @@ private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TwoLines(title, detail, Modifier.weight(1f))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            content()
+        }
         Switch(checked = checked, onCheckedChange = null)
     }
 }
@@ -228,10 +235,10 @@ private fun ActionRow(title: String, detail: String, onClick: () -> Unit, modifi
 }
 
 @Composable
-private fun TwoLines(title: String, detail: String?, modifier: Modifier = Modifier) {
+private fun TwoLines(title: String, detail: String, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
-        detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
