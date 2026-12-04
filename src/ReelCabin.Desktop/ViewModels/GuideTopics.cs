@@ -215,8 +215,8 @@ public static class GuideTopics
                 [
                     "Search title: narrows the page by name.",
                     "Filters: genre, actor, director or creator, decade, rating, length, language, unwatched.",
+                    "Show hidden (in Filters): adds the titles you hid to the page.",
                     "Sort menu: name, year, date added or Custom. In Custom, drag a poster to a new place.",
-                    "Show hidden: lists the titles you hid.",
                 ]),
                 new("Change titles", ["Rename and Hide leave the files as they are.", "Delete from disk: lists the files, asks, then moves them to the Recycle Bin."],
                     Table: new(

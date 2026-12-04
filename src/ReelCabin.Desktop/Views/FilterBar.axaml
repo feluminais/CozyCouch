@@ -36,6 +36,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <CheckBox Content="Downloaded" IsChecked="{Binding DownloadedOnly}" IsVisible="{Binding ShowDownloaded}" />
+                            <CheckBox Content="Show hidden" IsChecked="{Binding ShowHidden}" IsVisible="{Binding ShowHiddenSwitch}" />
                         </StackPanel>
                         <Border Classes="rule" IsVisible="{Binding ShowStatePart}" />
 
