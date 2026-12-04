@@ -132,7 +132,7 @@ public class WatchlistViewModelTests
         await page.CreditsTask;
 
         Assert.EndsWith("Voice", ((PosterCardViewModel)page.Items.Single()).Subtitle);
-        Assert.Equal(["Online · 2000 · Movie", "Online · 2000 · Movie · Director"],
+        Assert.Equal(["2000 · Movie", "2000 · Movie · Director"],
             page.MoreItems.Cast<PosterCardViewModel>().Select(c => c.Subtitle));
     }
 

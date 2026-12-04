@@ -30,12 +30,12 @@ public sealed partial class PosterCardViewModel
         };
     }
 
-    /// <summary>An online result that is neither in the library nor on the watchlist.</summary>
+    /// <summary>An online result that is neither in the library nor on the watchlist, under a heading that says so.</summary>
     /// <param name="note">Goes last in the subtitle: the part a person had in it ("Voice").</param>
     public static PosterCardViewModel For(
         SearchCandidate candidate, PosterLoader loader, Action<PosterCardViewModel> open, string? note = null) =>
         new(candidate, Invariant($"o{candidate.Kind}{candidate.TmdbId}"), 0, null, candidate.Name,
-            Append(Join("Online", YearAndKind(candidate.Year, candidate.Kind)), note), null, candidate.PosterPath, 0, false, loader, open)
+            Append(YearAndKind(candidate.Year, candidate.Kind), note), null, candidate.PosterPath, 0, false, loader, open)
         {
             Ratings = RatingProjection.Of(candidate.Rating, candidate.RatingFrom, candidate.TmdbRating, candidate.ImdbRating),
         };
