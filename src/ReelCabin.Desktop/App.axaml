@@ -397,9 +397,21 @@
         <Style Selector="Button.icon:disabled Path.icon">
             <Setter Property="Opacity" Value="0.5" />
         </Style>
-        <!-- A label that is an icon: the same 20 by 20 stroke, beside the control it names. -->
-        <Style Selector="Path.icon.label">
-            <Setter Property="Margin" Value="0,0,8,0" />
+        <!-- A sort choice with its icon inside the box. The icon lets clicks through, so a click on it opens the list. -->
+        <Style Selector="ComboBox.sort">
+            <Setter Property="MinWidth" Value="120" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="AutomationProperties.Name" Value="Sort" />
+            <Setter Property="ToolTip.Tip" Value="Sort" />
+            <Setter Property="SelectionBoxItemTemplate">
+                <DataTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="6" IsHitTestVisible="False">
+                        <Path Classes="icon" Data="{StaticResource IconSort}" />
+                        <ContentPresenter Content="{ReflectionBinding}" VerticalAlignment="Center"
+                                          ContentTemplate="{ReflectionBinding $parent[ComboBox].ItemTemplate}" />
+                    </StackPanel>
+                </DataTemplate>
+            </Setter>
         </Style>
         <!-- A player's mark beside the lines about it, in the accent so a reader finds their own player at a glance. -->
         <!-- A player's own icon, at the size of the stroke icons. -->
