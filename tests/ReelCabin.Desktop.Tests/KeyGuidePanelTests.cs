@@ -97,12 +97,15 @@ public sealed class KeyGuidePanelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void WithoutThePack_TheTableLeavesOutItsRow()
+    public void TheTable_StartsWithRatings_ForBothKeysAndThePack()
     {
         var (window, _) = Shown();
 
-        var row = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Ratings with the IMDb pack");
-        Assert.False(row.IsEffectivelyVisible);
+        var row = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Ratings" && t.Parent is Grid);
+        Assert.Equal(1, Grid.GetRow(row));
+        var cells = ((Grid)row.Parent!).Children.OfType<TextBlock>().Where(t => Grid.GetRow(t) == 1)
+            .OrderBy(Grid.GetColumn).Select(t => t.Text);
+        Assert.Equal(["Ratings", "TMDB", "IMDb", "IMDb"], cells);
         window.Close();
     }
 
