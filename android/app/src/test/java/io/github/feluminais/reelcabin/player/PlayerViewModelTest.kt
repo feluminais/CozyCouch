@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.player
 
+import io.github.feluminais.reelcabin.TestViewModels
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.downloads.DownloadState
 import io.github.feluminais.reelcabin.downloads.DownloadsRepository
@@ -65,6 +66,8 @@ class PlayerViewModelTest {
     private val player = FakePlayer()
     private val streams = FakeStreams()
 
+    private val viewModels = TestViewModels()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(main)
@@ -72,6 +75,7 @@ class PlayerViewModelTest {
 
     @After
     fun tearDown() {
+        viewModels.clear()
         Dispatchers.resetMain()
         libraries.forEach(TestLibrary::close)
     }
@@ -326,7 +330,9 @@ class PlayerViewModelTest {
         // The server is gone: nothing below may need it.
         world.test.server.shutdown()
 
-        val list = DownloadsViewModel(downloads, source(world.test.api), notifications = { false }, io = main)
+        val list = viewModels.add(
+            DownloadsViewModel(downloads, source(world.test.api), notifications = { false }, io = main),
+        )
         val listed = list.state.first { it.titles.isNotEmpty() }.titles.single()
         assertEquals("The Wire", listed.name)
         assertEquals(DownloadState.Done, listed.files.single().state)
@@ -455,6 +461,7 @@ class PlayerViewModelTest {
     private inner class World(val test: TestLibrary, val outbox: ProgressOutbox) {
         fun viewModel(downloads: LocalDownloads = LocalDownloads { null }, party: PartySeat? = null) =
             PlayerViewModel(test.library, streams, outbox, player, TITLE_ID, FILE_ID, downloads, io = main, party = party)
+                .also { viewModels.add(it) }
     }
 
     private fun file(saved: Progress?) = FileReply(

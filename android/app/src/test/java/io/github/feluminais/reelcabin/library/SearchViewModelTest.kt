@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.library
 
+import io.github.feluminais.reelcabin.TestViewModels
 import io.github.feluminais.reelcabin.net.TitleKind
 import io.github.feluminais.reelcabin.net.fixtureList
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,8 @@ class SearchViewModelTest {
     private val main = UnconfinedTestDispatcher()
     private val libraries = mutableListOf<TestLibrary>()
 
+    private val viewModels = TestViewModels()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(main)
@@ -30,6 +33,7 @@ class SearchViewModelTest {
 
     @After
     fun tearDown() {
+        viewModels.clear()
         Dispatchers.resetMain()
         libraries.forEach(TestLibrary::close)
     }
@@ -38,7 +42,7 @@ class SearchViewModelTest {
     fun Search_DebouncesAndShowsHits() = runTest(main) {
         val test = TestLibrary(this).also(libraries::add)
         test.routes.on("search/local") { json(fixtureList("TitleCard")) }
-        val vm = SearchViewModel(test.library)
+        val vm = viewModels.add(SearchViewModel(test.library))
 
         vm.onQueryChanged("h")
         advanceTimeBy(100.milliseconds)
@@ -60,7 +64,7 @@ class SearchViewModelTest {
     fun Search_NoHits_SaysSo_AndClearingAsksNothing() = runTest(main) {
         val test = TestLibrary(this).also(libraries::add)
         test.routes.on("search/local") { json("[]") }
-        val vm = SearchViewModel(test.library)
+        val vm = viewModels.add(SearchViewModel(test.library))
 
         vm.onQueryChanged("zzz")
         vm.results.first { it == SearchResults.NoMatches }

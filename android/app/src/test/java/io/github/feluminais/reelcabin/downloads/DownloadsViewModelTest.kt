@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.downloads
 
+import io.github.feluminais.reelcabin.TestViewModels
 import io.github.feluminais.reelcabin.library.TestLibrary
 import io.github.feluminais.reelcabin.library.eventually
 import io.github.feluminais.reelcabin.library.json
@@ -31,6 +32,8 @@ class DownloadsViewModelTest {
     private val libraries = mutableListOf<TestLibrary>()
     private var starts = 0
 
+    private val viewModels = TestViewModels()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(main)
@@ -38,6 +41,7 @@ class DownloadsViewModelTest {
 
     @After
     fun tearDown() {
+        viewModels.clear()
         Dispatchers.resetMain()
         libraries.forEach(TestLibrary::close)
     }
@@ -47,7 +51,9 @@ class DownloadsViewModelTest {
     fun FirstDownload_AsksForNotifications_AfterQueueing() = runTest(main) {
         val test = library()
         val db = FakeDownloadDb()
-        val vm = DownloadsViewModel(repository(db), source(test.api), notifications = { true }, io = main)
+        val vm = viewModels.add(
+            DownloadsViewModel(repository(db), source(test.api), notifications = { true }, io = main),
+        )
         val events = events(vm)
 
         vm.onDownload(TITLE_ID, listOf(7))
@@ -62,7 +68,9 @@ class DownloadsViewModelTest {
     @Test
     fun Refused_SaysWhy_AndAsksNothing() = runTest(main) {
         val test = library(canDownload = false)
-        val vm = DownloadsViewModel(repository(FakeDownloadDb()), source(test.api), notifications = { true }, io = main)
+        val vm = viewModels.add(
+            DownloadsViewModel(repository(FakeDownloadDb()), source(test.api), notifications = { true }, io = main),
+        )
         val events = events(vm)
 
         vm.onDownload(TITLE_ID, listOf(7))

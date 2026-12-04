@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.library
 
+import io.github.feluminais.reelcabin.TestViewModels
 import io.github.feluminais.reelcabin.net.EpisodeRow
 import io.github.feluminais.reelcabin.net.FileView
 import io.github.feluminais.reelcabin.net.NextReply
@@ -36,6 +37,8 @@ class TitleViewModelTest {
     private val main = UnconfinedTestDispatcher()
     private val libraries = mutableListOf<TestLibrary>()
 
+    private val viewModels = TestViewModels()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(main)
@@ -43,6 +46,7 @@ class TitleViewModelTest {
 
     @After
     fun tearDown() {
+        viewModels.clear()
         Dispatchers.resetMain()
         libraries.forEach(TestLibrary::close)
     }
@@ -57,7 +61,7 @@ class TitleViewModelTest {
         test.routes.on("titles/7") { json(title) }
             .on("titles/7/next") { json(NextReply(22)) }
 
-        val vm = TitleViewModel(test.library, 7)
+        val vm = viewModels.add(TitleViewModel(test.library, 7))
         val state = vm.state.first { !it.loading }
 
         assertEquals(2, state.season)
@@ -74,7 +78,7 @@ class TitleViewModelTest {
         test.routes.on("titles/7") { json(show(season(0, episode(0, 1, fileId = null)), season(1, episode(1, 1, fileId = 11)))) }
             .on("titles/7/next") { json(NextReply(null)) }
 
-        assertEquals(1, TitleViewModel(test.library, 7).state.first { !it.loading }.season)
+        assertEquals(1, viewModels.add(TitleViewModel(test.library, 7)).state.first { !it.loading }.season)
     }
 
     @Test
@@ -83,7 +87,7 @@ class TitleViewModelTest {
         test.routes.on("titles/7") { json(show(season(1, episode(1, 1, fileId = 11)))) }
             .on("titles/7/next") { json(NextReply(11)) }
             .on("files/11/watched") { MockResponse().setResponseCode(204) }
-        val vm = TitleViewModel(test.library, 7)
+        val vm = viewModels.add(TitleViewModel(test.library, 7))
         vm.state.first { !it.loading }
 
         vm.onWatchedChanged(11, watched = true)
@@ -103,7 +107,7 @@ class TitleViewModelTest {
             .on("titles/7/next") { json(NextReply(11)) }
             .on("files/11/progress") { MockResponse().setResponseCode(204) }
         val outbox = ProgressOutbox(test.api, folder.root.resolve("progress.json")) { Instant.parse("2026-12-03T18:30:00Z") }
-        val vm = TitleViewModel(test.library, 7, outbox.pending)
+        val vm = viewModels.add(TitleViewModel(test.library, 7, outbox.pending))
         vm.state.first { !it.loading }
         vm.onShown()
         vm.onHidden() // the player opens over the page
@@ -128,7 +132,7 @@ class TitleViewModelTest {
         val test = TestLibrary(this).also(libraries::add)
         test.routes.on("titles/7") { notFound() }
 
-        assertTrue(TitleViewModel(test.library, 7).state.first { !it.loading }.gone)
+        assertTrue(viewModels.add(TitleViewModel(test.library, 7)).state.first { !it.loading }.gone)
     }
 
     @Test
