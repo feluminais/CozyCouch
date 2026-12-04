@@ -18,9 +18,8 @@
     </UserControl.Styles>
     <StackPanel Spacing="18" DataContext="{Binding Keys}" x:DataType="vm:SettingsViewModel">
         <StackPanel Spacing="6">
-            <TextBlock Classes="emptyTitle" Text="Add your API keys" />
-            <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="TMDB and OMDb supply titles, posters and ratings. Both are free. One key is enough to start." />
+            <TextBlock Classes="emptyTitle" Text="API keys" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Add a TMDB or OMDb API key." />
         </StackPanel>
 
         <StackPanel Spacing="10">
