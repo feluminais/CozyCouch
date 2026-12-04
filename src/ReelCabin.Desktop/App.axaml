@@ -888,13 +888,6 @@
         <Style Selector="ContextMenu Separator, MenuFlyoutPresenter Separator, MenuItem Separator">
             <Setter Property="Background" Value="{DynamicResource DividerBrush}" />
         </Style>
-        <Style Selector="MenuItem">
-            <Setter Property="BorderThickness" Value="3,0,0,0" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-        </Style>
-        <Style Selector="MenuItem:selected:not(:disabled)">
-            <Setter Property="BorderBrush" Value="{DynamicResource SystemControlFocusVisualPrimaryBrush}" />
-        </Style>
         <Style Selector="MenuItem.danger:not(:disabled) /template/ ContentPresenter#PART_HeaderPresenter">
             <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
         </Style>
