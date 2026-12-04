@@ -264,22 +264,16 @@
                     <TextBlock Classes="rowTitle" Text="{Binding FollowTitle}" />
                     <CheckBox Content="{Binding FollowLabel}" IsChecked="{Binding FollowOtherPlayers}" />
                     <DockPanel Margin="0,6,0,0">
-                        <Panel DockPanel.Dock="Left" VerticalAlignment="Top">
-                            <Image Classes="playerIcon" Source="{Binding MpvIconPath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
-                            <Path Classes="icon player" Data="{StaticResource IconPlayerMpv}"
-                                  IsVisible="{Binding MpvIconPath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
-                        </Panel>
+                        <Image Classes="playerIcon" DockPanel.Dock="Left" VerticalAlignment="Top"
+                               Source="{Binding MpvIconPath, Converter={x:Static desktop:PlayerIcons.FromPathOr}, ConverterParameter={StaticResource PlayerIconMpv}}" />
                         <StackPanel Spacing="10">
                             <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpvHint}" />
                             <SelectableTextBlock Text="{Binding MpvLine}" FontFamily="Consolas" TextWrapping="Wrap" />
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Margin="0,6,0,0">
-                        <Panel DockPanel.Dock="Left" VerticalAlignment="Top">
-                            <Image Classes="playerIcon" Source="{Binding MpcIconPath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
-                            <Path Classes="icon player" Data="{StaticResource IconPlayerMpc}"
-                                  IsVisible="{Binding MpcIconPath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
-                        </Panel>
+                        <Image Classes="playerIcon" DockPanel.Dock="Left" VerticalAlignment="Top"
+                               Source="{Binding MpcIconPath, Converter={x:Static desktop:PlayerIcons.FromPathOr}, ConverterParameter={StaticResource PlayerIconMpc}}" />
                         <StackPanel Spacing="10">
                             <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpcHint}" />
                             <TextBox Width="180" HorizontalAlignment="Left" Text="{Binding MpcPort}"
@@ -291,11 +285,8 @@
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Margin="0,6,0,0">
-                        <Panel DockPanel.Dock="Left" VerticalAlignment="Top">
-                            <Image Classes="playerIcon" Source="{Binding VlcIconPath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
-                            <Path Classes="icon player" Data="{StaticResource IconPlayerVlc}"
-                                  IsVisible="{Binding VlcIconPath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
-                        </Panel>
+                        <Image Classes="playerIcon" DockPanel.Dock="Left" VerticalAlignment="Top"
+                               Source="{Binding VlcIconPath, Converter={x:Static desktop:PlayerIcons.FromPathOr}, ConverterParameter={StaticResource PlayerIconVlc}}" />
                         <StackPanel Spacing="10">
                             <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding VlcHint}" />
                             <DockPanel>
