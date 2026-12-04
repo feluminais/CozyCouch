@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Threading;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Remote;
@@ -11,12 +12,14 @@ namespace ReelCabin.Desktop.ViewModels;
 /// older result stale, and a stale result is dropped. The older call's task still completes only once the newest one
 /// has, so awaiting any run means the newest data is shown. A failed query is logged once with a hint (a repeat of the
 /// same failure is not logged again until a query succeeds) and never reaches the dispatcher as an exception. An
-/// apply step that throws is logged the same way, since callers do not await the task.
+/// apply step that throws is logged the same way, since callers do not await the task. A newer run or
+/// <see cref="Discard"/> also cancels the token an asynchronous query was given.
 /// </summary>
 /// <param name="hub">Where failures are logged.</param>
 /// <param name="what">What loads, for the log.</param>
 /// <param name="failed">Called on the UI thread each time the newest query fails, or null.</param>
 /// <param name="capabilities">Gives the hint for a failure and, for a viewer, the connection; null for this PC's library.</param>
+[SuppressMessage("Design", "CA1001", Justification = "A cancellation source with no timer or linked token holds nothing to release.")]
 public sealed class BackgroundQuery(ActivityHub hub, string what, Action? failed = null, AppCapabilities? capabilities = null)
 {
     public const string FailureHint = "Restart ReelCabin to try again.";
@@ -25,12 +28,14 @@ public sealed class BackgroundQuery(ActivityHub hub, string what, Action? failed
     private int _generation;
     private string? _lastFailure;
     private Task _latest = Task.CompletedTask;
+    private CancellationTokenSource _cancel = new();
 
     /// <summary>Call on the UI thread. Makes the result of a query that is still running stale, so it is dropped.</summary>
     public void Discard()
     {
         Dispatcher.UIThread.VerifyAccess();
         _generation++;
+        Cancel();
         _latest = Task.CompletedTask; // nothing newer to wait for
     }
 
@@ -38,20 +43,37 @@ public sealed class BackgroundQuery(ActivityHub hub, string what, Action? failed
     /// Call on the UI thread. Returns at once; the task completes after <paramref name="apply"/> ran, or, when a newer
     /// run replaced this one, after that newer run completed. Only <see cref="Discard"/> ends a run with nothing applied.
     /// </summary>
-    public Task RunAsync<T>(Func<T> query, Action<T> apply)
+    public Task RunAsync<T>(Func<T> query, Action<T> apply) => Start(_ => Task.Run(query), apply);
+
+    /// <summary>
+    /// As <see cref="RunAsync{T}(Func{T}, Action{T})"/>, for a query that awaits (a network call): it starts on the thread
+    /// pool and holds no thread while it waits. A newer run or <see cref="Discard"/> cancels <paramref name="query"/>'s token.
+    /// </summary>
+    public Task RunAsync<T>(Func<CancellationToken, Task<T>> query, Action<T> apply) => Start(ct => Task.Run(() => query(ct), ct), apply);
+
+    private Task Start<T>(Func<CancellationToken, Task<T>> query, Action<T> apply)
     {
         Dispatcher.UIThread.VerifyAccess();
-        var run = RunCoreAsync(++_generation, query, apply);
+        Cancel();
+        var run = RunCoreAsync(++_generation, query, _cancel.Token, apply);
         _latest = run;
         return run;
     }
 
-    private async Task RunCoreAsync<T>(int generation, Func<T> query, Action<T> apply)
+    // The older run is stale from here on, so a cancelled request is dropped like any stale result.
+    private void Cancel()
+    {
+        _cancel.Cancel();
+        _cancel.Dispose();
+        _cancel = new CancellationTokenSource();
+    }
+
+    private async Task RunCoreAsync<T>(int generation, Func<CancellationToken, Task<T>> query, CancellationToken ct, Action<T> apply)
     {
         T result;
         try
         {
-            result = await Task.Run(query); // resumes on the UI thread
+            result = await query(ct); // resumes on the UI thread
         }
         catch (Exception e)
         {

@@ -224,6 +224,33 @@ public sealed class FolderActionsTests
     }
 
     [Fact]
+    public async Task WhenIdle_StartedDuringTheScan_AlsoWaitsForTheIdentificationAfterIt()
+    {
+        var provider = new GatedProvider();
+        using var stack = new ShellStack(services => services.AddSingleton<IMetadataProvider>(provider));
+        try
+        {
+            var gate = new ScanGate(stack.Hub);
+            gate.Arm();
+            Assert.True((await stack.Actions.AddAsync(stack.MakeLibrary("Movies", "Heat (1995).mkv"))).Ok);
+            Assert.True(gate.Reached.Wait(Wait, Ct), "the scan never started");
+
+            var idle = stack.Actions.WhenIdleAsync();
+            gate.Release();
+            Assert.True(provider.Asked.Wait(Wait, Ct), "identification never started");
+            await Task.Delay(200, Ct);
+            Assert.False(idle.IsCompleted, "idle while identification was still running");
+
+            provider.Open();
+            await idle.WaitAsync(Wait, Ct);
+        }
+        finally
+        {
+            provider.Open();
+        }
+    }
+
+    [Fact]
     public async Task RescanAll_ScansTheEnabledFoldersAgain_AndNotTheDisabledOnes()
     {
         using var stack = new ShellStack();

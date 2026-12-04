@@ -7,7 +7,7 @@ public sealed class AppPathsTests : IDisposable
     [Fact]
     public void FreshInstallUsesTheNewDataFolder()
     {
-        Assert.Equal(Path.Combine(_root, "ReelCabin"), AppPaths.ResolveDataDir(_root, null, null));
+        Assert.Equal(Path.Combine(_root, "ReelCabin"), AppPaths.ResolveDataDir(_root, null));
     }
 
     [Fact]
@@ -15,7 +15,7 @@ public sealed class AppPathsTests : IDisposable
     {
         var existing = Directory.CreateDirectory(Path.Combine(_root, "CozyCouch")).FullName;
 
-        Assert.Equal(existing, AppPaths.ResolveDataDir(_root, null, null));
+        Assert.Equal(existing, AppPaths.ResolveDataDir(_root, null));
     }
 
     [Fact]
@@ -24,16 +24,16 @@ public sealed class AppPathsTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_root, "CozyCouch"));
         var current = Directory.CreateDirectory(Path.Combine(_root, "ReelCabin")).FullName;
 
-        Assert.Equal(current, AppPaths.ResolveDataDir(_root, null, null));
+        Assert.Equal(current, AppPaths.ResolveDataDir(_root, null));
     }
 
     [Theory]
-    [InlineData("new-override", "old-override", "new-override")]
-    [InlineData(null, "old-override", "old-override")]
-    [InlineData(" ", "old-override", "old-override")]
-    public void HonorsBothGenerationsOfDataDirOverride(string? current, string legacy, string expected)
+    [InlineData("override", "override")]
+    [InlineData(null, null)]
+    [InlineData(" ", null)]
+    public void TheOverride_WinsWhenSet(string? dataDirOverride, string? expected)
     {
-        Assert.Equal(expected, AppPaths.ResolveDataDir(_root, current, legacy));
+        Assert.Equal(expected ?? Path.Combine(_root, "ReelCabin"), AppPaths.ResolveDataDir(_root, dataDirOverride));
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);

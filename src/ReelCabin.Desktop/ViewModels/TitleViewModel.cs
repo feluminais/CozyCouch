@@ -423,7 +423,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         }
 
         return _query.RunAsync(
-            () => _s.Search.GetOnlineDetailsAsync(_tmdbId, _onlineKind, CancellationToken.None).GetAwaiter().GetResult(),
+            ct => _s.Search.GetOnlineDetailsAsync(_tmdbId, _onlineKind, ct),
             ApplyOnline);
     }
 

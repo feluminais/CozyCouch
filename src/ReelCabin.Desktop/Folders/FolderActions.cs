@@ -143,11 +143,17 @@ public sealed class FolderActions(
         return Task.FromResult(FolderOutcome.Done);
     });
 
-    public Task WhenIdleAsync()
+    // A scan tracks its identification run before it finishes, so waiting again until nothing unfinished is left
+    // also waits for runs that started while the first ones were awaited.
+    public async Task WhenIdleAsync()
     {
-        Task[] running;
-        lock (_gate) running = [.. _inFlight];
-        return Task.WhenAll(running);
+        while (true)
+        {
+            Task[] running;
+            lock (_gate) running = [.. _inFlight.Where(t => !t.IsCompleted)];
+            if (running.Length == 0) return;
+            await Task.WhenAll(running).ConfigureAwait(false);
+        }
     }
 
     private static readonly FolderOutcome Gone = FolderOutcome.Refused("That folder is no longer in the library.");
