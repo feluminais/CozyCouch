@@ -101,6 +101,10 @@ PC and that its firewall allows ReelCabin on Private networks.
 From anywhere else, set up the connection as under [From anywhere else](#from-anywhere-else), then send them an invite.
 They paste it into **Paste the invite** on the phone, tap **Continue** and choose a password.
 
+With the phone next to this PC, tap **Scan QR code** instead and point the phone at the code in the invite dialog. The
+phone goes straight on to the password. The code works once: when a device has used it, the dialog says so and the
+code goes. The scanner comes from Google Play services; on a phone without them, paste the invite.
+
 ### On the phone
 
 - Home, Movies, Shows and Search work as on a PC. Tap **Play** on a title's page to watch in the built-in player.
