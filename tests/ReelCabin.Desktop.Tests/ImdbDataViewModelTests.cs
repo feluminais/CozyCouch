@@ -129,11 +129,11 @@ public sealed class ImdbDataViewModelTests : IDisposable
         window.Show();
         Ui.Flush();
 
-        var row = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Ratings with the IMDb pack");
-        Assert.True(row.IsEffectivelyVisible);
-        var cells = ((Grid)row.Parent!).Children.OfType<TextBlock>().Where(t => Grid.GetRow(t) == Grid.GetRow(row))
-            .OrderBy(Grid.GetColumn).Select(t => t.Text);
-        Assert.Equal(["Ratings with the IMDb pack", "TMDB and IMDb", "IMDb", "TMDB and IMDb"], cells);
+        var header = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "IMDb pack" && t.Parent is Grid);
+        Assert.True(header.IsEffectivelyVisible);
+        var cells = ((Grid)header.Parent!).Children.OfType<TextBlock>().Where(t => Grid.GetColumn(t) == Grid.GetColumn(header))
+            .OrderBy(Grid.GetRow).Select(t => t.Text);
+        Assert.Equal(["IMDb pack", "IMDb", "No", "No", "No"], cells);
         window.Close();
     }
 

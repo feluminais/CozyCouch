@@ -6,7 +6,7 @@
     <StackPanel Spacing="10">
         <TextBlock Classes="rowTitle" Text="IMDb pack" />
         <TextBlock Classes="muted" TextWrapping="Wrap"
-                   Text="Download available IMDb ratings for films, shows and episodes. No API key is required." />
+                   Text="IMDb ratings for films, shows and episodes. Needs a TMDB or OMDb key." />
         <TextBlock x:Name="ImdbDataStatus" Text="{Binding Status}" TextWrapping="Wrap" />
         <WrapPanel ItemSpacing="8" LineSpacing="8">
             <Button x:Name="ImdbDataDownload" Classes="accent" Content="{Binding ActionLabel}" Command="{Binding DownloadCommand}"
