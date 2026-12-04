@@ -10,6 +10,10 @@ namespace ReelCabin.Desktop.Views;
 
 public partial class SharingView : UserControl
 {
+    // Tab reaches only rows that exist, and the list makes a row once it comes near sight. So the focused row is brought
+    // into sight with room for its neighbours, and Tab finds the next row there.
+    private const double NeighbourRoom = 48;
+
     private SharingViewModel? _vm;
 
     public SharingView()
@@ -18,10 +22,6 @@ public partial class SharingView : UserControl
         _ = new ScrollMemory(this, Scroller);
         PeopleList.GotFocus += OnPeopleFocus;
     }
-
-    // Tab reaches only rows that exist, and the list makes a row once it comes near sight. So the focused row is brought
-    // into sight with room for its neighbours, and Tab finds the next row there.
-    private const double NeighbourRoom = 48;
 
     private void OnPeopleFocus(object? sender, FocusChangedEventArgs e)
     {

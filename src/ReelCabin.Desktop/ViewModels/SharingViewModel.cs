@@ -170,6 +170,7 @@ public sealed partial class SharingViewModel : PageViewModel
     {
         var state = await Task.Run(_s.Firewall.Read);
         Firewall = state;
+        if (!HasFirewallProblem) FirewallMessage = null; // fixed some other way, as in Windows' own settings
     }
 
     [RelayCommand]

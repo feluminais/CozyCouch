@@ -1,10 +1,10 @@
-using ReelCabin.Desktop.Sharing;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Scanning;
 using ReelCabin.Core.Settings;
 using ReelCabin.Core.Storage;
+using ReelCabin.Desktop.Sharing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 

@@ -359,6 +359,11 @@ public sealed class SharingViewModelTests
         Assert.Equal("That didn't work. See the status panel.", page.FirewallMessage);
         Assert.Contains(world.Hub.Recent, e => e.Message == "Couldn't change the firewall rules.");
         Assert.True(page.HasFirewallProblem);
+
+        world.Firewall.State = new FirewallState(FirewallAccess.Allowed, FirewallAccess.NoRule); // fixed in Windows' settings
+        await page.RefreshFirewallAsync();
+
+        Assert.Null(page.FirewallMessage);
     }
 
     [AvaloniaFact]

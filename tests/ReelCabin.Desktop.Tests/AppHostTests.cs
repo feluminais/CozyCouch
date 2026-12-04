@@ -1,12 +1,12 @@
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
-using ReelCabin.Desktop.Sharing;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Playback;
 using ReelCabin.Core.Settings;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Storage;
+using ReelCabin.Desktop.Sharing;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
 using Microsoft.Data.Sqlite;
