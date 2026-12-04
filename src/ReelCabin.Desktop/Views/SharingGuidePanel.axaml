@@ -19,7 +19,7 @@
 
     <StackPanel Spacing="24">
         <StackPanel Spacing="6">
-            <TextBlock Classes="emptyTitle" Text="How sharing works" />
+            <TextBlock Classes="emptyTitle" Text="Sharing security" />
             <TextBlock Classes="muted" TextWrapping="Wrap"
                        Text="Your PC holds the library. Others watch it from their own PCs, on your network or over the internet." />
         </StackPanel>
@@ -27,7 +27,7 @@
         <views:SharingDiagram x:Name="Diagram" />
 
         <StackPanel Classes="points" Spacing="12">
-            <TextBlock Classes="rowTitle" Text="What protects you" />
+            <TextBlock Classes="rowTitle" Text="Protection" />
             <StackPanel>
                 <TextBlock Classes="name" Text="Encrypted connection" />
                 <TextBlock Classes="muted" Text="A PC that joins remembers your PC's certificate and connects only to it, so nobody in between can read the traffic or pose as your PC." />
@@ -55,7 +55,7 @@
         </StackPanel>
 
         <StackPanel Classes="points" Spacing="12">
-            <TextBlock Classes="rowTitle" Text="What can still happen" />
+            <TextBlock Classes="rowTitle" Text="Risks" />
             <StackPanel>
                 <TextBlock Classes="name" Text="Someone else uses an invite first" />
                 <TextBlock Classes="muted" Text="For a new person, whoever opens the invite chooses the password. Activity shows who joined." />
@@ -71,7 +71,7 @@
         </StackPanel>
 
         <StackPanel Spacing="10">
-            <TextBlock Classes="rowTitle" Text="How to stay safe" />
+            <TextBlock Classes="rowTitle" Text="Stay safe" />
             <Grid Classes="advice" ColumnDefinitions="20,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
                 <TextBlock Classes="muted" Text="•" />
                 <TextBlock Grid.Column="1" Text="When Windows asks about the firewall, allow Private networks only." />

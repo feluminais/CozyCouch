@@ -95,7 +95,7 @@ public static class GuideTopics
         foreach (var article in Articles)
         {
             list.Add((article.Page, article.Group, article.Title));
-            if (article.Page == GuidePage.Share) list.Add((GuidePage.SharingSafety, "Sharing", "How sharing works"));
+            if (article.Page == GuidePage.Share) list.Add((GuidePage.SharingSafety, "Sharing", "Sharing security"));
         }
 
         return list;

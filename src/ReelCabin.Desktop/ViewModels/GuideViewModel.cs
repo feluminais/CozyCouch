@@ -80,7 +80,7 @@ public sealed partial class GuideViewModel : ObservableObject
         Open();
     }
 
-    /// <summary>Opens the guide at "How sharing works", for the port sharing listens on.</summary>
+    /// <summary>Opens the guide at "Sharing security", for the port sharing listens on.</summary>
     public void OpenSharing(int port)
     {
         Current = new GuideSharingSafety(port);
