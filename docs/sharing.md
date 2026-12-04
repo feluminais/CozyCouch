@@ -63,7 +63,7 @@ on when you switch back to your own library.
 ## Android
 
 A phone or tablet with Android 10 or newer can join your library with the ReelCabin app. It browses, plays and
-downloads from your library and keeps its own progress, like a PC that joins, and it never hosts a library itself.
+downloads from your library and keeps its own progress, like a PC that joins.
 
 ### Install the app
 
@@ -103,7 +103,7 @@ They paste it into **Paste the invite** on the phone, tap **Continue** and choos
 
 - Home, Movies, Shows and Search work as on a PC. Tap **Play** on a title's page to watch in the built-in player.
 - **Settings > Player** picks **Built-in**, **Another player** or **Ask each time**. **Open in another player** hands
-  the file to VLC, mpv-android or another video player on the phone, through a local address that holds no token.
+  the file to VLC, mpv-android or another video player on the phone.
   VLC, mpv-android, MX Player, Just Player and Next Player tell the app where you stopped. With any other player the
   app asks "Did you finish?".
 - **Download** on a film or episode, or **Download season** on a show, keeps a copy on the phone while the person's
