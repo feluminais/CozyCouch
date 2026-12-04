@@ -73,13 +73,30 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             $"/3/person/{personId.ToString(CultureInfo.InvariantCulture)}/combined_credits", [], ct).ConfigureAwait(false);
 
         return new PersonCredits(
-            MostVoted(response.Cast ?? []),
-            MostVoted((response.Crew ?? []).Where(c => c.Job is "Director" or "Creator")));
+            MostVoted(response.Cast ?? [], acting: true),
+            MostVoted((response.Crew ?? []).Where(c => c.Job is "Director" or "Creator"), acting: false));
     }
 
-    // One entry per title: a person can hold several roles in it.
-    private static List<SearchCandidate> MostVoted(IEnumerable<TmdbSearchItem> items) =>
-        Candidates(items).DistinctBy(c => (c.Kind, c.TmdbId)).OrderByDescending(c => c.VoteCount).ToList();
+    // One entry per title: a person can hold several roles in it. An actor's entry carries a voice part when they
+    // had one there, so the title can be marked as voiced; a director's carries the job.
+    private static List<SearchCandidate> MostVoted(IEnumerable<TmdbSearchItem> items, bool acting) =>
+        items
+            .Where(item => KindOf(item.MediaType) is not null)
+            .Select(item => ToCandidate(item, KindOf(item.MediaType)!.Value) with
+            {
+                Role = NullIfEmpty(acting ? item.Character : item.Job),
+            })
+            .GroupBy(c => (c.Kind, c.TmdbId))
+            .Select(roles => roles.FirstOrDefault(c => c.IsVoice) ?? roles.FirstOrDefault(c => c.Role is not null) ?? roles.First())
+            .OrderByDescending(c => c.VoteCount)
+            .ToList();
+
+    private static TitleKind? KindOf(string? mediaType) => mediaType switch
+    {
+        "movie" => TitleKind.Movie,
+        "tv" => TitleKind.Show,
+        _ => null,
+    };
 
     // The movies and shows among items that say what they are; a person, or a kind we do not know, is left out.
     private static List<SearchCandidate> Candidates(IEnumerable<TmdbSearchItem> items)
@@ -87,13 +104,7 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
         var candidates = new List<SearchCandidate>();
         foreach (var item in items)
         {
-            var kind = item.MediaType switch
-            {
-                "movie" => TitleKind.Movie,
-                "tv" => TitleKind.Show,
-                _ => (TitleKind?)null,
-            };
-            if (kind is { } k) candidates.Add(ToCandidate(item, k));
+            if (KindOf(item.MediaType) is { } kind) candidates.Add(ToCandidate(item, kind));
         }
 
         return candidates;

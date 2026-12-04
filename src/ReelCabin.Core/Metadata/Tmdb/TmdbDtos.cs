@@ -33,6 +33,9 @@ internal sealed class TmdbSearchItem
 
     /// <summary>For a crew entry in a person's credits.</summary>
     [JsonPropertyName("job")] public string? Job { get; set; }
+
+    /// <summary>For a cast entry in a person's credits: "Homer Simpson (voice)".</summary>
+    [JsonPropertyName("character")] public string? Character { get; set; }
 }
 
 /// <summary>/person/{id}/combined_credits: search-shaped items, with media_type.</summary>

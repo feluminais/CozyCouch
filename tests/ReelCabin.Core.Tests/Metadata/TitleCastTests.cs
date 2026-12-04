@@ -134,4 +134,36 @@ public sealed class TitleCastTests : IDisposable
         Assert.Equal("Heat", title.Name);
         Assert.Null(title.Cast);
     }
+
+    [Fact]
+    public async Task APersonsCredits_CarryTheirPart_PreferringAVoicePart_OncePerTitle()
+    {
+        const string json = """
+            {"cast":[
+              {"id":456,"media_type":"tv","name":"The Simpsons","vote_count":9,"character":"Barney"},
+              {"id":456,"media_type":"tv","name":"The Simpsons","vote_count":9,"character":"Homer Simpson (voice)"},
+              {"id":7,"media_type":"movie","title":"Nobody","vote_count":5,"character":"Hutch"}],
+             "crew":[{"id":8,"media_type":"movie","title":"Made","vote_count":1,"job":"Director"}]}
+            """;
+
+        var credits = await Client(json).GetPersonCreditsAsync(59410, Ct);
+
+        Assert.Equal(["Homer Simpson (voice)", "Hutch"], credits.Acting.Select(c => c.Role));
+        Assert.True(credits.Acting[0].IsVoice);
+        Assert.False(credits.Acting[1].IsVoice);
+        Assert.Equal("Director", credits.Directing.Single().Role);
+    }
+
+    [Fact]
+    public async Task APersonsCredits_AreKeptForADay()
+    {
+        _source.Credits[59410] = new PersonCredits([], []);
+
+        await _cache.GetPersonCreditsAsync(59410, Ct);
+        await _cache.GetPersonCreditsAsync(59410, Ct);
+        _clock.Advance(MetadataCache.Daily);
+        await _cache.GetPersonCreditsAsync(59410, Ct);
+
+        Assert.Equal([59410, 59410], _source.CreditFetches);
+    }
 }

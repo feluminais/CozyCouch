@@ -31,9 +31,11 @@ public sealed partial class PosterCardViewModel
     }
 
     /// <summary>An online result that is neither in the library nor on the watchlist.</summary>
-    public static PosterCardViewModel For(SearchCandidate candidate, PosterLoader loader, Action<PosterCardViewModel> open) =>
+    /// <param name="note">Goes last in the subtitle: the part a person had in it ("Voice").</param>
+    public static PosterCardViewModel For(
+        SearchCandidate candidate, PosterLoader loader, Action<PosterCardViewModel> open, string? note = null) =>
         new(candidate, Invariant($"o{candidate.Kind}{candidate.TmdbId}"), 0, null, candidate.Name,
-            Join("Online", YearAndKind(candidate.Year, candidate.Kind)), null, candidate.PosterPath, 0, false, loader, open)
+            Append(Join("Online", YearAndKind(candidate.Year, candidate.Kind)), note), null, candidate.PosterPath, 0, false, loader, open)
         {
             Ratings = RatingProjection.Of(candidate.Rating, candidate.RatingFrom, candidate.TmdbRating, candidate.ImdbRating),
         };
@@ -42,6 +44,8 @@ public sealed partial class PosterCardViewModel
         Join(year?.ToString(CultureInfo.InvariantCulture), kind == TitleKind.Movie ? "Movie" : "Show");
 
     private static string Join(string? first, string second) => first is null ? second : first + " · " + second;
+
+    private static string? Append(string? first, string? last) => last is null ? first : first is null ? last : first + " · " + last;
 
     private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
 }

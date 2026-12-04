@@ -68,12 +68,35 @@ public sealed class MetadataCache(
         return found with { Titles = WithKnownRatings(found.Titles) };
     }
 
-    /// <summary>Never cached.</summary>
+    /// <summary>
+    /// Kept in memory for a day, so going back to a person's page asks nothing. The ratings are worked out on each read,
+    /// so a rating switch shows at once.
+    /// </summary>
     public async Task<PersonCredits> GetPersonCreditsAsync(int personId, CancellationToken ct)
     {
-        var found = await inner.GetPersonCreditsAsync(personId, ct).ConfigureAwait(false);
+        PersonCredits? found = null;
+        lock (_people)
+        {
+            if (_people.TryGetValue(personId, out var kept) && _clock.GetUtcNow() - kept.At < Daily) found = kept.Credits;
+        }
+
+        if (found is null)
+        {
+            found = await inner.GetPersonCreditsAsync(personId, ct).ConfigureAwait(false);
+            lock (_people)
+            {
+                if (_people.Count >= MaxPeopleKept) _people.Clear();
+                _people[personId] = (found, _clock.GetUtcNow());
+            }
+        }
+
         return new PersonCredits(WithKnownRatings(found.Acting), WithKnownRatings(found.Directing));
     }
+
+    /// <summary>How many people's credits are kept in memory before they are all let go.</summary>
+    public const int MaxPeopleKept = 200;
+
+    private readonly Dictionary<int, (PersonCredits Credits, DateTimeOffset At)> _people = [];
 
     private List<SearchCandidate> WithKnownRatings(IReadOnlyList<SearchCandidate> found)
     {

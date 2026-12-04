@@ -95,6 +95,19 @@ public sealed class FakeMetadataProvider : IMetadataProvider
         return Task.FromResult<(int TmdbId, TitleKind Kind)?>(_imdb.TryGetValue(imdbId, out var hit) ? hit : null);
     }
 
+    /// <summary>What GetPersonCreditsAsync answers, by person.</summary>
+    public Dictionary<int, PersonCredits> Credits { get; } = [];
+
+    /// <summary>Every GetPersonCreditsAsync call, in order.</summary>
+    public List<int> CreditFetches { get; } = [];
+
+    public Task<PersonCredits> GetPersonCreditsAsync(int personId, CancellationToken ct)
+    {
+        ThrowIfUnavailable();
+        CreditFetches.Add(personId);
+        return Task.FromResult(Credits.GetValueOrDefault(personId) ?? new PersonCredits([], []));
+    }
+
     public Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

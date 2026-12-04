@@ -19,6 +19,7 @@ public sealed record ImdbRating(double Value, int Votes)
 /// <param name="ImdbRating">The IMDb rating of a title already known to the cache; null when it has none.</param>
 /// <param name="TmdbRating">TMDB's rating, once the cache has chosen which one leads; before that it is <see cref="Rating"/>.</param>
 /// <param name="RatingFrom">Whose rating <see cref="Rating"/> is, once the cache has chosen; null before that.</param>
+/// <param name="Role">In a person's credits, the character they played ("Homer Simpson (voice)"); null elsewhere.</param>
 public sealed record SearchCandidate(
     int TmdbId,
     TitleKind Kind,
@@ -32,7 +33,13 @@ public sealed record SearchCandidate(
     int VoteCount = 0,
     double? ImdbRating = null,
     double? TmdbRating = null,
-    RatingSource? RatingFrom = null);
+    RatingSource? RatingFrom = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Role = null)
+{
+    /// <summary>TMDB marks a voice part in the character's name.</summary>
+    [JsonIgnore]
+    public bool IsVoice => Role?.Contains("(voice)", StringComparison.OrdinalIgnoreCase) == true;
+}
 
 /// <summary>A person TMDB credits on a title.</summary>
 public sealed record PersonRef(int Id, string Name);

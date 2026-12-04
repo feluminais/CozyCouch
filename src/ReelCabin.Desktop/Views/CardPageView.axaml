@@ -37,17 +37,32 @@
             </StackPanel>
 
             <ScrollViewer x:Name="Scroller" Classes="page" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                <ItemsRepeater x:Name="Cards" ItemsSource="{Binding Items}">
-                    <ItemsRepeater.Layout>
-                        <!-- The cell size follows the poster size resources; PosterRepeater binds them. -->
-                        <UniformGridLayout MinItemWidth="176" MinItemHeight="304" ItemsStretch="None" />
-                    </ItemsRepeater.Layout>
-                    <ItemsRepeater.ItemTemplate>
-                        <DataTemplate x:DataType="vm:PosterCardViewModel">
-                            <views:PosterCard Margin="{DynamicResource PosterCardMargin}" />
-                        </DataTemplate>
-                    </ItemsRepeater.ItemTemplate>
-                </ItemsRepeater>
+                <!-- One grid, or two under headings: a person's titles in the library, then the others. -->
+                <StackPanel>
+                    <TextBlock Classes="rowTitle" Text="{Binding ItemsHeader}" Margin="0,0,0,12" IsVisible="{Binding ShowItemsHeader}" />
+                    <ItemsRepeater x:Name="Cards" ItemsSource="{Binding Items}">
+                        <ItemsRepeater.Layout>
+                            <!-- The cell size follows the poster size resources; PosterRepeater binds them. -->
+                            <UniformGridLayout MinItemWidth="176" MinItemHeight="304" ItemsStretch="None" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PosterCardViewModel">
+                                <views:PosterCard Margin="{DynamicResource PosterCardMargin}" />
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                    <TextBlock Classes="rowTitle" Text="{Binding MoreHeader}" Margin="0,20,0,12" IsVisible="{Binding ShowMoreHeader}" />
+                    <ItemsRepeater x:Name="MoreCards" ItemsSource="{Binding MoreItems}">
+                        <ItemsRepeater.Layout>
+                            <UniformGridLayout MinItemWidth="176" MinItemHeight="304" ItemsStretch="None" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PosterCardViewModel">
+                                <views:PosterCard Margin="{DynamicResource PosterCardMargin}" />
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                </StackPanel>
             </ScrollViewer>
         </Panel>
     </DockPanel>

@@ -96,21 +96,59 @@ public class WatchlistViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task Browse_ListsTheLibrary_ThenTheWatchlist_ThenTmdb_WithoutRepeats()
+    public async Task Browse_APerson_ListsTheLibraryApart_ThenTheWatchlist_ThenTmdb_WithoutRepeats()
     {
         var facts = new TitleFacts([], [new PersonRef(5, "Ann")], []);
         _library.TitleCards.Add(FakeLibrary.Card(1, "Owned") with { Facts = facts, TmdbId = 100 });
-        _library.Recent.Add(_library.TitleCards[0]);
+        _library.TitleCards.Add(FakeLibrary.Card(2, "Billed late") with { TmdbId = 150 }); // past the first-billed names
+        _library.Recent.AddRange(_library.TitleCards);
         _watchlist.Listed.Add(FakeWatchlist.Entry(200, "Saved") with { Facts = facts });
-        _search.Credits = new PersonCredits([Candidate(100, "Owned"), Candidate(200, "Saved"), Candidate(300, "Other")], []);
+        _search.Credits = new PersonCredits(
+            [Candidate(100, "Owned"), Candidate(150, "Billed late"), Candidate(200, "Saved"), Candidate(300, "Other")], []);
         var page = Browse(BrowseTarget.Of(new Facet(FacetKind.Actor, "Ann", 2, 5)));
 
         await page.RefreshAsync();
         await page.CreditsTask;
 
-        Assert.Equal(["Owned", "Saved", "Other"], page.Items.Select(i => i.Name));
-        Assert.Equal("Watchlist · 2000 · Movie", ((PosterCardViewModel)page.Items[1]).Subtitle);
+        Assert.Equal(["Billed late", "Owned"], page.Items.Select(i => i.Name).Order());
+        Assert.Equal(["Saved", "Other"], page.MoreItems.Select(i => i.Name));
+        Assert.True(page.ShowItemsHeader);
+        Assert.Equal((BrowseViewModel.LibraryHeader, BrowseViewModel.OthersHeader), (page.ItemsHeader, page.MoreHeader));
+        Assert.Equal("Watchlist · 2000 · Movie", ((PosterCardViewModel)page.MoreItems[0]).Subtitle);
         Assert.Null(page.Note);
+    }
+
+    [AvaloniaFact]
+    public async Task Browse_APerson_MarksVoiceParts_AndOnTheirWholePage_WhatTheyDirected()
+    {
+        _library.TitleCards.Add(FakeLibrary.Card(1, "The Simpsons", TitleKind.Show) with { TmdbId = 456 });
+        _library.Recent.AddRange(_library.TitleCards);
+        _search.Credits = new PersonCredits(
+            [Candidate(456, "The Simpsons", TitleKind.Show) with { Role = "Homer Simpson (voice)" }, Candidate(300, "Nobody") with { Role = "Hutch" }],
+            [Candidate(400, "Directed") with { Role = "Director" }]);
+        var page = Browse(BrowseTarget.Of(new PersonCandidate(5, "Dan", "Acting")));
+
+        await page.RefreshAsync();
+        await page.CreditsTask;
+
+        Assert.EndsWith("Voice", ((PosterCardViewModel)page.Items.Single()).Subtitle);
+        Assert.Equal(["Online · 2000 · Movie", "Online · 2000 · Movie · Director"],
+            page.MoreItems.Cast<PosterCardViewModel>().Select(c => c.Subtitle));
+    }
+
+    [AvaloniaFact]
+    public async Task Browse_AGenre_IsOneGridWithoutHeadings()
+    {
+        _library.TitleCards.Add(FakeLibrary.Card(1, "Owned") with { Facts = new TitleFacts(["Drama"], [], []) });
+        _library.Recent.AddRange(_library.TitleCards);
+        _watchlist.Listed.Add(FakeWatchlist.Entry(200, "Saved") with { Facts = new TitleFacts(["Drama"], [], []) });
+        var page = Browse(BrowseTarget.Of(new Facet(FacetKind.Genre, "Drama", 2)));
+
+        await page.RefreshAsync();
+
+        Assert.Equal(["Owned", "Saved"], page.Items.Select(i => i.Name));
+        Assert.Empty(page.MoreItems);
+        Assert.False(page.ShowItemsHeader);
     }
 
     [AvaloniaFact]
@@ -141,6 +179,6 @@ public class WatchlistViewModelTests
         Assert.Equal(note, page.Note);
     }
 
-    private static SearchCandidate Candidate(int id, string name) =>
-        new(id, TitleKind.Movie, name, null, 2000, 1, null, null, null);
+    private static SearchCandidate Candidate(int id, string name, TitleKind kind = TitleKind.Movie) =>
+        new(id, kind, name, null, 2000, 1, null, null, null);
 }
