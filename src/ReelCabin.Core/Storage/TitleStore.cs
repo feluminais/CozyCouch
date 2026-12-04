@@ -94,6 +94,16 @@ public sealed class TitleStore(LibraryDatabase db, TimeProvider? timeProvider = 
             .ToList();
     }
 
+    /// <summary>The library shows that have a source key (TMDB's, or an IMDb number), with their library ids.</summary>
+    public IReadOnlyList<(int TitleId, int Key)> KeyedShows()
+    {
+        using var connection = db.Open();
+        return connection.Query<(long Id, long Key)>(
+                "SELECT id, tmdb_id FROM titles WHERE kind = 'show' AND tmdb_id IS NOT NULL ORDER BY id")
+            .Select(r => ((int)r.Id, (int)r.Key))
+            .ToList();
+    }
+
     /// <summary>The TMDB titles whose genres and people are not stored yet.</summary>
     public IReadOnlyList<(int TmdbId, TitleKind Kind)> WithoutFacts()
     {

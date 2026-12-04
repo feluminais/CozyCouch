@@ -263,8 +263,9 @@ public sealed class MetadataCache(
 
     /// <summary>
     /// Fetches the title again whatever the cache says, which also re-reads whether a show is still running. A full
-    /// refresh also fetches every cached season; otherwise only the newest cached one. Everything is fetched before
-    /// anything is written, so a failure leaves the cache, and the updated time, as it was.
+    /// refresh also fetches every cached season; otherwise only the newest cached one. A library show also gets every
+    /// regular season the cache does not hold yet. Everything is fetched before anything is written, so a failure leaves
+    /// the cache, and the updated time, as it was.
     /// </summary>
     /// <exception cref="MetadataUnavailableException">The source could not answer.</exception>
     public async Task<CacheRefresh> RefreshAsync(int tmdbId, TitleKind kind, bool full, CancellationToken ct)
@@ -282,6 +283,21 @@ public sealed class MetadataCache(
                 var (details, imdbAt, _) = await PrepareSeasonAsync(tmdbId, number, title, store.GetSeason(scope, tmdbId, number), ct)
                     .ConfigureAwait(false);
                 seasons.Add((details, imdbAt));
+            }
+
+            // A library show also gets the regular seasons it never fetched: a new one, or one with no files.
+            var unseen = scope == CacheScope.Library ? title.SeasonNumbers.Where(n => n > 0 && !cached.Contains(n)) : [];
+            foreach (var number in unseen)
+            {
+                try
+                {
+                    var (details, imdbAt, _) = await PrepareSeasonAsync(tmdbId, number, title, null, ct).ConfigureAwait(false);
+                    seasons.Add((details, imdbAt));
+                }
+                catch (MetadataUnavailableException e) when (e.Reason == UnavailableReason.ServerError)
+                {
+                    // Left for a later refresh, so one season the source rejects does not fail the title.
+                }
             }
         }
 

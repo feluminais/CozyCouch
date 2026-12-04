@@ -38,6 +38,7 @@ public sealed class AppHost(
     FolderRecheck recheck,
     SharingController sharing,
     FactsBackfill facts,
+    SeasonsBackfill seasons,
     TmdbLinkBackfill links,
     ImdbBackfill? imdb = null,
     UpdateChecker? updates = null,
@@ -154,7 +155,7 @@ public sealed class AppHost(
             refresher.SyncRatings(settings.Load().LeadRating);
             library.NotifyChanged();
             imdb?.FillMissing(); // IMDb ratings the run before, or a scan over OMDb's limit, left out
-            await BackfillFactsAsync(ct).ConfigureAwait(false);
+            await BackfillAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -352,7 +353,7 @@ public sealed class AppHost(
         await identification.RunPendingAsync(ct).ConfigureAwait(false);
         library.NotifyChanged();
         imdb?.FillMissing(); // the run may have stored titles while OMDb's allowance was used up
-        _ = BackfillFactsAsync(_stopping.Token); // the caller waits for identification only
+        _ = BackfillAsync(_stopping.Token); // the caller waits for identification only
     }
 
     // Titles OMDb found get TMDB's data once there is a TMDB key. Never throws: some callers don't watch the task.
@@ -372,12 +373,19 @@ public sealed class AppHost(
         }
     }
 
-    // Titles stored without genres and cast get them. Never throws: some callers don't watch the task.
-    private async Task BackfillFactsAsync(CancellationToken ct)
+    // Titles stored without genres and cast get them, and shows get the seasons they have no files of. Never throws:
+    // some callers don't watch the task.
+    private async Task BackfillAsync(CancellationToken ct)
+    {
+        await BackfillOneAsync(facts.RunAsync, "Couldn't fetch genres and cast", ct).ConfigureAwait(false);
+        await BackfillOneAsync(seasons.RunAsync, "Couldn't load show seasons", ct).ConfigureAwait(false);
+    }
+
+    private async Task BackfillOneAsync(Func<CancellationToken, Task<int>> run, string failure, CancellationToken ct)
     {
         try
         {
-            if (await facts.RunAsync(ct).ConfigureAwait(false) > 0) library.NotifyChanged();
+            if (await run(ct).ConfigureAwait(false) > 0) library.NotifyChanged();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -385,7 +393,7 @@ public sealed class AppHost(
         }
         catch (Exception e)
         {
-            hub.Log(ActivityLevel.Warning, $"Couldn't fetch genres and cast: {e.Message}");
+            hub.Log(ActivityLevel.Warning, $"{failure}: {e.Message}");
         }
     }
 
