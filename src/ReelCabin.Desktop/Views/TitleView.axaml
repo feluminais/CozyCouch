@@ -29,6 +29,15 @@
         <Style Selector="Button.fact:pointerover TextBlock">
             <Setter Property="TextDecorations" Value="Underline" />
         </Style>
+        <!-- The box that finds a name in the whole cast: a line of text after a magnifier, with no field drawn around it. -->
+        <Style Selector="TextBox.bare">
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="6,3" />
+        </Style>
+        <Style Selector="TextBox.bare /template/ Border#PART_BorderElement, TextBox.bare:pointerover /template/ Border#PART_BorderElement, TextBox.bare:focus /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
         <!-- An episode row: a fixed height, so the list scrolls without its scroll bar moving. -->
         <Style Selector="Border.episodeRow">
             <Setter Property="Height" Value="56" />
@@ -207,6 +216,46 @@
                                     </ItemsControl>
                                     <Button Classes="textLink" HorizontalAlignment="Left" Content="{Binding Facts.ToggleText}"
                                             Command="{Binding Facts.ToggleCommand}" IsVisible="{Binding Facts.CanExpand}" />
+                                    <!-- The whole cast, which can run to hundreds of names: rows of one height in a box of
+                                         its own, so the episodes stay close below it. -->
+                                    <StackPanel Spacing="2" IsVisible="{Binding Facts.Expanded}">
+                                        <DockPanel>
+                                            <Path Classes="icon" DockPanel.Dock="Left" Width="18" Height="18"
+                                                  Data="M9 3.8 A5.2 5.2 0 1 0 9 14.2 A5.2 5.2 0 1 0 9 3.8 Z M12.9 12.9 L16.3 16.3" />
+                                            <TextBox x:Name="CastFilterBox" Classes="bare" Text="{Binding Facts.CastFilter}"
+                                                     PlaceholderText="Actor or role" KeyDown="OnCastFilterKeyDown"
+                                                     TextChanged="OnCastFilterChanged"
+                                                     AutomationProperties.Name="Find in cast" />
+                                        </DockPanel>
+                                        <ScrollViewer x:Name="CastBox" MaxHeight="280" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsControl ItemsSource="{Binding Facts.FullCast}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <VirtualizingStackPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:FactLink">
+                                                        <Grid ColumnDefinitions="200,*,Auto" Height="28" Margin="0,0,14,0">
+                                                            <Button Classes="fact" HorizontalAlignment="Left" Command="{Binding Open}"
+                                                                    ToolTip.Tip="{Binding Photo.Tip}" PointerEntered="OnPersonPointerEntered"
+                                                                    ContextRequested="OnPersonContextRequested">
+                                                                <Button.ContextMenu>
+                                                                    <ContextMenu />
+                                                                </Button.ContextMenu>
+                                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                            </Button>
+                                                            <TextBlock Grid.Column="1" Text="{Binding Role}" Classes="muted" Margin="12,0"
+                                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Grid.Column="2" Text="{Binding EpisodesText}" Classes="muted"
+                                                                       VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                        <TextBlock Text="No matches" Classes="muted" IsVisible="{Binding Facts.NoMatch}" />
+                                    </StackPanel>
                                 </StackPanel>
 
                                 <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding ShowWatchlist}">
