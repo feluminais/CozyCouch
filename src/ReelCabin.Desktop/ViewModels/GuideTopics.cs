@@ -239,7 +239,7 @@ public static class GuideTopics
             new("Open Movies", MainWindowViewModel.MoviesPage)),
 
         new(GuidePage.Collections, "Your library", "Collections",
-            "A collection groups related titles, such as a film series.",
+            null,
             [
                 new("From a title",
                 [
@@ -268,7 +268,7 @@ public static class GuideTopics
             new("Open Collections", MainWindowViewModel.CollectionsPage)),
 
         new(GuidePage.Watchlist, "Your library", "Watchlist",
-            "Films and shows to get or watch later.",
+            null,
             [
                 new(null,
                 [
