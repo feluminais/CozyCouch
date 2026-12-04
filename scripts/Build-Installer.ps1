@@ -4,8 +4,9 @@
 
 .DESCRIPTION
     Runs Publish.ps1 (which refuses a working tree with uncommitted changes), then compiles scripts\Installer.iss.
-    Needs Inno Setup 6 (winget install JRSoftware.InnoSetup). Both the portable zip and the installer land in the
-    output folder. Nothing is signed, so Windows SmartScreen warns once on the first start of the installer.
+    Needs Inno Setup 6 (winget install JRSoftware.InnoSetup). The portable zip, the installer and a SHA256SUMS file
+    for both land in the output folder; attach all three to the release. Nothing is signed, so Windows SmartScreen
+    warns once on the first start of the installer.
 
 .PARAMETER Version
     The release version, such as 0.1.0-beta. Goes into the file names and the installer.
@@ -45,3 +46,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed.' }
 $setup = Join-Path $Output "ReelCabin-$Version-win-x64-setup.exe"
 $megabytes = [math]::Round((Get-Item -LiteralPath $setup).Length / 1MB, 1)
 Write-Host "Wrote $setup ($megabytes MB)"
+
+# The format sha256sum -c reads: lowercase hash, two spaces, file name, LF line endings.
+$sums = Join-Path $Output "ReelCabin-$Version-SHA256SUMS.txt"
+$lines = foreach ($file in (Join-Path $Output "ReelCabin-$Version-win-x64.zip"), $setup) {
+    "$((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant())  $(Split-Path -Leaf $file)"
+}
+[System.IO.File]::WriteAllText($sums, ($lines -join "`n") + "`n", [System.Text.Encoding]::ASCII)
+Write-Host "Wrote $sums"
