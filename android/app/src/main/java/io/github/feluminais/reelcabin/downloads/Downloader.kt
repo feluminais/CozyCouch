@@ -49,7 +49,7 @@ public class Downloader(
             is Outcome.Ok -> outcome.value
         }
         val version = file.version
-        if (file.sizeBytes == null || version == null) return DownloadEnd(DownloadState.Failed, DownloadProblem.Missing)
+        if (file.sizeBytes == null || version == null) return DownloadEnd(DownloadState.Failed, DownloadProblem.ServerBehind)
 
         val names = DownloadNames(dir, fileId)
         val done = when (val kept = ioCall { withContext(io) { keptBytes(names, version) } }) {

@@ -79,6 +79,20 @@ class DownloadsRepositoryTest {
         assertEquals(0, starts)
     }
 
+    // A server from before downloads sends a file with no size or version stamp: the PC needs updating.
+    @Test
+    fun ServerWithoutVersions_IsRefused_AsBehind() = runTest {
+        val test = library()
+        test.routes.on("files/11") { json("""{"fileId":11,"fileName":"Heat.mkv","title":"Heat","missing":false}""") }
+        val db = FakeDownloadDb()
+
+        val refused = repository(db).enqueue(source(test.api), TITLE_ID, listOf(11))
+
+        assertEquals(DownloadProblem.ServerBehind, refused)
+        assertEquals(emptyList(), db.now)
+        assertEquals(0, starts)
+    }
+
     // The owner turns downloads off while one is under way: the cut connection is tried again, and the answer says why.
     @Test
     fun `403MidDownload_FailsWithTheReason`() = runTest {

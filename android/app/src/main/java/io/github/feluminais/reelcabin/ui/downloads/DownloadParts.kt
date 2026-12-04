@@ -43,6 +43,7 @@ internal fun problemText(problem: DownloadProblem): String = stringResource(
         DownloadProblem.Unreachable -> R.string.player_unreachable
         DownloadProblem.Storage -> R.string.downloads_storage
         DownloadProblem.Failed -> R.string.downloads_failed
+        DownloadProblem.ServerBehind -> R.string.connection_server_behind
     },
 )
 

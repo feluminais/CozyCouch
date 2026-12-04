@@ -119,7 +119,7 @@ public class DownloadsRepository(
         if (asked.isEmpty()) return null
         val files = when (val found = filesOf(source, asked)) {
             is Outcome.Err -> return problemOf(found.error)
-            is Outcome.Ok -> found.value.ifEmpty { return DownloadProblem.Missing }
+            is Outcome.Ok -> found.value.also { files -> unusable(files)?.let { return it } }
         }
 
         val coming = rows.filter { it.state in COMING && it.fileId !in asked }.sumOf { (it.sizeBytes - it.doneBytes).coerceAtLeast(0) }
@@ -215,13 +215,20 @@ public class DownloadsRepository(
             is Outcome.Ok -> DownloadProblem.DownloadsOff.takeUnless { outcome.value.canDownload }
         }
 
+    // None left to download, or a server from before downloads, which sends no size or version stamp.
+    private fun unusable(files: List<FileReply>): DownloadProblem? = when {
+        files.isEmpty() -> DownloadProblem.Missing
+        files.any { it.sizeBytes == null || it.version == null } -> DownloadProblem.ServerBehind
+        else -> null
+    }
+
     // Those on the server's disk; one gone from the library is left out.
     private suspend fun filesOf(source: DownloadSource, ids: List<Int>): Outcome<List<FileReply>> {
         val files = mutableListOf<FileReply>()
         for (id in ids) {
             when (val outcome = apiCall { source.api.get<FileReply>("files/$id") }) {
                 is Outcome.Err -> if (!outcome.isNotFound()) return outcome
-                is Outcome.Ok -> outcome.value.takeIf { it.sizeBytes != null && it.version != null && !it.missing }?.let(files::add)
+                is Outcome.Ok -> outcome.value.takeUnless { it.missing }?.let(files::add)
             }
         }
         return Outcome.Ok(files)

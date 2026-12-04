@@ -20,8 +20,11 @@ import kotlinx.coroutines.flow.Flow
  */
 public enum class DownloadState { Queued, Running, Paused, Done, Failed, Locked }
 
-/** Why a download was refused or stopped, for the screen to say. */
-public enum class DownloadProblem { DownloadsOff, NoSpace, NotShared, Missing, Unreachable, Storage, Failed }
+/**
+ * Why a download was refused or stopped, for the screen to say. [ServerBehind]: the server is from before downloads and
+ * sends no size or version stamp for a file.
+ */
+public enum class DownloadProblem { DownloadsOff, NoSpace, NotShared, Missing, Unreachable, Storage, Failed, ServerBehind }
 
 /**
  * One file kept on the phone, or on its way. [account] and [fingerprint] say whose it is: only that account on that
