@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Parsing;
 using ReelCabin.Core.Settings;
@@ -100,7 +101,8 @@ public sealed record ContinueItem(
     double? Rating = null,
     RatingSource? RatingFrom = null,
     double? TmdbRating = null,
-    double? ImdbRating = null);
+    double? ImdbRating = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EpisodeCount = null);
 
 /// <param name="PickedByHand">A file is on this title because of a "Fix match" pick, which <see cref="ILibrary.ForgetMatch"/> takes back.</param>
 /// <param name="ShowMarkedWatched">The show is marked watched as a whole. The episodes say what each of them is.</param>

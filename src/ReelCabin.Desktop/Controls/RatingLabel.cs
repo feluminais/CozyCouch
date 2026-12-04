@@ -179,8 +179,14 @@ public sealed class RatingLine : WrapPanel
 {
     public static readonly StyledProperty<IReadOnlyList<RatingPick>?> RatingsProperty =
         AvaloniaProperty.Register<RatingLine, IReadOnlyList<RatingPick>?>(nameof(Ratings));
+    public static readonly StyledProperty<string?> TrailingTextProperty =
+        AvaloniaProperty.Register<RatingLine, string?>(nameof(TrailingText));
 
-    static RatingLine() => RatingsProperty.Changed.AddClassHandler<RatingLine>((line, _) => line.Rebuild());
+    static RatingLine()
+    {
+        RatingsProperty.Changed.AddClassHandler<RatingLine>((line, _) => line.Rebuild());
+        TrailingTextProperty.Changed.AddClassHandler<RatingLine>((line, _) => line.Rebuild());
+    }
 
     public RatingLine()
     {
@@ -194,11 +200,19 @@ public sealed class RatingLine : WrapPanel
         set => SetValue(RatingsProperty, value);
     }
 
+    public string? TrailingText
+    {
+        get => GetValue(TrailingTextProperty);
+        set => SetValue(TrailingTextProperty, value);
+    }
+
     private void Rebuild()
     {
         Children.Clear();
         foreach (var rating in Ratings ?? [])
             Children.Add(new RatingLabel { Value = rating.Value, Source = rating.Icon, IsEdited = rating.IsEdited });
+        if (TrailingText is { Length: > 0 } text)
+            Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
     }
 }
 

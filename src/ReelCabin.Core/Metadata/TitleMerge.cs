@@ -42,6 +42,7 @@ public static class TitleMerge
             Directors = facts.Directors.Count > 0 ? facts.Directors : other.Directors,
             Language = facts.Language ?? other.Language,
             RuntimeMin = facts.RuntimeMin ?? other.RuntimeMin,
+            EpisodeCount = facts.EpisodeCount ?? other.EpisodeCount,
         };
     }
 }

@@ -7,6 +7,23 @@
                   x:DataType="vm:PosterCardViewModel"
                   Width="{DynamicResource PosterWidth}"
                   Classes.carried="{Binding IsCarried}">
+    <views:PosterHost.Styles>
+        <Style Selector="controls|Marquee.cardSubtitle">
+            <Setter Property="Grid.Row" Value="1" />
+        </Style>
+        <Style Selector="controls|Marquee.cardRating">
+            <Setter Property="Grid.Row" Value="2" />
+        </Style>
+        <Style Selector="views|PosterCard.homeCard controls|Marquee.cardSubtitle">
+            <Setter Property="Grid.Row" Value="2" />
+        </Style>
+        <Style Selector="views|PosterCard.homeCard controls|Marquee.cardRating">
+            <Setter Property="Grid.Row" Value="1" />
+        </Style>
+        <Style Selector="controls|Marquee.cardRating.withShowLabel">
+            <Setter Property="IsScrolling" Value="False" />
+        </Style>
+    </views:PosterHost.Styles>
     <!-- Top-aligned: cards in a row stretch to the tallest one, and a card without a subtitle would otherwise sit centred in that height.
          Two hit areas: the poster runs OpenCommand (plays on a Continue watching or Recently added card) and the text opens the title page. -->
     <StackPanel Spacing="6" VerticalAlignment="Top" Classes.dimmed="{Binding IsDimmed}" Classes.selected="{Binding IsSelected}">
@@ -37,20 +54,22 @@
         <!-- Only a card whose poster plays has two targets worth a Tab stop; on any other card both open the title. -->
         <Button Classes="card cardText" HorizontalAlignment="Stretch" Command="{Binding OpenTitleCommand}"
                 IsTabStop="{Binding CanPlay}">
-            <StackPanel Spacing="6">
+            <Grid RowDefinitions="Auto,Auto,Auto">
                 <controls:Marquee Tip="{Binding Name}">
                     <TextBlock Classes="cardTitle" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 </controls:Marquee>
-                <controls:Marquee IsVisible="{Binding HasSubtitle}">
+                <controls:Marquee Classes="cardSubtitle" Margin="0,6,0,0" IsVisible="{Binding HasSubtitle}">
                     <TextBlock Classes="muted" Text="{Binding Subtitle}" FontSize="{DynamicResource SmallFontSize}"
                                TextTrimming="CharacterEllipsis" />
                 </controls:Marquee>
-                <controls:Marquee IsVisible="{Binding HasRatings}">
-                    <controls:RatingLine Ratings="{Binding Ratings}"
+                <controls:Marquee Classes="cardRating"
+                                  Classes.withShowLabel="{Binding HomeShowLabel, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                  Margin="0,6,0,0" IsVisible="{Binding HasRatingLine}">
+                    <controls:RatingLine Ratings="{Binding Ratings}" TrailingText="{Binding HomeShowLabel}"
                                          TextElement.Foreground="{DynamicResource MutedTextBrush}"
                                          TextElement.FontSize="{DynamicResource SmallFontSize}" />
                 </controls:Marquee>
-            </StackPanel>
+            </Grid>
         </Button>
     </StackPanel>
 </views:PosterHost>

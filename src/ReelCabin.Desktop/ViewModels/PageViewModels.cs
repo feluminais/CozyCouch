@@ -248,10 +248,12 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
         var playing = PosterCards.Build(_library.ContinueWatching(RowLimit), known,
             item => WithMenu(PosterCardViewModel.For(item, _posters, card => _actions.PlayFile(card.FileId!.Value),
                     card => _actions.OpenTitle(card.TitleId))
+                .WithHomeShowLabel(item.EpisodeCount)
                 .Limit(visible, RatingPlace.ContinueWatching)));
         var added = PosterCards.Build(_library.RecentlyAdded(RowLimit), known,
             card => WithMenu(PosterCardViewModel.Recent(card, _posters, _actions, c => PosterCards.Dismiss(_library, _hub, c.TitleId),
                     waiting: _hub.Current.IdentificationPause)
+                .WithHomeShowLabel(card.Facts?.EpisodeCount)
                 .Limit(visible, RatingPlace.RecentlyAdded)));
         return new HomeData(false, playing, added);
     }

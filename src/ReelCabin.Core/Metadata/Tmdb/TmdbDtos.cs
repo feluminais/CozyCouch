@@ -123,6 +123,7 @@ internal sealed class TmdbTvDetails
     [JsonPropertyName("vote_count")] public int VoteCount { get; set; }
     [JsonPropertyName("poster_path")] public string? PosterPath { get; set; }
     [JsonPropertyName("episode_run_time")] public List<int>? EpisodeRunTime { get; set; }
+    [JsonPropertyName("number_of_episodes")] public int? NumberOfEpisodes { get; set; }
     [JsonPropertyName("seasons")] public List<TmdbSeasonSummary>? Seasons { get; set; }
 
     /// <summary>Only present when the request asked for it with <c>append_to_response=external_ids</c>.</summary>

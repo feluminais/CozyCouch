@@ -312,6 +312,83 @@ public class HomeViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Home_ContinueRatings_LineUpEvenWhenOnlyTheShowHasASubtitle()
+    {
+        _library.Continue.Add(FakeLibrary.Resume(1, "Heat") with { ImdbRating = 8.3 });
+        _library.Continue.Add(FakeLibrary.Resume(2, "Arcane", episode: "S01E04") with
+        {
+            Kind = TitleKind.Show,
+            ImdbRating = 9.0,
+        });
+
+        var (_, home) = await LoadedHome();
+        var view = new HomeView { DataContext = home };
+        var window = new Window { Width = 1000, Height = 700, Content = view };
+        window.Show();
+        Ui.Flush();
+
+        var scores = view.GetVisualDescendants().OfType<RatingLabel>().Where(r => r.IsEffectivelyVisible).ToArray();
+        Assert.Equal(2, scores.Length);
+        var movieY = scores.Single(r => r.Value == 8.3).TranslatePoint(default, window)!.Value.Y;
+        var showY = scores.Single(r => r.Value == 9.0).TranslatePoint(default, window)!.Value.Y;
+        var episode = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "S01E04");
+        Assert.Equal(movieY, showY, precision: 1);
+        Assert.True(episode.TranslatePoint(default, window)!.Value.Y > showY);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Home_ShowsWithoutRatingsOrEpisodeTotals_StillIdentifyTheirType()
+    {
+        _library.Continue.Add(FakeLibrary.Resume(1, "Heat"));
+        _library.Continue.Add(FakeLibrary.Resume(2, "Arcane", episode: "S01E04") with { Kind = TitleKind.Show });
+        _library.Recent.Add(FakeLibrary.Card(3, "Bluey", TitleKind.Show));
+
+        var (_, home) = await LoadedHome();
+        var view = new HomeView { DataContext = home };
+        var window = new Window { Width = 1000, Height = 850, Content = view };
+        window.Show();
+        Ui.Flush();
+
+        var shows = view.GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t.IsEffectivelyVisible && t.Text == "Show");
+        Assert.Equal(["Arcane", "Bluey"], shows.Select(t => t.FindAncestorOfType<PosterCard>()!.DataContext)
+            .Cast<PosterCardViewModel>().Select(c => c.Name));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Home_KeepsTheEpisodeTotalInViewWithBothRatingSources()
+    {
+        _library.Continue.Add(FakeLibrary.Resume(1, "Lost", episode: "S01E04") with
+        {
+            Kind = TitleKind.Show,
+            ImdbRating = 8.3,
+            TmdbRating = 7.9,
+            EpisodeCount = 121,
+        });
+        _library.Recent.Add(FakeLibrary.Card(2, "Special", TitleKind.Show) with
+        {
+            Facts = new TitleFacts([], [], [], EpisodeCount: 1),
+        });
+
+        var (_, home) = await LoadedHome();
+        var view = new HomeView { DataContext = home };
+        var window = new Window { Width = 1000, Height = 850, Content = view };
+        window.Show();
+        Ui.Flush();
+
+        var counts = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToArray();
+        var total = counts.Single(t => t.Text == "121 episodes");
+        var poster = total.FindAncestorOfType<PosterCard>()!;
+        var rightEdge = total.TranslatePoint(new Point(total.Bounds.Width, 0), poster)!.Value.X;
+        Assert.InRange(rightEdge, 0, poster.Bounds.Width);
+        Assert.Equal(2, poster.GetVisualDescendants().OfType<RatingLabel>().Count(r => r.IsEffectivelyVisible));
+        Assert.Contains(counts, t => t.Text == "1 episode");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task RecentCard_Remove_DropsItFromTheRowOnly()
     {
         _library.Recent.Add(FakeLibrary.Card(1, "Klaus"));
