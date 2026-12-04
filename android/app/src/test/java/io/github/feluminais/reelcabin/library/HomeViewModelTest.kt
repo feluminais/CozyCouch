@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.library
 
+import io.github.feluminais.reelcabin.TestViewModels
 import io.github.feluminais.reelcabin.net.fixtureList
 import io.github.feluminais.reelcabin.player.PendingProgress
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,8 @@ class HomeViewModelTest {
     private val main = UnconfinedTestDispatcher()
     private val libraries = mutableListOf<TestLibrary>()
 
+    private val viewModels = TestViewModels()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(main)
@@ -31,6 +34,7 @@ class HomeViewModelTest {
 
     @After
     fun tearDown() {
+        viewModels.clear()
         Dispatchers.resetMain()
         libraries.forEach(TestLibrary::close)
     }
@@ -40,7 +44,7 @@ class HomeViewModelTest {
         val test = TestLibrary(this).also(libraries::add)
         test.routes.on("continue") { json(fixtureList("ContinueItem")) }.on("recent") { json(fixtureList("TitleCard")) }
 
-        val state = HomeViewModel(test.library).state.first { !it.loading }
+        val state = viewModels.add(HomeViewModel(test.library)).state.first { !it.loading }
 
         assertEquals(listOf("The Wire"), state.continueWatching.map { it.titleName })
         assertEquals(listOf("Heat"), state.recent.map { it.name })
@@ -53,12 +57,12 @@ class HomeViewModelTest {
         val test = TestLibrary(this).also(libraries::add)
         test.routes.on("continue") { json("[]") }.on("recent") { json("[]") }
 
-        assertTrue(HomeViewModel(test.library).state.first { !it.loading }.isEmpty)
+        assertTrue(viewModels.add(HomeViewModel(test.library)).state.first { !it.loading }.isEmpty)
 
         val away = TestLibrary(this).also(libraries::add)
         away.server.shutdown()
 
-        val state = HomeViewModel(away.library).state.first { !it.loading }
+        val state = viewModels.add(HomeViewModel(away.library)).state.first { !it.loading }
         assertTrue(state.failed)
         assertFalse(state.isEmpty)
     }
@@ -70,7 +74,7 @@ class HomeViewModelTest {
         val test = TestLibrary(this).also(libraries::add)
         test.routes.on("continue") { json("[]") }.on("continue") { json(fixtureList("ContinueItem")) }.on("recent") { json("[]") }
         val waiting = MutableStateFlow(mapOf(12 to PendingProgress(12, 600.0, 3600.0, null, Instant.EPOCH)))
-        val home = HomeViewModel(test.library, waiting)
+        val home = viewModels.add(HomeViewModel(test.library, waiting))
         home.state.first { !it.loading }
 
         waiting.value = emptyMap()
@@ -82,7 +86,7 @@ class HomeViewModelTest {
     fun ComingBackIntoView_ReadsHomeAgain_ButNotTheFirstTime() = runTest(main) {
         val test = TestLibrary(this).also(libraries::add)
         test.routes.on("continue") { json("[]") }.on("continue") { json(fixtureList("ContinueItem")) }.on("recent") { json("[]") }
-        val home = HomeViewModel(test.library)
+        val home = viewModels.add(HomeViewModel(test.library))
         home.state.first { !it.loading }
 
         home.onShown()

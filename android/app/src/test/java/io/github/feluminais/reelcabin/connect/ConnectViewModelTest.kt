@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.connect
 
+import io.github.feluminais.reelcabin.TestViewModels
 import io.github.feluminais.reelcabin.core.AppError
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.downloads.DownloadState
@@ -52,6 +53,8 @@ class ConnectViewModelTest {
     private val connections by lazy { ConnectionStore(folder.root.resolve("connection.json")) }
     private val servers = mutableListOf<MockWebServer>()
 
+    private val viewModels = TestViewModels()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(main)
@@ -59,6 +62,7 @@ class ConnectViewModelTest {
 
     @After
     fun tearDown() {
+        viewModels.clear()
         Dispatchers.resetMain()
         servers.forEach(MockWebServer::shutdown)
     }
@@ -352,7 +356,9 @@ class ConnectViewModelTest {
         finder: ServerFinder = NearbyFinder(),
         localNetwork: LocalNetworkAccess = FakeLocalNetwork(needsAsking = false),
         downloads: DownloadsRepository = repository(FakeDownloadDb()),
-    ) = ConnectViewModel(Account(connections, tokens, main), joiner, finder, localNetwork, downloads, "Pixel 9")
+    ) = viewModels.add(
+        ConnectViewModel(Account(connections, tokens, main), joiner, finder, localNetwork, downloads, "Pixel 9"),
+    )
 
     private fun TestScope.repository(db: FakeDownloadDb) =
         DownloadsRepository(db, downloadsFolder(), freeBytes = { 0 }, start = {}, scope = backgroundScope)

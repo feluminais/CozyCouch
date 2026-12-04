@@ -2,6 +2,7 @@ package io.github.feluminais.reelcabin.external
 
 import android.app.Activity
 import android.content.Intent
+import io.github.feluminais.reelcabin.TestViewModels
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.downloads.LocalDownloads
 import io.github.feluminais.reelcabin.downloads.LocalVideo
@@ -59,6 +60,8 @@ class ExternalPlaybackViewModelTest {
     private val installed = FakeInstalled(VLC, MPV, OTHER)
     private val preferences by lazy { Preferences(folder.root.resolve("preferences.json"), main) }
 
+    private val viewModels = TestViewModels()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(main)
@@ -66,6 +69,7 @@ class ExternalPlaybackViewModelTest {
 
     @After
     fun tearDown() {
+        viewModels.clear()
         Dispatchers.resetMain()
         libraries.forEach(TestLibrary::close)
     }
@@ -408,16 +412,18 @@ class ExternalPlaybackViewModelTest {
             urls: StreamUrls = streams,
             results: (String, Int, Intent?) -> ExternalResult = ExternalResults::read,
             local: LocalDownloads = LocalDownloads { null },
-        ) = ExternalPlaybackViewModel(
-            test.library,
-            urls,
-            outbox,
-            preferences,
-            installed,
-            local,
-            contentUri = { "content://files/${it.name}" },
-            results = results,
-            io = main,
+        ) = viewModels.add(
+            ExternalPlaybackViewModel(
+                test.library,
+                urls,
+                outbox,
+                preferences,
+                installed,
+                local,
+                contentUri = { "content://files/${it.name}" },
+                results = results,
+                io = main,
+            ),
         )
     }
 

@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.library
 
+import io.github.feluminais.reelcabin.TestViewModels
 import io.github.feluminais.reelcabin.connect.Account
 import io.github.feluminais.reelcabin.connect.ConnectionStore
 import io.github.feluminais.reelcabin.connect.Joined
@@ -45,6 +46,8 @@ class SettingsViewModelTest {
     private val preferences by lazy { Preferences(folder.root.resolve("preferences.json"), main) }
     private val libraries = mutableListOf<TestLibrary>()
 
+    private val viewModels = TestViewModels()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(main)
@@ -52,6 +55,7 @@ class SettingsViewModelTest {
 
     @After
     fun tearDown() {
+        viewModels.clear()
         Dispatchers.resetMain()
         libraries.forEach(TestLibrary::close)
     }
@@ -190,6 +194,7 @@ class SettingsViewModelTest {
         downloads: DownloadsRepository = noDownloads(),
     ): SettingsViewModel =
         SettingsViewModel(Account(connections, tokens, main), preferences, signOut, downloads.all, { listOf(VLC, MPV) }, io = main)
+            .also { viewModels.add(it) }
 
     private fun TestScope.signOut(test: TestLibrary, downloads: DownloadsRepository = noDownloads()): SignOut =
         SignOut(test.api, test.monitor, Account(connections, tokens, main), downloads, backgroundScope)
