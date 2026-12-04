@@ -18,11 +18,9 @@ public sealed interface ExternalResult {
     public data object Unknown : ExternalResult
 }
 
-/** A result's extras by name, each read as the type its player writes it. */
+/** A result's extras by name. A number is read whatever its type: a player may write a time as an int or a long. */
 internal interface ResultExtras {
-    fun long(name: String): Long?
-
-    fun int(name: String): Int?
+    fun number(name: String): Number?
 
     fun text(name: String): String?
 }
@@ -38,8 +36,8 @@ public object ExternalResults {
 
     internal fun fromExtras(packageName: String, resultCode: Int, extras: ResultExtras?): ExternalResult = when (kindOf(packageName)) {
         // VLC always sends a time; it falls back on its own saved place when it lost the playing one, so zero says nothing.
-        PlayerKind.Vlc -> extras?.long(VLC_POSITION)?.takeIf { it > 0 }
-            ?.let { ExternalResult.Position(seconds(it), extras.long(VLC_DURATION)?.let(::durationOf)) }
+        PlayerKind.Vlc -> extras?.number(VLC_POSITION)?.toLong()?.takeIf { it > 0 }
+            ?.let { ExternalResult.Position(seconds(it), extras.number(VLC_DURATION)?.toLong()?.let(::durationOf)) }
             ?: ExternalResult.Unknown
         // RESULT_CANCELED is playback that never started, and also Android stopping the launch; no position after
         // RESULT_OK is a normal finish.
@@ -55,9 +53,10 @@ public object ExternalResults {
         PlayerKind.Other -> ExternalResult.Unknown
     }
 
-    private fun positionOf(extras: ResultExtras?): ExternalResult.Position? = extras?.int(POSITION)?.takeIf { it >= 0 }?.let {
-        ExternalResult.Position(seconds(it.toLong()), extras.int(DURATION)?.toLong()?.let(::durationOf))
-    }
+    private fun positionOf(extras: ResultExtras?): ExternalResult.Position? =
+        extras?.number(POSITION)?.toLong()?.takeIf { it >= 0 }?.let {
+            ExternalResult.Position(seconds(it), extras.number(DURATION)?.toLong()?.let(::durationOf))
+        }
 
     private fun durationOf(ms: Long): Double? = ms.takeIf { it > 0 }?.let(::seconds)
 
@@ -73,9 +72,10 @@ public object ExternalResults {
 }
 
 private class IntentExtras(private val data: Intent) : ResultExtras {
-    override fun long(name: String): Long? = if (data.hasExtra(name)) data.getLongExtra(name, 0L) else null
-
-    override fun int(name: String): Int? = if (data.hasExtra(name)) data.getIntExtra(name, 0) else null
+    // The typed getters read a value of the other type as 0, which would pass for a real place. Bundle has no getter
+    // that takes any number, so the untyped one stays.
+    @Suppress("DEPRECATION")
+    override fun number(name: String): Number? = data.extras?.get(name) as? Number
 
     override fun text(name: String): String? = data.getStringExtra(name)
 }

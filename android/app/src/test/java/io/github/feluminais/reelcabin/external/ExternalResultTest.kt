@@ -27,6 +27,18 @@ class ExternalResultTest {
         assertEquals(ExternalResult.Position(61.25, 120.0), result)
     }
 
+    // Each player picks the type: an int where a long is known, or a long where an int is, reads the same.
+    @Test
+    fun Position_ReadsAsIntOrLong() {
+        val mpv = read(MPV, Activity.RESULT_OK, "position" to 61_250L, "duration" to 120_000L)
+        val mx = read(MX, Activity.RESULT_OK, "end_by" to "user", "position" to 90_000L)
+        val vlc = read(VLC, Activity.RESULT_OK, "extra_position" to 3_000_500, "extra_duration" to 6_120_000)
+
+        assertEquals(ExternalResult.Position(61.25, 120.0), mpv)
+        assertEquals(ExternalResult.Position(90.0, null), mx)
+        assertEquals(ExternalResult.Position(3000.5, 6120.0), vlc)
+    }
+
     @Test
     fun MpvResult_NoExtras_IsFinished() {
         assertEquals(ExternalResult.Finished, read(MPV, Activity.RESULT_OK))
@@ -66,9 +78,7 @@ class ExternalResultTest {
         ExternalResults.fromExtras(packageName, resultCode, MapExtras(extras.toMap()))
 
     private class MapExtras(private val values: Map<String, Any>) : ResultExtras {
-        override fun long(name: String): Long? = values[name] as? Long
-
-        override fun int(name: String): Int? = values[name] as? Int
+        override fun number(name: String): Number? = values[name] as? Number
 
         override fun text(name: String): String? = values[name] as? String
     }
