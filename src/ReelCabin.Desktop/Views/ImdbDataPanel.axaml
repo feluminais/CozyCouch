@@ -4,10 +4,10 @@
              x:Class="ReelCabin.Desktop.Views.ImdbDataPanel"
              x:DataType="vm:ImdbDataViewModel">
     <StackPanel Spacing="10">
-        <TextBlock Classes="rowTitle" Text="IMDb pack" />
-        <TextBlock Classes="muted" TextWrapping="Wrap"
+        <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="IMDb pack" />
+        <SelectableTextBlock IsTabStop="False" Classes="muted" TextWrapping="Wrap"
                    Text="IMDb ratings for films, shows and episodes. Needs a TMDB or OMDb key." />
-        <TextBlock x:Name="ImdbDataStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+        <SelectableTextBlock IsTabStop="False" x:Name="ImdbDataStatus" Text="{Binding Status}" TextWrapping="Wrap" />
         <WrapPanel ItemSpacing="8" LineSpacing="8">
             <Button x:Name="ImdbDataDownload" Classes="accent" Content="{Binding ActionLabel}" Command="{Binding DownloadCommand}"
                     IsVisible="{Binding !IsBusy}" />
@@ -15,11 +15,11 @@
                     Command="{Binding RemoveCommand}" IsVisible="{Binding CanRemove}">
                 <Path Classes="icon" Data="{StaticResource IconDelete}" />
             </Button>
-            <TextBlock x:Name="ImdbDataProgress" Classes="muted" Text="{Binding ProgressText}" VerticalAlignment="Center"
+            <SelectableTextBlock IsTabStop="False" x:Name="ImdbDataProgress" Classes="muted" Text="{Binding ProgressText}" VerticalAlignment="Center"
                        IsVisible="{Binding IsBusy}" />
             <Button x:Name="ImdbDataCancel" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
         </WrapPanel>
-        <TextBlock x:Name="ImdbDataProblem" Text="{Binding Problem}" TextWrapping="Wrap" Foreground="{DynamicResource ErrorTextBrush}"
+        <SelectableTextBlock IsTabStop="False" x:Name="ImdbDataProblem" Text="{Binding Problem}" TextWrapping="Wrap" Foreground="{DynamicResource ErrorTextBrush}"
                    IsVisible="{Binding ShowProblem}" />
         <SelectableTextBlock Classes="muted" Text="{Binding Credit}" TextWrapping="Wrap" FontSize="{DynamicResource SmallFontSize}"
                              IsTabStop="False" />

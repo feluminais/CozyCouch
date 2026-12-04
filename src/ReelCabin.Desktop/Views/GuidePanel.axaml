@@ -97,7 +97,7 @@
 
                     <DataTemplate DataType="vm:GuideOverview">
                         <StackPanel Spacing="16">
-                            <TextBlock Classes="emptyTitle" Text="ReelCabin guide" />
+                            <SelectableTextBlock IsTabStop="False" Classes="emptyTitle" Text="ReelCabin guide" />
                             <ItemsControl ItemsSource="{Binding Groups}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -107,7 +107,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:GuideTileGroup">
                                         <StackPanel Spacing="10">
-                                            <TextBlock Classes="rowTitle" Text="{Binding Heading}" />
+                                            <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="{Binding Heading}" />
                                             <ItemsControl ItemsSource="{Binding Tiles}" Margin="0,0,-10,0">
                                                 <ItemsControl.ItemsPanel>
                                                     <ItemsPanelTemplate>
@@ -137,8 +137,8 @@
                     <DataTemplate DataType="vm:GuideArticle">
                         <StackPanel Spacing="20">
                             <StackPanel Spacing="6">
-                                <TextBlock Classes="emptyTitle" Text="{Binding Title}" />
-                                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Intro}"
+                                <SelectableTextBlock IsTabStop="False" Classes="emptyTitle" Text="{Binding Title}" />
+                                <SelectableTextBlock IsTabStop="False" Classes="muted" TextWrapping="Wrap" Text="{Binding Intro}"
                                            IsVisible="{Binding Intro, Converter={x:Static ObjectConverters.IsNotNull}}" />
                             </StackPanel>
                             <ItemsControl ItemsSource="{Binding Sections}">
@@ -150,7 +150,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:GuideSection">
                                         <StackPanel Spacing="10">
-                                            <TextBlock Classes="rowTitle" Text="{Binding Heading}"
+                                            <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="{Binding Heading}"
                                                        IsVisible="{Binding Heading, Converter={x:Static ObjectConverters.IsNotNull}}" />
                                             <ItemsControl ItemsSource="{Binding Items}">
                                                 <ItemsControl.ItemsPanel>
@@ -162,7 +162,7 @@
                                                     <DataTemplate x:DataType="vm:GuideLine">
                                                         <Grid ColumnDefinitions="24,*">
                                                             <TextBlock Classes="muted" Text="{Binding Marker}" />
-                                                            <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" />
+                                                            <SelectableTextBlock IsTabStop="False" Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" />
                                                         </Grid>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
