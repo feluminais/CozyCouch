@@ -35,7 +35,9 @@ public abstract record PartyAction
 /// </para>
 /// <para>
 /// A flip to paused is acted on a step late: a player at the end of the file shows paused just before it says it ended.
-/// From <see cref="PlayerEnded"/> on, the player is left alone until it plays on or the room moves to another file.
+/// From <see cref="PlayerEnded"/> on, the player is left alone until it plays on or the room moves to another file. A
+/// room that has not ended <see cref="PartyRules.EndConfirmAfter"/> after the player did plays on without it: that end
+/// was a dropped stream, and the player follows the room again.
 /// </para>
 /// </remarks>
 public sealed class PartyReconciler
@@ -53,6 +55,12 @@ public sealed class PartyReconciler
     private long? _seekSentMs;
     private SeekGuard? _guard;
     private bool _ended;
+
+    // The step that heard of the player's end.
+    private long? _endedAtMs;
+
+    // The first step of the player's present buffering.
+    private long? _bufferingSinceMs;
 
     // PlayerEnded came since the last step, so the snapshot of this step may still be from before the end.
     private bool _endedJustNow;
@@ -82,6 +90,11 @@ public sealed class PartyReconciler
 
         var endedJustNow = _endedJustNow;
         _endedJustNow = false;
+        if (endedJustNow)
+            _endedAtMs = serverNowMs;
+        else if (_ended && !state.Ended && _endedAtMs is { } at && serverNowMs - at >= PartyRules.EndConfirmAfter.TotalMilliseconds)
+            (_ended, _endedAtMs) = (false, null);
+
         if (player is not { } now)
         {
             // What the player did while it couldn't say is nobody's move.
@@ -89,6 +102,7 @@ public sealed class PartyReconciler
             _pauseHeld = false;
             (_playedSince, _pausedSince) = (false, false);
             _playingSince.Clear();
+            _bufferingSinceMs = null;
             Reported = _ended ? MemberState.Ended : MemberState.Loading;
             return [];
         }
@@ -119,10 +133,11 @@ public sealed class PartyReconciler
             // Playing on from where it was, the player never reached the end. The step that hears of the end may still
             // see the player from just before it.
             if (_ended && !endedJustNow && now.Playing && nowS > last.Position.TotalSeconds)
-                _ended = false;
+                (_ended, _endedAtMs) = (false, null);
         }
 
         Reported = Report(state, now, nowS, serverNowMs);
+        _bufferingSinceMs = Reported == MemberState.Buffering ? _bufferingSinceMs ?? serverNowMs : null;
 
         // At the end of the file a player shows paused just before it says it ended, so a flip to paused waits a step.
         // Once it ended, nobody paused it.
@@ -211,9 +226,12 @@ public sealed class PartyReconciler
 
         // A player still sitting where this app seeked it is on its way, however far the room has run since. A room that
         // runs on while the player sits is met where it will be once the player moves. A stalled player is the room's to
-        // wait for: a seek would start its buffering, and the time until the room holds, over.
+        // wait for: a seek would start its buffering, and the time until the room holds, over. Once the stall outlasts
+        // StallAfter and one status more, a room that still plays is not waiting for this member: it held already, or
+        // plays on without them, and the player is seeked to it.
         var drift = Math.Abs(nowS - ExpectedS(state, nowMs));
-        var stalled = Reported == MemberState.Buffering && RoomPlays(state);
+        var stalled = Reported == MemberState.Buffering && RoomPlays(state)
+            && Recent(_bufferingSinceMs, nowMs, PartyRules.StallAfter + PartyRules.StatusEvery);
         if (drift > PartyRules.DriftLimit.TotalSeconds && _guard is null && !stalled && !Recent(_seekSentMs, nowMs, PartyRules.SeekGap))
             actions.Add(SeekTo(state, nowMs, RoomPlays(state) ? _seekDelayS : 0));
 
@@ -300,6 +318,8 @@ public sealed class PartyReconciler
         _seekSentMs = null;
         _guard = null;
         _ended = false;
+        _endedAtMs = null;
+        _bufferingSinceMs = null;
         _endedJustNow = false;
         _pauseHeld = false;
         (_playedSince, _pausedSince) = (false, false);

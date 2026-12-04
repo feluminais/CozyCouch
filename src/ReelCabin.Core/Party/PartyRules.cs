@@ -36,6 +36,12 @@ public static class PartyRules
     /// <summary>How close to the end of the file a member's end of playback has to come to end the room.</summary>
     public static TimeSpan EndMargin { get; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// How long a member's player may say it ended while the room does not end before that end counts as a dropped
+    /// stream, and the player is brought back into step. A real end ends the room within a status or two.
+    /// </summary>
+    public static TimeSpan EndConfirmAfter { get; } = TimeSpan.FromSeconds(10);
+
     /// <summary>How far back a playing player's position is compared with now, to tell whether it is buffering.</summary>
     public static TimeSpan StallWindow { get; } = TimeSpan.FromSeconds(1);
 

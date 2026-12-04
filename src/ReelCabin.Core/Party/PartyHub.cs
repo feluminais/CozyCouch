@@ -376,7 +376,7 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
         /// <summary>By seat id, one per member.</summary>
         public Dictionary<int, Viewer> Viewers { get; } = [];
 
-        /// <summary>The Seq, host and host's viewer <see cref="CanMoveOn"/> was worked out for.</summary>
+        /// <summary>The Seq, host and host's access <see cref="CanMoveOn"/> was worked out for.</summary>
         public (long Seq, int HostId, Viewer Viewer)? MoveOnAsked { get; set; }
 
         public bool CanMoveOn { get; set; }

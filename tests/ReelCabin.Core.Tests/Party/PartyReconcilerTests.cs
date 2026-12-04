@@ -467,6 +467,28 @@ public sealed class PartyReconcilerTests
         Assert.Equal(MemberState.Buffering, reconciler.Reported);
     }
 
+    // A room still playing well after a member started buffering held for them already, or plays on without them.
+    [Fact]
+    public void StalledPlayer_TheRoomPlayingOnWithoutIt_IsSeekedToTheRoom()
+    {
+        var reconciler = new PartyReconciler();
+        long? bufferingFrom = null;
+        long? seekedAt = null;
+
+        for (var t = 0L; t <= 12_000 && seekedAt is null; t += Tick)
+        {
+            var actions = reconciler.Step(Room(), Player(true, 100), T0 + t);
+            if (reconciler.Reported == MemberState.Buffering)
+                bufferingFrom ??= t;
+            if (actions.Any(a => a is PartyAction.Seek))
+                seekedAt = t;
+        }
+
+        var wait = Ms(PartyRules.StallAfter + PartyRules.StatusEvery);
+        Assert.NotNull(bufferingFrom);
+        Assert.InRange(seekedAt!.Value - bufferingFrom.Value, wait, wait + Tick);
+    }
+
     [Fact]
     public void PausedPlayer_InAStartedRoom_ReportsReady()
     {
@@ -530,6 +552,53 @@ public sealed class PartyReconcilerTests
         for (var t = 2 * Tick; t <= 10 * Tick; t += Tick)
             Is(reconciler.Step(room, Player(false, 7_190.5), T0 + t));
 
+        Assert.Equal(MemberState.Ended, reconciler.Reported);
+    }
+
+    // A stream that drops mid-file can make the player say it ended. The room plays on, so that end was not one.
+    [Fact]
+    public void PlayerEnded_WhileTheRoomPlaysOn_IsBroughtBackIntoStep()
+    {
+        var reconciler = new PartyReconciler();
+        reconciler.Step(Room(), Player(true, 100), T0);
+
+        reconciler.PlayerEnded();
+        var wait = Ms(PartyRules.EndConfirmAfter);
+        for (var t = Tick; t < wait + Tick; t += Tick)
+        {
+            Is(reconciler.Step(Room(), Player(false, 100.5), T0 + t));
+            Assert.Equal(MemberState.Ended, reconciler.Reported);
+        }
+
+        var late = wait + 2 * Tick;
+        Is(reconciler.Step(Room(), Player(false, 100.5), T0 + late), new PartyAction.Seek(100 + late / 1000.0), new PartyAction.Play());
+        Assert.Equal(MemberState.Ready, reconciler.Reported);
+    }
+
+    [Fact]
+    public void PlayerEnded_WhileTheRoomPlaysOn_WithNoSnapshot_LoadsAgain()
+    {
+        var reconciler = new PartyReconciler();
+        reconciler.Step(Room(), Player(true, 100), T0);
+
+        reconciler.PlayerEnded();
+        Is(reconciler.Step(Room(), null, T0 + Tick));
+        Assert.Equal(MemberState.Ended, reconciler.Reported);
+
+        Is(reconciler.Step(Room(), null, T0 + Tick + Ms(PartyRules.EndConfirmAfter)));
+        Assert.Equal(MemberState.Loading, reconciler.Reported);
+    }
+
+    [Fact]
+    public void PlayerEnded_TheRoomEndingToo_StaysEnded()
+    {
+        var reconciler = new PartyReconciler();
+        reconciler.Step(Room(positionS: 7_190), Player(true, 7_190), T0);
+
+        reconciler.PlayerEnded();
+        Is(reconciler.Step(Room(positionS: 7_190), Player(false, 7_190.5), T0 + Tick));
+        var ended = Room(playing: false, positionS: 7_191, ended: true);
+        Is(reconciler.Step(ended, Player(false, 7_190.5), T0 + Tick + Ms(PartyRules.EndConfirmAfter) * 3));
         Assert.Equal(MemberState.Ended, reconciler.Reported);
     }
 
