@@ -116,18 +116,18 @@ Both are in [docs/sharing.md](docs/sharing.md#android).
 ## Customize
 
 <p align="center">
-  <img src="docs/screenshots/themes.webp" alt="The Home page cut into four strips: Star Platinum light and dark, Purple Haze and Hierophant Green" width="860">
+  <img src="docs/screenshots/settings.webp" alt="Display settings: UI size, Poster size, and the Theme list open with Star Platinum, Purple Haze and Hierophant Green" width="860">
 </p>
 
 - Three themes: **Star Platinum** follows Windows' light or dark mode, with ultramarine blue and a gold
   marker; **Purple Haze** is black with purple accents; **Hierophant Green** has warm grey surfaces and a green accent.
-- **UI size** from 90% to 150%, **Poster size** small, medium or large, and **Grow with window** for wide screens.
+- **UI size** from 90% to 150%, **Poster size** small, medium or large, and **Grow text and posters with window size**.
 - **Settings > Ratings** picks which ratings show and where, which source leads, and whether the TMDB and IMDb labels
   appear.
 - Rename any title, season or episode, change its poster to another from TMDB or a picture from your PC, hide it, or
   fix its match.
 - Group titles into collections, and drag titles and collections into your own order.
-- **Low-spec mode** for older PCs: **No animations** and **Lighter posters**, which keeps fewer posters in memory.
+- **Low-spec mode** for older PCs: **No animations or shadows** and **Use less memory for posters**.
 
 ## Your data
 
