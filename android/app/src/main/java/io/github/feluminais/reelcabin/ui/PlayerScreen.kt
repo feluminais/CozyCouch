@@ -4,7 +4,6 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,16 +25,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import io.github.feluminais.reelcabin.library.Gestures
 import io.github.feluminais.reelcabin.player.PlaybackActions
 import io.github.feluminais.reelcabin.player.PlayerScreenState
 import io.github.feluminais.reelcabin.player.PlayerState
 import io.github.feluminais.reelcabin.player.VideoOutput
 import io.github.feluminais.reelcabin.ui.player.PlayerControls
+import io.github.feluminais.reelcabin.ui.player.PlayerGestures
 import io.github.feluminais.reelcabin.ui.player.PlayerMenu
 import io.github.feluminais.reelcabin.ui.player.PlayerProblemPage
 import io.github.feluminais.reelcabin.ui.player.TrackPicker
@@ -45,9 +45,9 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * The built-in player: the picture edge to edge with the system bars hidden, controls that come with a tap and go after
- * a few seconds of playing, and a double tap on the left or right half to go back or forward 10 s. The screen stays on
- * while it plays. When the player closed, the page says why. [onOpenElsewhere] hands the file to another player, where
- * given. [partyBar], in a watch-together session, sits above the picture.
+ * a few seconds of playing, and the [gestures]: a double tap on the left or right half to go back or forward, and swipes
+ * for brightness and volume. The screen stays on while it plays. When the player closed, the page says why.
+ * [onOpenElsewhere] hands the file to another player, where given. [partyBar], in a watch-together session, sits above the picture.
  */
 @Composable
 public fun PlayerScreen(
@@ -60,6 +60,7 @@ public fun PlayerScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     partyBar: (@Composable () -> Unit)? = null,
+    gestures: Gestures = Gestures(),
 ) {
     // The bar keeps clear of the top edge.
     val belowBar = if (partyBar != null) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)) else Modifier
@@ -71,9 +72,8 @@ public fun PlayerScreen(
             playback,
             output,
             actions,
-            onPlayNext,
-            onOpenElsewhere,
-            onBack,
+            Exits(onPlayNext, onOpenElsewhere, onBack),
+            gestures,
             Modifier
                 .weight(1f)
                 .then(belowBar),
@@ -87,14 +87,13 @@ private fun PlayerContent(
     playback: PlayerState,
     output: VideoOutput?,
     actions: PlaybackActions,
-    onPlayNext: (Int) -> Unit,
-    onOpenElsewhere: (() -> Unit)?,
-    onBack: () -> Unit,
+    exits: Exits,
+    gestures: Gestures,
     modifier: Modifier = Modifier,
 ) {
     val problem = state.problem
     if (problem != null) {
-        PlayerProblemPage(problem, onBack, modifier)
+        PlayerProblemPage(problem, exits.onBack, modifier)
         return
     }
     HiddenSystemBars()
@@ -117,25 +116,16 @@ private fun PlayerContent(
                 .background(MaterialTheme.colorScheme.scrim),
         ) {
             VideoSurface(output, keepScreenOn = playback.playing, Modifier.fillMaxSize())
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(actions) {
-                        detectTapGestures(
-                            onTap = { controls = !controls },
-                            onDoubleTap = { actions.onSkip(if (it.x < size.width / 2f) -SKIP_S else SKIP_S) },
-                        )
-                    },
-            )
+            PlayerGestures(gestures, onSkip = actions::onSkip, onTap = { controls = !controls })
             if (state.loading || playback.buffering) CircularProgressIndicator(Modifier.align(Alignment.Center))
             if (shown) {
                 PlayerControls(
                     state = state,
                     playback = playback,
                     actions = actions,
-                    menu = PlayerMenu(onTracks = { picking = true }, onOpenElsewhere = onOpenElsewhere),
-                    onPlayNext = onPlayNext,
-                    onBack = onBack,
+                    menu = PlayerMenu(onTracks = { picking = true }, onOpenElsewhere = exits.onOpenElsewhere),
+                    onPlayNext = exits.onPlayNext,
+                    onBack = exits.onBack,
                     onBottomCover = { covered = it },
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -144,6 +134,9 @@ private fun PlayerContent(
         }
     }
 }
+
+/** The ways off the picture: the next episode, another player where given, and back. */
+private class Exits(val onPlayNext: (Int) -> Unit, val onOpenElsewhere: (() -> Unit)?, val onBack: () -> Unit)
 
 /** Hands the player a surface as it comes and goes, as when the screen turns or the phone is locked. */
 @Composable
@@ -185,5 +178,4 @@ private fun HiddenSystemBars() {
     }
 }
 
-private const val SKIP_S = 10.0
 private val HIDE_CONTROLS_AFTER = 3.seconds

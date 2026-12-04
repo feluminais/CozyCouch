@@ -74,14 +74,20 @@ public class LibraryRepository(
         }
         scope.launch {
             var down = false
+            var connected = false
             monitor.state.collect { state ->
                 when {
                     state == ConnectionState.Connected -> {
                         if (down) _changed.tryEmit(Unit)
                         down = false
+                        connected = true
                     }
-                    // A retry passes through Connecting, which says nothing about what was missed.
-                    state != ConnectionState.Connecting -> down = true
+                    // A first try passes through Connecting, which says nothing about what was missed; a dropped
+                    // connection that tries again at once goes back to it, and whatever changed meanwhile was missed.
+                    state != ConnectionState.Connecting || connected -> {
+                        down = true
+                        connected = false
+                    }
                 }
             }
         }

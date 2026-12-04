@@ -74,6 +74,19 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun Gestures_StartAt10sWithSwipes_AndAreKept() = runTest(main) {
+        val test = joined()
+        val vm = settings(test)
+        assertEquals(Gestures(), vm.state.first { it.accountName.isNotEmpty() }.gestures)
+
+        vm.onSkipChosen(30)
+        vm.onSwipesChanged(false)
+
+        assertEquals(Gestures(skipSeconds = 30, swipes = false), vm.state.value.gestures)
+        assertEquals(Gestures(skipSeconds = 30, swipes = false), settings(test).state.first { it.accountName.isNotEmpty() }.gestures)
+    }
+
+    @Test
     fun AnotherPlayer_AsksWhichOne_AndKeepsIt() = runTest(main) {
         val test = joined()
         val vm = settings(test)

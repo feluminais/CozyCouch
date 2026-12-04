@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.net
 
+import io.github.feluminais.reelcabin.core.Log
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +30,7 @@ import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration
@@ -102,13 +104,14 @@ public class Api(
      * range past the end comes back as 416, for the player to read. A [range] that makes no sense is left out, as a
      * server would ignore it. Throws as [get].
      */
-    public suspend fun openStream(route: String, range: String?, ifRange: String?): Response =
+    public suspend fun openStream(route: String, range: String?, ifRange: String?): Response = logged(GET, route) {
         exchange(http, STREAM_HEADERS_TIMEOUT, { root ->
             request(GET, root + route, null).newBuilder().apply {
                 if (range != null && RANGE.matches(range)) header("Range", range)
                 if (ifRange != null) header("If-Range", ifRange)
             }.build()
         }) { it }
+    }
 
     /**
      * The server's events by name, for as long as the connection lasts. The flow ending means the connection dropped
@@ -121,9 +124,11 @@ public class Api(
         check(listening.compareAndSet(false, true)) { "Events are already open." }
         try {
             val opened = Opened()
-            val response = exchange(eventsHttp, REQUEST_TIMEOUT, { root ->
-                request(GET, root + "events", null).newBuilder().tag(Opened::class.java, opened).build()
-            }) { it }
+            val response = logged(GET, EVENTS) {
+                exchange(eventsHttp, REQUEST_TIMEOUT, { root ->
+                    request(GET, root + EVENTS, null).newBuilder().tag(Opened::class.java, opened).build()
+                }) { it }
+            }
             try {
                 onOpen()
             } catch (e: Throwable) {
@@ -162,8 +167,10 @@ public class Api(
     @PublishedApi
     internal suspend fun <T> json(method: String, route: String, body: Any?, deserializer: DeserializationStrategy<T>): T {
         val content = body?.let { encode(it).toRequestBody(JSON) }
-        val text = exchange(http, REQUEST_TIMEOUT, { root -> request(method, root + route, content) }) { response ->
-            response.use { checkNotNull(it.body).string() }
+        val text = logged(method, route) {
+            exchange(http, REQUEST_TIMEOUT, { root -> request(method, root + route, content) }) { response ->
+                response.use { checkNotNull(it.body).string() }
+            }
         }
         return try {
             // A route that answers with nothing reads as an empty object, which is what Unit takes.
@@ -172,6 +179,28 @@ public class Api(
             throw ServerUnreachableException(e)
         } catch (e: IllegalArgumentException) {
             throw ServerUnreachableException(e)
+        }
+    }
+
+    /**
+     * Runs [block], and logs it when it fails: the route without its query, which can hold a search, how long it took
+     * and what failed, for a shared log to show what came before "Can't reach".
+     */
+    private suspend fun <T> logged(method: String, route: String, block: suspend () -> T): T {
+        val started = TimeSource.Monotonic.markNow()
+        try {
+            return block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val took = started.elapsedNow().inWholeMilliseconds
+            val what = when (e) {
+                is ApiException -> "refused, ${e.code}"
+                is ServerUnreachableException -> "unreachable${if (e.nothingListens) ", nothing listens" else ""}, ${Log.kinds(e.cause)}"
+                else -> Log.kinds(e)
+            }
+            Log.w(TAG, "$method ${route.substringBefore('?')} failed after $took ms: $what")
+            throw e
         }
     }
 
@@ -329,6 +358,8 @@ public class Api(
 
     private companion object {
         const val GET = "GET"
+        const val TAG = "Api"
+        const val EVENTS = "events"
         const val SCHEME = "https://"
         const val API_PATH = "/api/v1/"
         const val EVENT_FIELD = "event:"
