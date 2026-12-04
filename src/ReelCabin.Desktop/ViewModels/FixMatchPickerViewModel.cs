@@ -144,7 +144,7 @@ public sealed partial class FixMatchPickerViewModel : ObservableObject
         var cancel = _searchCancel = new CancellationTokenSource();
         var text = Query;
         return _query.RunAsync(
-            () => _search.SearchAsync(text, cancel.Token).GetAwaiter().GetResult(),
+            _ => _search.SearchAsync(text, cancel.Token),
             results =>
             {
                 _found = results.Online.Select(o => o.Candidate).ToList();

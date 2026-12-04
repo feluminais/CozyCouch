@@ -83,4 +83,46 @@ public class BackgroundQueryTests
         await run.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Empty(applied);
     }
+
+    [AvaloniaFact]
+    public async Task NewerRun_CancelsTheOlderRequest_AndLogsNothing()
+    {
+        var query = new BackgroundQuery(_hub, "the title");
+        var applied = new List<int>();
+        var olderToken = new TaskCompletionSource<CancellationToken>();
+
+        var older = query.RunAsync(async ct =>
+        {
+            olderToken.SetResult(ct);
+            await Task.Delay(Timeout.Infinite, ct);
+            return 1;
+        }, applied.Add);
+        var token = await olderToken.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        _ = query.RunAsync(_ => Task.FromResult(2), applied.Add);
+
+        await older.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(token.IsCancellationRequested);
+        Assert.Equal([2], applied);
+        Assert.Empty(_hub.Recent);
+    }
+
+    [AvaloniaFact]
+    public async Task Discard_CancelsTheRequestInFlight()
+    {
+        var query = new BackgroundQuery(_hub, "the title");
+        var started = new TaskCompletionSource<CancellationToken>();
+
+        var run = query.RunAsync(async ct =>
+        {
+            started.SetResult(ct);
+            await Task.Delay(Timeout.Infinite, ct);
+            return 1;
+        }, _ => { });
+        var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        query.Discard();
+
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(token.IsCancellationRequested);
+        Assert.Empty(_hub.Recent);
+    }
 }

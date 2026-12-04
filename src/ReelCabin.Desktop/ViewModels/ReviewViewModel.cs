@@ -426,11 +426,11 @@ public sealed partial class ReviewViewModel : PageViewModel
     }
 
     // Thread pool. Leaving the page cancels the request, which is no failure: it answers null and the loop ends.
-    private TitleDetails? AskTmdb((int TmdbId, TitleKind Kind) key, CancellationToken ct)
+    private async Task<TitleDetails?> AskTmdbAsync((int TmdbId, TitleKind Kind) key, CancellationToken ct)
     {
         try
         {
-            return _s.Search.GetOnlineDetailsAsync(key.TmdbId, key.Kind, ct).GetAwaiter().GetResult().Value;
+            return (await _s.Search.GetOnlineDetailsAsync(key.TmdbId, key.Kind, ct)).Value;
         }
         catch (OperationCanceledException)
         {
@@ -446,7 +446,7 @@ public sealed partial class ReviewViewModel : PageViewModel
             {
                 OnlineInfo? found = null;
                 await _details.RunAsync(
-                    () => AskTmdb(key, ct),
+                    _ => AskTmdbAsync(key, ct),
                     details => found = details is null ? null : new OnlineInfo(details.Rating, details.PosterPath, details.RatingFrom,
                         details.TmdbRating, details.ImdbRating));
                 if (ct.IsCancellationRequested) break;
