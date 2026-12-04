@@ -986,7 +986,7 @@
         </Style>
 
         <!-- Caption buttons: drawn by the app, 46 x 40, the way Windows draws its own. -->
-        <Style Selector="Button.caption">
+        <Style Selector=":is(Button).caption">
             <Setter Property="Width" Value="46" />
             <Setter Property="Height" Value="40" />
             <Setter Property="Padding" Value="0" />
@@ -998,38 +998,46 @@
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="chrome:WindowDecorationProperties.ElementRole" Value="User" />
         </Style>
-        <Style Selector="Button.caption /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector=":is(Button).caption /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="CornerRadius" Value="0" />
             <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
         </Style>
-        <Style Selector="Button.caption:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector=":is(Button).caption:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SelectedNavBrush}" />
         </Style>
-        <Style Selector="Button.caption:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector=":is(Button).caption:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource DividerBrush}" />
         </Style>
-        <Style Selector="Button.caption.close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector=":is(Button).caption.close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="#C42B1C" />
             <Setter Property="Foreground" Value="#FFFFFF" />
         </Style>
-        <Style Selector="Button.caption.close:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector=":is(Button).caption.close:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="#A32316" />
             <Setter Property="Foreground" Value="#FFFFFF" />
         </Style>
-        <Style Selector="Button.caption Path">
+        <Style Selector=":is(Button).caption Path">
             <Setter Property="Width" Value="20" />
             <Setter Property="Height" Value="20" />
             <Setter Property="Stretch" Value="None" />
             <Setter Property="StrokeThickness" Value="1" />
             <Setter Property="Stroke" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
         </Style>
-        <Style Selector="Button.caption.close:pointerover Path">
+        <Style Selector=":is(Button).caption.close:pointerover Path">
             <Setter Property="Stroke" Value="#FFFFFF" />
         </Style>
-        <Style Selector="Button.caption.close:pressed Path">
+        <Style Selector=":is(Button).caption.close:pressed Path">
             <Setter Property="Stroke" Value="#FFFFFF" />
+        </Style>
+        <!-- The guide's pin: dim while off, in the accent while on. -->
+        <Style Selector="ToggleButton.caption.pin Path">
+            <Setter Property="Stroke" Value="{DynamicResource MutedTextBrush}" />
+        </Style>
+        <Style Selector="ToggleButton.caption.pin:checked Path">
+            <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
         </Style>
 
         <!-- Dialog frame: the title strip every dialog draws in place of the system's. -->
@@ -1037,8 +1045,8 @@
             <Setter Property="Template">
                 <ControlTemplate>
                     <DockPanel>
-                        <Grid DockPanel.Dock="Top" Height="40" ColumnDefinitions="*,Auto">
-                            <Border Grid.ColumnSpan="2" Background="Transparent"
+                        <Grid DockPanel.Dock="Top" Height="40" ColumnDefinitions="*,Auto,Auto">
+                            <Border Grid.ColumnSpan="3" Background="Transparent"
                                     chrome:WindowDecorationProperties.ElementRole="TitleBar" />
                             <StackPanel Orientation="Horizontal" Spacing="10" Margin="22,0,16,0" VerticalAlignment="Center"
                                         IsHitTestVisible="False">
@@ -1053,7 +1061,8 @@
                                            Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                             <!-- The content is the word, for screen readers and tests; the template draws the cross. -->
-                            <Button Grid.Column="1" x:Name="PART_Close" Classes="caption close" Content="Close" ToolTip.Tip="Close">
+                            <ContentPresenter Grid.Column="1" Content="{TemplateBinding CaptionButtons}" />
+                            <Button Grid.Column="2" x:Name="PART_Close" Classes="caption close" Content="Close" ToolTip.Tip="Close">
                                 <Button.ContentTemplate>
                                     <DataTemplate>
                                         <Path Data="M5.5 5.5 L14.5 14.5 M14.5 5.5 L5.5 14.5" />

@@ -140,6 +140,10 @@ public sealed partial class GuideViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsOpen { get; private set; }
 
+    /// <summary>The guide's window stays in front of the app's, until the app closes.</summary>
+    [ObservableProperty]
+    public partial bool IsPinned { get; set; }
+
     /// <summary>No key is saved and the guide still opens by itself, so there is a reminder to stop.</summary>
     [ObservableProperty]
     public partial bool CanMute { get; private set; }

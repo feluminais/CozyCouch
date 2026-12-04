@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -14,11 +15,12 @@ public partial class GuideWindow : Window
 {
     private const double Edge = 40;
     private bool _placed;
+    private GuideViewModel? _guide;
 
     public GuideWindow()
     {
         InitializeComponent();
-        DialogFrame.Apply(this, "Guide");
+        DialogFrame.Decorate(this);
     }
 
     /// <summary>The size it opens at: the sidebar and a column of prose, no larger than <paramref name="app"/> has room for.</summary>
@@ -32,22 +34,32 @@ public partial class GuideWindow : Window
 
     public void TakeFocus() => Guide.TakeFocus();
 
-    /// <summary>Lets the app come in front of the guide. Avalonia still counts the guide as the app's, so it closes with it.</summary>
-    public void Release()
+    /// <summary>
+    /// Keeps the window in front of the app's while the guide is pinned, and lets the app come in front of it when not.
+    /// Again after each show: showing makes the window the app's on screen.
+    /// </summary>
+    public void ApplyPin() => SetSystemOwner(_guide is { IsPinned: true } ? Owner : null);
+
+    protected override void OnDataContextChanged(EventArgs e)
     {
-        SetSystemOwner(null);
-        IsReleased = true;
+        if (_guide is not null) _guide.PropertyChanged -= OnGuideChanged;
+        _guide = DataContext as GuideViewModel;
+        if (_guide is not null) _guide.PropertyChanged += OnGuideChanged;
+        base.OnDataContextChanged(e);
     }
 
-    /// <summary>Keeps the guide in front of the app again.</summary>
-    public void Hold()
+    private void OnGuideChanged(object? sender, PropertyChangedEventArgs e)
     {
-        SetSystemOwner(Owner);
-        IsReleased = false;
+        if (e.PropertyName == nameof(GuideViewModel.IsPinned) && IsVisible) ApplyPin();
     }
 
-    /// <summary>The app can come in front of the guide, and the system no longer hides the guide along with the app.</summary>
-    public bool IsReleased { get; private set; }
+    // The guide outlives its windows: a new one opens each time.
+    protected override void OnClosed(EventArgs e)
+    {
+        if (_guide is not null) _guide.PropertyChanged -= OnGuideChanged;
+        _guide = null;
+        base.OnClosed(e);
+    }
 
     // Windows keeps an owned window above its owner. Avalonia can't change the owner of a window on screen, so change
     // the system's owner and leave Avalonia's: the guide still closes with the app.
