@@ -532,7 +532,7 @@ public class HomeViewModelTests : IDisposable
         _library.Recent.Add(FakeLibrary.Card(7, "Coco"));
         _library.Details[7] = FakeLibrary.Movie(7, "Coco");
         var (shell, home) = await LoadedHome();
-        home.RecentlyAdded[0].OpenCommand.Execute(null);
+        home.RecentlyAdded[0].OpenTitleCommand.Execute(null);
         var page = Assert.IsType<TitleViewModel>(shell.CurrentPage);
         await Ui.WaitUntil(() => page.IsLoaded);
         Assert.Equal("Coco", page.Header.Name);
@@ -548,7 +548,7 @@ public class HomeViewModelTests : IDisposable
         _library.Recent.Add(FakeLibrary.Card(7, "Coco"));
         _library.Details[7] = FakeLibrary.Movie(7, "Coco");
         var (shell, home) = await LoadedHome();
-        home.RecentlyAdded[0].OpenCommand.Execute(null);
+        home.RecentlyAdded[0].OpenTitleCommand.Execute(null);
         var page = Assert.IsType<TitleViewModel>(shell.CurrentPage);
         await Ui.WaitUntil(() => page.IsLoaded);
 
@@ -564,7 +564,7 @@ public class HomeViewModelTests : IDisposable
     {
         _library.Recent.Add(FakeLibrary.Card(7, "Coco"));
         var (shell, home) = await LoadedHome();
-        home.RecentlyAdded[0].OpenCommand.Execute(null);
+        home.RecentlyAdded[0].OpenTitleCommand.Execute(null);
 
         shell.NavigateCommand.Execute(MainWindowViewModel.MoviesPage);
         Assert.IsType<TitleGridViewModel>(shell.CurrentPage);
@@ -606,15 +606,37 @@ public class HomeViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task TitleCard_Text_OpensTheTitlePage_LikeThePoster()
+    public async Task RecentCard_Poster_PlaysTheTitle_AndTheTextOpensItsPage()
     {
         _library.Recent.Add(FakeLibrary.Card(7, "Coco"));
         _library.Details[7] = FakeLibrary.Movie(7, "Coco");
+        _library.Next[7] = 70;
         var (shell, home) = await LoadedHome();
+        var card = home.RecentlyAdded[0];
+        Assert.True(card.CanPlay);
 
-        home.RecentlyAdded[0].OpenTitleCommand.Execute(null);
+        card.OpenCommand.Execute(null);
+        await Ui.WaitUntil(() => _playback.Played.Count == 1);
+        Assert.Equal(70, _playback.Played.Single().FileId);
+        Assert.Same(home, shell.CurrentPage);
+
+        card.OpenTitleCommand.Execute(null);
+        Assert.IsType<TitleViewModel>(shell.CurrentPage);
+        Assert.Single(_playback.Played);
+    }
+
+    [AvaloniaFact]
+    public async Task RecentCard_OfAMissingTitle_OpensItsPage()
+    {
+        _library.Recent.Add(FakeLibrary.Card(7, "Coco") with { Missing = true, State = new CardState(false, false, false, false, false, false) });
+        _library.Details[7] = FakeLibrary.Movie(7, "Coco");
+        var (shell, home) = await LoadedHome();
+        Assert.False(home.RecentlyAdded[0].CanPlay);
+
+        home.RecentlyAdded[0].OpenCommand.Execute(null);
 
         Assert.IsType<TitleViewModel>(shell.CurrentPage);
+        Assert.Empty(_playback.Played);
     }
 
     [AvaloniaFact]

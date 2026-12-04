@@ -67,7 +67,8 @@ public interface IServerPage
 /// <param name="OpenTitle">Opens the title page.</param>
 /// <param name="PlayFile">Resumes a file in the player.</param>
 /// <param name="OpenList">Opens the full list behind a Home row.</param>
-public sealed record PageActions(Action<int> OpenTitle, Action<int> PlayFile, Action<ListKind> OpenList);
+/// <param name="PlayTitle">Plays or resumes a title: a film's file, or a show's next episode. Null leaves Recently added posters opening the title page.</param>
+public sealed record PageActions(Action<int> OpenTitle, Action<int> PlayFile, Action<ListKind> OpenList, Action<int>? PlayTitle = null);
 
 /// <summary>
 /// Home: the rooms to watch together in, the "Continue watching" and "Recently added" rows, the first-run prompts when there is no folder ("Add a
@@ -249,8 +250,8 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
                     card => _actions.OpenTitle(card.TitleId))
                 .Limit(visible, RatingPlace.ContinueWatching)));
         var added = PosterCards.Build(_library.RecentlyAdded(RowLimit), known,
-            card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId), waiting: _hub.Current.IdentificationPause,
-                    remove: c => PosterCards.Dismiss(_library, _hub, c.TitleId))
+            card => WithMenu(PosterCardViewModel.Recent(card, _posters, _actions, c => PosterCards.Dismiss(_library, _hub, c.TitleId),
+                    waiting: _hub.Current.IdentificationPause)
                 .Limit(visible, RatingPlace.RecentlyAdded)));
         return new HomeData(false, playing, added);
     }
