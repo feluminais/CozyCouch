@@ -3,7 +3,6 @@ namespace ReelCabin.Core;
 public static class AppPaths
 {
     public const string DataDirEnvVar = "REELCABIN_DATA_DIR";
-    private const string LegacyDataDirEnvVar = "COZYCOUCH_DATA_DIR";
 
     // Read on every access so a test can override the root per run.
     public static string DataDir
@@ -12,17 +11,15 @@ public static class AppPaths
         {
             var dir = ResolveDataDir(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                Environment.GetEnvironmentVariable(DataDirEnvVar),
-                Environment.GetEnvironmentVariable(LegacyDataDirEnvVar));
+                Environment.GetEnvironmentVariable(DataDirEnvVar));
             Directory.CreateDirectory(dir);
             return dir;
         }
     }
 
-    internal static string ResolveDataDir(string localAppData, string? currentOverride, string? legacyOverride)
+    internal static string ResolveDataDir(string localAppData, string? dataDirOverride)
     {
-        if (!string.IsNullOrWhiteSpace(currentOverride)) return currentOverride;
-        if (!string.IsNullOrWhiteSpace(legacyOverride)) return legacyOverride;
+        if (!string.IsNullOrWhiteSpace(dataDirOverride)) return dataDirOverride;
 
         var current = Path.Combine(localAppData, "ReelCabin");
         var legacy = Path.Combine(localAppData, "CozyCouch");
