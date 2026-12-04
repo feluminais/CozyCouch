@@ -140,6 +140,8 @@
                     <SolidColorBrush x:Key="ErrorTextBrush" Color="#B3261E" />
                     <SolidColorBrush x:Key="AccentBrush" Color="#165EB5" />
                     <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+                    <StaticResource x:Key="SelectedTextBrush" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="TextControlSelectionHighlightColor" ResourceKey="AccentBrush" />
                     <SolidColorBrush x:Key="LinkTextBrush" Color="#104988" />
                     <!-- Busy text on the status bar: the palette's accent, a shade that reads on this theme's strip. -->
                     <SolidColorBrush x:Key="AccentTextBrush" Color="{DynamicResource SystemAccentColorDark1}" />
@@ -219,6 +221,8 @@
                     <SolidColorBrush x:Key="ErrorTextBrush" Color="#FFA496" />
                     <SolidColorBrush x:Key="AccentBrush" Color="#196BC8" />
                     <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+                    <StaticResource x:Key="SelectedTextBrush" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="TextControlSelectionHighlightColor" ResourceKey="AccentBrush" />
                     <SolidColorBrush x:Key="LinkTextBrush" Color="#91C6FF" />
                     <SolidColorBrush x:Key="AccentTextBrush" Color="{DynamicResource SystemAccentColorLight2}" />
                     <SolidColorBrush x:Key="OverlayBrush" Color="#B3000000" />
@@ -297,6 +301,8 @@
                     <SolidColorBrush x:Key="ErrorTextBrush" Color="#FF8F80" />
                     <SolidColorBrush x:Key="AccentBrush" Color="#9B3DFF" />
                     <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+                    <StaticResource x:Key="SelectedTextBrush" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="TextControlSelectionHighlightColor" ResourceKey="AccentBrush" />
                     <SolidColorBrush x:Key="LinkTextBrush" Color="#C59BFF" />
                     <SolidColorBrush x:Key="AccentTextBrush" Color="{DynamicResource SystemAccentColorLight2}" />
                     <SolidColorBrush x:Key="OverlayBrush" Color="#B3000000" />
@@ -375,6 +381,7 @@
                     <SolidColorBrush x:Key="ErrorTextBrush" Color="#FE8019" />
                     <SolidColorBrush x:Key="AccentBrush" Color="#8EC07C" />
                     <SolidColorBrush x:Key="OnAccentBrush" Color="#1D2021" />
+                    <SolidColorBrush x:Key="SelectedTextBrush" Color="#EBDBB2" />
                     <SolidColorBrush x:Key="LinkTextBrush" Color="#8EC07C" />
                     <SolidColorBrush x:Key="AccentTextBrush" Color="#8EC07C" />
                     <SolidColorBrush x:Key="OverlayBrush" Color="#B3000000" />
@@ -466,6 +473,8 @@
                     <SolidColorBrush x:Key="ErrorTextBrush" Color="#FF7B72" />
                     <SolidColorBrush x:Key="AccentBrush" Color="#4A5EE8" />
                     <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+                    <StaticResource x:Key="SelectedTextBrush" ResourceKey="OnAccentBrush" />
+                    <StaticResource x:Key="TextControlSelectionHighlightColor" ResourceKey="AccentBrush" />
                     <SolidColorBrush x:Key="LinkTextBrush" Color="#A3B1FF" />
                     <SolidColorBrush x:Key="AccentTextBrush" Color="#A3B1FF" />
                     <SolidColorBrush x:Key="OverlayBrush" Color="#B3000000" />
@@ -544,6 +553,13 @@
         </Style>
 
         <!-- Text -->
+        <!-- Selected text: Fluent leaves it in the text colour, dark on the accent in the light theme. -->
+        <Style Selector=":is(TextBox)">
+            <Setter Property="SelectionForegroundBrush" Value="{DynamicResource SelectedTextBrush}" />
+        </Style>
+        <Style Selector="SelectableTextBlock">
+            <Setter Property="SelectionForegroundBrush" Value="{DynamicResource SelectedTextBrush}" />
+        </Style>
         <Style Selector=":is(TextBlock).muted">
             <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
         </Style>
@@ -552,12 +568,12 @@
             <Setter Property="FontSize" Value="{DynamicResource PageTitleFontSize}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
-        <Style Selector="TextBlock.rowTitle">
+        <Style Selector=":is(TextBlock).rowTitle">
             <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
             <Setter Property="FontSize" Value="{DynamicResource RowTitleFontSize}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
-        <Style Selector="TextBlock.emptyTitle">
+        <Style Selector=":is(TextBlock).emptyTitle">
             <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
             <Setter Property="FontSize" Value="{DynamicResource EmptyTitleFontSize}" />
             <Setter Property="FontWeight" Value="SemiBold" />

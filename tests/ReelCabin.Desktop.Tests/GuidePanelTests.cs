@@ -96,6 +96,26 @@ public sealed class GuidePanelTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void EveryPage_TextCanBeSelected_ExceptLinksAndListMarkers()
+    {
+        var (window, guide) = Shown();
+
+        foreach (var page in Enum.GetValues<GuidePage>())
+        {
+            guide.ShowCommand.Execute(page);
+            Ui.Flush();
+
+            var plain = Body(window).GetVisualDescendants().OfType<TextBlock>()
+                .Where(t => t is not SelectableTextBlock && t.IsEffectivelyVisible && (t.Text?.Length ?? 0) > 2)
+                .Where(t => t.FindAncestorOfType<Button>() is null && t.FindAncestorOfType<TextBox>() is null && t.FindAncestorOfType<SharingDiagram>() is null)
+                .Select(t => t.Text);
+            Assert.True(!plain.Any(), $"{page}: {string.Join(" | ", plain)}");
+        }
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void AnotherPage_StartsAtItsTop()
     {
         var (window, guide) = Shown(height: 400);

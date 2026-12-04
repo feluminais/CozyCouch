@@ -42,6 +42,7 @@ public class AppearanceTests
     [InlineData("WarningTextBrush", "WarningSurfaceBrush")]
     [InlineData("LinkTextBrush", "PanelBrush")]
     [InlineData("OnAccentBrush", "AccentBrush")]
+    [InlineData("SelectedTextBrush", "TextControlSelectionHighlightColor")]
     [InlineData("AccentButtonForeground", "AccentButtonBackground")]
     public void TextRoles_ReadAt45To1_OnEveryTheme(string text, string surface)
     {

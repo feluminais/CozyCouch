@@ -10,7 +10,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
         </Style>
-        <Style Selector="Grid.compare TextBlock">
+        <Style Selector="Grid.compare :is(TextBlock)">
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Margin" Value="0,5,8,5" />
             <Setter Property="FontSize" Value="{DynamicResource SmallFontSize}" />
@@ -18,16 +18,16 @@
     </UserControl.Styles>
     <StackPanel Spacing="18" DataContext="{Binding Keys}" x:DataType="vm:SettingsViewModel">
         <StackPanel Spacing="6">
-            <TextBlock Classes="emptyTitle" Text="API keys" />
-            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Add a TMDB or OMDb API key." />
+            <SelectableTextBlock IsTabStop="False" Classes="emptyTitle" Text="API keys" />
+            <SelectableTextBlock IsTabStop="False" Classes="muted" TextWrapping="Wrap" Text="Add a TMDB or OMDb API key." />
         </StackPanel>
 
         <StackPanel Spacing="10">
-            <TextBlock Classes="rowTitle" Text="TMDB key" />
+            <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="TMDB key" />
             <Grid ColumnDefinitions="24,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
                 <TextBlock Classes="muted" Text="1." />
                 <StackPanel Grid.Column="1" Spacing="2">
-                    <TextBlock TextWrapping="Wrap" Text="Create a free account and sign in." />
+                    <SelectableTextBlock IsTabStop="False" TextWrapping="Wrap" Text="Create a free account and sign in." />
                     <Button x:Name="TmdbSignUpLink" Classes="textLink" Command="{Binding OpenTmdbSignUpCommand}">
                         <TextBlock Text="Open TMDB sign-up" TextDecorations="Underline" />
                     </Button>
@@ -35,7 +35,7 @@
 
                 <TextBlock Grid.Row="1" Classes="muted" Text="2." />
                 <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
-                    <TextBlock TextWrapping="Wrap" Text="On TMDB, open Settings &gt; API and request a key. Choose Developer and fill in the form for personal use." />
+                    <SelectableTextBlock IsTabStop="False" TextWrapping="Wrap" Text="On TMDB, open Settings &gt; API and request a key. Choose Developer and fill in the form for personal use." />
                     <Button x:Name="TmdbApiLink" Classes="textLink" Command="{Binding OpenHelpLinkCommand}">
                         <TextBlock Text="Open API settings" TextDecorations="Underline" />
                     </Button>
@@ -43,7 +43,7 @@
 
                 <TextBlock Grid.Row="2" Classes="muted" Text="3." />
                 <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6">
-                    <TextBlock TextWrapping="Wrap" Text="Copy the API Key, paste it here and press Save." />
+                    <SelectableTextBlock IsTabStop="False" TextWrapping="Wrap" Text="Copy the API Key, paste it here and press Save." />
                     <DockPanel>
                         <Button x:Name="GuideTmdbSave" DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
                                 Command="{Binding SaveKeyCommand}" />
@@ -54,29 +54,29 @@
                             </TextBox.KeyBindings>
                         </TextBox>
                     </DockPanel>
-                    <TextBlock Classes="muted" Text="{Binding KeyStatus}" TextWrapping="Wrap"
+                    <SelectableTextBlock IsTabStop="False" Classes="muted" Text="{Binding KeyStatus}" TextWrapping="Wrap"
                                IsVisible="{Binding KeyStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
             </Grid>
         </StackPanel>
 
         <StackPanel Spacing="10">
-            <TextBlock Classes="rowTitle" Text="OMDb key" />
+            <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="OMDb key" />
             <Grid ColumnDefinitions="24,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
                 <TextBlock Classes="muted" Text="1." />
                 <StackPanel Grid.Column="1" Spacing="2">
-                    <TextBlock TextWrapping="Wrap" Text="Choose FREE (1,000 requests a day) and enter your email." />
+                    <SelectableTextBlock IsTabStop="False" TextWrapping="Wrap" Text="Choose FREE (1,000 requests a day) and enter your email." />
                     <Button x:Name="OmdbKeyLink" Classes="textLink" Command="{Binding OpenOmdbHelpCommand}">
                         <TextBlock Text="Open OMDb key page" TextDecorations="Underline" />
                     </Button>
                 </StackPanel>
 
                 <TextBlock Grid.Row="1" Classes="muted" Text="2." />
-                <TextBlock Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" Text="Open the activation link in the email from OMDb." />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" Text="Open the activation link in the email from OMDb." />
 
                 <TextBlock Grid.Row="2" Classes="muted" Text="3." />
                 <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6">
-                    <TextBlock TextWrapping="Wrap" Text="Copy the key from that email, paste it here and press Save." />
+                    <SelectableTextBlock IsTabStop="False" TextWrapping="Wrap" Text="Copy the key from that email, paste it here and press Save." />
                     <DockPanel>
                         <Button x:Name="GuideOmdbSave" DockPanel.Dock="Right" Classes="accent" Content="Save" Margin="8,0,0,0"
                                 Command="{Binding SaveOmdbKeyCommand}" />
@@ -87,7 +87,7 @@
                             </TextBox.KeyBindings>
                         </TextBox>
                     </DockPanel>
-                    <TextBlock Classes="muted" Text="{Binding OmdbKeyStatus}" TextWrapping="Wrap"
+                    <SelectableTextBlock IsTabStop="False" Classes="muted" Text="{Binding OmdbKeyStatus}" TextWrapping="Wrap"
                                IsVisible="{Binding OmdbKeyStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
             </Grid>
@@ -97,48 +97,48 @@
                              IsVisible="{Binding $parent[StackPanel].((vm:SettingsViewModel)DataContext).ShowImdbData}" />
 
         <StackPanel Spacing="10">
-            <TextBlock Classes="rowTitle" Text="API and IMDb pack capabilities" />
+            <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="API and IMDb pack capabilities" />
             <Grid Classes="compare" ColumnDefinitions="14*,10*,10*,10*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
                 <Border Grid.ColumnSpan="4" />
                 <Border Grid.Row="1" Grid.ColumnSpan="4" />
                 <Border Grid.Row="2" Grid.ColumnSpan="4" />
                 <Border Grid.Row="3" Grid.ColumnSpan="4" />
 
-                <TextBlock Grid.Column="1" Classes="muted" Text="TMDB key" />
-                <TextBlock Grid.Column="2" Classes="muted" Text="OMDb key" />
-                <TextBlock Grid.Column="3" Classes="muted" Text="IMDb pack" />
+                <SelectableTextBlock IsTabStop="False" Grid.Column="1" Classes="muted" Text="TMDB key" />
+                <SelectableTextBlock IsTabStop="False" Grid.Column="2" Classes="muted" Text="OMDb key" />
+                <SelectableTextBlock IsTabStop="False" Grid.Column="3" Classes="muted" Text="IMDb pack" />
 
-                <TextBlock Grid.Row="1" Classes="muted" Text="Ratings" />
-                <TextBlock Grid.Row="1" Grid.Column="1" Text="TMDB" />
-                <TextBlock Grid.Row="1" Grid.Column="2" Text="IMDb" />
-                <TextBlock Grid.Row="1" Grid.Column="3" Text="IMDb" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="1" Classes="muted" Text="Ratings" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="1" Grid.Column="1" Text="TMDB" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="1" Grid.Column="2" Text="IMDb" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="1" Grid.Column="3" Text="IMDb" />
 
-                <TextBlock Grid.Row="2" Classes="muted" Text="Titles, posters, episodes" />
-                <TextBlock Grid.Row="2" Grid.Column="1" Text="Yes" />
-                <TextBlock Grid.Row="2" Grid.Column="2" Text="Yes" />
-                <TextBlock Grid.Row="2" Grid.Column="3" Text="No" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="2" Classes="muted" Text="Titles, posters, episodes" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="2" Grid.Column="1" Text="Yes" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="2" Grid.Column="2" Text="Yes" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="2" Grid.Column="3" Text="No" />
 
-                <TextBlock Grid.Row="3" Classes="muted" Text="Episode pictures" />
-                <TextBlock Grid.Row="3" Grid.Column="1" Text="Yes" />
-                <TextBlock Grid.Row="3" Grid.Column="2" Text="No" />
-                <TextBlock Grid.Row="3" Grid.Column="3" Text="No" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="3" Classes="muted" Text="Episode pictures" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="3" Grid.Column="1" Text="Yes" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="3" Grid.Column="2" Text="No" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="3" Grid.Column="3" Text="No" />
 
-                <TextBlock Grid.Row="4" Classes="muted" Text="Episode descriptions" />
-                <TextBlock Grid.Row="4" Grid.Column="1" Text="Yes" />
-                <TextBlock Grid.Row="4" Grid.Column="2" Text="Yes" />
-                <TextBlock Grid.Row="4" Grid.Column="3" Text="No" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="4" Classes="muted" Text="Episode descriptions" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="4" Grid.Column="1" Text="Yes" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="4" Grid.Column="2" Text="Yes" />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="4" Grid.Column="3" Text="No" />
             </Grid>
-            <TextBlock TextWrapping="Wrap">
+            <SelectableTextBlock IsTabStop="False" TextWrapping="Wrap">
                 <Run Text="With both keys, " FontWeight="SemiBold" />
                 <Run Text="title pages and cards can show both ratings. Choose their order in Settings." />
-            </TextBlock>
-            <TextBlock TextWrapping="Wrap">
+            </SelectableTextBlock>
+            <SelectableTextBlock IsTabStop="False" TextWrapping="Wrap">
                 <Run Text="The IMDb pack " FontWeight="SemiBold" />
                 <Run Text="rates titles found with either key, without using OMDb requests." />
-            </TextBlock>
+            </SelectableTextBlock>
         </StackPanel>
 
-        <TextBlock Classes="muted" Text="Keys are stored on this PC. Change them in Settings." TextWrapping="Wrap"
+        <SelectableTextBlock IsTabStop="False" Classes="muted" Text="Keys are stored on this PC. Change them in Settings." TextWrapping="Wrap"
                    FontSize="{DynamicResource SmallFontSize}" />
     </StackPanel>
 </UserControl>
