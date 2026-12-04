@@ -211,6 +211,18 @@ public sealed class LocalLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task HomeCards_CarryThePublishedShowTotalWithOnlyOneEpisodeOnDisk()
+    {
+        var show = ShowTitle("Lost", 4607, 2);
+        _titles.SetFacts(4607, TitleKind.Show, new TitleFacts([], [], [], EpisodeCount: 121));
+        var episode = await Linked(@"Lost\Lost.S01E01.mkv", show, (1, 1));
+        Played(episode, 300, 2700, false, 9);
+
+        Assert.Equal(121, Assert.Single(_library.ContinueWatching(10)).EpisodeCount);
+        Assert.Equal(121, Assert.Single(_library.RecentlyAdded(10)).Facts!.EpisodeCount);
+    }
+
+    [Fact]
     public async Task ContinueWatching_AfterMultiEpisodeFile_ShowsNextAfterLastSegment()
     {
         var show = ShowTitle("SpongeBob SquarePants", 387, 5);

@@ -51,25 +51,27 @@ public sealed record PersonRef(int Id, string Name);
 /// <param name="ProfilePath">TMDB's photo of the person, for the image cache.</param>
 public sealed record CastMember(int Id, string Name, string? Role = null, int? Episodes = null, string? ProfilePath = null);
 
-/// <summary>What the filters and the search know about a title beyond its name and year.</summary>
+/// <summary>What the library knows about a title beyond its name and year.</summary>
 /// <param name="Cast">The first-billed actors, at most <see cref="MaxCast"/>.</param>
 /// <param name="Directors">A movie's directors, or a show's creators.</param>
 /// <param name="Language">The original language as an ISO 639-1 code ("en").</param>
+/// <param name="EpisodeCount">The source's total for a show, when known.</param>
 public sealed record TitleFacts(
     IReadOnlyList<string> Genres,
     IReadOnlyList<PersonRef> Cast,
     IReadOnlyList<PersonRef> Directors,
     string? Language = null,
-    int? RuntimeMin = null)
+    int? RuntimeMin = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EpisodeCount = null)
 {
     public const int MaxCast = 20;
 
     // Compared by content, so two reads of an unchanged title give equal records and its card is kept.
     public bool Equals(TitleFacts? other) =>
-        other is not null && Language == other.Language && RuntimeMin == other.RuntimeMin
+        other is not null && Language == other.Language && RuntimeMin == other.RuntimeMin && EpisodeCount == other.EpisodeCount
         && Genres.SequenceEqual(other.Genres) && Cast.SequenceEqual(other.Cast) && Directors.SequenceEqual(other.Directors);
 
-    public override int GetHashCode() => HashCode.Combine(Language, RuntimeMin, Genres.Count, Cast.Count, Directors.Count);
+    public override int GetHashCode() => HashCode.Combine(Language, RuntimeMin, EpisodeCount, Genres.Count, Cast.Count, Directors.Count);
 }
 
 /// <param name="TmdbId">The title's id: TMDB's, or for a title found through OMDb its IMDb number as a negative (see <see cref="ImdbKeys"/>).</param>

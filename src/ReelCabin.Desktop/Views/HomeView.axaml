@@ -7,7 +7,7 @@
              x:DataType="vm:HomeViewModel">
     <UserControl.DataTemplates>
         <DataTemplate DataType="vm:PosterCardViewModel">
-            <views:PosterCard />
+            <views:PosterCard Classes="homeCard" />
         </DataTemplate>
     </UserControl.DataTemplates>
 

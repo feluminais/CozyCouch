@@ -83,6 +83,9 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
 
     public bool HasRatings => Ratings.Count > 0;
 
+    public string? HomeShowLabel { get; private set; }
+    public bool HasRatingLine => HasRatings || HomeShowLabel is not null;
+
     public bool HasDetail => !string.IsNullOrEmpty(Detail);
 
     /// <summary>The cached image file, once found. Null shows the placeholder.</summary>
@@ -159,6 +162,21 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
     internal PosterCardViewModel Limit(RatingVisibility visible, RatingPlace place = RatingPlace.Elsewhere)
     {
         Ratings = visible.Shown(Ratings, place);
+
+        return this;
+    }
+
+    internal PosterCardViewModel WithHomeShowLabel(int? episodeCount)
+    {
+        if (Kind == TitleKind.Show)
+        {
+            HomeShowLabel = episodeCount switch
+            {
+                1 => "1 episode",
+                > 1 => $"{episodeCount} episodes",
+                _ => "Show",
+            };
+        }
 
         return this;
     }

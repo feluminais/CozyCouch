@@ -149,7 +149,7 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             runtime, (show.Seasons ?? []).Select(s => s.SeasonNumber).ToList(),
             Ongoing: !ended, ImdbId: NullIfEmpty(show.ExternalIds?.ImdbId),
             Facts: FactsOf(show.Genres, show.AggregateCredits?.Cast, show.CreatedBy?.Select(c => (c.Id, c.Name)),
-                show.OriginalLanguage, runtime),
+                show.OriginalLanguage, runtime) with { EpisodeCount = show.NumberOfEpisodes is > 0 ? show.NumberOfEpisodes : null },
             From: TitleSource.Tmdb,
             Cast: CastOf(show.AggregateCredits?.Cast));
     }

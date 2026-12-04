@@ -432,7 +432,7 @@ public sealed partial class LocalLibrary
             title.Id, file.Id, title.Kind, snapshot.TitleName(title), EpisodeLabel(episodes), episodeName, snapshot.PosterPath(title),
             point.IsNext ? 0 : file.Progress?.PositionS ?? 0, file.Progress?.DurationS ?? 0, point.IsNext, file.Missing,
             point.LastPlayed, StateOf(snapshot, title, file.Missing ? null : file, !point.IsNext, unread), title.Rating, title.RatingFrom,
-            title.TmdbRating, title.ImdbRating);
+            title.TmdbRating, title.ImdbRating, title.Facts?.EpisodeCount);
     }
 
     private static string EpisodeName(LibrarySnapshot snapshot, EpisodeRef episode) =>

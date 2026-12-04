@@ -220,6 +220,20 @@ public class TmdbClientTests
         Assert.Null(title.Rating);
     }
 
+    [Theory]
+    [InlineData(24, 24)]
+    [InlineData(0, null)]
+    [InlineData(null, null)]
+    public async Task GetTitle_Show_CarriesThePublishedEpisodeTotal(int? supplied, int? expected)
+    {
+        var payload = $$"""{"id":1399,"name":"Show","number_of_episodes":{{supplied?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null"}}}""";
+        var rig = Build(new StubHandler((_, _) => Json(payload)));
+
+        var title = await rig.Client.GetTitleAsync(1399, TitleKind.Show, Ct);
+
+        Assert.Equal(expected, title.Facts!.EpisodeCount);
+    }
+
     [Fact]
     public async Task GetTitle_Movie_CarriesTheImdbId_AndIsNeverOngoing()
     {
