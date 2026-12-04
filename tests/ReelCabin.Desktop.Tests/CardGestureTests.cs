@@ -952,6 +952,31 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
+    public async Task FiltersAndSort_AreUnboxedIconAndLabelOfOneHeight()
+    {
+        var grid = await _world.Grid();
+        var view = new GridView { DataContext = grid };
+        var window = Show(view);
+        try
+        {
+            var filters = view.FindControl<FilterBar>("Filters")!.FindControl<Button>("FiltersButton")!;
+            var sort = view.GetVisualDescendants().OfType<ComboBox>().Single(box => AutomationProperties.GetName(box) == "Sort");
+            Assert.Contains(filters.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Filters");
+            Assert.Equal(filters.Bounds.Height, sort.Bounds.Height);
+            Assert.DoesNotContain(sort.GetVisualDescendants().OfType<PathIcon>(), glyph => glyph.IsEffectivelyVisible);
+
+            // No empty arrow column after the order's name: the gap on the right matches the button's padding.
+            var label = sort.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "Name");
+            var labelEnd = label.TranslatePoint(new Point(label.Bounds.Width, 0), sort)!.Value.X;
+            Assert.InRange(sort.Bounds.Width - labelEnd, 4, 12);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task SortIcon_OpensTheSameDropdownAsTheSelectedLabel()
     {
         var grid = await _world.Grid();

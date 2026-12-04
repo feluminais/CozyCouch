@@ -194,7 +194,7 @@ public static class GuideTopics
             [
                 new("Find a title",
                 [
-                    "Filter box: narrows the page by name.",
+                    "Search title: narrows the page by name.",
                     "Filters: genre, actor, director or creator, decade, rating, length, language, unwatched.",
                     "Sort menu: name, year or date added.",
                     "Show hidden: lists the titles you hid.",

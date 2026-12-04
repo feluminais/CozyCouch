@@ -670,9 +670,33 @@
         <Style Selector="Button.icon:disabled Path.icon">
             <Setter Property="Opacity" Value="0.5" />
         </Style>
-        <!-- A sort choice with its icon inside the box. The icon lets clicks through, so a click on it opens the list. -->
+        <!-- A page's tools beside its heading (Filters, Sort): icon and label with no box, tinted under the pointer, so
+             they read as one set beside the boxed text field. -->
+        <Style Selector="Button.tool">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.tool:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.tool:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.tool:flyout-open /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+        </Style>
+        <Style Selector="Button.tool:pointerover Path.icon, Button.tool:focus-visible Path.icon, Button.tool.active Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <Style Selector="Button.tool.active TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <!-- The sort choice looks like Button.tool: icon and order with no box and no arrow. The template keeps a fixed
+             column for the hidden arrow; the negative right padding lets the label run into it. The icon lets clicks
+             through, so a click on it opens the list. -->
         <Style Selector="ComboBox.sort">
-            <Setter Property="MinWidth" Value="120" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Padding" Value="8,6,-24,6" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="AutomationProperties.Name" Value="Sort" />
             <Setter Property="ToolTip.Tip" Value="Sort" />
@@ -685,6 +709,16 @@
                     </StackPanel>
                 </DataTemplate>
             </Setter>
+        </Style>
+        <Style Selector="ComboBox.sort /template/ PathIcon#DropDownGlyph">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="ComboBox.sort:pointerover /template/ Border#Background, ComboBox.sort:pressed /template/ Border#Background, ComboBox.sort:dropdownopen /template/ Border#Background">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="ComboBox.sort:pointerover Path.icon, ComboBox.sort:focus-visible Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
         </Style>
         <!-- Rows of a dropdown or menu sit inside its rounded frame with rounded corners of their own, so a highlighted
              row follows the frame's shape. -->

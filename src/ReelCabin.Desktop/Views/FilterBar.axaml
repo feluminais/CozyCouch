@@ -11,12 +11,11 @@
     </UserControl.DataTemplates>
 
     <StackPanel Orientation="Horizontal" Spacing="12">
-        <TextBox x:Name="FilterBox" Width="200" PlaceholderText="Filter" Text="{Binding Text}" KeyDown="OnFilterKeyDown" />
-        <Button x:Name="FiltersButton" Classes="icon" Classes.accent="{Binding HasActive}"
-                ToolTip.Tip="{Binding ButtonText}" AutomationProperties.Name="{Binding ButtonText}">
-            <StackPanel Orientation="Horizontal" Spacing="4">
+        <TextBox x:Name="FilterBox" Width="200" PlaceholderText="Search title" Text="{Binding Text}" KeyDown="OnFilterKeyDown" />
+        <Button x:Name="FiltersButton" Classes="tool" Classes.active="{Binding HasActive}" AutomationProperties.Name="{Binding ButtonText}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
                 <Path Classes="icon" Data="{StaticResource IconFilter}" />
-                <TextBlock Text="{Binding ActiveCount}" IsVisible="{Binding HasActive}" VerticalAlignment="Center" Margin="0,0,2,0" />
+                <TextBlock Text="{Binding ButtonText}" VerticalAlignment="Center" />
             </StackPanel>
             <Button.Flyout>
                 <Flyout Placement="BottomEdgeAlignedRight">
