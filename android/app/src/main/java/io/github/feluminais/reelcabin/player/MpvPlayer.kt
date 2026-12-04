@@ -213,6 +213,9 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
             // No config files, no terminal: everything mpv does is set here.
             "config" to "no",
             "terminal" to "no",
+            // Its messages reach logcat, and at the default level it prints each file it opens: the proxy's URL or a
+            // download's path, neither of which a log may hold.
+            "msg-level" to "all=warn",
             "vo" to VIDEO_OUTPUT,
             "gpu-context" to "android",
             "opengl-es" to "yes",
