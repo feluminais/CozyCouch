@@ -66,6 +66,9 @@ internal fun ExternalPlayback(
                         launcher.launch(players.intentFor(event.player, event.url, event.title, event.startS, event.subtitleUrls))
                     } catch (_: ActivityNotFoundException) {
                         external.onNotOpened()
+                    } catch (_: SecurityException) {
+                        // The player's activity isn't exported, or needs a permission this app lacks.
+                        external.onNotOpened()
                     }
                 }
                 is ExternalEvent.Problem -> {
