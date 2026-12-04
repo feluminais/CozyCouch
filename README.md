@@ -119,7 +119,7 @@ Both are in [docs/sharing.md](docs/sharing.md#android).
   <img src="docs/screenshots/themes.webp" alt="The Home page cut into four strips: Star Platinum light and dark, Purple Haze and Hierophant Green" width="860">
 </p>
 
-- Three themes: **Star Platinum (system)** follows Windows' light or dark mode, with ultramarine blue and a gold
+- Three themes: **Star Platinum** follows Windows' light or dark mode, with ultramarine blue and a gold
   marker; **Purple Haze** is black with purple accents; **Hierophant Green** has warm grey surfaces and a green accent.
 - **UI size** from 90% to 150%, **Poster size** small, medium or large, and **Grow with window** for wide screens.
 - **Settings > Ratings** picks which ratings show and where, which source leads, and whether the TMDB and IMDb labels
