@@ -192,7 +192,7 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                    <ItemsControl ItemsSource="{Binding Facts.Cast}" IsVisible="{Binding Facts.HasCast}">
+                                    <ItemsControl ItemsSource="{Binding Facts.Cast}" IsVisible="{Binding Facts.ShowsFirstNames}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
                                                 <WrapPanel ItemSpacing="0" LineSpacing="4" />

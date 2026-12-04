@@ -27,7 +27,8 @@ public sealed record FactLink(string Name, string? Role, bool HasNext, IRelayCom
 /// The genres and cast under a title's description. The first-billed names come with the title; the whole cast, with
 /// roles, arrives when the source has answered, and replaces them. A page refresh that brings only the names again keeps
 /// the whole cast it already has for the same title. A show's cast is ordered by episodes, so its regulars lead and
-/// one-episode parts trail. "Show all" lists the whole cast in a box of its own, filtered by actor or role.
+/// one-episode parts trail. "Show all" swaps the inline names for the whole cast in a box of its own, filtered by actor
+/// or role.
 /// </summary>
 /// <param name="photos">Where actors' photos come from; null shows none.</param>
 public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, PersonPhotos? photos = null) : ObservableObject
@@ -46,10 +47,13 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
     public bool HasGenres => Genres.Count > 0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasCast), nameof(HasAny))]
+    [NotifyPropertyChangedFor(nameof(HasCast), nameof(HasAny), nameof(ShowsFirstNames))]
     public partial IReadOnlyList<FactLink> Cast { get; private set; } = [];
 
     public bool HasCast => Cast.Count > 0;
+
+    /// <summary>The first-billed names show inline only while collapsed: expanded, the box lists them.</summary>
+    public bool ShowsFirstNames => HasCast && !Expanded;
 
     public bool HasAny => HasGenres || HasCast;
 
@@ -68,7 +72,7 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
     private IReadOnlyList<FactLink> _fullLinks = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ToggleText), nameof(NoMatch))]
+    [NotifyPropertyChangedFor(nameof(ToggleText), nameof(NoMatch), nameof(ShowsFirstNames))]
     public partial bool Expanded { get; private set; }
 
     [ObservableProperty]
