@@ -666,7 +666,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public IReadOnlyList<ThemeOption> ThemeOptions { get; } =
     [
-        new("default", "Star Platinum (system)"),
+        new("default", "Star Platinum"),
         new(Appearance.HazeId, "Purple Haze"),
         new(Appearance.GruvboxId, "Hierophant Green"),
     ];
