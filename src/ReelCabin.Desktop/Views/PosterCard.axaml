@@ -8,7 +8,7 @@
                   Width="{DynamicResource PosterWidth}"
                   Classes.carried="{Binding IsCarried}">
     <!-- Top-aligned: cards in a row stretch to the tallest one, and a card without a subtitle would otherwise sit centred in that height.
-         Two hit areas: the poster runs OpenCommand (plays the file on a Continue watching card) and the text opens the title page. -->
+         Two hit areas: the poster runs OpenCommand (plays on a Continue watching or Recently added card) and the text opens the title page. -->
     <StackPanel Spacing="6" VerticalAlignment="Top" Classes.dimmed="{Binding IsDimmed}" Classes.selected="{Binding IsSelected}">
         <Button Classes="card" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Name}">
             <Panel Width="{DynamicResource PosterWidth}" Height="{DynamicResource PosterHeight}">
@@ -21,7 +21,7 @@
                                      Value="{Binding Progress}" IsVisible="{Binding HasProgress}" />
                     </Panel>
                 </Border>
-                <!-- Shown on hover or keyboard focus of a Continue watching card, to say a click starts the file. -->
+                <!-- Shown on hover or keyboard focus of a poster that plays, to say a click starts the file. -->
                 <Border Classes="playOverlay" Width="52" Height="52" CornerRadius="26" Background="#99404040"
                         HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
                         IsVisible="{Binding CanPlay}">
@@ -34,7 +34,7 @@
                 </Border>
             </Panel>
         </Button>
-        <!-- Only a Continue watching card has two targets worth a Tab stop; on any other card both open the title. -->
+        <!-- Only a card whose poster plays has two targets worth a Tab stop; on any other card both open the title. -->
         <Button Classes="card cardText" HorizontalAlignment="Stretch" Command="{Binding OpenTitleCommand}"
                 IsTabStop="{Binding CanPlay}">
             <StackPanel Spacing="6">

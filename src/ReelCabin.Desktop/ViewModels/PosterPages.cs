@@ -126,8 +126,8 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
                         card => _actions.OpenTitle(card.TitleId))
                     .Limit(visible, RatingPlace.ContinueWatching)))
             : PosterCards.Build(_library.RecentlyAdded(int.MaxValue), known,
-                card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId), withDate: true,
-                        waiting: _hub.Current.IdentificationPause, remove: c => PosterCards.Dismiss(_library, _hub, c.TitleId))
+                card => WithMenu(PosterCardViewModel.Recent(card, _posters, _actions, c => PosterCards.Dismiss(_library, _hub, c.TitleId),
+                        withDate: true, waiting: _hub.Current.IdentificationPause)
                     .Limit(visible, RatingPlace.RecentlyAdded)));
     }
 

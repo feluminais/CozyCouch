@@ -444,13 +444,18 @@ public sealed class CardMenu
         if (anyKept) await Dialogs.Message(string.Join(Environment.NewLine, lines));
     }
 
+    /// <summary>Plays or resumes a title, as its menu's Play does: a film's file, or a show's next episode.</summary>
+    public Task PlayTitleAsync(int titleId) => PlayAsync(null, titleId);
+
+    private Task PlayAsync(PosterCardViewModel card, string? playerId = null) => PlayAsync(card.FileId, card.TitleId, playerId);
+
     /// <param name="playerId">The player for this one start; null for the chosen one.</param>
-    private async Task PlayAsync(PosterCardViewModel card, string? playerId = null)
+    private async Task PlayAsync(int? fileId, int titleId, string? playerId = null)
     {
         try
         {
             // Finding the player and the next file can touch a slow drive.
-            var (player, file) = await Task.Run(() => (playerId ?? _s.PlayerName(), card.FileId ?? _s.Library.NextEpisodeFileId(card.TitleId)));
+            var (player, file) = await Task.Run(() => (playerId ?? _s.PlayerName(), fileId ?? _s.Library.NextEpisodeFileId(titleId)));
             if (player is null) _openSettings();
             else if (file is { } id) await _s.Launcher.PlayAsync(id, playerId);
             else await Dialogs.Message("Nothing to play");

@@ -48,8 +48,8 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
     /// <summary>The file a Continue watching card plays; null for a title card.</summary>
     public int? FileId { get; }
 
-    /// <summary>A click starts a file rather than opening the title page.</summary>
-    public bool CanPlay => FileId is not null;
+    /// <summary>A click on the poster starts a file rather than opening the title page.</summary>
+    public bool CanPlay => FileId is not null || (_openTitle is not null && State.CanPlay);
 
     public TitleKind Kind { get; private init; }
 
@@ -96,8 +96,8 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
     /// <summary>A Recently added card can be taken off the list.</summary>
     public bool CanRemove => _remove is not null;
 
-    /// <summary>Clicking the poster: starts the file on a Continue watching card, opens the title page on any other.</summary>
-    protected override void OnOpen() => _open(this);
+    /// <summary>Clicking the poster: plays on a Continue watching or Recently added card, opens the title page on any other.</summary>
+    protected override void OnOpen() => (CanPlay ? _open : _openTitle ?? _open)(this);
 
     /// <summary>Clicking the name and subtitle: always the title page, as if the title were opened from Movies or Shows.</summary>
     [RelayCommand]
@@ -112,14 +112,24 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
         : CanRemove ? [new MenuEntry(CardMenu.RemoveFromRecent, () => { RemoveCommand.Execute(null); return Task.CompletedTask; })]
         : [];
 
+    /// <summary>A Recently added card: the poster plays the title (a film, or a show's next episode) and the text opens its page.</summary>
+    /// <param name="remove">Takes the card off Recently added.</param>
+    public static PosterCardViewModel Recent(
+        TitleCard card, PosterLoader loader, PageActions actions, Action<PosterCardViewModel> remove, bool withDate = false,
+        MetadataProblem? waiting = null) =>
+        actions.PlayTitle is { } play
+            ? For(card, loader, c => play(c.TitleId), withDate, waiting, remove, c => actions.OpenTitle(c.TitleId))
+            : For(card, loader, c => actions.OpenTitle(c.TitleId), withDate, waiting, remove);
+
     /// <param name="waiting">What identification waits for, which a title with no match yet names in its subtitle.</param>
     /// <param name="remove">Takes the card off its list, Recently added; null where a card can't be taken off.</param>
+    /// <param name="openTitle">The text's click when the poster plays; null when both open the title page.</param>
     public static PosterCardViewModel For(
         TitleCard card, PosterLoader loader, Action<PosterCardViewModel> open, bool withDate = false, MetadataProblem? waiting = null,
-        Action<PosterCardViewModel>? remove = null) =>
+        Action<PosterCardViewModel>? remove = null, Action<PosterCardViewModel>? openTitle = null) =>
         new(card, $"t{card.TitleId}", card.TitleId, null, card.Name, TitleSubtitle(card, waiting),
             withDate ? "Added " + card.DateAdded.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture) : null,
-            card.PosterPath, 0, card.Hidden || card.Missing, loader, open, remove)
+            card.PosterPath, 0, card.Hidden || card.Missing, loader, open, remove, openTitle)
         {
             Kind = card.Kind,
             IsHidden = card.Hidden,
