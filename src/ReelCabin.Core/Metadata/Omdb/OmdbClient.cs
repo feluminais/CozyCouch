@@ -288,7 +288,6 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider, ITitleSource
             Facts: new TitleFacts(Names(t.Genre).ToList(), actors, People(people), LanguageOf(t.Language), runtime),
             From: TitleSource.Omdb,
             Cast: actors.Select(p => new CastMember(p.Id, p.Name)).ToList()); // names only: OMDb gives no roles
-
     }
 
     private static TitleKind? KindOf(string? type) => type?.ToUpperInvariant() switch

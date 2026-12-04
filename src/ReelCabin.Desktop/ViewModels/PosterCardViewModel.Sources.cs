@@ -45,7 +45,7 @@ public sealed partial class PosterCardViewModel
 
     private static string Join(string? first, string second) => first is null ? second : first + " · " + second;
 
-    private static string? Append(string? first, string? last) => last is null ? first : first is null ? last : first + " · " + last;
+    private static string? Append(string? first, string? last) => last is null ? first : Join(first, last);
 
     private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
 }

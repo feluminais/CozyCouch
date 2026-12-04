@@ -576,7 +576,8 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         PaletteSection.Shows => ShowsHeader,
         PaletteSection.People => PeopleHeader,
         PaletteSection.Genres => GenresHeader,
-        _ => DecadesHeader,
+        PaletteSection.Decades => DecadesHeader,
+        _ => throw new ArgumentOutOfRangeException(nameof(section), section, null),
     };
 
     // When TMDB could not answer, why, under its own heading after the sections.
