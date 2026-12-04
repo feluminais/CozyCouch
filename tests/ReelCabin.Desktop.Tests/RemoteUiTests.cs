@@ -1384,7 +1384,7 @@ public sealed class RemoteUiTests : IDisposable
         }
 
         await Ui.WaitUntil(() => Texts(palette).Length == 4);
-        Assert.Equal([SearchPaletteViewModel.LibraryHeader, "The Matrix", SearchPaletteViewModel.OnlineHeader, "Severance"], Texts(palette));
+        Assert.Equal([SearchPaletteViewModel.MoviesHeader, "The Matrix", SearchPaletteViewModel.ShowsHeader, "Severance"], Texts(palette));
     }
 
     [AvaloniaFact]
@@ -1401,7 +1401,7 @@ public sealed class RemoteUiTests : IDisposable
         await palette.Settled;
         Ui.Flush();
 
-        Assert.Equal([SearchPaletteViewModel.LibraryHeader, "The Matrix"], Texts(palette));
+        Assert.Equal([SearchPaletteViewModel.MoviesHeader, "The Matrix"], Texts(palette));
     }
 
     [AvaloniaFact]
@@ -1437,7 +1437,7 @@ public sealed class RemoteUiTests : IDisposable
         await Task.Delay(100, Ct);
         Ui.Flush();
 
-        Assert.Equal([SearchPaletteViewModel.LibraryHeader, "The Matrix"], Texts(palette));
+        Assert.Equal([SearchPaletteViewModel.MoviesHeader, "The Matrix"], Texts(palette));
     }
 
     [AvaloniaFact]

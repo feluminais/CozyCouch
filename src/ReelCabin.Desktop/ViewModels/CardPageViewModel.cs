@@ -25,6 +25,23 @@ public abstract partial class CardPageViewModel : PageViewModel, ICardPage, ISel
 
     public BulkObservableCollection<PosterItemViewModel> Items { get; } = new();
 
+    /// <summary>Cards under a second heading, below <see cref="Items"/>: a person's titles the library does not have.</summary>
+    public BulkObservableCollection<PosterItemViewModel> MoreItems { get; } = new();
+
+    /// <summary>The heading over <see cref="Items"/>, shown while <see cref="MoreItems"/> has cards too; null for none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowItemsHeader))]
+    public partial string? ItemsHeader { get; protected set; }
+
+    /// <summary>The heading over <see cref="MoreItems"/>.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowMoreHeader))]
+    public partial string? MoreHeader { get; protected set; }
+
+    public bool ShowItemsHeader => ItemsHeader is not null && Items.Count > 0 && MoreItems.Count > 0;
+
+    public bool ShowMoreHeader => MoreHeader is not null && MoreItems.Count > 0;
+
     public CardSelection Selection { get; }
 
     /// <summary>The filter bar, or null.</summary>
@@ -52,7 +69,7 @@ public abstract partial class CardPageViewModel : PageViewModel, ICardPage, ISel
 
     public bool HasNote => Note is not null;
 
-    public bool ShowEmpty => IsLoaded && Items.Count == 0 && Note is null;
+    public bool ShowEmpty => IsLoaded && Items.Count == 0 && MoreItems.Count == 0 && Note is null;
 
     public virtual string EmptyTitle => "Nothing matches";
 
@@ -73,14 +90,19 @@ public abstract partial class CardPageViewModel : PageViewModel, ICardPage, ISel
         FocusRequested?.Invoke(from?.Key, place);
     }
 
-    /// <summary>Puts these cards on the page, changing as little of the grid as it can.</summary>
-    protected void Show(IReadOnlyList<PosterItemViewModel> items)
+    /// <summary>Puts these cards on the page, and <paramref name="more"/> under the second heading, changing as little as it can.</summary>
+    protected void Show(IReadOnlyList<PosterItemViewModel> items, IReadOnlyList<PosterItemViewModel>? more = null)
     {
         if (!PosterCards.SameCards(Items, items))
         {
             CollectionUpdate.Apply(Items, items);
             Selection.Sync();
         }
+
+        more ??= [];
+        if (!PosterCards.SameCards(MoreItems, more)) CollectionUpdate.Apply(MoreItems, more);
+        OnPropertyChanged(nameof(ShowItemsHeader));
+        OnPropertyChanged(nameof(ShowMoreHeader));
 
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(EmptyTitle));

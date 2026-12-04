@@ -1521,6 +1521,90 @@ public class TitleViewModelTests
         Assert.False(await new Dialogs().ConfirmDeleteAsync(PreviewOf()));
     }
 
+    [AvaloniaFact]
+    public async Task ALibraryPage_ShowsItsGenres_ThenAsksForTheWholeCastOnce()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Heat") with
+        {
+            TmdbId = 949,
+            Facts = new TitleFacts(["Crime"], [new PersonRef(1158, "Al Pacino")], []),
+        };
+        _t.Search.WithCast[(949, TitleKind.Movie)] = Online with
+        {
+            TmdbId = 949, Cast = [new CastMember(1158, "Al Pacino", "Vincent Hanna"), new CastMember(380, "Robert De Niro", "Neil McCauley")],
+        };
+
+        var page = await Loaded(1);
+        await Ui.WaitUntil(() => page.Facts.Cast.Count == 2);
+        await page.RefreshAsync();
+
+        Assert.Equal(["Crime"], page.Facts.Genres.Select(g => g.Name));
+        Assert.Equal(["Vincent Hanna", "Neil McCauley"], page.Facts.Cast.Select(c => c.Role));
+        Assert.Equal([(949, TitleKind.Movie)], _t.Search.CastRequests);
+    }
+
+    [AvaloniaFact]
+    public async Task AnActorsName_ShowsTheirPhotoOnHover_AndRightClickOffersChangePicture()
+    {
+        var people = Path.Combine(Path.GetTempPath(), "reelcabin-people-" + Guid.NewGuid().ToString("N"));
+        _t.People = new PersonPhotos(new PosterLoader((path, _, _) => Task.FromResult<string?>("cache" + path)),
+            new PersonPictures(people), () => Task.FromResult<byte[]?>(null), _ => Task.CompletedTask, _hub);
+        _t.Search.Details = Online with
+        {
+            Cast = [new CastMember(1158, "Al Pacino", "Vincent Hanna", null, "/al.jpg"), new CastMember(5, "Nobody", "Extra")],
+        };
+        var page = _t.OnlinePage(603, TitleKind.Movie);
+        await page.RefreshAsync();
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1000, Height = 800, Content = view };
+        window.Show();
+        Ui.Flush();
+        window.UpdateLayout();
+        Button NameOf(string name) =>
+            view.GetVisualDescendants().OfType<Button>().Single(b => b.DataContext is FactLink l && l.Name == name);
+
+        var al = NameOf("Al Pacino");
+        var at = al.TranslatePoint(new Point(4, al.Bounds.Height / 2), window)!.Value;
+        window.MouseMove(at);
+        await Ui.WaitUntil(() => ((FactLink)al.DataContext!).Photo!.LocalPath is not null);
+        window.MouseDown(at, MouseButton.Right);
+        window.MouseUp(at, MouseButton.Right);
+        Ui.Flush();
+
+        Assert.Equal("cache/al.jpg", Assert.IsType<PersonPhoto>(ToolTip.GetTip(al)).LocalPath);
+        Assert.Null(ToolTip.GetTip(NameOf("Nobody"))); // no photo: no empty card
+        Assert.True(al.ContextMenu!.IsOpen);
+        Assert.Equal([PersonPhoto.ChangeEntry], al.ContextMenu.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AnOnlinePage_ListsTheCastItCameWith_AndFoldsALongOne()
+    {
+        _t.Search.Details = Online with
+        {
+            Facts = new TitleFacts(["Action", "Science Fiction"], [], []),
+            Cast = Enumerable.Range(1, 12).Select(i => new CastMember(i, $"Actor {i}", $"Role {i}")).ToList(),
+        };
+        _t.Posters = Posters.Local([]);
+        var page = _t.OnlinePage(603, TitleKind.Movie);
+        await page.RefreshAsync();
+
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1000, Height = 700, Content = view };
+        window.Show();
+        Ui.Flush();
+        var texts = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+
+        Assert.Contains("Science Fiction", texts);
+        Assert.Contains("Actor 8", texts);
+        Assert.Contains("Role 8", texts);
+        Assert.DoesNotContain("Actor 9", texts);
+        Assert.Contains("Show all 12", texts);
+        Assert.Empty(_t.Search.CastRequests);
+        window.Close();
+    }
+
     private static readonly TitleDetails Online = new(603, TitleKind.Movie, "The Matrix", 1999, null, "A hacker learns.", 8.2, "/m.jpg", 136, []);
 
     [AvaloniaFact]

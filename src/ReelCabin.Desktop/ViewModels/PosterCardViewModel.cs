@@ -124,10 +124,11 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
     /// <param name="waiting">What identification waits for, which a title with no match yet names in its subtitle.</param>
     /// <param name="remove">Takes the card off its list, Recently added; null where a card can't be taken off.</param>
     /// <param name="openTitle">The text's click when the poster plays; null when both open the title page.</param>
+    /// <param name="note">Goes last in the subtitle: the part a person had in it ("Voice").</param>
     public static PosterCardViewModel For(
         TitleCard card, PosterLoader loader, Action<PosterCardViewModel> open, bool withDate = false, MetadataProblem? waiting = null,
-        Action<PosterCardViewModel>? remove = null, Action<PosterCardViewModel>? openTitle = null) =>
-        new(card, $"t{card.TitleId}", card.TitleId, null, card.Name, TitleSubtitle(card, waiting),
+        Action<PosterCardViewModel>? remove = null, Action<PosterCardViewModel>? openTitle = null, string? note = null) =>
+        new(card, $"t{card.TitleId}", card.TitleId, null, card.Name, Append(TitleSubtitle(card, waiting), note),
             withDate ? "Added " + card.DateAdded.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture) : null,
             card.PosterPath, 0, card.Hidden || card.Missing, loader, open, remove, openTitle)
         {

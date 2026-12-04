@@ -187,7 +187,8 @@ public sealed partial class LocalLibrary
             title.Rating, snapshot.PosterPath(title), title.TmdbId is null, snapshot.IsTitleHidden(titleId), files.All(f => f.Missing),
             seasons, loose, UpdatedOf(title), title.TmdbRating, title.ImdbRating, title.RatingFrom,
             files.Any(f => f.PickedByHand), snapshot.MarkedShows.ContainsKey(titleId), CanRemove(files, unread),
-            snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(snapshot, title, files), RuntimeOf(title, files));
+            snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(snapshot, title, files), RuntimeOf(title, files),
+            title.Facts);
     }
 
     // A movie's length: the source's runtime, else its longest played file's, in whole minutes.

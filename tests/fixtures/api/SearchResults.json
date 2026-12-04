@@ -65,7 +65,8 @@
         "voteCount": 7000,
         "imdbRating": 8.3,
         "tmdbRating": 7.9,
-        "ratingFrom": "Imdb"
+        "ratingFrom": "Imdb",
+        "role": "Neil McCauley"
       },
       "libraryTitleId": 7
     }

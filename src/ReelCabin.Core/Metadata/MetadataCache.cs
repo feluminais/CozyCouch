@@ -68,12 +68,35 @@ public sealed class MetadataCache(
         return found with { Titles = WithKnownRatings(found.Titles) };
     }
 
-    /// <summary>Never cached.</summary>
+    /// <summary>
+    /// Kept in memory for a day, so going back to a person's page asks nothing. The ratings are worked out on each read,
+    /// so a rating switch shows at once.
+    /// </summary>
     public async Task<PersonCredits> GetPersonCreditsAsync(int personId, CancellationToken ct)
     {
-        var found = await inner.GetPersonCreditsAsync(personId, ct).ConfigureAwait(false);
+        PersonCredits? found = null;
+        lock (_people)
+        {
+            if (_people.TryGetValue(personId, out var kept) && _clock.GetUtcNow() - kept.At < Daily) found = kept.Credits;
+        }
+
+        if (found is null)
+        {
+            found = await inner.GetPersonCreditsAsync(personId, ct).ConfigureAwait(false);
+            lock (_people)
+            {
+                if (_people.Count >= MaxPeopleKept) _people.Clear();
+                _people[personId] = (found, _clock.GetUtcNow());
+            }
+        }
+
         return new PersonCredits(WithKnownRatings(found.Acting), WithKnownRatings(found.Directing));
     }
+
+    /// <summary>How many people's credits are kept in memory before they are all let go.</summary>
+    public const int MaxPeopleKept = 200;
+
+    private readonly Dictionary<int, (PersonCredits Credits, DateTimeOffset At)> _people = [];
 
     private List<SearchCandidate> WithKnownRatings(IReadOnlyList<SearchCandidate> found)
     {
@@ -106,6 +129,29 @@ public sealed class MetadataCache(
         {
             LogStored(tmdbId, kind, entry.Details.Name, e);
             return RatingProjection.Apply(entry.Details, source());
+        }
+    }
+
+    /// <summary>
+    /// The title with its whole cast. A TMDB title stored before the cast was kept is fetched once more; when that
+    /// fails, the stored copy is served. An OMDb title is not: OMDb's answer has no more names than the stored one.
+    /// </summary>
+    public async Task<TitleDetails> GetTitleWithCastAsync(int tmdbId, TitleKind kind, CancellationToken ct)
+    {
+        var details = await GetTitleAsync(tmdbId, kind, ct).ConfigureAwait(false);
+        if (details.Cast is not null || !details.AnsweredBy(TitleSource.Tmdb)) return details;
+
+        var scope = ScopeOf(tmdbId, kind);
+        try
+        {
+            var (fresh, imdbAt) = await PrepareTitleAsync(tmdbId, kind, store.GetTitle(scope, tmdbId, kind), ct).ConfigureAwait(false);
+            var now = _clock.GetUtcNow();
+            store.PutTitle(scope, RatingProjection.Raw(fresh), now, imdbAt);
+            return RatingProjection.Apply(fresh with { FetchedAt = now }, source());
+        }
+        catch (MetadataUnavailableException)
+        {
+            return details;
         }
     }
 

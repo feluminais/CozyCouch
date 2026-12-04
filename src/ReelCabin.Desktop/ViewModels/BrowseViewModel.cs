@@ -25,6 +25,10 @@ public sealed class BrowseViewModel : CardPageViewModel
     public const string LoadingNote = "Loading from TMDB…";
     public const string UnavailableNote = "TMDB didn't answer";
     public const string AddEntry = "Add to Watchlist";
+    public const string LibraryHeader = "Library";
+    public const string OthersHeader = "Online";
+    public const string VoiceNote = "Voice";
+    public const string DirectorNote = "Director";
 
     private readonly BrowseTarget _target;
     private readonly TitleServices _s;
@@ -47,6 +51,11 @@ public sealed class BrowseViewModel : CardPageViewModel
         _openTitle = openTitle;
         _openOnline = openOnline;
         _query = new BackgroundQuery(services.Hub, "the results", NoteLoadFailed);
+        if (target.PersonId > 0)
+        {
+            ItemsHeader = LibraryHeader;
+            MoreHeader = OthersHeader;
+        }
     }
 
     /// <summary>Completes when the TMDB part has arrived or failed.</summary>
@@ -64,9 +73,9 @@ public sealed class BrowseViewModel : CardPageViewModel
         var credits = _credits;
         return _query.RunAsync(() => Load(known, credits), cards =>
         {
-            _known = PosterCards.Index(cards);
+            _known = PosterCards.Index([.. cards.Library, .. cards.Others]);
             IsLoaded = true;
-            Show(cards);
+            Show(cards.Library, cards.Others);
         });
     }
 
@@ -88,6 +97,7 @@ public sealed class BrowseViewModel : CardPageViewModel
             if (_target.Acting) wanted = wanted.Concat(credits.Acting);
             if (_target.Directing) wanted = wanted.Concat(credits.Directing);
             _credits = wanted.DistinctBy(c => (c.Kind, c.TmdbId)).ToList();
+            _notes = NotesOf(credits);
             Note = null;
             await ReloadAsync();
         }
@@ -98,32 +108,68 @@ public sealed class BrowseViewModel : CardPageViewModel
         }
     }
 
-    // Thread pool.
-    private List<PosterCardViewModel> Load(
+    private IReadOnlyDictionary<(int TmdbId, TitleKind Kind), string> _notes = new Dictionary<(int, TitleKind), string>();
+
+    private sealed record Cards(List<PosterCardViewModel> Library, List<PosterCardViewModel> Others);
+
+    // What a person did in a title, where it is not the plain acting part the page is about: a voice part, or, on a page
+    // of everything they did, directing it.
+    private Dictionary<(int, TitleKind), string> NotesOf(PersonCredits credits)
+    {
+        var notes = new Dictionary<(int, TitleKind), string>();
+        if (_target.Acting)
+        {
+            foreach (var c in credits.Acting.Where(c => c.IsVoice)) notes[(c.TmdbId, c.Kind)] = VoiceNote;
+        }
+
+        if (_target.Acting && _target.Directing)
+        {
+            var acted = credits.Acting.Select(c => (c.TmdbId, c.Kind)).ToHashSet();
+            foreach (var c in credits.Directing.Where(c => !acted.Contains((c.TmdbId, c.Kind)))) notes[(c.TmdbId, c.Kind)] = DirectorNote;
+        }
+
+        return notes;
+    }
+
+    // Thread pool. A person's page lists the library's titles apart from the others: those the filters find (their
+    // names among the first-billed) and those their TMDB credits name.
+    private Cards Load(
         IReadOnlyDictionary<string, PosterCardViewModel> known, IReadOnlyList<SearchCandidate>? credits)
     {
         bool Matches(FilterSubject subject) => _target.Filters.Any(f => f.Matches(subject));
 
+        var credited = credits?.Select(c => (c.TmdbId, c.Kind)).ToHashSet() ?? [];
+        var notes = _notes;
+        bool Credited(int? tmdbId, TitleKind kind) => tmdbId is { } id && credited.Contains((id, kind));
+
         var library = _s.Library.RecentlyAdded(int.MaxValue);
-        var cards = PosterCards.Build(library.Where(c => Matches(FilterSubject.Of(c))).OrderByDescending(c => c.Year ?? 0).ToList(),
-            known, LibraryCard);
+        var cards = PosterCards.Build(
+            library.Where(c => Matches(FilterSubject.Of(c)) || Credited(c.TmdbId, c.Kind)).OrderByDescending(c => c.Year ?? 0).ToList(),
+            known, title => LibraryCard(title, title.TmdbId is { } id ? notes.GetValueOrDefault((id, title.Kind)) : null));
 
         var saved = _s.Watchlist?.Entries() ?? [];
-        cards.AddRange(PosterCards.Build(
-            saved.Where(e => e.LibraryTitleId is null && Matches(FilterSubject.Of(e))).ToList(), known, SavedCard));
+        var others = PosterCards.Build(
+            saved.Where(e => e.LibraryTitleId is null && (Matches(FilterSubject.Of(e)) || Credited(e.TmdbId, e.Kind))).ToList(),
+            known, SavedCard);
+        if (_target.PersonId <= 0)
+        {
+            cards.AddRange(others); // a genre or decade: one grid, as before
+            others = [];
+        }
 
-        if (credits is null) return cards;
+        if (credits is null) return new Cards(cards, others);
 
         var held = library.Where(c => c.TmdbId is not null).Select(c => (c.TmdbId!.Value, c.Kind))
             .Concat(saved.Select(e => (e.TmdbId, e.Kind)))
             .ToHashSet();
-        cards.AddRange(PosterCards.Build(credits.Where(c => !held.Contains((c.TmdbId, c.Kind))).ToList(), known, OnlineCard));
-        return cards;
+        others.AddRange(PosterCards.Build(credits.Where(c => !held.Contains((c.TmdbId, c.Kind))).ToList(), known,
+            candidate => OnlineCard(candidate, notes.GetValueOrDefault((candidate.TmdbId, candidate.Kind)))));
+        return new Cards(cards, others);
     }
 
-    private PosterCardViewModel LibraryCard(TitleCard title)
+    private PosterCardViewModel LibraryCard(TitleCard title, string? note)
     {
-        var card = PosterCardViewModel.For(title, _s.Posters, c => _openTitle(c.TitleId), waiting: _s.Hub.Current.IdentificationPause)
+        var card = PosterCardViewModel.For(title, _s.Posters, c => _openTitle(c.TitleId), waiting: _s.Hub.Current.IdentificationPause, note: note)
             .Limit(_s.VisibleRatings);
         if (_menu is { } menu) card.Menu = () => menu.ForCard(card, this);
         return card;
@@ -146,9 +192,9 @@ public sealed class BrowseViewModel : CardPageViewModel
         return card;
     }
 
-    private PosterCardViewModel OnlineCard(SearchCandidate candidate)
+    private PosterCardViewModel OnlineCard(SearchCandidate candidate, string? note)
     {
-        var card = PosterCardViewModel.For(candidate, _s.Posters, _ => _openOnline(candidate.TmdbId, candidate.Kind))
+        var card = PosterCardViewModel.For(candidate, _s.Posters, _ => _openOnline(candidate.TmdbId, candidate.Kind), note)
             .Limit(_s.VisibleRatings);
         card.Menu = () => _s.Watchlist is null
             ? [OpenEntry(candidate.TmdbId, candidate.Kind)]

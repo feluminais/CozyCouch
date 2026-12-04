@@ -268,7 +268,7 @@ public sealed class RatingSwitchesTests : IDisposable
         palette.Query = "Heat";
         await Ui.WaitUntil(() => palette.LibraryTask.IsCompleted);
 
-        Assert.Equal("2000 \u00B7 Movie \u00B7 \u2605 8.0", palette.Rows.Single(r => r.Text == "Heat").Detail);
+        Assert.Equal("Library \u00B7 2000 \u00B7 \u2605 8.0", palette.Rows.Single(r => r.Text == "Heat").Detail);
     }
 
     [Fact]
@@ -288,7 +288,7 @@ public sealed class RatingSwitchesTests : IDisposable
         palette.Query = "Heat";
         await Ui.WaitUntil(() => palette.LibraryTask.IsCompleted);
 
-        Assert.Equal("2000 \u00B7 Movie", palette.Rows.Single(r => r.Text == "Heat").Detail);
+        Assert.Equal("Library \u00B7 2000", palette.Rows.Single(r => r.Text == "Heat").Detail);
     }
 
     [AvaloniaFact]

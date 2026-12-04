@@ -48,6 +48,13 @@ public sealed class RemoteSearchService(ApiClient client) : ISearchService
         return await TryAsync(() => client.GetAsync<TitleDetails>(string.Create(CultureInfo.InvariantCulture, $"online/{group}/{tmdbId}"), ct));
     }
 
+    /// <summary>A server older than the full cast ignores <c>cast</c> and answers with the first-billed names only.</summary>
+    public async Task<OnlineAnswer<TitleDetails>> GetDetailsWithCastAsync(int tmdbId, TitleKind kind, CancellationToken ct)
+    {
+        var group = kind == TitleKind.Movie ? "movie" : "tv";
+        return await TryAsync(() => client.GetAsync<TitleDetails>(string.Create(CultureInfo.InvariantCulture, $"online/{group}/{tmdbId}?cast=true"), ct));
+    }
+
     public Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct) =>
         GetOnlineSeasonAsync(tmdbId, season, omdbScores: false, ct);
 

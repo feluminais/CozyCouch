@@ -37,7 +37,7 @@ public sealed class ApiFixturesTests
     private static readonly TitleFacts Facts = new(["Crime", "Drama"], [new PersonRef(1158, "Al Pacino")], [new PersonRef(10, "Michael Mann")], "en", 170);
 
     private static readonly SearchCandidate Candidate = new(
-        949, TitleKind.Movie, "Heat", "Heat", 1995, 52.5, 8.3, "/heat.jpg", "A thief and a detective.", 7000, 8.3, 7.9, RatingSource.Imdb);
+        949, TitleKind.Movie, "Heat", "Heat", 1995, 52.5, 8.3, "/heat.jpg", "A thief and a detective.", 7000, 8.3, 7.9, RatingSource.Imdb, Role: "Neil McCauley");
 
     private static readonly TitleCard Card1 = new(
         7, TitleKind.Movie, "Heat", 1995, null, "/heat.jpg", 8.3, false, false, false, When, Facts, true, 949, Card, RatingSource.Imdb, 7.9, 8.3);
@@ -93,7 +93,7 @@ public sealed class ApiFixturesTests
             7, TitleKind.Show, "The Wire", 1438, 2002, 2008, "Baltimore.", 9.3, "/wire.jpg", false, false, false,
             [new SeasonView(7001, 1, "Season 1", false, [new EpisodeRow(40, 1, 2, "The Detail", "2002-06-09", 60, false, 12, true, 600.25, 3480, false, true)])],
             [new FileView(13, "Extra.mkv", "Extra.mkv", false, true, 30.5, 900, false, true)],
-            WhenOffset, 8.6, 9.3, RatingSource.Imdb, true, true, true),
+            WhenOffset, 8.6, 9.3, RatingSource.Imdb, true, true, true) { Facts = Facts },
         new SeasonView(7001, 1, "Season 1", false, [new EpisodeRow(40, 1, 2, "The Detail", "2002-06-09", 60, false, 12, true, 600.25, 3480, false, true)]),
         new EpisodeRow(40, 1, 2, "The Detail", "2002-06-09", 60, false, 12, true, 600.25, 3480, false, true),
         new FileView(13, "Extra.mkv", "Extra.mkv", false, true, 30.5, 900, false, true),
@@ -105,7 +105,8 @@ public sealed class ApiFixturesTests
         new PersonCandidate(1158, "Al Pacino", "Acting"),
         new TitleDetails(
             1438, TitleKind.Show, "The Wire", 2002, 2008, "Baltimore.", 9.3, "/wire.jpg", 60, [1, 2], false, "tt0306414", 9.3, 400_000,
-            WhenOffset, Facts, 8.6, RatingSource.Imdb),
+            WhenOffset, Facts, 8.6, RatingSource.Imdb) { Cast = [new CastMember(1158, "Al Pacino", "Vincent Hanna", 62, "/al.jpg")] },
+        new CastMember(1158, "Al Pacino", "Vincent Hanna", 62, "/al.jpg"),
         new SeasonDetails(1, [Episode()]) { ShowImdbId = "tt0306414", RatingsIssue = SeasonRatingsIssue.ImdbUnavailable },
         Episode(),
     ];

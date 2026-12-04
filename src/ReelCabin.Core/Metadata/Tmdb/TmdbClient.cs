@@ -73,13 +73,30 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             $"/3/person/{personId.ToString(CultureInfo.InvariantCulture)}/combined_credits", [], ct).ConfigureAwait(false);
 
         return new PersonCredits(
-            MostVoted(response.Cast ?? []),
-            MostVoted((response.Crew ?? []).Where(c => c.Job is "Director" or "Creator")));
+            MostVoted(response.Cast ?? [], acting: true),
+            MostVoted((response.Crew ?? []).Where(c => c.Job is "Director" or "Creator"), acting: false));
     }
 
-    // One entry per title: a person can hold several roles in it.
-    private static List<SearchCandidate> MostVoted(IEnumerable<TmdbSearchItem> items) =>
-        Candidates(items).DistinctBy(c => (c.Kind, c.TmdbId)).OrderByDescending(c => c.VoteCount).ToList();
+    // One entry per title: a person can hold several roles in it. An actor's entry carries a voice part when they
+    // had one there, so the title can be marked as voiced; a director's carries the job.
+    private static List<SearchCandidate> MostVoted(IEnumerable<TmdbSearchItem> items, bool acting) =>
+        items
+            .Where(item => KindOf(item.MediaType) is not null)
+            .Select(item => ToCandidate(item, KindOf(item.MediaType)!.Value) with
+            {
+                Role = NullIfEmpty(acting ? item.Character : item.Job),
+            })
+            .GroupBy(c => (c.Kind, c.TmdbId))
+            .Select(roles => roles.FirstOrDefault(c => c.IsVoice) ?? roles.FirstOrDefault(c => c.Role is not null) ?? roles.First())
+            .OrderByDescending(c => c.VoteCount)
+            .ToList();
+
+    private static TitleKind? KindOf(string? mediaType) => mediaType switch
+    {
+        "movie" => TitleKind.Movie,
+        "tv" => TitleKind.Show,
+        _ => null,
+    };
 
     // The movies and shows among items that say what they are; a person, or a kind we do not know, is left out.
     private static List<SearchCandidate> Candidates(IEnumerable<TmdbSearchItem> items)
@@ -87,13 +104,7 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
         var candidates = new List<SearchCandidate>();
         foreach (var item in items)
         {
-            var kind = item.MediaType switch
-            {
-                "movie" => TitleKind.Movie,
-                "tv" => TitleKind.Show,
-                _ => (TitleKind?)null,
-            };
-            if (kind is { } k) candidates.Add(ToCandidate(item, k));
+            if (KindOf(item.MediaType) is { } kind) candidates.Add(ToCandidate(item, kind));
         }
 
         return candidates;
@@ -123,7 +134,8 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
                 Facts: FactsOf(movie.Genres, movie.Credits?.Cast,
                     movie.Credits?.Crew?.Where(c => c.Job == "Director").Select(c => (c.Id, c.Name)),
                     movie.OriginalLanguage, movie.Runtime),
-                From: TitleSource.Tmdb);
+                From: TitleSource.Tmdb,
+                Cast: CastOf(movie.Credits?.Cast));
         }
 
         var show = await GetAsync<TmdbTvDetails>($"/3/tv/{id}",
@@ -138,7 +150,8 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             Ongoing: !ended, ImdbId: NullIfEmpty(show.ExternalIds?.ImdbId),
             Facts: FactsOf(show.Genres, show.AggregateCredits?.Cast, show.CreatedBy?.Select(c => (c.Id, c.Name)),
                 show.OriginalLanguage, runtime),
-            From: TitleSource.Tmdb);
+            From: TitleSource.Tmdb,
+            Cast: CastOf(show.AggregateCredits?.Cast));
     }
 
     public async Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct)
@@ -296,6 +309,18 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             People(directors ?? []).ToList(),
             NullIfEmpty(language),
             runtime is > 0 ? runtime : null);
+
+    // A show's actor gets the role with the most episodes; TMDB lists those first, and the sort keeps it so.
+    private static List<CastMember> CastOf(List<TmdbCredit>? cast) =>
+        (cast ?? []).Where(c => !string.IsNullOrWhiteSpace(c.Name)).OrderBy(c => c.Order).DistinctBy(c => c.Id)
+            .Select(c => new CastMember(
+                c.Id, c.Name!,
+                NullIfEmpty(c.Roles is { Count: > 0 } roles
+                    ? roles.OrderByDescending(r => r.EpisodeCount).First().Character
+                    : c.Character),
+                c.TotalEpisodeCount is > 0 ? c.TotalEpisodeCount : null,
+                NullIfEmpty(c.ProfilePath)))
+            .ToList();
 
     private static IEnumerable<PersonRef> People(IEnumerable<(int Id, string? Name)> credits) =>
         credits.Where(c => !string.IsNullOrWhiteSpace(c.Name)).Select(c => new PersonRef(c.Id, c.Name!)).DistinctBy(p => p.Id);

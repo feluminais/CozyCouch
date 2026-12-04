@@ -73,7 +73,11 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         _players = new Lazy<IReadOnlyList<PlayerChoice>>(services.Players);
         Header = new EditableItem(null, TargetKind.Title, titleId, "", false);
         PlayText = "Play";
+        Facts = new TitleFactsBlock(navigation.OpenBrowse, services.People);
     }
+
+    /// <summary>The genres and cast under the description.</summary>
+    public TitleFactsBlock Facts { get; }
 
     /// <summary>
     /// What the list under the graph shows, flat so it virtualizes: the episodes of <see cref="ListedSeason"/>, then
@@ -211,6 +215,30 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         catch (Exception e)
         {
             _s.Hub.Log(ActivityLevel.Warning, $"Couldn't check the title for changes: {e.Message}");
+        }
+    }
+
+    private (int TmdbId, TitleKind Kind)? _castAsked;
+
+    // The whole cast, once per title shown: a title stored before it was kept costs one request the first time.
+    private void LoadCast(int? tmdbId, TitleKind kind)
+    {
+        if (tmdbId is not { } id || _castAsked == (id, kind)) return;
+
+        _castAsked = (id, kind);
+        _ = LoadCastAsync(id, kind);
+    }
+
+    private async Task LoadCastAsync(int tmdbId, TitleKind kind)
+    {
+        try
+        {
+            var answer = await _s.Search.GetDetailsWithCastAsync(tmdbId, kind, CancellationToken.None);
+            if (!_closed) Facts.ShowCast(tmdbId, kind, answer.Value?.Cast);
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Warning, $"Couldn't load the cast: {e.Message}");
         }
     }
 
@@ -498,6 +526,8 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         LengthText = LengthOf(d.Kind, d.RuntimeMin);
         ShowRatings(d.Rating, d.RatingFrom, d.TmdbRating, d.ImdbRating);
         Overview = d.Overview;
+        Facts.ShowFacts(d.Offline ? null : d.TmdbId, d.Kind, d.Facts);
+        if (!d.Offline) LoadCast(d.TmdbId, d.Kind);
         ShowPoster(d.PosterPath);
         ShowFreshness(d.Offline ? null : d.TmdbId, d.Kind, d.UpdatedAt);
         if (!_checkedOnOpen && _refreshTmdbId is { } checkId && _s.Search.CanRefresh)
@@ -724,6 +754,9 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         LengthText = LengthOf(details.Kind, details.RuntimeMin);
         ShowRatings(details.Rating, details.RatingFrom, details.TmdbValue, details.ImdbRating);
         Overview = details.Overview;
+        Facts.ShowFacts(_tmdbId, details.Kind, details.Facts);
+        if (details.Cast is { } cast) Facts.ShowCast(_tmdbId, details.Kind, cast);
+        else LoadCast(_tmdbId, details.Kind);
         ShowPoster(details.PosterPath);
         ShowFreshness(_tmdbId, details.Kind, details.FetchedAt);
         ShowGraph(details);

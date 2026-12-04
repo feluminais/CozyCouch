@@ -59,5 +59,25 @@
   "showMarkedWatched": true,
   "canRemoveMissing": true,
   "watched": false,
-  "runtimeMin": null
+  "runtimeMin": null,
+  "facts": {
+    "genres": [
+      "Crime",
+      "Drama"
+    ],
+    "cast": [
+      {
+        "id": 1158,
+        "name": "Al Pacino"
+      }
+    ],
+    "directors": [
+      {
+        "id": 10,
+        "name": "Michael Mann"
+      }
+    ],
+    "language": "en",
+    "runtimeMin": 170
+  }
 }

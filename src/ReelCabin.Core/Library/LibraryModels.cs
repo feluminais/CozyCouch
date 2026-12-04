@@ -130,7 +130,8 @@ public sealed record TitleDetailsView(
     bool ShowMarkedWatched = false,
     bool CanRemoveMissing = false,
     bool Watched = false,
-    int? RuntimeMin = null);
+    int? RuntimeMin = null,
+    TitleFacts? Facts = null);
 
 /// <param name="Id">The target id for <see cref="TargetKind.Season"/> edits.</param>
 public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IReadOnlyList<EpisodeRow> Episodes);

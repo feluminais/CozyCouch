@@ -33,6 +33,9 @@ internal sealed class TmdbSearchItem
 
     /// <summary>For a crew entry in a person's credits.</summary>
     [JsonPropertyName("job")] public string? Job { get; set; }
+
+    /// <summary>For a cast entry in a person's credits: "Homer Simpson (voice)".</summary>
+    [JsonPropertyName("character")] public string? Character { get; set; }
 }
 
 /// <summary>/person/{id}/combined_credits: search-shaped items, with media_type.</summary>
@@ -85,6 +88,19 @@ internal sealed class TmdbCredit
     [JsonPropertyName("name")] public string? Name { get; set; }
     [JsonPropertyName("order")] public int Order { get; set; }
     [JsonPropertyName("job")] public string? Job { get; set; }
+    [JsonPropertyName("character")] public string? Character { get; set; }
+    [JsonPropertyName("profile_path")] public string? ProfilePath { get; set; }
+
+    /// <summary>A show's <c>aggregate_credits</c>: each character the actor played, most episodes first.</summary>
+    [JsonPropertyName("roles")] public List<TmdbRole>? Roles { get; set; }
+
+    [JsonPropertyName("total_episode_count")] public int? TotalEpisodeCount { get; set; }
+}
+
+internal sealed class TmdbRole
+{
+    [JsonPropertyName("character")] public string? Character { get; set; }
+    [JsonPropertyName("episode_count")] public int EpisodeCount { get; set; }
 }
 
 internal sealed class TmdbExternalIds

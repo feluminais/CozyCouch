@@ -277,6 +277,7 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider, ITitleSource
         var rating = RatingOf(t.ImdbRating, t.ImdbVotes);
         var runtime = MinutesOf(t.Runtime);
         var people = kind == TitleKind.Show ? Text(t.Writer) ?? Text(t.Director) : Text(t.Director);
+        var actors = People(t.Actors);
 
         return new TitleDetails(id, kind, Text(t.Title) ?? "", start, kind == TitleKind.Show && !open ? end ?? start : null,
             Text(t.Plot), null, OmdbPosters.FromUrl(Text(t.Poster)), runtime, seasons,
@@ -284,8 +285,9 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider, ITitleSource
             ImdbId: Text(t.ImdbId),
             ImdbRating: rating?.Value,
             ImdbVotes: rating?.Votes ?? 0,
-            Facts: new TitleFacts(Names(t.Genre).ToList(), People(t.Actors), People(people), LanguageOf(t.Language), runtime),
-            From: TitleSource.Omdb);
+            Facts: new TitleFacts(Names(t.Genre).ToList(), actors, People(people), LanguageOf(t.Language), runtime),
+            From: TitleSource.Omdb,
+            Cast: actors.Select(p => new CastMember(p.Id, p.Name)).ToList()); // names only: OMDb gives no roles
     }
 
     private static TitleKind? KindOf(string? type) => type?.ToUpperInvariant() switch
