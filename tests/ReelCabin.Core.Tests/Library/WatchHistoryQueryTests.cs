@@ -139,6 +139,20 @@ public sealed class WatchHistoryQueryTests : IDisposable
     }
 
     [Fact]
+    public async Task AnEpisodeCountsAsAired_ByTheLibrarysClock()
+    {
+        var tomorrow = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime).AddDays(1);
+        var show = Show("Dark", 70523, (1, 1, Aired), (1, 2, tomorrow));
+        var e1 = await Linked("Dark.S01E01.mkv", show, (1, 1));
+        _library.SetWatched(e1, true);
+        Assert.True(Card(TitleKind.Show).Watched);
+
+        _clock.Advance(TimeSpan.FromDays(2));
+
+        Assert.False(Card(TitleKind.Show).Watched);
+    }
+
+    [Fact]
     public async Task AShow_WithAnAiredEpisodeNeitherWatchedNorHeld_IsNotWatched()
     {
         var show = Show("Dark", 70523, (1, 1, Aired), (1, 2, Aired));
@@ -174,6 +188,50 @@ public sealed class WatchHistoryQueryTests : IDisposable
         Forget(copyA);
 
         Assert.True(Card(TitleKind.Movie).Watched);
+    }
+
+    [Fact]
+    public async Task AMovieWatchedOnARemovedCopy_ReadsWatched_OnItsPageAndInItsCardMenu()
+    {
+        var movie = Movie("Heat", 949);
+        var copyA = await Linked("Heat.720p.mkv", movie);
+        await Linked("Heat.1080p.mkv", movie);
+        _library.SetWatched(copyA, true);
+
+        Forget(copyA);
+
+        Assert.True(_library.Title(movie)!.Watched);
+        var state = Card(TitleKind.Movie).State!;
+        Assert.Equal((true, true), (state.AnyWatched, state.AllWatched));
+    }
+
+    [Fact]
+    public async Task AMovieWatchedOnARemovedCopy_MarkedUnwatchedFromItsPage_LosesItsMark()
+    {
+        var movie = Movie("Heat", 949);
+        var copyA = await Linked("Heat.720p.mkv", movie);
+        var copyB = await Linked("Heat.1080p.mkv", movie);
+        _library.SetWatched(copyA, true);
+        Forget(copyA);
+
+        _library.SetTitleWatched(movie, [copyB], false);
+
+        Assert.False(_library.Title(movie)!.Watched);
+        Assert.False(Card(TitleKind.Movie).Watched);
+    }
+
+    [Fact]
+    public async Task AMovieWatchedOnARemovedCopy_MarkedUnwatchedFromItsCard_LosesItsMark()
+    {
+        var movie = Movie("Heat", 949);
+        var copyA = await Linked("Heat.720p.mkv", movie);
+        await Linked("Heat.1080p.mkv", movie);
+        _library.SetWatched(copyA, true);
+        Forget(copyA);
+
+        _library.MarkWatched([movie], [], false);
+
+        Assert.False(Card(TitleKind.Movie).Watched);
     }
 
     [Fact]

@@ -19,11 +19,15 @@ public sealed record MatchRule(int FolderId, string ShowFolder, string ParsedTit
 /// transaction of the match. A row whose folder can't be reached is never touched: its drive may only be unplugged.
 /// </para>
 /// </summary>
-public sealed class MatchStore(LibraryDatabase db)
+public sealed class MatchStore(LibraryDatabase db, TimeProvider? timeProvider = null)
 {
     private const int ReviewCandidateCount = 5;
     private const double RankScoreStep = 0.1;
     private const string UserSource = "user";
+
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+
+    private string Now() => FileStore.FormatTime(_time.GetUtcNow());
 
     /// <summary>
     /// Points the file at the title and episodes and marks it matched. Earlier links, provisional ones
@@ -234,7 +238,7 @@ public sealed class MatchStore(LibraryDatabase db)
     /// <param name="Replaced">How many missing files the file took the place of.</param>
     private readonly record struct Written(int? Placeholder, int Replaced);
 
-    private static Written WriteMatch(
+    private Written WriteMatch(
         SqliteConnection connection, SqliteTransaction transaction, int fileId, int titleId,
         IReadOnlyList<int> episodeIds, int? part, double confidence, string source)
     {
@@ -254,7 +258,7 @@ public sealed class MatchStore(LibraryDatabase db)
         SetStatus(connection, transaction, fileId, "matched");
         var replaced = TakeOverMissing(connection, transaction, fileId, titleId);
         // After the takeover, so a finish copied from a missing row is marked on the new links.
-        WatchHistory.FollowFile(connection, transaction, fileId);
+        WatchHistory.FollowFile(connection, transaction, fileId, Now());
         return new Written(placeholder, replaced);
     }
 
@@ -363,7 +367,7 @@ public sealed class MatchStore(LibraryDatabase db)
         KeepHidden(connection, transaction, fileId, placeholder, provisionalTitleId);
         KeepCollection(connection, transaction, previous, provisionalTitleId);
         SetStatus(connection, transaction, fileId, "offline");
-        WatchHistory.FollowFile(connection, transaction, fileId);
+        WatchHistory.FollowFile(connection, transaction, fileId, Now());
         transaction.Commit();
         return true;
     }
@@ -401,7 +405,7 @@ public sealed class MatchStore(LibraryDatabase db)
         }
 
         SetStatus(connection, transaction, fileId, "review");
-        WatchHistory.FollowFile(connection, transaction, fileId);
+        WatchHistory.FollowFile(connection, transaction, fileId, Now());
         transaction.Commit();
         return true;
     }
@@ -416,7 +420,7 @@ public sealed class MatchStore(LibraryDatabase db)
         using var transaction = BeginWrite(connection);
         ClearLinks(connection, transaction, fileId);
         SetStatus(connection, transaction, fileId, "not_media");
-        WatchHistory.FollowFile(connection, transaction, fileId);
+        WatchHistory.FollowFile(connection, transaction, fileId, Now());
         transaction.Commit();
     }
 
