@@ -366,11 +366,17 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     public bool CanMarkEpisodesUnwatched => _kind == TitleKind.Show && _files.Any(f => f.Watched);
 
-    /// <summary>The "⋯" menu has something in it: the owner's edits, or the two entries a viewer may use too.</summary>
-    public bool ShowMore => CanEdit || CanMarkEpisodesWatched || CanMarkEpisodesUnwatched;
+    /// <summary>The title has files on this PC for File Explorer to show.</summary>
+    public bool CanReveal => _s.FilesHere && _files.Count > 0;
 
-    /// <summary>The line between the episode entries and the edits, when the menu holds both.</summary>
-    public bool ShowEpisodeMarksSeparator => CanEdit && (CanMarkEpisodesWatched || CanMarkEpisodesUnwatched);
+    /// <summary>The "⋯" menu has something in it: the owner's edits, or the entries a viewer may use too.</summary>
+    public bool ShowMore => CanEdit || CanReveal || CanMarkEpisodesWatched || CanMarkEpisodesUnwatched;
+
+    /// <summary>The line between the episode entries and what follows, when the menu holds both.</summary>
+    public bool ShowEpisodeMarksSeparator => (CanEdit || CanReveal) && (CanMarkEpisodesWatched || CanMarkEpisodesUnwatched);
+
+    /// <summary>The line between "Open in File Explorer" and the edits.</summary>
+    public bool ShowRevealSeparator => CanEdit && CanReveal;
 
     /// <summary>A short message under the buttons ("Connect to the internet to fix this match").</summary>
     [ObservableProperty]
@@ -492,7 +498,14 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         var seasons = d.Seasons.Select(season =>
         {
             var episodes = season.Episodes
-                .Select(e => Reuse(known, next, (TargetKind.Episode, e.EpisodeId), i => i.Refresh(e), () => EpisodeItem.Of(this, e)))
+                .Select(e =>
+                {
+                    var item = Reuse(known, next, (TargetKind.Episode, e.EpisodeId), i => i.Refresh(e), () => EpisodeItem.Of(this, e));
+                    item.Parts = (e.Parts ?? [])
+                        .Select(p => Reuse(known, next, (TargetKind.File, p.FileId), i => i.Refresh(p), () => EpisodeItem.Of(this, p)))
+                        .ToList();
+                    return item;
+                })
                 .ToList();
             return Reuse(known, next, (TargetKind.Season, season.Id), i => i.Refresh(season, episodes), () => new SeasonItem(this, season, episodes));
         }).ToList();
@@ -505,7 +518,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         OnPropertyChanged(nameof(HasSeasons));
         OnPropertyChanged(nameof(ShowFiles));
 
-        var rows = seasons.SelectMany(s => s.Episodes).Concat(files).Where(i => i.FileId is not null).ToList();
+        var rows = seasons.SelectMany(s => s.Episodes).SelectMany(e => e.Parts.Prepend(e)).Concat(files).Where(i => i.FileId is not null).ToList();
         _files = rows.GroupBy(i => i.FileId!.Value).Select(g => (g.Key, g.Any(i => i.IsWatched))).ToList();
         OnPropertyChanged(nameof(HideText));
         RaiseWatchedChanged();
@@ -522,8 +535,10 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         OnPropertyChanged(nameof(CanMarkWatched));
         OnPropertyChanged(nameof(CanMarkEpisodesWatched));
         OnPropertyChanged(nameof(CanMarkEpisodesUnwatched));
+        OnPropertyChanged(nameof(CanReveal));
         OnPropertyChanged(nameof(ShowMore));
         OnPropertyChanged(nameof(ShowEpisodeMarksSeparator));
+        OnPropertyChanged(nameof(ShowRevealSeparator));
     }
 
     // The season the page lists: the one the viewer picked, else the one holding the episode Play starts, else the first
@@ -606,6 +621,15 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private IReadOnlyList<MenuEntry> EpisodeMenu(int season, int episode) =>
         Seasons.FirstOrDefault(s => s.Number == season)?.Episodes.FirstOrDefault(e => e.Number == episode)?.PlaybackMenu() ?? [];
 
+    /// <summary>The poster's right-click menu: Change poster, for a library title this app can edit.</summary>
+    public IReadOnlyList<MenuEntry> PosterMenu() =>
+        IsLibrary && CanEdit && IsLoaded && !NotFound ? [new MenuEntry("Change poster", ChangePosterAsync)] : [];
+
+    private async Task ChangePosterAsync()
+    {
+        if (await _s.ChangePosterAsync(_titleId, Header.Name)) await RefreshAsync();
+    }
+
     internal bool ShowsLibraryTitle(int titleId) => !IsOnline && _titleId == titleId;
 
     internal bool ShowsOnlineTitle(int tmdbId, TitleKind kind) => IsOnline && _tmdbId == tmdbId && _onlineKind == kind;
@@ -634,10 +658,9 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (item is not null) item.IsNext = true;
 
         var code = item?.Code is { } c ? c + " " : "";
-        var resume = item is { IsWatched: false, PositionS: > 0 };
-        PlayText = _playerName is not { } player ? "Choose a player"
-            : resume ? $"Resume {code}in {player}, {TimeText.Format(item!.PositionS)}"
-            : $"Play {code}in {player}";
+        PlayText = _playerName is null ? "Choose a player"
+            : item is { IsWatched: false, PositionS: > 0 } started ? $"Resume {code}| {ResumeTime(started)}"
+            : $"Play {code}".TrimEnd();
         PlayReason = _playFileId is not null ? null
             : next is null && !d.Missing ? "Nothing to play"
             : FailureText.FileMissing;
@@ -645,7 +668,12 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         RaiseWatchTogetherChanged();
     }
 
-    private void ApplyOnline(OnlineAnswer<TitleDetails> answer)
+    /// <summary>"00:47:39/01:58:00", or the place alone while the length is unknown.</summary>
+    private static string ResumeTime(EpisodeItem item) => item.DurationS > 0
+        ? $"{TimeText.Clock(item.PositionS)}/{TimeText.Clock(item.DurationS)}"
+        : TimeText.Clock(item.PositionS);
+
+        private void ApplyOnline(OnlineAnswer<TitleDetails> answer)
     {
         IsLoaded = true;
         Tag = NotInLibraryTag;
@@ -819,7 +847,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         return item;
     }
 
-    // The list under the graph: the listed season's episodes, then the files that belong to no episode. Only one season's
+    // The list under the graph: the listed season's episodes, each with its parts, then the files that belong to no episode. Only one season's
     // rows exist at a time and every row has the same height, so the scroll bar does not move as the list scrolls.
     private void SyncRows(IReadOnlyList<EpisodeItem> files)
     {
@@ -829,7 +857,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             var at = Seasons.ToList().IndexOf(season);
             season.SetNeighbours(at > 0, at >= 0 && at < Seasons.Count - 1);
             SetRowRatings(season);
-            rows.AddRange(season.Episodes);
+            rows.AddRange(season.Episodes.SelectMany(e => e.Parts.Prepend(e)));
         }
 
         ListedSeason = _selected;
@@ -852,6 +880,9 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     internal Task SetWatchedAsync(int fileId, bool watched) =>
         EditAsync("change the watched state", () => _s.Library.SetWatched(fileId, watched));
+
+    internal Task SetWatchedAsync(IReadOnlyCollection<int> fileIds, bool watched) =>
+        EditAsync("change the watched state", () => _s.Library.SetTitleWatched(_titleId, fileIds, watched));
 
     internal Task ResetProgressAsync(int fileId) => EditAsync("reset the progress", () => _s.Library.ResetProgress(fileId));
 
@@ -921,9 +952,6 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (_playFileId is { } file) await _s.Launcher.PlayAsync(file);
     }
 
-    /// <summary>What a row's Play button says: it names the player, once one is known.</summary>
-    internal string RowPlayText => _playerName is { } player ? $"Play in {player}" : "Play";
-
     /// <summary>The players a row's menu offers under "Play in".</summary>
     internal IReadOnlyList<PlayerChoice> Players { get; private set; } = [];
 
@@ -938,6 +966,19 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         return _s.Launcher.PlayAsync(fileId, playerId);
     }
+
+    /// <summary>Shows the title's files in File Explorer.</summary>
+    [RelayCommand]
+    private Task RevealFilesAsync()
+    {
+        var fileIds = _files.Select(f => f.FileId).ToList();
+        return _s.RevealAsync(_ => fileIds);
+    }
+
+    /// <summary>The files are on this PC, so a row's menu offers File Explorer.</summary>
+    internal bool FilesHere => _s.FilesHere;
+
+    internal Task RevealFileAsync(int fileId) => _s.RevealAsync(_ => [fileId]);
 
     /// <summary>"Watch together" shows: this run has rooms, and Play has a file to start.</summary>
     public bool CanWatchTogether => CanStartRooms && _playFileId is not null;
@@ -1053,6 +1094,63 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (stays) await RefreshAfterMetadataChangeAsync();
         else if (target is { } id) _nav.Replace(id);
         else _nav.Back();
+    }
+
+    // ---- One file ----
+
+    /// <summary>A file's row offers "Set episode" on a show that has episodes to pick from.</summary>
+    internal bool CanSetEpisode => CanEdit && _kind == TitleKind.Show && Seasons.Count > 0;
+
+    /// <summary>
+    /// Asks which episode the file is, and links it there by hand, with the other parts of its story when the dialog
+    /// was left to take them along.
+    /// </summary>
+    internal async Task SetEpisodeAsync(int fileId, string name)
+    {
+        if (!CanSetEpisode) return;
+
+        TitleDetailsView? show;
+        NamedParts named;
+        try
+        {
+            (show, named) = await Task.Run(() => (_s.Library.Title(_titleId), _s.Library.PartsNamedLike(fileId)));
+        }
+        catch (Exception e)
+        {
+            _s.Hub.Log(ActivityLevel.Error, $"Couldn't load the episodes: {e.Message}");
+            return;
+        }
+
+        if (show is null) return;
+
+        var picker = new EpisodePickerViewModel(name, show, fileId, ListedSeason?.Number, named);
+        if (await _s.Dialogs.ChooseEpisode(picker) is not { } answer) return;
+
+        var others = picker.OthersToSet;
+        await EditAsync("set the episode", () =>
+        {
+            _s.Library.SetEpisode(fileId, answer.EpisodeId, answer.Part);
+            foreach (var other in others) _s.Library.SetEpisode(other.FileId, answer.EpisodeId, other.Part);
+        });
+    }
+
+    /// <summary>"Fix match" for one file: it moves to the title picked and the title's other files stay.</summary>
+    internal async Task FixFileMatchAsync(int fileId, string name)
+    {
+        if (!CanEdit) return;
+
+        Notice = null;
+        if (ConnectionProblem() is { } problem)
+        {
+            Notice = problem;
+            return;
+        }
+
+        if (await _s.Dialogs.ChooseMatch(name, _kind, false) is not { Pick: { } choice }) return;
+
+        var (moved, failure) = await MatchMover.MoveAsync(_s.Library, _s.Hub, [fileId], choice, alone: true);
+        Notice = failure;
+        if (moved > 0) await ShowFixedMatchAsync(choice);
     }
 
     // The page lists one file for an episode. A change to the whole title takes every file of it: the other versions

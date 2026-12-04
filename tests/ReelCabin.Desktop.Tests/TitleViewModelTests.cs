@@ -1,5 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
@@ -52,6 +55,46 @@ public class TitleViewModelTests
     {
         _library.Details[id] = FakeLibrary.Movie(id, "Klaus") with { UpdatedAt = updated };
         _library.Next[id] = id * 10;
+    }
+
+    [AvaloniaFact]
+    public async Task ThePosterMenu_ChangesThePoster_AndAnOnlineTitleHasNone()
+    {
+        AddMovie();
+        _library.Posters[1] = new PosterState(1, TitleKind.Movie, 949, "/chosen.jpg", "/default.jpg");
+        _t.Dialogs = CardDialogs.None with { ChoosePoster = picker => picker.ResetCommand.ExecuteAsync(null) };
+        var page = await Loaded(1);
+
+        var entries = page.PosterMenu();
+        Assert.Equal(["Change poster"], entries.Select(e => e.Header));
+        await entries.Choose("Change poster");
+        Assert.Contains("poster:1:", _library.Edits);
+
+        var online = _t.OnlinePage(949, TitleKind.Movie);
+        await online.RefreshAsync();
+        Assert.Empty(online.PosterMenu());
+    }
+
+    [AvaloniaFact]
+    public async Task RightClickingThePoster_OpensItsMenu()
+    {
+        AddMovie();
+        var page = await Loaded(1);
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1000, Height = 800, Content = view };
+        window.Show();
+        Ui.Flush();
+        window.UpdateLayout();
+
+        var poster = view.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Poster");
+        var at = poster.TranslatePoint(new Point(poster.Bounds.Width / 2, poster.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(at, MouseButton.Right);
+        window.MouseUp(at, MouseButton.Right);
+        Ui.Flush();
+
+        Assert.True(poster.ContextMenu!.IsOpen);
+        Assert.Equal(["Change poster"], poster.ContextMenu.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        window.Close();
     }
 
     [AvaloniaFact]
@@ -286,21 +329,18 @@ public class TitleViewModelTests
     {
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
         _library.Next[1] = 10;
-        Assert.Equal("Play in MPC-HC", (await Loaded(1)).PlayText);
+        Assert.Equal("Play", (await Loaded(1)).PlayText);
 
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus", position: 3730);
-        Assert.Equal("Resume in MPC-HC, 1:02:10", (await Loaded(1)).PlayText);
+        Assert.Equal("Resume | 01:02:10/01:40:00", (await Loaded(1)).PlayText);
 
         AddShow();
         _library.Next[2] = 24;
-        Assert.Equal("Resume S01E04 in MPC-HC, 23:10", (await Loaded(2)).PlayText);
+        Assert.Equal("Resume S01E04 | 00:23:10/00:45:00", (await Loaded(2)).PlayText);
 
         _library.Next[2] = 25;
-        Assert.Equal("Play S01E05 in MPC-HC", (await Loaded(2)).PlayText);
+        Assert.Equal("Play S01E05", (await Loaded(2)).PlayText);
 
-        _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
-        _t.Player = "mpv"; // the button names whichever player resolved
-        Assert.Equal("Play in mpv", (await Loaded(1)).PlayText);
     }
 
     [AvaloniaFact]
@@ -1044,7 +1084,7 @@ public class TitleViewModelTests
         Assert.Equal(["watched:10:False"], _library.Edits);
         var file = Assert.Single(_library.Details[1].Files);
         Assert.Equal((false, 1500.0), (file.Watched, file.PositionS));
-        Assert.Equal("Resume in MPC-HC, 25:00", page.PlayText);
+        Assert.Equal("Resume | 00:25:00/01:40:00", page.PlayText);
     }
 
     [AvaloniaTheory]
@@ -1115,13 +1155,13 @@ public class TitleViewModelTests
         await episode.ToggleWatchedCommand.ExecuteAsync(null);
 
         Assert.Equal((false, 1390.0), (episode.IsWatched, episode.PositionS));
-        Assert.Equal(["Play", "Mark watched", "Reset progress"], episode.PlaybackMenu().Headers());
+        Assert.Equal(["Play", "Mark watched", "Reset progress", "Open in File Explorer"], episode.PlaybackMenu().Headers());
 
         await episode.PlaybackMenu().Choose("Reset progress");
 
         Assert.Equal("reset:24", _library.Edits[^1]);
         Assert.Equal((false, 0.0), (episode.IsWatched, episode.PositionS));
-        Assert.Equal(["Play", "Mark watched"], episode.PlaybackMenu().Headers());
+        Assert.Equal(["Play", "Mark watched", "Open in File Explorer"], episode.PlaybackMenu().Headers());
     }
 
     [AvaloniaFact]
@@ -1132,8 +1172,8 @@ public class TitleViewModelTests
         var page = await Loaded(2);
         var episode = page.Seasons[0].Episodes[1]; // E05, file 25
 
-        Assert.Equal("Play in MPC-HC", episode.PlayText);
-        Assert.Equal(["Play", "Play in", "Mark watched"], episode.PlaybackMenu().Headers());
+        Assert.Equal("Play", episode.PlayText);
+        Assert.Equal(["Play", "Play in", "Mark watched", "Open in File Explorer"], episode.PlaybackMenu().Headers());
         var players = episode.PlaybackMenu().Entry("Play in").Submenu!();
         Assert.Equal(["VLC"], players.Headers());
 
@@ -1150,7 +1190,7 @@ public class TitleViewModelTests
         AddShow();
         var page = await Loaded(2);
         var episode = page.Seasons[0].Episodes[2]; // E06, watched
-        Assert.Equal(["Play", "Reset progress"], episode.PlaybackMenu().Headers());
+        Assert.Equal(["Play", "Reset progress", "Open in File Explorer"], episode.PlaybackMenu().Headers());
 
         await episode.PlaybackMenu().Choose("Reset progress");
 
@@ -1292,7 +1332,7 @@ public class TitleViewModelTests
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus", missing: true); // Next[1] stays null: nothing can be played
         var page = await Loaded(1);
 
-        Assert.Equal("Play in MPC-HC", page.PlayText);
+        Assert.Equal("Play", page.PlayText);
         Assert.False(page.CanPlay);
         Assert.False(page.PlayCommand.CanExecute(null));
         Assert.Equal("File missing", page.PlayReason);
@@ -1546,12 +1586,12 @@ public class TitleViewModelTests
         Assert.Contains("Season 1", texts);
         Assert.Contains("Dark Matter", texts);
         Assert.Contains("Watched", texts);
-        Assert.Contains("Resume S01E04 in MPC-HC, 23:10", buttons);
+        Assert.Contains("Resume S01E04 | 00:23:10/00:45:00", buttons);
         Assert.Contains("Mark watched", buttons);
         Assert.DoesNotContain("Not in library", texts);
         var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
         Assert.Equal(
-            ["Mark every episode watched", "Mark every episode unwatched", "Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
+            ["Mark every episode watched", "Mark every episode unwatched", "Open in File Explorer", "Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
             MoreMenu.Open(more).Select(i => i.Header as string));
         window.Close();
     }

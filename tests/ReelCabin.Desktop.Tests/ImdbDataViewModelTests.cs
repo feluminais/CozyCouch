@@ -121,6 +121,23 @@ public sealed class ImdbDataViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void TheKeyGuide_ListsWhatThePackGives_BesideTheKeys()
+    {
+        var guide = new GuideViewModel(_stack.Settings, Settings, _stack.Hub);
+        guide.Show(GuidePage.Keys);
+        var window = new Window { Width = 800, Height = 1400, Content = new GuidePanel { DataContext = guide } };
+        window.Show();
+        Ui.Flush();
+
+        var row = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Ratings with the IMDb pack");
+        Assert.True(row.IsEffectivelyVisible);
+        var cells = ((Grid)row.Parent!).Children.OfType<TextBlock>().Where(t => Grid.GetRow(t) == Grid.GetRow(row))
+            .OrderBy(Grid.GetColumn).Select(t => t.Text);
+        Assert.Equal(["Ratings with the IMDb pack", "TMDB and IMDb", "IMDb", "TMDB and IMDb"], cells);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task TheSettingsPage_ShowsTheFileUnderTheKeys_WithImdbsCredit()
     {
         var settings = Settings;

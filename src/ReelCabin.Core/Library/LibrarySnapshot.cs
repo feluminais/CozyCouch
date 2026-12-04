@@ -5,7 +5,8 @@ using ReelCabin.Core.Storage;
 
 namespace ReelCabin.Core.Library;
 
-internal readonly record struct EpisodeRef(int EpisodeId, int Season, int Number, string? Name)
+/// <param name="Part">The file is this part of the episode; null when it holds the episode whole.</param>
+internal readonly record struct EpisodeRef(int EpisodeId, int Season, int Number, string? Name, int? Part = null)
 {
     /// <summary>Orders episodes by season and number, with specials (season 0) after the regular seasons.</summary>
     public long Key => EpisodeKey(Season, Number);
@@ -48,6 +49,13 @@ internal sealed class FileEntry
     public long LastKey => Episodes.Count == 0 ? long.MaxValue : Episodes.Max(e => e.Key);
 
     public bool OnlySpecials => Episodes.Count > 0 && Episodes.All(e => e.Season == 0);
+
+    /// <summary>The file is this part of its one episode; null for a file that holds its episodes whole.</summary>
+    public int? Part => Episodes is [{ Part: { } part }] ? part : null;
+
+    /// <summary>The same part of the same episode as <paramref name="other"/>, or both hold their episodes whole.</summary>
+    public bool SamePartAs(FileEntry other) =>
+        Part == other.Part && (Part is null || Episodes[0].EpisodeId == other.Episodes[0].EpisodeId);
 
     /// <summary>The same file for another reader: episodes and hide kept, no progress, so one viewer's can't reach another's.</summary>
     public FileEntry CopyWithoutProgress()

@@ -145,8 +145,10 @@ To leave, press **Leave** in the bar, close the player or play another file. Aft
 stops following the others. If the host leaves, the person who has been in the session longest becomes host. Turning
 sharing off ends every session.
 
-Watch together works when the player picked in **Settings** is MPC-HC, MPC-BE, mpv or VLC. With any other player,
-**Watch together** and **Join** open nothing and the activity panel says "Choose MPC-HC, mpv or VLC to watch together."
+Watch together works when the player picked in **Settings** is one [ReelCabin detects](players.md). With a program
+picked through **Other program…**, **Watch together** and **Join** open nothing and the activity panel says "Choose a
+player from the list in Settings to watch together." Media Player and Movies & TV play files on this PC only, so they
+work for the person whose PC shares the library.
 With sharing off it says "Turn sharing on to watch together."
 
 If the connection to the sharing PC drops, the player keeps playing and the bar says "Out of sync. Reconnecting."

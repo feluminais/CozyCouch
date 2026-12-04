@@ -11,5 +11,6 @@
   "positionS": 600.25,
   "durationS": 3480,
   "missing": false,
-  "canRemove": true
+  "canRemove": true,
+  "parts": null
 }

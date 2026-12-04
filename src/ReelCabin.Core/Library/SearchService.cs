@@ -23,7 +23,7 @@ public sealed class SearchService(
     private const int MaxKeptSeasons = 300;
 
     // Seasons answered this run, for a provider that stores none itself.
-    private readonly Dictionary<(int TmdbId, int Season), SeasonDetails> _seasons = [];
+    private readonly Dictionary<(int TmdbId, int Season, bool OmdbScores), SeasonDetails> _seasons = [];
 
     private static readonly IReadOnlyList<PaletteCommand> AllCommands =
     [
@@ -128,9 +128,12 @@ public sealed class SearchService(
         }
     }
 
-    public async Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct)
+    public Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct) =>
+        GetOnlineSeasonAsync(tmdbId, season, omdbScores: false, ct);
+
+    public async Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, bool omdbScores, CancellationToken ct)
     {
-        var key = (tmdbId, season);
+        var key = (tmdbId, season, omdbScores);
         lock (_seasons)
         {
             // Kept with both ratings, so a season kept before the shown rating changed shows the new one.
@@ -146,7 +149,9 @@ public sealed class SearchService(
 
         try
         {
-            var details = await provider.GetSeasonWithOverviewsAsync(tmdbId, season, ct).ConfigureAwait(false);
+            var details = omdbScores
+                ? await provider.GetSeasonWithOmdbScoresAsync(tmdbId, season, ct).ConfigureAwait(false)
+                : await provider.GetSeasonWithOverviewsAsync(tmdbId, season, ct).ConfigureAwait(false);
             // A copy kept here would outlive the provider's own, which it refreshes and completes when it is asked.
             if (provider.KeepsSeasons) return new(details);
 

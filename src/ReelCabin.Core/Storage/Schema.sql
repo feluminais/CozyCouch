@@ -66,9 +66,11 @@ CREATE TABLE file_titles (
 );
 CREATE INDEX ix_file_titles_title ON file_titles(title_id);
 
+-- part: the file is that part of the episode (a film in four files); NULL for a file that holds it whole.
 CREATE TABLE file_episodes (
     file_id    INTEGER NOT NULL REFERENCES files(id)    ON DELETE CASCADE,
     episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+    part       INTEGER,
     PRIMARY KEY (file_id, episode_id)
 );
 CREATE INDEX ix_file_episodes_episode ON file_episodes(episode_id);
@@ -243,7 +245,8 @@ CREATE TABLE recent_searches (
 CREATE TABLE collections (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     name     TEXT    NOT NULL,
-    position INTEGER NOT NULL DEFAULT 0 -- its place among the collections; equal places go by name
+    position INTEGER NOT NULL DEFAULT 0, -- its place among the collections; equal places go by name
+    poster_path TEXT -- a picture from this PC kept as its tile ("/customposter….png"); null shows its titles' posters
 );
 
 -- A title can be in several collections. position is its place in the collection, counted together with
@@ -278,4 +281,23 @@ CREATE TABLE watchlist (
     tmdb_id  INTEGER NOT NULL,
     added_at TEXT    NOT NULL,
     PRIMARY KEY (kind, tmdb_id)
+);
+
+-- The TMDB id found for a title keyed by its IMDb number (a tmdb_id below zero in the other tables).
+CREATE TABLE title_ids (
+    kind    TEXT    NOT NULL,
+    key     INTEGER NOT NULL,
+    tmdb_id INTEGER,
+    PRIMARY KEY (kind, key)
+);
+CREATE INDEX ix_title_ids_tmdb ON title_ids(kind, tmdb_id);
+
+-- What a source other than the one a title is read from answered for it, kept 30 days so it is not asked again.
+CREATE TABLE source_answers (
+    kind       TEXT    NOT NULL,
+    key        INTEGER NOT NULL,
+    source     TEXT    NOT NULL,
+    json       TEXT    NOT NULL,
+    fetched_at TEXT    NOT NULL,
+    PRIMARY KEY (kind, key, source)
 );

@@ -1,5 +1,6 @@
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Settings;
 
 namespace ReelCabin.Core.Tests.Players;
@@ -54,6 +55,155 @@ public class PlayerDetectorTests
 
         Assert.Equal("vlc", player.Id);
         Assert.Equal(Path.Combine(installDir, "vlc.exe"), player.ExePath);
+    }
+
+    [Fact]
+    public void FindsMpvNetFromUninstallRegistry_AsItself_NotAsMpv()
+    {
+        var installDir = Path.Combine("D:\\", "Apps", "mpv.net");
+        var detector = Create(
+            new ActivityHub(),
+            existing: [Path.Combine(installDir, "mpvnet.exe")],
+            entries: [("mpv.net", installDir)]);
+
+        var player = Assert.Single(detector.Detect());
+
+        Assert.Equal("mpv.net", player.Id);
+        Assert.Equal("mpv.net", player.Name);
+        Assert.Equal(Path.Combine(installDir, "mpvnet.exe"), player.ExePath);
+    }
+
+    [Fact]
+    public void FindsPotPlayer_The32BitExeWhenThatIsTheOneInstalled()
+    {
+        var at64 = Path.Combine(ProgramFiles, "DAUM", "PotPlayer", "PotPlayerMini64.exe");
+        var installDir = Path.Combine("D:\\", "Apps", "PotPlayer");
+        var at32 = Path.Combine(installDir, "PotPlayerMini.exe");
+
+        var found64 = Assert.Single(Create(new ActivityHub(), existing: [at64]).Detect());
+        var found32 = Assert.Single(Create(new ActivityHub(), existing: [at32], entries: [("PotPlayer-64 bit", installDir)]).Detect());
+
+        Assert.Equal(("potplayer", "PotPlayer", at64, true), (found64.Id, found64.Name, found64.ExePath, found64.TracksProgress));
+        Assert.Equal(("potplayer", at32), (found32.Id, found32.ExePath));
+    }
+
+    [Theory]
+    [InlineData(@"D:\Apps\VLC\", @"D:\x\vlc.exe,0", null, @"D:\Apps\VLC\")]
+    [InlineData(null, @"""D:\Apps\VLC\vlc.exe"",0", null, @"D:\Apps\VLC")]
+    [InlineData("", @"D:\Apps\VLC\vlc.exe,0", null, @"D:\Apps\VLC")]
+    [InlineData(null, null, @"""D:\Apps\PotPlayer\uninstall.exe"" /S", @"D:\Apps\PotPlayer")]
+    [InlineData(null, "", @"D:\Program Files\Kodi\Uninstall.exe", @"D:\Program Files\Kodi")]
+    [InlineData(null, "vlc.exe", "MsiExec.exe /X{CE89C965-83BD-413A-9EF6-7F5F0B3E741E}", null)]
+    [InlineData(null, @"""D:\Apps\VLC\vlc.exe", null, null)]
+    public void InstallFolder_FallsBackToTheIconThenTheUninstaller(string? installLocation, string? displayIcon, string? uninstallString, string? expected) =>
+        Assert.Equal(expected, PlayerDetector.InstallFolder(installLocation, displayIcon, uninstallString));
+
+    [Fact]
+    public void FindsFromAppPaths()
+    {
+        var vlc = Path.Combine("D:\\", "Apps", "VLC", "vlc.exe");
+        var detector = new PlayerDetector(
+            path => path == vlc,
+            () => [],
+            new ActivityHub(),
+            appPaths: exe => exe == "vlc.exe" ? [Path.Combine("D:\\", "Gone", "vlc.exe"), $"\"{vlc}\""] : []);
+
+        var player = Assert.Single(detector.Detect());
+
+        Assert.Equal(("vlc", vlc), (player.Id, player.ExePath));
+    }
+
+    [Fact]
+    public void RegistryIsReadOncePerFiveMinutes_OrAfterRefresh()
+    {
+        var clock = new ManualClock();
+        var reads = 0;
+        var detector = new PlayerDetector(_ => false, () => { reads++; return []; }, new ActivityHub(), time: clock);
+
+        detector.Detect();
+        detector.Resolve(new AppSettings());
+        clock.Advance(TimeSpan.FromMinutes(4));
+        detector.Detect();
+        Assert.Equal(1, reads);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        detector.Detect();
+        Assert.Equal(2, reads);
+
+        detector.Refresh();
+        detector.Detect();
+        Assert.Equal(3, reads);
+    }
+
+    [Fact]
+    public void RemovedPlayer_IsGoneAtOnce_ThoughTheRegistryStillNamesIt()
+    {
+        var installDir = Path.Combine("D:\\", "Apps", "VLC");
+        var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.Combine(installDir, "vlc.exe") };
+        var detector = new PlayerDetector(installed.Contains, () => [("VLC media player", installDir)], new ActivityHub());
+
+        Assert.Single(detector.Detect());
+        installed.Clear();
+
+        Assert.Empty(detector.Detect());
+    }
+
+    [Fact]
+    public void FindsKodiAtProgramFiles()
+    {
+        var kodi = Path.Combine(ProgramFiles, "Kodi", "kodi.exe");
+
+        var player = Assert.Single(Create(new ActivityHub(), existing: [kodi]).Detect());
+
+        Assert.Equal(("kodi", "Kodi", kodi, true), (player.Id, player.Name, player.ExePath, player.TracksProgress));
+    }
+
+    [Fact]
+    public void StoreApps_AreListedWhenInstalled_AfterThePlayersWithAnExe()
+    {
+        var detector = new PlayerDetector(path => path == Vlc, () => [], new ActivityHub(), app => app == StoreApp.MoviesAndTv);
+
+        var players = detector.Detect();
+
+        Assert.Equal(["vlc", "movies-tv"], players.Select(p => p.Id));
+        Assert.Equal(
+            ("Movies & TV", @"shell:AppsFolder\Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo", true),
+            (players[1].Name, players[1].ExePath, players[1].TracksProgress));
+        Assert.Equal("movies-tv", detector.Resolve(new AppSettings { DefaultPlayerId = "movies-tv" })?.Id);
+    }
+
+    [Fact]
+    public void StoreKodi_IsListedInKodisPlace_WhenNoOtherKodiIsFound()
+    {
+        var detector = new PlayerDetector(path => path == Vlc, () => [], new ActivityHub(), app => app == StoreApp.Kodi || app == StoreApp.MoviesAndTv);
+
+        var players = detector.Detect();
+
+        Assert.Equal(["vlc", "kodi", "movies-tv"], players.Select(p => p.Id));
+        Assert.Equal(("Kodi", @"shell:AppsFolder\XBMCFoundation.Kodi_4n2hpmxwrvr6p!Kodi", true), (players[1].Name, players[1].ExePath, players[1].TracksProgress));
+    }
+
+    [Fact]
+    public void KodiFromKodiTv_WinsOverStoreKodi()
+    {
+        var kodi = Path.Combine(ProgramFiles, "Kodi", "kodi.exe");
+        var detector = new PlayerDetector(path => path == kodi, () => [], new ActivityHub(), app => app == StoreApp.Kodi);
+
+        var player = Assert.Single(detector.Detect());
+
+        Assert.Equal(kodi, player.ExePath);
+    }
+
+    [Fact]
+    public void Resolve_StoreAppNoLongerInstalled_IsNamedInTheMessage()
+    {
+        var hub = new ActivityHub();
+        var detector = Create(hub, existing: [MpcHc]);
+
+        var player = detector.Resolve(new AppSettings { DefaultPlayerId = "media-player" });
+
+        Assert.Equal("mpc-hc", player?.Id);
+        Assert.Equal("Player not found: Media Player", Assert.Single(hub.Recent).Message);
     }
 
     [Fact]

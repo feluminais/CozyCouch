@@ -30,18 +30,20 @@ public sealed class MatchStore(LibraryDatabase db)
     /// included, and its review candidates are replaced. A source other than "user" never replaces the
     /// user's own match, nor a file the user marked "not a movie or show": the write is skipped and false is returned.
     /// </summary>
-    public bool SetMatch(int fileId, int titleId, IReadOnlyList<int> episodeIds, double confidence, string source) =>
-        SetMatch(fileId, titleId, episodeIds, confidence, source, out _);
+    /// <param name="part">The file is this part of its one episode; null when it holds its episodes whole.</param>
+    public bool SetMatch(int fileId, int titleId, IReadOnlyList<int> episodeIds, double confidence, string source, int? part = null) =>
+        SetMatch(fileId, titleId, episodeIds, confidence, source, out _, part);
 
     /// <param name="replaced">How many missing files this one took the place of (see the class remarks).</param>
-    public bool SetMatch(int fileId, int titleId, IReadOnlyList<int> episodeIds, double confidence, string source, out int replaced)
+    public bool SetMatch(
+        int fileId, int titleId, IReadOnlyList<int> episodeIds, double confidence, string source, out int replaced, int? part = null)
     {
         replaced = 0;
         using var connection = db.Open();
         using var transaction = BeginWrite(connection);
         if (source != UserSource && UserDecided(connection, transaction, fileId)) return false;
 
-        replaced = WriteMatch(connection, transaction, fileId, titleId, episodeIds, confidence, source).Replaced;
+        replaced = WriteMatch(connection, transaction, fileId, titleId, episodeIds, part, confidence, source).Replaced;
         transaction.Commit();
         return true;
     }
@@ -54,11 +56,11 @@ public sealed class MatchStore(LibraryDatabase db)
     /// A placeholder title the file was the last one of hands the title its name and chosen poster, where the title
     /// has none of its own: the placeholder goes once it has no files.
     /// </summary>
-    public int SetUserMatch(int fileId, int titleId, IReadOnlyList<int> episodeIds, MatchRule? rule)
+    public int SetUserMatch(int fileId, int titleId, IReadOnlyList<int> episodeIds, MatchRule? rule, int? part = null)
     {
         using var connection = db.Open();
         using var transaction = BeginWrite(connection);
-        var written = WriteMatch(connection, transaction, fileId, titleId, episodeIds, 1.0, UserSource);
+        var written = WriteMatch(connection, transaction, fileId, titleId, episodeIds, part, 1.0, UserSource);
         if (written.Placeholder is { } placeholder && placeholder != titleId && !HasFiles(connection, transaction, placeholder))
             CarryEdits(connection, transaction, placeholder, titleId);
         if (rule is null)
@@ -131,6 +133,45 @@ public sealed class MatchStore(LibraryDatabase db)
         return files.Select(f => (int)f.Id).ToList();
     }
 
+    /// <summary>
+    /// The show a file lies among the episodes of: the nearest folder, from the file's own up to the library
+    /// folder, that holds matched episodes, when all of them are of one show. Null when that folder mixes shows, or
+    /// no folder on the way holds an episode.
+    /// </summary>
+    public int? ShowAround(int folderId, string relPath)
+    {
+        using var connection = db.Open();
+        var separator = relPath.Contains('/', StringComparison.Ordinal) ? '/' : '\\';
+        var dir = relPath;
+        do
+        {
+            var cut = dir.LastIndexOf(separator);
+            dir = cut < 0 ? "" : dir[..cut];
+            var shows = connection.Query<long>(
+                """
+                SELECT DISTINCT ft.title_id FROM files f
+                JOIN file_titles ft ON ft.file_id = f.id
+                JOIN titles t ON t.id = ft.title_id AND t.kind = 'show' AND t.tmdb_id IS NOT NULL
+                WHERE f.folder_id = @folderId AND f.status = 'matched'
+                  AND substr(f.rel_path, 1, length(@prefix)) = @prefix COLLATE NOCASE
+                  AND EXISTS (SELECT 1 FROM file_episodes fe WHERE fe.file_id = f.id)
+                LIMIT 2
+                """,
+                new { folderId, prefix = dir.Length == 0 ? "" : dir + separator }).ToList();
+            if (shows.Count > 0) return shows.Count == 1 ? (int)shows[0] : null;
+        }
+        while (dir.Length > 0);
+
+        return null;
+    }
+
+    /// <summary>The show an episode belongs to; null for an id no episode has.</summary>
+    public int? TitleOfEpisode(int episodeId)
+    {
+        using var connection = db.Open();
+        return connection.ExecuteScalar<int?>("SELECT title_id FROM episodes WHERE id = @episodeId", new { episodeId });
+    }
+
     public int? TitleOf(int fileId)
     {
         using var connection = db.Open();
@@ -195,7 +236,7 @@ public sealed class MatchStore(LibraryDatabase db)
 
     private static Written WriteMatch(
         SqliteConnection connection, SqliteTransaction transaction, int fileId, int titleId,
-        IReadOnlyList<int> episodeIds, double confidence, string source)
+        IReadOnlyList<int> episodeIds, int? part, double confidence, string source)
     {
         var placeholder = PlaceholderOf(connection, transaction, fileId);
         var previous = TitlesOf(connection, transaction, fileId);
@@ -206,8 +247,8 @@ public sealed class MatchStore(LibraryDatabase db)
         foreach (var episodeId in episodeIds)
         {
             connection.Execute(
-                "INSERT INTO file_episodes(file_id, episode_id) VALUES (@fileId, @episodeId) ON CONFLICT DO NOTHING",
-                new { fileId, episodeId }, transaction);
+                "INSERT INTO file_episodes(file_id, episode_id, part) VALUES (@fileId, @episodeId, @part) ON CONFLICT DO NOTHING",
+                new { fileId, episodeId, part }, transaction);
         }
 
         SetStatus(connection, transaction, fileId, "matched");
@@ -228,7 +269,7 @@ public sealed class MatchStore(LibraryDatabase db)
         if (connection.ExecuteScalar<int>("SELECT missing FROM files WHERE id = @fileId", new { fileId }, transaction) != 0) return 0;
 
         var episodes = EpisodesOf(connection, transaction, fileId);
-        // A show's file that no episode was found for could be any of them.
+        // A show's file that no episode was found for could be any of them. A part stands in only for the same part.
         if (kind == "show" && episodes.Count == 0) return 0;
 
         var missing = connection.Query<MissingRow>(
@@ -276,8 +317,8 @@ public sealed class MatchStore(LibraryDatabase db)
         return replaced;
     }
 
-    private static HashSet<long> EpisodesOf(SqliteConnection connection, SqliteTransaction transaction, int fileId) =>
-        connection.Query<long>("SELECT episode_id FROM file_episodes WHERE file_id = @fileId", new { fileId }, transaction).ToHashSet();
+    private static HashSet<(long Episode, long? Part)> EpisodesOf(SqliteConnection connection, SqliteTransaction transaction, int fileId) =>
+        connection.Query<(long, long?)>("SELECT episode_id, part FROM file_episodes WHERE file_id = @fileId", new { fileId }, transaction).ToHashSet();
 
     private sealed class MissingRow
     {

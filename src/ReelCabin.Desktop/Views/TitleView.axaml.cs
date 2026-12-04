@@ -33,11 +33,12 @@ public partial class TitleView : UserControl
             return;
         }
 
-        // Playing and progress, an episode's ratings, then what can be done about a missing file.
+        // Playing and progress, an episode's ratings, the file's match, then what can be done about a missing file.
         IReadOnlyList<MenuEntry>[] groups =
         [
             item.PlaybackMenu(),
-            item.HasLabel ? _page?.Graph?.RatingMenu(item.SeasonNumber, item.Number) ?? [] : [],
+            item.Code is not null ? _page?.Graph?.RatingMenu(item.SeasonNumber, item.Number) ?? [] : [], // an episode's row, not a part's
+            item.MatchMenu(),
             item.RowMenu(),
         ];
         var entries = new List<MenuEntry>();
@@ -48,6 +49,14 @@ public partial class TitleView : UserControl
         }
 
         if (entries.Count == 0) e.Handled = true;
+        else menu.ItemsSource = MenuViews.Items(entries);
+    }
+
+    // The poster's menu; a title with nothing to offer there opens none.
+    private void OnPosterContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        var entries = _page?.PosterMenu() ?? [];
+        if (entries.Count == 0 || Poster.ContextMenu is not { } menu) e.Handled = true;
         else menu.ItemsSource = MenuViews.Items(entries);
     }
 

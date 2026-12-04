@@ -143,6 +143,18 @@ public enum class RatingSource {
     internal object Serializer : NamedEnumSerializer<RatingSource>("RatingSource", entries, Unknown)
 }
 
+/** The metadata source that answered for a title. Flags on the server; one name per value here. */
+@Serializable(with = TitleSource.Serializer::class)
+public enum class TitleSource {
+    None,
+    Tmdb,
+    Omdb,
+    Unknown,
+    ;
+
+    internal object Serializer : NamedEnumSerializer<TitleSource>("TitleSource", entries, Unknown)
+}
+
 // Enums sent as numbers.
 
 @Serializable(with = ApiService.Serializer::class)
@@ -449,6 +461,8 @@ public data class EpisodeRow(
     public val durationS: Double,
     public val missing: Boolean,
     public val canRemove: Boolean = false,
+    /** The files an episode is split into, in order; null for an episode in one file. */
+    public val parts: List<FileView>? = null,
 )
 
 @Serializable
@@ -471,6 +485,8 @@ public data class FileView(
     public val durationS: Double,
     public val missing: Boolean,
     public val canRemove: Boolean = false,
+    /** The part of its episode this file is; null for a file with no episode. */
+    public val part: Int? = null,
 )
 
 @Serializable

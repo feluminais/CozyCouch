@@ -4,44 +4,112 @@
              x:Class="ReelCabin.Desktop.Views.FilterBar"
              x:DataType="vm:FilterBarViewModel">
     <UserControl.DataTemplates>
+        <!-- "Any" filters nothing, so it is drawn as dim as the "Any" placeholder of the name fields. -->
         <DataTemplate DataType="vm:FilterChoice">
-            <TextBlock Text="{Binding Label}" />
+            <TextBlock Text="{Binding Label}" Classes.any="{Binding Value, Converter={x:Static ObjectConverters.IsNull}}" />
         </DataTemplate>
     </UserControl.DataTemplates>
 
-    <UserControl.Styles>
-        <Style Selector="ComboBox.filter, AutoCompleteBox.filter">
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-        </Style>
-    </UserControl.Styles>
-
     <StackPanel Orientation="Horizontal" Spacing="12">
         <TextBox x:Name="FilterBox" Width="200" PlaceholderText="Filter" Text="{Binding Text}" KeyDown="OnFilterKeyDown" />
-        <Button x:Name="FiltersButton" Content="{Binding ButtonText}" Classes.accent="{Binding HasActive}">
+        <Button x:Name="FiltersButton" Classes="icon" Classes.accent="{Binding HasActive}"
+                ToolTip.Tip="{Binding ButtonText}" AutomationProperties.Name="{Binding ButtonText}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+                <Path Classes="icon" Data="{StaticResource IconFilter}" />
+                <TextBlock Text="{Binding ActiveCount}" IsVisible="{Binding HasActive}" VerticalAlignment="Center" Margin="0,0,2,0" />
+            </StackPanel>
             <Button.Flyout>
                 <Flyout Placement="BottomEdgeAlignedRight">
-                    <StackPanel Width="240" Spacing="8" x:DataType="vm:FilterBarViewModel">
-                        <ComboBox Classes="filter" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType}"
-                                  IsVisible="{Binding ShowType}" AutomationProperties.Name="Type" />
-                        <ComboBox Classes="filter" ItemsSource="{Binding Genres}" SelectedItem="{Binding SelectedGenre}"
-                                  AutomationProperties.Name="Genre" />
-                        <AutoCompleteBox Classes="filter" ItemsSource="{Binding ActorNames}" Text="{Binding Actor, Mode=TwoWay}"
-                                         FilterMode="Contains" MinimumPrefixLength="1" MaxDropDownHeight="240"
-                                         PlaceholderText="Any actor" AutomationProperties.Name="Actor" />
-                        <AutoCompleteBox Classes="filter" ItemsSource="{Binding DirectorNames}" Text="{Binding Director, Mode=TwoWay}"
-                                         FilterMode="Contains" MinimumPrefixLength="1" MaxDropDownHeight="240"
-                                         PlaceholderText="Any director" AutomationProperties.Name="Director or creator" />
-                        <ComboBox Classes="filter" ItemsSource="{Binding Decades}" SelectedItem="{Binding SelectedDecade}"
-                                  AutomationProperties.Name="Decade" />
-                        <ComboBox Classes="filter" ItemsSource="{Binding Ratings}" SelectedItem="{Binding SelectedRating}"
-                                  AutomationProperties.Name="Minimum rating" />
-                        <ComboBox Classes="filter" ItemsSource="{Binding Runtimes}" SelectedItem="{Binding SelectedRuntime}"
-                                  AutomationProperties.Name="Length" />
-                        <ComboBox Classes="filter" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}"
-                                  AutomationProperties.Name="Language" />
-                        <CheckBox Content="Downloaded" IsChecked="{Binding DownloadedOnly}" IsVisible="{Binding ShowDownloaded}" />
-                        <CheckBox Content="Unwatched" IsChecked="{Binding UnwatchedOnly}" IsVisible="{Binding ShowUnwatched}" />
-                        <Button Content="Clear" Command="{Binding ClearCommand}" IsEnabled="{Binding HasActive}" HorizontalAlignment="Right" />
+                    <StackPanel x:Name="Panel" Width="340" Spacing="12" Margin="2" x:DataType="vm:FilterBarViewModel">
+                        <StackPanel Spacing="10" IsVisible="{Binding ShowStatePart}">
+                            <ItemsControl ItemsSource="{Binding SeenOptions}" IsVisible="{Binding ShowSeen}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" Spacing="6" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SeenOption">
+                                        <Button Classes="modeTab" Classes.active="{Binding IsSelected}" Content="{Binding Label}"
+                                                Command="{Binding #Panel.((vm:FilterBarViewModel)DataContext).PickSeenCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <CheckBox Content="Downloaded" IsChecked="{Binding DownloadedOnly}" IsVisible="{Binding ShowDownloaded}" />
+                        </StackPanel>
+                        <Border Classes="rule" IsVisible="{Binding ShowStatePart}" />
+
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="16">
+                            <Grid.Styles>
+                                <Style Selector="TextBlock.any">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextControlPlaceholderForeground}" />
+                                    <Setter Property="Opacity" Value="0.5" />
+                                </Style>
+                                <Style Selector="TextBlock.label">
+                                    <Setter Property="VerticalAlignment" Value="Center" />
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                                </Style>
+                                <!-- The lists sit flat in the panel: no border, a tint under the pointer, and a line
+                                     under a name being typed. -->
+                                <Style Selector="ComboBox, AutoCompleteBox">
+                                    <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                    <Setter Property="Margin" Value="0,1" />
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                </Style>
+                                <Style Selector="ComboBox">
+                                    <Setter Property="Padding" Value="10,7,0,5" />
+                                </Style>
+                                <Style Selector="AutoCompleteBox /template/ TextBox">
+                                    <Setter Property="Padding" Value="10,5,6,6" />
+                                </Style>
+                                <Style Selector="ComboBox:pointerover /template/ Border#Background, ComboBox:pressed /template/ Border#Background, ComboBox:dropdownopen /template/ Border#Background">
+                                    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                </Style>
+                                <Style Selector="AutoCompleteBox /template/ TextBox:pointerover /template/ Border#PART_BorderElement">
+                                    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                </Style>
+                                <Style Selector="AutoCompleteBox /template/ TextBox:focus /template/ Border#PART_BorderElement">
+                                    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                    <Setter Property="BorderThickness" Value="0,0,0,1" />
+                                </Style>
+                            </Grid.Styles>
+
+                            <TextBlock Grid.Row="0" Classes="label" Text="Type" IsVisible="{Binding ShowType}" />
+                            <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType}"
+                                      IsVisible="{Binding ShowType}" AutomationProperties.Name="Type" />
+                            <TextBlock Grid.Row="1" Classes="label" Text="Genre" />
+                            <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Genres}" SelectedItem="{Binding SelectedGenre}"
+                                      AutomationProperties.Name="Genre" />
+                            <TextBlock Grid.Row="2" Classes="label" Text="Actor" />
+                            <AutoCompleteBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding ActorNames}" Text="{Binding Actor, Mode=TwoWay}"
+                                             FilterMode="Contains" MinimumPrefixLength="1" MaxDropDownHeight="240"
+                                             PlaceholderText="Any" AutomationProperties.Name="Actor" />
+                            <TextBlock Grid.Row="3" Classes="label" Text="Director" />
+                            <AutoCompleteBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding DirectorNames}" Text="{Binding Director, Mode=TwoWay}"
+                                             FilterMode="Contains" MinimumPrefixLength="1" MaxDropDownHeight="240"
+                                             PlaceholderText="Any" AutomationProperties.Name="Director or creator" />
+                            <TextBlock Grid.Row="4" Classes="label" Text="Decade" />
+                            <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding Decades}" SelectedItem="{Binding SelectedDecade}"
+                                      AutomationProperties.Name="Decade" />
+                            <TextBlock Grid.Row="5" Classes="label" Text="Rating" />
+                            <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding Ratings}" SelectedItem="{Binding SelectedRating}"
+                                      AutomationProperties.Name="Minimum rating" />
+                            <TextBlock Grid.Row="6" Classes="label" Text="Length" />
+                            <ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{Binding Runtimes}" SelectedItem="{Binding SelectedRuntime}"
+                                      AutomationProperties.Name="Length" />
+                            <TextBlock Grid.Row="7" Classes="label" Text="Language" />
+                            <ComboBox Grid.Row="7" Grid.Column="1" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}"
+                                      AutomationProperties.Name="Language" />
+                        </Grid>
+
+                        <Border Classes="rule" />
+                        <Button Classes="plain" Content="Clear" Command="{Binding ClearCommand}" IsEnabled="{Binding HasActive}"
+                                HorizontalAlignment="Right" />
                     </StackPanel>
                 </Flyout>
             </Button.Flyout>

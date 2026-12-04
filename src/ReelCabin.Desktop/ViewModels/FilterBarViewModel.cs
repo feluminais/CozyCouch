@@ -9,6 +9,17 @@ namespace ReelCabin.Desktop.ViewModels;
 /// <summary>One entry of a filter list; the "Any" entry has no value.</summary>
 public sealed record FilterChoice(string Label, object? Value);
 
+/// <summary>One button of the watch-state switch; "Any" has no value.</summary>
+public sealed partial class SeenOption(string label, WatchState? value) : ObservableObject
+{
+    public string Label { get; } = label;
+
+    public WatchState? Value { get; } = value;
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+}
+
 /// <summary>What the filter lists offer for a set of titles: only values that some title has.</summary>
 public sealed record FilterOptions(
     IReadOnlyList<FilterChoice> Genres,
@@ -40,12 +51,12 @@ public sealed record FilterOptions(
         }
 
         return new FilterOptions(
-            Choices("Any genre", genres.Order(StringComparer.CurrentCultureIgnoreCase).Select(g => new FilterChoice(g, g))),
+            Choices("Any", genres.Order(StringComparer.CurrentCultureIgnoreCase).Select(g => new FilterChoice(g, g))),
             actors.Order(StringComparer.CurrentCultureIgnoreCase).ToList(),
             directors.Order(StringComparer.CurrentCultureIgnoreCase).ToList(),
-            Choices("Any decade", decades.OrderDescending()
+            Choices("Any", decades.OrderDescending()
                 .Select(d => new FilterChoice(string.Create(CultureInfo.InvariantCulture, $"{d}s"), d))),
-            Choices("Any language", languages.Select(code => new FilterChoice(TitleFilter.LanguageName(code), code))
+            Choices("Any", languages.Select(code => new FilterChoice(TitleFilter.LanguageName(code), code))
                 .OrderBy(c => c.Label, StringComparer.CurrentCultureIgnoreCase)));
     }
 
@@ -59,14 +70,14 @@ public sealed record FilterOptions(
 public sealed partial class FilterBarViewModel : ObservableObject
 {
     private static readonly FilterChoice[] TypeChoices =
-        [new("All types", null), new("Movies", TitleKind.Movie), new("Shows", TitleKind.Show)];
+        [new("Any", null), new("Movies", TitleKind.Movie), new("Shows", TitleKind.Show)];
 
     private static readonly FilterChoice[] RatingChoices =
-        [new("Any rating", null), new("★ 5+", 5.0), new("★ 6+", 6.0), new("★ 7+", 7.0), new("★ 8+", 8.0), new("★ 9+", 9.0)];
+        [new("Any", null), new("★ 5+", 5.0), new("★ 6+", 6.0), new("★ 7+", 7.0), new("★ 8+", 8.0), new("★ 9+", 9.0)];
 
     private static readonly FilterChoice[] RuntimeChoices =
     [
-        new("Any length", null),
+        new("Any", null),
         new("Up to 30 min", RuntimeBand.UpTo30),
         new("Up to 60 min", RuntimeBand.UpTo60),
         new("Up to 90 min", RuntimeBand.UpTo90),
@@ -76,11 +87,18 @@ public sealed partial class FilterBarViewModel : ObservableObject
 
     private bool _quiet;
 
-    public FilterBarViewModel(bool showType = false, bool showDownloaded = false, bool showUnwatched = false)
+    public FilterBarViewModel(bool showType = false, bool showDownloaded = false, bool showSeen = false)
     {
         ShowType = showType;
         ShowDownloaded = showDownloaded;
-        ShowUnwatched = showUnwatched;
+        ShowSeen = showSeen;
+        SeenOptions =
+        [
+            new("Any", null) { IsSelected = true },
+            new("Unwatched", WatchState.Unwatched),
+            new("Started", WatchState.Started),
+            new("Watched", WatchState.Watched),
+        ];
         var none = FilterOptions.None;
         Genres = none.Genres;
         ActorNames = none.Actors;
@@ -102,7 +120,13 @@ public sealed partial class FilterBarViewModel : ObservableObject
 
     public bool ShowDownloaded { get; }
 
-    public bool ShowUnwatched { get; }
+    public bool ShowSeen { get; }
+
+    /// <summary>The Downloaded box or the watch-state switch is shown, so the panel has a part above the lists.</summary>
+    public bool ShowStatePart => ShowDownloaded || ShowSeen;
+
+    /// <summary>The watch-state switch: Any, Unwatched, Started, Watched.</summary>
+    public IReadOnlyList<SeenOption> SeenOptions { get; }
 
     public IReadOnlyList<FilterChoice> Types => TypeChoices;
 
@@ -156,8 +180,9 @@ public sealed partial class FilterBarViewModel : ObservableObject
     [ObservableProperty]
     public partial bool DownloadedOnly { get; set; }
 
+    /// <summary>The watch state picked; null is Any.</summary>
     [ObservableProperty]
-    public partial bool UnwatchedOnly { get; set; }
+    public partial WatchState? Seen { get; set; }
 
     /// <summary>The filter as picked. A half-typed name filters nothing until it is a name some title has.</summary>
     public TitleFilter Current => new(
@@ -171,7 +196,7 @@ public sealed partial class FilterBarViewModel : ObservableObject
         SelectedRuntime?.Value as RuntimeBand?,
         SelectedLanguage?.Value as string,
         DownloadedOnly,
-        UnwatchedOnly);
+        Seen);
 
     /// <summary>How many filters of the panel are on; the text box is not one.</summary>
     public int ActiveCount
@@ -182,7 +207,7 @@ public sealed partial class FilterBarViewModel : ObservableObject
             object?[] picked =
             [
                 filter.Kind, filter.Genre, filter.Actor, filter.Director, filter.Decade, filter.MinRating, filter.Runtime,
-                filter.Language, filter.DownloadedOnly ? true : null, filter.UnwatchedOnly ? true : null,
+                filter.Language, filter.DownloadedOnly ? true : null, filter.Seen,
             ];
             return picked.Count(value => value is not null);
         }
@@ -228,6 +253,9 @@ public sealed partial class FilterBarViewModel : ObservableObject
         RaiseSummary();
     }
 
+    [RelayCommand]
+    private void PickSeen(SeenOption option) => Seen = option.Value;
+
     /// <summary>Turns every filter of the panel off; the text stays.</summary>
     [RelayCommand]
     private void Clear()
@@ -242,7 +270,7 @@ public sealed partial class FilterBarViewModel : ObservableObject
         SelectedRuntime = Runtimes[0];
         SelectedLanguage = Languages[0];
         DownloadedOnly = false;
-        UnwatchedOnly = false;
+        Seen = null;
         _quiet = false;
         Raise();
     }
@@ -267,7 +295,11 @@ public sealed partial class FilterBarViewModel : ObservableObject
 
     partial void OnDownloadedOnlyChanged(bool value) => Raise();
 
-    partial void OnUnwatchedOnlyChanged(bool value) => Raise();
+    partial void OnSeenChanged(WatchState? value)
+    {
+        foreach (var option in SeenOptions) option.IsSelected = option.Value == value;
+        Raise();
+    }
 
     private void Raise()
     {

@@ -17,6 +17,9 @@ public sealed record CardDialogs(
     Func<string, Task> Message,
     Func<Task<byte[]?>> PickImage)
 {
+    /// <summary>"Set episode" for one file: the episode and part picked, or null.</summary>
+    public Func<EpisodePickerViewModel, Task<EpisodeAnswer?>> ChooseEpisode { get; init; } = _ => Task.FromResult<EpisodeAnswer?>(null);
+
     /// <summary>No window to ask in: every question goes unanswered.</summary>
     public static CardDialogs None { get; } = new(
         _ => Task.FromResult<string?>(null),

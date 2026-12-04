@@ -51,6 +51,20 @@ public class MpcApiTests
         Assert.Equal(TimeSpan.Zero, MpcApi.ParseNowPlaying(@"t|||C:\v.mkv|").Duration);
     }
 
+    [Theory]
+    [InlineData(@"C:\Videos\a.mkv|0", @"C:\Videos\a.mkv")]
+    [InlineData(@"C:\Videos\a.mkv|C:\Videos\b.mkv|1", @"C:\Videos\b.mkv")]
+    [InlineData(@"C:\Videos\a \| b.mkv|0", @"C:\Videos\a | b.mkv")]
+    [InlineData(@"C:\Videos\a.mkv|1", null)]
+    [InlineData(@"C:\Videos\a.mkv|-1", null)]
+    [InlineData(@"C:\Videos\a.mkv|x", null)]
+    [InlineData("0", null)]
+    [InlineData("", null)]
+    public void PlaylistCurrent_IsTheEntryTheIndexNames(string payload, string? expected)
+    {
+        Assert.Equal(expected, MpcApi.PlaylistCurrent(payload));
+    }
+
     [Fact]
     public void ParseNowPlaying_TooFewFields_Throws()
     {

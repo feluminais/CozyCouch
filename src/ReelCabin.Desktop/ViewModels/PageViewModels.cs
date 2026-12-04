@@ -117,9 +117,15 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
     }
 
     /// <summary>The rooms this device can join, one row each; the room it is in has none.</summary>
+    public BulkObservableCollection<PartyRow> Parties { get; } = [];
+
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasParties))]
-    public partial IReadOnlyList<PartyRow> Parties { get; private set; } = [];
+    public partial bool RoomsFailed { get; private set; }
+
+    internal event Action? RoomsChanging;
+
+    [RelayCommand]
+    private void RetryRooms() => QueueRooms();
 
     public bool HasParties => Parties.Count > 0;
 
@@ -272,17 +278,36 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
         var rooms = await Task.Run(party.ListRoomsAsync);
         if (load != _roomsLoad) return;
 
+        if (!party.Service.Available) rooms = [];
+        if (rooms is null)
+        {
+            RoomsFailed = true;
+            return;
+        }
+
         _rooms = rooms;
         ShowRooms();
+        RoomsFailed = false;
     }
 
     private void ShowRooms()
     {
         if (_party is not { } party) return;
 
-        var rooms = _rooms.Where(r => r.Id != party.RoomId).ToList();
-        var rows = rooms.Select(r => new PartyRow(r, party.JoinRoomAsync)).ToList();
-        if (!rows.Select(r => (r.Id, r.Text)).SequenceEqual(Parties.Select(r => (r.Id, r.Text)))) Parties = rows;
+        var known = Parties.ToDictionary(row => row.Id);
+        var rows = new List<PartyRow>();
+        foreach (var room in _rooms)
+        {
+            if (room.Id == party.RoomId) continue;
+            var row = known.GetValueOrDefault(room.Id) ?? new PartyRow(room.Id, party.JoinRoomAsync);
+            row.Text = $"{room.HostName} is watching {room.Title}";
+            rows.Add(row);
+        }
+
+        if (!RoomsFailed && Parties.SequenceEqual(rows)) return;
+        RoomsChanging?.Invoke();
+        CollectionUpdate.Apply(Parties, rows);
+        OnPropertyChanged(nameof(HasParties));
     }
 
     private sealed record HomeData(bool NoFolders, IReadOnlyList<PosterCardViewModel> ContinueWatching, IReadOnlyList<PosterCardViewModel> RecentlyAdded);

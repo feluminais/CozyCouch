@@ -242,13 +242,12 @@ public static class GuideTopics
             new("Open search", SearchTarget)),
 
         new(GuidePage.EpisodeRatings, "Your library", "Fix episode ratings",
-            "Download IMDb's ratings file, or enter a score yourself, when the rating service sends none.",
+            null,
             [
                 new("Download IMDb's ratings",
                 [
-                    "In Settings, find IMDb ratings file and click Download.",
-                    "The file holds IMDb's rating of every episode. The missing scores fill in when it has loaded.",
-                    "Click Update there later for newer ratings.",
+                    "In Settings, click Download under IMDb pack.",
+                    "Click Update for newer ratings.",
                 ], Numbered: true),
                 new("Find the episodes",
                 [
@@ -407,8 +406,9 @@ public static class GuideTopics
                 new(null,
                 [
                     "TMDB key, OMDb key: paste a key and press Save. Show reveals a saved key.",
-                    "IMDb ratings file: Download fetches IMDb's ratings to this PC, with no OMDb key. Update fetches them again, Remove deletes them.",
-                    "Show IMDb ratings first: picks the rating on cards, when you have TMDB and IMDb ratings.",
+                    "IMDb pack: download or update IMDb ratings. Removing the pack keeps ratings saved in the library.",
+                    "Show IMDb ratings first: sets the order on cards.",
+                    "Episode graph ratings: choose a source. Auto follows the order on cards and fills gaps from the other source.",
                     "UI size, Poster size: scale text and posters.",
                     "Check for new versions: asks GitHub once a day. The status bar announces a newer version, and you install it yourself.",
                     "Library, settings and keys are kept in %LOCALAPPDATA%\\ReelCabin.",

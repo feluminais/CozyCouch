@@ -17,7 +17,7 @@ public sealed class RemoteSearchService(ApiClient client) : ISearchService
     // Only the commands that work for a viewer: a rescan is the owner's, and hidden items never leave their PC.
     private static readonly IReadOnlyList<PaletteCommand> AllCommands = [new("settings", "Open settings")];
 
-    private readonly Dictionary<(int TmdbId, int Season), SeasonDetails> _seasons = [];
+    private readonly Dictionary<(int TmdbId, int Season, bool OmdbScores), SeasonDetails> _seasons = [];
     private readonly List<string> _recent = [];
 
     internal static string LocalRoute(string query, int limit) =>
@@ -48,15 +48,19 @@ public sealed class RemoteSearchService(ApiClient client) : ISearchService
         return await TryAsync(() => client.GetAsync<TitleDetails>(string.Create(CultureInfo.InvariantCulture, $"online/{group}/{tmdbId}"), ct));
     }
 
-    public async Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct)
+    public Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, CancellationToken ct) =>
+        GetOnlineSeasonAsync(tmdbId, season, omdbScores: false, ct);
+
+    public async Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, bool omdbScores, CancellationToken ct)
     {
-        var key = (tmdbId, season);
+        var key = (tmdbId, season, omdbScores);
         lock (_seasons)
         {
             if (_seasons.TryGetValue(key, out var kept)) return new(kept);
         }
 
-        var answer = await TryAsync(() => client.GetAsync<SeasonDetails>(string.Create(CultureInfo.InvariantCulture, $"online/tv/{tmdbId}/seasons/{season}"), ct));
+        var route = string.Create(CultureInfo.InvariantCulture, $"online/tv/{tmdbId}/seasons/{season}{(omdbScores ? "?omdb=true" : "")}");
+        var answer = await TryAsync(() => client.GetAsync<SeasonDetails>(route, ct));
         // One that came without some of its ratings is asked for again: the server may have them by then.
         if (answer.Value is not { RatingsIssue: null } details) return answer;
 

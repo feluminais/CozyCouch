@@ -73,6 +73,29 @@ public class MpvSessionTests
         Assert.Equal(["--force-window=yes", "--start=754.5", file], args.Skip(1));
     }
 
+    [Fact]
+    public async Task Session_StartsMpvNetAsAProcessOfItsOwn_UnderItsOwnName()
+    {
+        // Without the switch mpv.net hands the file to a copy that is already open and exits.
+        var mpvNet = new PlayerInfo(PlayerDetector.MpvNetId, "mpv.net", @"C:\Apps\mpv.net\mpvnet.exe", TracksProgress: true);
+        await using var session = new MpvSession(
+            mpvNet,
+            (_, _) => Task.FromResult<IMpvPipe?>(_pipe),
+            psi =>
+            {
+                _startInfo = psi;
+                return _process;
+            },
+            _clock);
+
+        await session.StartAsync(@"C:\Videos\test.mp4", null, Ct);
+
+        Assert.NotNull(_startInfo);
+        Assert.Equal(mpvNet.ExePath, _startInfo.FileName);
+        Assert.Contains("--process-instance=multi", _startInfo.ArgumentList);
+        Assert.Equal("mpv.net", session.PlayerName);
+    }
+
     [Theory]
     [InlineData(null, null)]
     [InlineData(90.25, "--start=90.25")] // the decimal point must not follow the machine's culture
@@ -281,6 +304,38 @@ public class MpvSessionTests
     }
 
     [Fact]
+    public async Task Mpv_FileReopenedAsAPlaylist_IsNotAFileClosing()
+    {
+        // What mpv.net 7.1.2 sends at every start: it opens the file, replaces it with a playlist of its folder,
+        // and opens it again as the first entry.
+        await using var session = await StartConnectedAsync();
+
+        await _pipe.FeedAsync("""{"event":"property-change","id":1,"name":"path","data":"C:\\Videos\\test.mp4"}""");
+        await _pipe.FeedAsync("""{"event":"end-file","reason":"redirect","playlist_entry_id":1,"playlist_insert_id":2,"playlist_insert_num_entries":9}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":1,"name":"path"}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":1,"name":"path","data":"C:\\Videos\\test.mp4"}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":3,"name":"duration","data":1500}""");
+        await _events.WaitFor<PlaybackEvent.Loaded>();
+
+        Assert.Equal([new PlaybackEvent.Loaded(TimeSpan.FromSeconds(1500))], _events.All);
+    }
+
+    [Fact]
+    public async Task Mpv_FileClosedAfterAPlaylistOpened_StillRaisesFileChangedToNothing()
+    {
+        await using var session = await StartConnectedAsync();
+        await _pipe.FeedAsync("""{"event":"property-change","id":1,"name":"path","data":"C:\\Videos\\test.mp4"}""");
+        await _pipe.FeedAsync("""{"event":"end-file","reason":"redirect"}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":1,"name":"path"}""");
+        await _pipe.FeedAsync("""{"event":"property-change","id":1,"name":"path","data":"C:\\Videos\\test.mp4"}""");
+
+        await _pipe.FeedAsync("""{"event":"property-change","id":1,"name":"path"}""");
+        await _events.WaitFor<PlaybackEvent.FileChanged>();
+
+        Assert.Equal([new PlaybackEvent.FileChanged(null)], _events.All);
+    }
+
+    [Fact]
     public async Task Mpv_ParsesPropertyChangeLines()
     {
         await using var session = await StartConnectedAsync();
@@ -323,6 +378,20 @@ public class MpvSessionTests
         await _pipe.FeedAsync("""{"event":"end-file","reason":"stop","playlist_entry_id":1}""");
 
         Assert.Empty(_events.All);
+    }
+
+    [Fact]
+    public async Task MpvNet_EndFileError_NamesMpvNet()
+    {
+        var mpvNet = new PlayerInfo(PlayerDetector.MpvNetId, "mpv.net", @"C:\Apps\mpv.net\mpvnet.exe", TracksProgress: true);
+        await using var session = new MpvSession(mpvNet, (_, _) => Task.FromResult<IMpvPipe?>(_pipe), _ => _process, _clock);
+        session.Event += _events.Add;
+        await session.StartAsync(@"C:\Videos\test.mp4", null, Ct);
+        await _pipe.WaitUntilReading();
+
+        await _pipe.FeedAsync("""{"event":"end-file","reason":"error","playlist_entry_id":1,"file_error":"loading failed"}""");
+
+        Assert.Equal([new PlaybackEvent.Failed("mpv.net could not open the file")], _events.All);
     }
 
     [Fact]
@@ -631,7 +700,7 @@ public class MpvSessionTests
         await session.StartAsync(@"C:\Videos\test.mp4", null, paused: true, Ct);
 
         Assert.NotNull(_startInfo);
-        Assert.Equal(["--force-window=yes", "--keep-open=yes", "--pause", @"C:\Videos\test.mp4"], _startInfo.ArgumentList.Skip(1));
+        Assert.Equal(["--force-window=yes", "--keep-open=always", "--pause", @"C:\Videos\test.mp4"], _startInfo.ArgumentList.Skip(1));
     }
 
     // A controlled mpv stays on the last frame, paused, so the room hears the end and the player is still there to follow.
@@ -643,7 +712,7 @@ public class MpvSessionTests
         await _pipe.WaitUntilReading();
 
         Assert.NotNull(_startInfo);
-        Assert.Equal(["--force-window=yes", "--keep-open=yes", "--start=30", @"C:\Videos\test.mp4"], _startInfo.ArgumentList.Skip(1));
+        Assert.Equal(["--force-window=yes", "--keep-open=always", "--start=30", @"C:\Videos\test.mp4"], _startInfo.ArgumentList.Skip(1));
 
         // With keep-open mpv sends no end-file at the end: eof-reached and a pause are all it says.
         await _pipe.FeedAsync("""{"event":"property-change","id":3,"name":"duration","data":1500}""");

@@ -157,10 +157,13 @@ public sealed record RatingSlot(RatingPick Pick, bool IsBlank = false)
     public double Opacity => IsBlank ? 0 : 1;
 }
 
-/// <summary>An episode row, or a file the library could not place in an episode.</summary>
+/// <summary>An episode row, one part of an episode held in several files, or a file the library could not place in an episode.</summary>
 public sealed partial class EpisodeItem : EditableItem
 {
     private readonly TitleViewModel _page;
+
+    // The files of an episode held in parts, in order; empty for any other row.
+    private IReadOnlyList<FileView> _partFiles = [];
 
     private EpisodeItem(
         TitleViewModel page, TargetKind kind, int id, string name, bool hidden, string? label, string? code, int? fileId, bool watched,
@@ -172,12 +175,32 @@ public sealed partial class EpisodeItem : EditableItem
     }
 
     public static EpisodeItem Of(TitleViewModel page, EpisodeRow row) =>
-        new(page, TargetKind.Episode, row.EpisodeId, row.Name, row.Hidden, $"E{row.Number:00}", $"S{row.Season:00}E{row.Number:00}", row.FileId, row.Watched,
-            row.PositionS, row.DurationS, row.Missing) { Number = row.Number, SeasonNumber = row.Season, Meta = MetaOf(row), CanRemove = row.CanRemove };
+        new EpisodeItem(page, TargetKind.Episode, row.EpisodeId, row.Name, row.Hidden, $"E{row.Number:00}", $"S{row.Season:00}E{row.Number:00}", row.FileId, row.Watched,
+            row.PositionS, row.DurationS, row.Missing) { Number = row.Number, SeasonNumber = row.Season, Meta = MetaOf(row), CanRemove = row.CanRemove }
+            .WithParts(row);
 
     public static EpisodeItem Of(TitleViewModel page, FileView file) =>
-        new(page, TargetKind.File, file.FileId, file.Name, file.Hidden, null, null, file.FileId, file.Watched,
+        new(page, TargetKind.File, file.FileId, file.Name, file.Hidden, PartLabel(file), null, file.FileId, file.Watched,
             file.PositionS, file.DurationS, file.Missing) { Meta = file.RelPath, CanRemove = file.CanRemove };
+
+    private static string? PartLabel(FileView file) =>
+        file.Part is { } part ? string.Create(CultureInfo.InvariantCulture, $"Part {part}") : null;
+
+    /// <summary>
+    /// An episode held in parts says how many are watched, and its bar runs over all of them: the row's own file is
+    /// only the part to play next.
+    /// </summary>
+    private EpisodeItem WithParts(EpisodeRow row)
+    {
+        _partFiles = row.Parts ?? [];
+        if (_partFiles.Count == 0 || IsWatched || FileId is null) return this;
+
+        var watched = _partFiles.Count(p => p.Watched);
+        var current = DurationS > 0 ? Math.Clamp(PositionS / DurationS, 0, 1) : 0;
+        Progress = (watched + current) / _partFiles.Count;
+        if (watched > 0 && !Missing) StatusText = $"{watched} of {_partFiles.Count} watched";
+        return this;
+    }
 
     // "12 Mar 2021, 24 min": what is known about the episode besides its name; empty when nothing is.
     private static string MetaOf(EpisodeRow row)
@@ -198,13 +221,14 @@ public sealed partial class EpisodeItem : EditableItem
         Set($"E{row.Number:00}", $"S{row.Season:00}E{row.Number:00}", row.FileId, row.Watched, row.PositionS, row.DurationS, row.Missing);
         Meta = MetaOf(row);
         CanRemove = row.CanRemove;
+        WithParts(row);
         RaiseAll();
     }
 
     internal void Refresh(FileView file)
     {
         Update(file.Name, file.Hidden);
-        Set(null, null, file.FileId, file.Watched, file.PositionS, file.DurationS, file.Missing);
+        Set(PartLabel(file), null, file.FileId, file.Watched, file.PositionS, file.DurationS, file.Missing);
         Meta = file.RelPath;
         CanRemove = file.CanRemove;
         RaiseAll();
@@ -215,6 +239,7 @@ public sealed partial class EpisodeItem : EditableItem
         Label = label;
         Code = code;
         PositionS = positionS;
+        DurationS = durationS;
         FileId = fileId;
         IsWatched = watched;
         Missing = missing;
@@ -233,12 +258,15 @@ public sealed partial class EpisodeItem : EditableItem
 
     private static readonly string[] Derived =
     [
-        nameof(Label), nameof(Code), nameof(PositionS), nameof(FileId), nameof(IsWatched), nameof(Missing), nameof(Progress),
-        nameof(HasProgress), nameof(Meta), nameof(StatusText), nameof(HasStatus), nameof(HasLabel), nameof(CanPlay), nameof(PlayText), nameof(CanMarkWatched), nameof(WatchedText),
+        nameof(Label), nameof(Code), nameof(PositionS), nameof(DurationS), nameof(FileId), nameof(IsWatched), nameof(Missing), nameof(Progress),
+        nameof(HasProgress), nameof(Meta), nameof(StatusText), nameof(HasStatus), nameof(HasLabel), nameof(CanPlay), nameof(CanMarkWatched), nameof(WatchedText),
     ];
 
-    /// <summary>"E04"; null for a file with no episode.</summary>
+    /// <summary>"E04", or "Part 2" for a part of an episode; null for a file with no episode.</summary>
     public string? Label { get; private set; }
+
+    /// <summary>The rows of the episode's parts, listed under it; empty for an episode in one file.</summary>
+    public IReadOnlyList<EpisodeItem> Parts { get; internal set; } = [];
 
     public int Number { get; private set; }
 
@@ -272,6 +300,9 @@ public sealed partial class EpisodeItem : EditableItem
 
     public double PositionS { get; private set; }
 
+    /// <summary>The file's length in seconds; 0 when unknown.</summary>
+    public double DurationS { get; private set; }
+
     public int? FileId { get; private set; }
 
     public bool IsWatched { get; private set; }
@@ -299,8 +330,8 @@ public sealed partial class EpisodeItem : EditableItem
 
     public bool CanPlay => FileId is not null && !Missing;
 
-    /// <summary>"Play in MPC-HC": the row's Play button.</summary>
-    public string PlayText => _page.RowPlayText;
+    /// <summary>The row's Play button.</summary>
+    public string PlayText => "Play";
 
     public bool CanMarkWatched => FileId is not null;
 
@@ -308,13 +339,14 @@ public sealed partial class EpisodeItem : EditableItem
 
     /// <summary>
     /// What the episode's right-click menu offers for playing and progress. "Reset progress" forgets both the watched flag
-    /// and the place the file was left at; unwatching alone keeps a place that isn't the end.
+    /// and the place the file was left at; unwatching alone keeps a place that isn't the end. Last, File Explorer, for
+    /// a file on this PC.
     /// </summary>
     public IReadOnlyList<MenuEntry> PlaybackMenu()
     {
         if (FileId is null) return [];
 
-        var entries = new List<MenuEntry>(4);
+        var entries = new List<MenuEntry>(5);
         if (CanPlay)
         {
             entries.Add(new("Play", PlayAsync));
@@ -324,6 +356,12 @@ public sealed partial class EpisodeItem : EditableItem
 
         if (!IsWatched) entries.Add(new("Mark watched", ToggleWatchedAsync));
         if (IsWatched || PositionS > 0) entries.Add(new("Reset progress", ResetProgressAsync));
+        if (_page.FilesHere)
+        {
+            var file = FileId.Value;
+            entries.Add(new(TitleServices.RevealEntry, () => _page.RevealFileAsync(file)));
+        }
+
         return entries;
     }
 
@@ -335,10 +373,39 @@ public sealed partial class EpisodeItem : EditableItem
         ? [new MenuEntry(MissingFiles.Remove, () => _page.RemoveMissingAsync(Kind, Id, Name)) { IsDanger = true }]
         : [];
 
-    private Task ResetProgressAsync() => FileId is { } file ? _page.ResetProgressAsync(file) : Task.CompletedTask;
+    /// <summary>
+    /// What the menu offers for the match of the row's file, on a PC that may edit: "Set episode" on a show, and
+    /// "Fix match" for the file alone. An episode held in parts offers both on its parts' rows.
+    /// </summary>
+    public IReadOnlyList<MenuEntry> MatchMenu()
+    {
+        if (!CanEdit || FileId is not { } file || _partFiles.Count > 0) return [];
+
+        var entries = new List<MenuEntry>(2);
+        if (_page.CanSetEpisode) entries.Add(new("Set episode", () => _page.SetEpisodeAsync(file, Name)));
+        entries.Add(new("Fix match for this file", () => _page.FixFileMatchAsync(file, Name)));
+        return entries;
+    }
+
+    // An episode in parts resets every part, and is marked as a whole.
+    private async Task ResetProgressAsync()
+    {
+        if (FileId is not { } file) return;
+
+        IReadOnlyList<int> files = _partFiles.Count > 0 ? [.. _partFiles.Select(p => p.FileId)] : [file];
+        foreach (var id in files) await _page.ResetProgressAsync(id);
+    }
 
     [RelayCommand]
-    private Task ToggleWatchedAsync() => FileId is { } file ? _page.SetWatchedAsync(file, !IsWatched) : Task.CompletedTask;
+    private Task ToggleWatchedAsync()
+    {
+        if (FileId is not { } file) return Task.CompletedTask;
+
+        var target = !IsWatched;
+        return _partFiles.Count > 0
+            ? _page.SetWatchedAsync([.. _partFiles.Where(p => p.Watched != target).Select(p => p.FileId)], target)
+            : _page.SetWatchedAsync(file, target);
+    }
 
     [RelayCommand]
     private Task PlayAsync() => FileId is { } file && CanPlay ? _page.PlayFileAsync(file) : Task.CompletedTask;
@@ -353,5 +420,12 @@ public static class TimeText
         return time.TotalHours >= 1
             ? string.Create(CultureInfo.InvariantCulture, $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}")
             : string.Create(CultureInfo.InvariantCulture, $"{time.Minutes}:{time.Seconds:00}");
+    }
+
+    /// <summary>"00:47:39": always hours, minutes and seconds.</summary>
+    public static string Clock(double seconds)
+    {
+        var time = TimeSpan.FromSeconds(Math.Clamp(Math.Floor(seconds), 0, ProgressEntry.MaxSeconds));
+        return string.Create(CultureInfo.InvariantCulture, $"{(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}");
     }
 }

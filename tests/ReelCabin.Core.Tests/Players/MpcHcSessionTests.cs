@@ -216,6 +216,94 @@ public class MpcHcSessionTests
         Assert.Equal([new PlaybackEvent.Loaded(TimeSpan.FromSeconds(1500)), new PlaybackEvent.Position(TimeSpan.FromSeconds(3))], _events.All);
     }
 
+    // MPC-BE names the file without its folder; MPC-HC sends the whole path.
+    [Fact]
+    public async Task Session_LaunchedFileReportedByNameOnly_IsTheSameFile()
+    {
+        await using var session = await StartConnectedAsync();
+
+        _transport.Receive(MpcApi.CMD_STATE, "2");
+        _transport.Receive(MpcApi.CMD_NOWPLAYING, "test|||TEST.mp4|1500");
+        _transport.Receive(MpcApi.CMD_NOTIFYSEEK, "3.000");
+
+        Assert.Equal([new PlaybackEvent.Loaded(TimeSpan.FromSeconds(1500)), new PlaybackEvent.Position(TimeSpan.FromSeconds(3))], _events.All);
+        Assert.Empty(_transport.SentTo(PlayerHwnd, MpcApi.CMD_GETPLAYLIST));
+    }
+
+    [Fact]
+    public async Task Session_OtherFileReportedByNameOnly_AsksThePlaylistForItsPath()
+    {
+        await using var session = await LoadedAsync();
+
+        _transport.Receive(MpcApi.CMD_NOWPLAYING, "next|||test2.mp4|1300");
+
+        // Nothing is said about the new file until its path is known, and what the player reports meanwhile is
+        // dropped: it would be taken for the file before.
+        Assert.Single(_transport.SentTo(PlayerHwnd, MpcApi.CMD_GETPLAYLIST));
+        _transport.Receive(MpcApi.CMD_NOTIFYSEEK, "3.000");
+        _transport.Receive(MpcApi.CMD_NOTIFYENDOFSTREAM, "");
+        Assert.Equal([new PlaybackEvent.Loaded(TimeSpan.FromSeconds(1500))], _events.All);
+
+        _transport.Receive(MpcApi.CMD_PLAYLIST, @"C:\Videos\test.mp4|D:\Other\test2.mp4|1");
+        _transport.Receive(MpcApi.CMD_NOTIFYSEEK, "4.000");
+
+        Assert.Equal(
+        [
+            new PlaybackEvent.Loaded(TimeSpan.FromSeconds(1500)),
+            new PlaybackEvent.FileChanged(@"D:\Other\test2.mp4"),
+            new PlaybackEvent.Loaded(TimeSpan.FromSeconds(1300)),
+            new PlaybackEvent.Position(TimeSpan.FromSeconds(4)),
+        ], _events.All);
+    }
+
+    [Fact]
+    public async Task Session_FileReopenedByNameOnly_RaisesFileChangedOnceItsPathIsKnown()
+    {
+        await using var session = await LoadedAsync();
+
+        _transport.Receive(MpcApi.CMD_STATE, "0"); // MLS_CLOSED
+        _transport.Receive(MpcApi.CMD_STATE, "2"); // MLS_LOADED
+        _transport.Receive(MpcApi.CMD_NOWPLAYING, "test|||test.mp4|1300");
+        _transport.Receive(MpcApi.CMD_PLAYLIST, @"D:\Other\test.mp4|0");
+
+        Assert.Equal(
+        [
+            new PlaybackEvent.Loaded(TimeSpan.FromSeconds(1500)),
+            new PlaybackEvent.FileChanged(null),
+            new PlaybackEvent.FileChanged(@"D:\Other\test.mp4"),
+            new PlaybackEvent.Loaded(TimeSpan.FromSeconds(1300)),
+        ], _events.All);
+    }
+
+    [Fact]
+    public async Task Session_PlaylistNamesTheFileThatPlayedBefore_ChangesNothing()
+    {
+        await using var session = await LoadedAsync();
+
+        // The player went to another file and came back before its playlist answered.
+        _transport.Receive(MpcApi.CMD_NOWPLAYING, "other|||other.mp4|1300");
+        _transport.Receive(MpcApi.CMD_NOWPLAYING, "test|||test.mp4|1500");
+        _transport.Receive(MpcApi.CMD_PLAYLIST, @"C:\Videos\test.mp4|D:\Other\other.mp4|0");
+        _transport.Receive(MpcApi.CMD_NOTIFYSEEK, "3.000");
+
+        Assert.Equal([new PlaybackEvent.Loaded(TimeSpan.FromSeconds(1500)), new PlaybackEvent.Position(TimeSpan.FromSeconds(3))], _events.All);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Videos\test.mp4|D:\Other\elsewhere.mp4|1")] // not the file that was named
+    [InlineData(@"C:\Videos\test.mp4|7")] // no such entry
+    [InlineData("")]
+    public async Task Session_PlaylistWithoutTheNamedFile_KeepsWaiting(string playlist)
+    {
+        await using var session = await LoadedAsync();
+        _transport.Receive(MpcApi.CMD_NOWPLAYING, "next|||test2.mp4|1300");
+
+        _transport.Receive(MpcApi.CMD_PLAYLIST, playlist);
+        _transport.Receive(MpcApi.CMD_NOTIFYSEEK, "3.000");
+
+        Assert.Equal([new PlaybackEvent.Loaded(TimeSpan.FromSeconds(1500))], _events.All);
+    }
+
     [Theory]
     [InlineData("3")] // MLS_CLOSING
     [InlineData("0")] // MLS_CLOSED

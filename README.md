@@ -7,7 +7,7 @@
 </p>
 
 ReelCabin finds the movies and series in your folders, fetches descriptions, posters and ratings from TMDB, OMDb or both
-(OMDb brings IMDb's ratings), and remembers where you stopped. You play in MPC-HC, MPC-BE, mpv, VLC or any other program, and it keeps your progress from that player,
+(OMDb brings IMDb's ratings), and remembers where you stopped. You play in MPC-HC, mpv, VLC, PotPlayer, Kodi or any other program, and it keeps your progress from that player,
 even when you opened the player yourself.
 
 > [!NOTE]
@@ -71,7 +71,7 @@ itself. **Guide**, at the bottom of the sidebar, opens it again, and **Key guide
 | --- | --- | --- |
 | TMDB only | TMDB, with episode stills and descriptions | TMDB's |
 | OMDb only | OMDb: no episode stills, and a show's episode descriptions are fetched when you open it | IMDb's |
-| Both | TMDB | Both on a title's page and in the episode graph; **Show IMDb ratings first** in **Settings** picks the one on cards |
+| Both | TMDB | Both on title pages and cards. **Show IMDb ratings first** sets their order. |
 
 **TMDB key** (for identification, posters, descriptions and online search):
 
@@ -91,11 +91,14 @@ The status bar says "No TMDB or OMDb key" or "OMDb key rejected" when a key is a
 
 ## Players
 
-ReelCabin detects MPC-HC, MPC-BE, mpv and VLC, lets you pick a default or browse to any `.exe`, and resumes from where you
-stopped. It tracks position live in MPC-HC, MPC-BE, mpv and VLC, and launches any other program with
-the file and asks whether you finished when it closes. A file counts as watched at 90% of its duration.
+ReelCabin detects MPC-HC, MPC-BE, mpv, mpv.net, VLC, PotPlayer, Kodi, Media Player and Movies & TV, lets you pick a
+default or browse to any `.exe`, and resumes from where you stopped. It tracks position live in those players, and
+launches any other program with the file and asks whether you finished when it closes. A file counts as watched at 90%
+of its duration.
 
-To record a player you started yourself, mpv needs one line in `mpv.conf` and the others need their web interface turned on.
+To record a player you started yourself, mpv and mpv.net need one line in `mpv.conf`, and MPC-HC, MPC-BE and VLC need
+their web interface turned on. PotPlayer, Kodi, Media Player and Movies & TV need no setup.
+Media Player and Movies & TV play only files on your PC, so they can't open a [shared library](#sharing).
 Per-player details are in [docs/players.md](docs/players.md).
 
 ## Identification
@@ -170,7 +173,8 @@ People watching your shared library don't see collections.
 **IMDb and TMDB ratings.** Every rating carries a small TMDB or IMDb label, and cards show it under the title. A
 **Continue watching** card shows the rating of the film or show, whichever episode it is on. With both keys, cards,
 full lists, title pages and the episode hover card show both ratings, and **Show IMDb ratings first** decides which one
-leads and which one search and the episode graph's colours use. A title only one source rated shows that rating.
+leads on cards and in search. Under **Episode graph ratings**, **Auto** follows that order and fills gaps from the other source.
+Choose **IMDb** (via OMDb), **TMDB** or **IMDb pack** to colour the graph using one source.
 Switching needs no new requests. Search results show an IMDb rating only for titles ReelCabin already has stored.
 
 **Hiding ratings.** **Settings > Ratings** has a switch for the cards of **Continue watching**, **Recently added**,
@@ -225,8 +229,8 @@ choose, and their progress is their own. The setup, ports and safety notes are i
 
 You and the people who watch your [shared library](#sharing) can watch one file together, each in their own player.
 Press **Watch together** beside Play on a title's page, and the others press **Join** on their Home page. By default a
-play, pause or seek in one player moves the others. It works in MPC-HC, MPC-BE, mpv and VLC, and each person keeps
-their own progress. The details, and the upload speed it needs outside your home, are in
+play, pause or seek in one player moves the others. Each person uses any [player ReelCabin detects](docs/players.md) and
+keeps their own progress; Media Player and Movies & TV work only on the PC that shares. The details, and the upload speed it needs outside your home, are in
 [docs/sharing.md](docs/sharing.md#watch-together).
 
 ## Android
@@ -269,6 +273,25 @@ dotnet test --solution ReelCabin.sln -- --parallel none
 `--parallel none` is needed because the headless Avalonia tests aren't reliable under default parallelism.
 `scripts/Coverage.ps1` runs the tests with coverage and writes an HTML report to `coverage-report/`. Warnings are errors, and
 the Meziantou analyzers run on every build.
+
+The real-player tests start each supported player and check that ReelCabin plays, drives and follows it. They need a
+lab folder that holds a 60-second `video.mkv` and portable player builds in `<player id>\<version>\`; name it with
+`-Lab` or `REELCABIN_PLAYER_LAB`. `scripts/Test-RealPlayers.ps1` runs them on a Windows desktop of their own, where
+no player window shows or takes the focus. A full run takes about 13 minutes:
+
+```powershell
+scripts/Test-RealPlayers.ps1
+```
+
+| Switch | Runs |
+| --- | --- |
+| `-Only vlc`, `-Only vlc/3.0.24`, `-Only mpv.net,kodi` | Those players or builds. |
+| `-Class RoomFlowTests` | Those test classes. |
+| `-StoreApps` | Media Player, Movies & TV and Kodi from the Microsoft Store, which Windows opens on your own desktop. Their windows go to a second monitor when there is one. About 2 minutes. |
+| `-Visible` | On your own desktop, to watch a player. |
+
+The player ids are listed in `tests/ReelCabin.Core.Tests/RealPlayers/PlayerLab.cs`, and the version each player was
+last tested with is in [docs/players.md](docs/players.md).
 
 The solution has three projects under `src/`, each with a test project in `tests/`:
 

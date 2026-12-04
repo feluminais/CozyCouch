@@ -293,8 +293,10 @@
                 <!-- People -->
                 <StackPanel Spacing="8">
                     <DockPanel>
-                        <Button x:Name="AddPersonButton" DockPanel.Dock="Right" Classes="accent" Content="Add person" VerticalAlignment="Center"
-                                IsEnabled="{Binding IsLoaded}" Command="{Binding AddPersonCommand}" />
+                        <Button x:Name="AddPersonButton" DockPanel.Dock="Right" Classes="icon accent" ToolTip.Tip="Add person" AutomationProperties.Name="Add person"
+                                IsEnabled="{Binding IsLoaded}" Command="{Binding AddPersonCommand}">
+                            <Path Classes="icon" Data="{StaticResource IconAddPerson}" />
+                        </Button>
                         <TextBlock Classes="rowTitle" Text="People" VerticalAlignment="Center" />
                     </DockPanel>
                     <TextBlock Text="{Binding PeopleMessage}" IsVisible="{Binding HasPeopleMessage}" TextWrapping="Wrap"

@@ -17,7 +17,7 @@ namespace ReelCabin.Core.Party;
 /// </remarks>
 public sealed class PartySession : IAsyncDisposable
 {
-    public const string ChoosePlayerReason = "Choose MPC-HC, mpv or VLC to watch together.";
+    public const string ChoosePlayerReason = "Choose a player from the list in Settings to watch together.";
     public const string TurnSharingOnReason = "Turn sharing on to watch together.";
 
     private const int NothingPlays = -1;
@@ -46,6 +46,11 @@ public sealed class PartySession : IAsyncDisposable
     private volatile bool _opening;
     private int _playerEnded;
 
+    // The player said it plays, or pauses, since the last tick read these.
+    private int _playerPlayed;
+    private int _playerPaused;
+    private int _refreshQueued;
+
     // The file the playback service last said plays, or NothingPlays; heard while opening too.
     private int _nowPlaying = NothingPlays;
 
@@ -72,13 +77,13 @@ public sealed class PartySession : IAsyncDisposable
     public bool OutOfSync => _outOfSync;
 
     /// <summary>Opens a room on the file with this device as host and plays it, paused until Start.</summary>
-    /// <returns>Null, or why it couldn't start. A room or player that couldn't open leaves no session; the reason a
+    /// <returns>Null, or why it couldn't start. A refused switch keeps the current session. The reason a
     /// player didn't start is in the activity log.</returns>
-    public Task<string?> StartAsync(int fileId, CancellationToken ct) => EnterAsync(c => _service.CreateAsync(fileId, c), ct);
+    public Task<string?> StartAsync(int fileId, CancellationToken ct) => EnterAsync(c => _service.CreateAsync(fileId, c), "This file is no longer available.", ct);
 
     /// <summary>Seats this device in the room and plays its file from where the room is.</summary>
     /// <returns><inheritdoc cref="StartAsync"/></returns>
-    public Task<string?> JoinAsync(string id, CancellationToken ct) => EnterAsync(c => _service.JoinAsync(id, c), ct);
+    public Task<string?> JoinAsync(string id, CancellationToken ct) => EnterAsync(c => _service.JoinAsync(id, c), "This room is no longer available.", ct);
 
     /// <summary>Sends the host's Start, Continue or Next.</summary>
     public Task SendAsync(PartyCommandKind kind)
@@ -119,7 +124,7 @@ public sealed class PartySession : IAsyncDisposable
         }
     }
 
-    private async Task<string?> EnterAsync(Func<CancellationToken, Task<PartyState?>> enter, CancellationToken ct)
+    private async Task<string?> EnterAsync(Func<CancellationToken, Task<PartyState?>> enter, string unavailable, CancellationToken ct)
     {
         if (!_playback.CanControlChosenPlayer)
             return ChoosePlayerReason;
@@ -129,8 +134,6 @@ public sealed class PartySession : IAsyncDisposable
         await _gate.WaitAsync(ct);
         try
         {
-            await LeaveCoreAsync();
-
             var clock = new ServerClock(_time);
             var sent = _time.GetTimestamp();
             PartyState? state;
@@ -144,8 +147,10 @@ public sealed class PartySession : IAsyncDisposable
             }
 
             if (state is null)
-                return null;
+                return unavailable;
 
+            // Create and Join move the server seat only after accepting the destination.
+            End();
             clock.Sample(sent, _time.GetTimestamp(), state.NowMs);
             _clock = clock;
             _id = state.Id;
@@ -191,9 +196,16 @@ public sealed class PartySession : IAsyncDisposable
                 return;
             }
 
+            // Read before the snapshot is taken: what the player said after it belongs to the next tick.
+            var played = Interlocked.Exchange(ref _playerPlayed, 0) == 1;
+            var paused = Interlocked.Exchange(ref _playerPaused, 0) == 1;
             var snapshot = await SnapshotAsync();
             if (Interlocked.Exchange(ref _playerEnded, 0) == 1)
                 _reconciler.PlayerEnded();
+            if (played)
+                _reconciler.PlayerShowed(playing: true);
+            if (paused)
+                _reconciler.PlayerShowed(playing: false);
 
             foreach (var action in _reconciler.Step(state, snapshot, _clock.NowMs))
             {
@@ -344,8 +356,21 @@ public sealed class PartySession : IAsyncDisposable
         _playerFileId = fileId;
         _onPlayerEvent = e =>
         {
-            if (e is PlaybackEvent.Ended && ReferenceEquals(Volatile.Read(ref _player), player))
-                Interlocked.Exchange(ref _playerEnded, 1);
+            if (!ReferenceEquals(Volatile.Read(ref _player), player))
+                return;
+
+            switch (e)
+            {
+                case PlaybackEvent.Ended:
+                    Interlocked.Exchange(ref _playerEnded, 1);
+                    break;
+                case PlaybackEvent.Playing:
+                    Interlocked.Exchange(ref _playerPlayed, 1);
+                    break;
+                case PlaybackEvent.Paused:
+                    Interlocked.Exchange(ref _playerPaused, 1);
+                    break;
+            }
         };
         player.Event += _onPlayerEvent;
         return true;
@@ -361,6 +386,8 @@ public sealed class PartySession : IAsyncDisposable
         _onPlayerEvent = null;
         _playerFileId = null;
         Interlocked.Exchange(ref _playerEnded, 0);
+        Interlocked.Exchange(ref _playerPlayed, 0);
+        Interlocked.Exchange(ref _playerPaused, 0);
     }
 
     // Called with _gate held. Null when there is no player, it can't say, or it is gone.
@@ -457,12 +484,14 @@ public sealed class PartySession : IAsyncDisposable
     // On whichever thread the service raised it, which must not wait here.
     private void OnServiceChanged()
     {
-        if (_state is not null)
+        if (_state is not null && Interlocked.Exchange(ref _refreshQueued, 1) == 0)
             _ = Task.Run(RefreshAsync);
     }
 
     private Task RefreshAsync() => UnderGateAsync(async () =>
     {
+        // Changes during this fetch can queue one more fetch behind the gate.
+        Volatile.Write(ref _refreshQueued, 0);
         if (_id is { } id && !_outOfSync)
             await AskAsync(ct => _service.GetAsync(id, ct));
     });

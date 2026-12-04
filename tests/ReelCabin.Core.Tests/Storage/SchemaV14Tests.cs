@@ -1,5 +1,4 @@
 using Dapper;
-using ReelCabin.Core.Accounts;
 using ReelCabin.Core.Storage;
 using Microsoft.Data.Sqlite;
 
@@ -17,22 +16,16 @@ public sealed class SchemaV14Tests : IDisposable
         if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
     }
 
-    /// <summary>Turns an open current-schema database into what a v13 file looked like: no download switch.</summary>
-    internal static void DowngradeToV13(SqliteConnection connection) => connection.Execute(
-        """
-        ALTER TABLE users DROP COLUMN can_download;
-        PRAGMA user_version = 13;
-        """);
-
     private void MakeV13File()
     {
         using (var connection = new LibraryDatabase(DbPath).Open())
         {
-            DowngradeToV13(connection);
             connection.Execute(
                 """
-                INSERT INTO users(name, role, disabled, all_folders, created_at)
-                VALUES ('Anna', 'viewer', 0, 1, '2026-01-01T00:00:00.000Z'), ('Sam', 'viewer', 1, 0, '2026-01-02T00:00:00.000Z');
+                ALTER TABLE collections DROP COLUMN poster_path;
+                DROP TABLE title_ids;
+                DROP TABLE source_answers;
+                ALTER TABLE file_episodes DROP COLUMN part; ALTER TABLE users DROP COLUMN can_download; PRAGMA user_version = 13;
                 """);
         }
 
@@ -40,17 +33,15 @@ public sealed class SchemaV14Tests : IDisposable
     }
 
     [Fact]
-    public void SchemaV14_UpgradeKeepsAccounts_WithDownloadsOn()
+    public void AV13Database_Migrates_WithBothTablesEmpty_AndLeavesABackup()
     {
         MakeV13File();
 
-        var accounts = new AccountStore(new LibraryDatabase(DbPath)).All();
-
-        Assert.Equal(["Owner", "Anna", "Sam"], accounts.Select(a => a.Name));
-        Assert.All(accounts, account => Assert.True(account.CanDownload));
-        Assert.True(accounts.Single(a => a.Name == "Sam").Disabled);
         using var connection = new LibraryDatabase(DbPath).Open();
-        Assert.Equal(14, connection.ExecuteScalar<int>("PRAGMA user_version"));
+
+        Assert.Equal(17, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM title_ids"));
+        Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM source_answers"));
         Assert.True(File.Exists(Path.Combine(_dir, "library.v13.bak")));
     }
 

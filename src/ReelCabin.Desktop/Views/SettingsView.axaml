@@ -3,6 +3,7 @@
              xmlns:vm="using:ReelCabin.Desktop.ViewModels"
              xmlns:players="using:ReelCabin.Core.Players"
              xmlns:views="using:ReelCabin.Desktop.Views"
+             xmlns:desktop="using:ReelCabin.Desktop"
              x:Class="ReelCabin.Desktop.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
     <DockPanel>
@@ -232,9 +233,23 @@
                               HorizontalAlignment="Stretch" PlaceholderText="Choose a player">
                         <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="players:PlayerInfo">
-                                <TextBlock Text="{Binding Name}" />
+                                <Grid ColumnDefinitions="Auto,Auto,*">
+                                    <Image Classes="playerIcon" Source="{Binding ExePath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Classes="muted" Margin="16,0,0,0" VerticalAlignment="Center"
+                                               HorizontalAlignment="Right" TextTrimming="LeadingCharacterEllipsis"
+                                               Text="{Binding Converter={x:Static vm:SettingsViewModel.PlayerPlace}}" />
+                                </Grid>
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
+                        <ComboBox.SelectionBoxItemTemplate>
+                            <DataTemplate x:DataType="players:PlayerInfo">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Classes="playerIcon" Source="{Binding ExePath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.SelectionBoxItemTemplate>
                     </ComboBox>
                     <TextBlock Text="{Binding InUse}" TextWrapping="Wrap"
                                IsVisible="{Binding InUse, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -248,25 +263,52 @@
                 <StackPanel Spacing="10" IsVisible="{Binding ShowOtherPlayers}">
                     <TextBlock Classes="rowTitle" Text="{Binding FollowTitle}" />
                     <CheckBox Content="{Binding FollowLabel}" IsChecked="{Binding FollowOtherPlayers}" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpvHint}" />
-                    <SelectableTextBlock Text="{Binding MpvLine}" FontFamily="Consolas" TextWrapping="Wrap" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpcHint}" />
-                    <TextBox Width="180" HorizontalAlignment="Left" Text="{Binding MpcPort}"
-                             PlaceholderText="MPC port" AutomationProperties.Name="MPC-HC port">
-                        <TextBox.InnerRightContent>
-                            <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveMpcCommand}" />
-                        </TextBox.InnerRightContent>
-                    </TextBox>
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding VlcHint}" />
-                    <DockPanel>
-                        <TextBox DockPanel.Dock="Left" Width="180" Margin="0,0,8,0" Text="{Binding VlcPort}"
-                                 PlaceholderText="VLC port" AutomationProperties.Name="VLC port" />
-                        <TextBox Text="{Binding VlcPassword}" PasswordChar="&#x2022;"
-                                 PlaceholderText="VLC password" AutomationProperties.Name="VLC password">
-                            <TextBox.InnerRightContent>
-                                <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveVlcCommand}" />
-                            </TextBox.InnerRightContent>
-                        </TextBox>
+                    <DockPanel Margin="0,6,0,0">
+                        <Panel DockPanel.Dock="Left" VerticalAlignment="Top">
+                            <Image Classes="playerIcon" Source="{Binding MpvIconPath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
+                            <Path Classes="icon player" Data="{StaticResource IconPlayerMpv}"
+                                  IsVisible="{Binding MpvIconPath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                        </Panel>
+                        <StackPanel Spacing="10">
+                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpvHint}" />
+                            <SelectableTextBlock Text="{Binding MpvLine}" FontFamily="Consolas" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,6,0,0">
+                        <Panel DockPanel.Dock="Left" VerticalAlignment="Top">
+                            <Image Classes="playerIcon" Source="{Binding MpcIconPath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
+                            <Path Classes="icon player" Data="{StaticResource IconPlayerMpc}"
+                                  IsVisible="{Binding MpcIconPath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                        </Panel>
+                        <StackPanel Spacing="10">
+                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MpcHint}" />
+                            <TextBox Width="180" HorizontalAlignment="Left" Text="{Binding MpcPort}"
+                                     PlaceholderText="MPC port" AutomationProperties.Name="MPC-HC port">
+                                <TextBox.InnerRightContent>
+                                    <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveMpcCommand}" />
+                                </TextBox.InnerRightContent>
+                            </TextBox>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,6,0,0">
+                        <Panel DockPanel.Dock="Left" VerticalAlignment="Top">
+                            <Image Classes="playerIcon" Source="{Binding VlcIconPath, Converter={x:Static desktop:PlayerIcons.FromPath}}" />
+                            <Path Classes="icon player" Data="{StaticResource IconPlayerVlc}"
+                                  IsVisible="{Binding VlcIconPath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                        </Panel>
+                        <StackPanel Spacing="10">
+                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding VlcHint}" />
+                            <DockPanel>
+                                <TextBox DockPanel.Dock="Left" Width="180" Margin="0,0,8,0" Text="{Binding VlcPort}"
+                                         PlaceholderText="VLC port" AutomationProperties.Name="VLC port" />
+                                <TextBox Text="{Binding VlcPassword}" PasswordChar="&#x2022;"
+                                         PlaceholderText="VLC password" AutomationProperties.Name="VLC password">
+                                    <TextBox.InnerRightContent>
+                                        <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveVlcCommand}" />
+                                    </TextBox.InnerRightContent>
+                                </TextBox>
+                            </DockPanel>
+                        </StackPanel>
                     </DockPanel>
                     <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding FollowStatus}"
                                IsVisible="{Binding FollowStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />

@@ -253,6 +253,17 @@ public sealed partial class LocalLibrary : ILibrary
     public IReadOnlyList<int> FileIdsOf(int titleId) =>
         _files.OfTitle(titleId).Where(f => _viewer.CanReach(f.FolderId)).Select(f => f.Id).ToList();
 
+    public IReadOnlyList<string> FilePaths(IReadOnlyCollection<int> fileIds)
+    {
+        var folders = _folders.All().ToDictionary(f => f.Id, f => f.Path);
+        return fileIds.Distinct()
+            .Select(_files.Get)
+            .Where(f => f is not null && _viewer.CanReach(f.FolderId))
+            .Select(f => InsideLibrary(folders, f!.FolderId, f.RelPath))
+            .OfType<string>()
+            .ToList();
+    }
+
     /// <summary>
     /// The disk is asked again for every file, whatever its row says: a file that is back, or whose folder can't be
     /// read right now, keeps its row.
@@ -324,7 +335,26 @@ public sealed partial class LocalLibrary : ILibrary
 
     public void DeleteCollection(int collectionId)
     {
-        _collections.Delete(collectionId);
+        if (_collections.Delete(collectionId) is { } poster) _posters?.Delete(poster);
+        RaiseChanged();
+    }
+
+    public void SetCollectionImage(int collectionId, byte[]? png)
+    {
+        var posters = _posters ?? throw new InvalidOperationException("This library has nowhere to keep pictures.");
+        var path = png is null ? null : posters.Save(png);
+        string? previous;
+        try
+        {
+            previous = _collections.SetPoster(collectionId, path);
+        }
+        catch
+        {
+            if (path is not null) posters.Delete(path);
+            throw;
+        }
+
+        if (previous is not null) posters.Delete(previous);
         RaiseChanged();
     }
 
@@ -431,25 +461,72 @@ public sealed partial class LocalLibrary : ILibrary
     /// that show waiting in review or offline (set back to pending) are written in one transaction, and the next
     /// identification run applies the rule to those files. A movie, or a file outside a show folder, gets no rule.
     /// </summary>
-    public async Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct)
+    public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) =>
+        FixMatchAsync(fileId, tmdbId, kind, withRule: true, ct);
+
+    public Task FixFileMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) =>
+        FixMatchAsync(fileId, tmdbId, kind, withRule: false, ct);
+
+    public void SetEpisode(int fileId, int episodeId, int? part)
+    {
+        RequireFile(fileId);
+        if (part is < 1) throw new ArgumentOutOfRangeException(nameof(part), part, "Parts are counted from 1.");
+
+        var titleId = _matches.TitleOfEpisode(episodeId)
+                      ?? throw new ArgumentException($"There is no episode with id {episodeId}.", nameof(episodeId));
+        _matches.SetUserMatch(fileId, titleId, [episodeId], rule: null, part);
+        _titles.DeleteOrphanProvisional();
+        RaiseChanged();
+    }
+
+    public NamedParts PartsNamedLike(int fileId)
+    {
+        var file = RequireFile(fileId);
+        if (EpisodeResolver.NamedPart(file.Parsed) is not { } own) return NamedParts.None;
+
+        var snapshot = Snapshot();
+        if (!snapshot.FilesById.TryGetValue(fileId, out var entry) || entry.TitleId is not { } titleId) return new NamedParts(own.Number, []);
+
+        var folder = FolderOf(file.RelPath);
+        var story = snapshot.FilesByTitle[titleId]
+            .Where(f => f.Id != fileId && f.FolderId == file.FolderId && !f.Missing
+                        && string.Equals(FolderOf(f.RelPath), folder, StringComparison.OrdinalIgnoreCase))
+            .Select(f => (File: f, Named: _files.Get(f.Id) is { } row ? EpisodeResolver.NamedPart(row.Parsed) : null))
+            .Where(f => f.Named is { } named && named.Story == own.Story)
+            .ToList();
+        var placed = story.Where(f => f.File.Episodes.Count == 1).Select(f => f.File.Episodes[0].EpisodeId).Distinct().ToList();
+        var others = story
+            .Where(f => f.File.Episodes.Count == 0 && f.Named!.Value.Number != own.Number)
+            .Select(f => (f.File.Id, f.Named))
+            .GroupBy(f => f.Named!.Value.Number)
+            .Where(sameNumber => sameNumber.Count() == 1)
+            .Select(sameNumber => new PartFile(sameNumber.Single().Id, sameNumber.Key))
+            .OrderBy(p => p.Part)
+            .ToList();
+        return new NamedParts(own.Number, others, placed.Count == 1 ? placed[0] : null);
+
+        static string FolderOf(string relPath) => relPath[..(relPath.LastIndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) + 1)];
+    }
+
+    private async Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, bool withRule, CancellationToken ct)
     {
         var file = RequireFile(fileId);
         var parsed = file.Parsed;
 
         var details = await _provider.GetTitleAsync(tmdbId, kind, ct).ConfigureAwait(false);
         var seasons = new List<SeasonDetails>();
-        IReadOnlyList<EpisodeDetails> episodes = [];
-        if (kind == TitleKind.Show) (episodes, seasons) = await ResolveEpisodesAsync(parsed, details, ct).ConfigureAwait(false);
+        var match = EpisodeMatch.None;
+        if (kind == TitleKind.Show) (match, seasons) = await ResolveEpisodesAsync(parsed, details, ct).ConfigureAwait(false);
 
         var titleId = _titles.Upsert(details);
         foreach (var season in seasons) _titles.UpsertEpisodes(titleId, season);
-        var episodeIds = _titles.EpisodeIds(titleId, episodes.Select(e => (e.Season, e.Number)));
+        var episodeIds = _titles.EpisodeIds(titleId, match.Episodes.Select(e => (e.Season, e.Number)));
 
-        var rule = kind == TitleKind.Show && parsed.Kind == MediaKind.Episode
+        var rule = withRule && kind == TitleKind.Show && parsed.Kind == MediaKind.Episode
                    && !string.IsNullOrEmpty(parsed.ShowFolder) && !string.IsNullOrWhiteSpace(parsed.Title)
             ? new MatchRule(file.FolderId, parsed.ShowFolder, parsed.Title)
             : null;
-        _matches.SetUserMatch(fileId, titleId, episodeIds, rule);
+        _matches.SetUserMatch(fileId, titleId, episodeIds, rule, match.Part);
 
         _titles.DeleteOrphanProvisional();
         RaiseChanged();
@@ -471,11 +548,11 @@ public sealed partial class LocalLibrary : ILibrary
     /// TMDB has links none, not the one at the number. The seasons returned for
     /// storing are the file's own, the specials and those its episodes are in, not every season looked through.
     /// </summary>
-    private async Task<(IReadOnlyList<EpisodeDetails> Episodes, List<SeasonDetails> Seasons)> ResolveEpisodesAsync(
+    private async Task<(EpisodeMatch Match, List<SeasonDetails> Seasons)> ResolveEpisodesAsync(
         ParsedMedia parsed, TitleDetails show, CancellationToken ct)
     {
         var fetched = new List<SeasonDetails>();
-        if (parsed.Episodes.Count == 0 && parsed.EpisodeTitles.Count == 0) return ([], fetched);
+        if (parsed.Episodes.Count == 0 && parsed.EpisodeTitles.Count == 0) return (EpisodeMatch.None, fetched);
 
         async Task<SeasonDetails?> Season(int number)
         {
@@ -487,10 +564,11 @@ public sealed partial class LocalLibrary : ILibrary
         var own = parsed.Season ?? 1;
         var resolved = await EpisodeResolver.ResolveAsync(parsed, Season, () => Task.FromResult(show.SeasonNumbers))
                            .ConfigureAwait(false)
-                       ?? fetched.FirstOrDefault(s => s.Season == own)?.Episodes
-                           .Where(e => parsed.Episodes.Contains(e.Number)).OrderBy(e => e.Number).ToList()
-                       ?? [];
-        var keep = fetched.Where(s => s.Season == own || s.Season == 0 || resolved.Any(e => e.Season == s.Season)).ToList();
+                       ?? new EpisodeMatch(
+                           fetched.FirstOrDefault(s => s.Season == own)?.Episodes
+                               .Where(e => parsed.Episodes.Contains(e.Number)).OrderBy(e => e.Number).ToList()
+                           ?? []);
+        var keep = fetched.Where(s => s.Season == own || s.Season == 0 || resolved.Episodes.Any(e => e.Season == s.Season)).ToList();
         return (resolved, keep);
     }
 
@@ -667,6 +745,18 @@ public sealed partial class LocalLibrary : ILibrary
         var snapshot = _usesSharedBase ? Snapshot() : LibrarySnapshot.Load(_db, _viewer);
         var behindLinks = snapshot.Library.BehindLinks(new FolderLinks());
         return snapshot.Files.Count(f => !f.Hidden && behindLinks.Contains(f.Id));
+    }
+
+    public IReadOnlyList<ShowLooseFiles> ShowsWithLooseFiles()
+    {
+        var snapshot = Snapshot();
+        return snapshot.Titles.Values
+            .Where(t => t is { Kind: TitleKind.Show, TmdbId: not null } && !snapshot.IsTitleHidden(t.Id))
+            .Select(t => new ShowLooseFiles(
+                t.Id, snapshot.TitleName(t), snapshot.FilesByTitle[t.Id].Count(f => f.Episodes.Count == 0 && !f.Missing && !f.Hidden)))
+            .Where(s => s.Count > 0)
+            .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     /// <summary>Lets go of what the sharing server kept, for when it stops listening.</summary>

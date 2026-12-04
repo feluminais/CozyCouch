@@ -54,6 +54,46 @@ public sealed record TitleServices(
 
     /// <summary>The session bar, which "Watch together" opens a room through; null for a run without watch together.</summary>
     public PartyBarViewModel? Party { get; init; }
+
+    public const string RevealEntry = "Open in File Explorer";
+
+    /// <summary>The library's files are on this PC, so File Explorer can show them.</summary>
+    public bool FilesHere => Capabilities.ManagesFolders;
+
+    /// <summary>Shows "Change poster" for a library title; true when its poster changed. Call on the UI thread.</summary>
+    public async Task<bool> ChangePosterAsync(int titleId, string name)
+    {
+        PosterState? state;
+        try
+        {
+            state = await Task.Run(() => Library.Poster(titleId));
+        }
+        catch (Exception e)
+        {
+            Hub.Log(ActivityLevel.Error, $"Couldn't load the poster: {e.Message}");
+            return false;
+        }
+
+        if (state is null) return false;
+
+        var picker = new PosterPickerViewModel(name, state, Library, PosterSource, Posters, Hub, Dialogs.PickImage);
+        await Dialogs.ChoosePoster(picker);
+        return picker.Changed;
+    }
+
+    /// <summary>Shows the files in File Explorer (see <see cref="FileExplorer.Reveal"/>). Call on the UI thread.</summary>
+    /// <param name="fileIds">The files, looked up off the UI thread.</param>
+    public async Task RevealAsync(Func<ILibrary, IReadOnlyCollection<int>> fileIds)
+    {
+        try
+        {
+            if (!await Task.Run(() => FileExplorer.Reveal(Library.FilePaths(fileIds(Library))))) await Dialogs.Message("File not found");
+        }
+        catch (Exception e)
+        {
+            Hub.Log(ActivityLevel.Error, $"Couldn't open File Explorer: {e.Message}");
+        }
+    }
 }
 
 /// <summary>A player a file can be opened in.</summary>

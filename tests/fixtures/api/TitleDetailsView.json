@@ -31,7 +31,8 @@
           "positionS": 600.25,
           "durationS": 3480,
           "missing": false,
-          "canRemove": true
+          "canRemove": true,
+          "parts": null
         }
       ]
     }
@@ -46,7 +47,8 @@
       "positionS": 30.5,
       "durationS": 900,
       "missing": false,
-      "canRemove": true
+      "canRemove": true,
+      "part": null
     }
   ],
   "updatedAt": "2026-12-02T18:30:00\u002B00:00",

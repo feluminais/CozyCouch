@@ -7,17 +7,23 @@ namespace ReelCabin.Core.Library;
 /// <summary>What a filter or a facet looks at: a library title, or a watchlist entry.</summary>
 /// <param name="Downloaded">Its files are on this PC.</param>
 /// <param name="Watched">A watched movie, or a show with every file watched.</param>
+/// <param name="Started">Not watched, but a file of it was played part-way or watched.</param>
 public sealed record FilterSubject(
-    string Name, TitleKind Kind, int? Year, double? Rating, TitleFacts? Facts, bool Downloaded = true, bool Watched = false)
+    string Name, TitleKind Kind, int? Year, double? Rating, TitleFacts? Facts, bool Downloaded = true, bool Watched = false,
+    bool Started = false)
 {
     public static FilterSubject Of(TitleCard card) =>
-        new(card.Name, card.Kind, card.Year, card.Rating, card.Facts, !card.Missing, card.Watched);
+        new(card.Name, card.Kind, card.Year, card.Rating, card.Facts, !card.Missing, card.Watched,
+            !card.Watched && card.State is { } state && (state.AnyWatched || state.Resumes));
 
     public static FilterSubject Of(WatchlistEntry entry) =>
         new(entry.Name, entry.Kind, entry.Year, entry.Rating, entry.Facts, entry.LibraryTitleId is not null);
 }
 
 public enum RuntimeBand { UpTo30, UpTo60, UpTo90, UpTo120, Over120 }
+
+/// <summary>How far a title has been watched; each title is in exactly one.</summary>
+public enum WatchState { Unwatched, Started, Watched }
 
 /// <summary>
 /// The filters of a poster grid. A null field filters nothing, and all the others must match. A title whose year,
@@ -36,7 +42,7 @@ public sealed record TitleFilter(
     RuntimeBand? Runtime = null,
     string? Language = null,
     bool DownloadedOnly = false,
-    bool UnwatchedOnly = false)
+    WatchState? Seen = null)
 {
     public bool Matches(FilterSubject subject)
     {
@@ -44,7 +50,7 @@ public sealed record TitleFilter(
 
         if (Kind is { } kind && subject.Kind != kind) return false;
         if (DownloadedOnly && !subject.Downloaded) return false;
-        if (UnwatchedOnly && subject.Watched) return false;
+        if (Seen is { } seen && StateOf(subject) != seen) return false;
         if (Decade is { } decade && DecadeOf(subject.Year) != decade) return false;
         if (MinRating is { } min && !(subject.Rating >= min)) return false;
         if (Genre is not null && subject.Facts?.Genres.Contains(Genre, StringComparer.OrdinalIgnoreCase) != true) return false;
@@ -59,6 +65,9 @@ public sealed record TitleFilter(
         var typed = TitleNormalizer.Normalize(Text);
         return typed.Length > 0 && TitleNormalizer.Normalize(subject.Name).Contains(typed, StringComparison.Ordinal);
     }
+
+    private static WatchState StateOf(FilterSubject subject) =>
+        subject.Watched ? WatchState.Watched : subject.Started ? WatchState.Started : WatchState.Unwatched;
 
     public static int? DecadeOf(int? year) => year is { } y ? y / 10 * 10 : null;
 

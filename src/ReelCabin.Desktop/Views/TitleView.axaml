@@ -79,8 +79,11 @@
                         </StackPanel>
 
                         <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding ShowDetails}">
-                            <Border Grid.Column="0" Width="{DynamicResource TitlePosterWidth}" Height="{DynamicResource TitlePosterHeight}" CornerRadius="10" ClipToBounds="True"
-                                    VerticalAlignment="Top" Margin="0,0,28,0">
+                            <Border x:Name="Poster" Grid.Column="0" Width="{DynamicResource TitlePosterWidth}" Height="{DynamicResource TitlePosterHeight}" CornerRadius="10" ClipToBounds="True"
+                                    VerticalAlignment="Top" Margin="0,0,28,0" ContextRequested="OnPosterContextRequested">
+                                <Border.ContextMenu>
+                                    <ContextMenu />
+                                </Border.ContextMenu>
                                 <controls:PosterImage LocalPath="{Binding PosterLocalPath}" Title="{Binding Header.Name}" DecodeWidth="{DynamicResource TitlePosterDecodeWidth}" />
                             </Border>
 
@@ -165,6 +168,9 @@
                                                     <MenuItem Header="Mark every episode unwatched" Command="{Binding MarkEpisodesUnwatchedCommand}"
                                                               IsVisible="{Binding CanMarkEpisodesUnwatched}" />
                                                     <Separator IsVisible="{Binding ShowEpisodeMarksSeparator}" />
+                                                    <MenuItem Header="Open in File Explorer" Command="{Binding RevealFilesCommand}"
+                                                              IsVisible="{Binding CanReveal}" />
+                                                    <Separator IsVisible="{Binding ShowRevealSeparator}" />
                                                     <MenuItem Header="Rename" Command="{Binding Header.BeginRenameCommand}" IsVisible="{Binding CanEdit}" />
                                                     <MenuItem Header="Fix match" Command="{Binding FixMatchCommand}" IsVisible="{Binding CanEdit}" />
                                                     <MenuItem Header="{Binding HideText}" Command="{Binding ToggleHiddenCommand}" IsVisible="{Binding CanEdit}" />
@@ -240,7 +246,9 @@
                             <TextBlock Classes="muted" FontSize="{DynamicResource MetaFontSize}" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding CanEdit}">
-                            <Button Content="Rename" Classes="rowAction" Command="{Binding BeginRenameCommand}" />
+                            <Button Classes="icon" Command="{Binding BeginRenameCommand}" ToolTip.Tip="Rename" AutomationProperties.Name="Rename">
+                                <Path Classes="icon" Data="{StaticResource IconRename}" />
+                            </Button>
                             <Button Content="{Binding HideText}" Classes="rowAction" Command="{Binding ToggleHiddenCommand}" />
                         </StackPanel>
                     </Grid>
@@ -314,7 +322,10 @@
                                     <Button Content="{Binding WatchedText}" Classes="rowAction" Command="{Binding ToggleWatchedCommand}"
                                             IsVisible="{Binding CanMarkWatched}" />
                                 </Panel>
-                                <Button Content="Rename" Classes="rowAction quiet" Width="64" Command="{Binding BeginRenameCommand}" IsVisible="{Binding CanEdit}" />
+                                <Button Classes="icon quiet" Command="{Binding BeginRenameCommand}" IsVisible="{Binding CanEdit}"
+                                        ToolTip.Tip="Rename" AutomationProperties.Name="Rename">
+                                    <Path Classes="icon" Data="{StaticResource IconRename}" />
+                                </Button>
                                 <Button Content="{Binding HideText}" Classes="rowAction quiet" Width="56" Command="{Binding ToggleHiddenCommand}" IsVisible="{Binding CanEdit}" />
                             </StackPanel>
 

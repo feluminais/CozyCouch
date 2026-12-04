@@ -27,6 +27,7 @@ public sealed record ProgressEntry(
 /// <summary>
 /// Where each file was left and whether it counts as watched. Writes are single upserts, so any thread may call them.
 /// An episode is watched when a file linked to it through file_episodes is: one file can cover several episodes.
+/// An episode held in parts (file_episodes.part) is watched when every part has a watched file.
 /// </summary>
 public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider = null)
 {
@@ -196,13 +197,22 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
             new { userId, titleId, playedAt = FileStore.FormatTime(new DateTimeOffset(DateTime.SpecifyKind(playedAt, DateTimeKind.Utc))) });
     }
 
-    /// <summary>The ids of the episodes covered by a watched file, each once.</summary>
+    /// <summary>The ids of the watched episodes, each once.</summary>
     public IReadOnlyList<int> WatchedEpisodeIds(int userId)
     {
         using var connection = db.Open();
         return connection.Query<int>(
-            "SELECT DISTINCT fe.episode_id FROM file_episodes fe " +
-            "JOIN progress p ON p.file_id = fe.file_id WHERE p.user_id = @userId AND p.watched = 1 ORDER BY fe.episode_id",
+            """
+            WITH seen AS (
+                SELECT fe.episode_id, fe.part,
+                       EXISTS (SELECT 1 FROM progress p WHERE p.file_id = fe.file_id AND p.user_id = @userId AND p.watched = 1) AS watched
+                FROM file_episodes fe)
+            SELECT episode_id FROM seen WHERE part IS NULL AND watched
+            UNION
+            SELECT episode_id FROM seen WHERE part IS NOT NULL
+            GROUP BY episode_id HAVING COUNT(DISTINCT part) = COUNT(DISTINCT CASE WHEN watched THEN part END)
+            ORDER BY episode_id
+            """,
             new { userId }).ToList();
     }
 

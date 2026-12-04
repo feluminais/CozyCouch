@@ -1,8 +1,13 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
+using ReelCabin.Desktop.Views;
 
 namespace ReelCabin.Desktop.Tests;
 
@@ -31,6 +36,37 @@ public class CollectionsPageTests
         var page = await _world.Collections();
         page.OpenCollection(1);
         return page;
+    }
+
+    [AvaloniaFact]
+    public async Task CollectionActions_AreNamedIconsCentredOnBack()
+    {
+        var page = await Opened();
+        var view = new CollectionsView { DataContext = page };
+        var window = new Window { Content = view, Width = 900, Height = 600 };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
+            var back = Assert.Single(buttons, b => b.Name == "BackButton");
+            var backLabel = Assert.Single(back.GetVisualDescendants().OfType<TextBlock>());
+            double Middle(Control control) => control.TranslatePoint(new Point(0, control.Bounds.Height / 2), view)!.Value.Y;
+
+            foreach (var (command, name) in new[] { (page.RenameCollectionCommand, "Rename"), (page.DeleteCollectionCommand, "Delete collection") })
+            {
+                var button = Assert.Single(buttons, b => ReferenceEquals(b.Command, command));
+                Assert.Equal(name, AutomationProperties.GetName(button));
+                Assert.Equal(name, ToolTip.GetTip(button));
+                Assert.Empty(button.GetVisualDescendants().OfType<TextBlock>());
+                var icon = Assert.Single(button.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
+                Assert.InRange(Middle(icon) - Middle(backLabel), -1.5, 1.5);
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaFact]
@@ -228,9 +264,44 @@ public class CollectionsPageTests
         var page = await _world.Collections();
         var menu = page.Items[0].MenuEntries();
 
-        Assert.Equal(["Open", "-", "Rename", "Delete collection"], menu.Headers());
+        Assert.Equal(["Open", "-", "Rename", "Choose photo", "Delete collection"], menu.Headers());
         await menu.Choose("Open");
         Assert.True(page.IsOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task ATilesPhoto_IsChosenShownAndRemoved_FromItsMenu()
+    {
+        Seed();
+        var page = await _world.Collections();
+        Assert.False(((CollectionTileViewModel)page.Items[0]).HasPhoto);
+        _world.PickImage = () => Task.FromResult<byte[]?>([1, 2, 3]);
+
+        await page.Items[0].MenuEntries().Choose("Choose photo");
+
+        Assert.Contains("collectionimage:1:3", _world.Library.Edits);
+        var tile = (CollectionTileViewModel)page.Items[0];
+        Assert.True(tile.HasPhoto);
+        Assert.Empty(tile.Previews);
+        Assert.Equal(["Open", "-", "Rename", "Choose photo", "Remove photo", "Delete collection"], tile.MenuEntries().Headers());
+
+        await tile.MenuEntries().Choose("Remove photo");
+
+        Assert.Contains("collectionimage:1:none", _world.Library.Edits);
+        Assert.False(((CollectionTileViewModel)page.Items[0]).HasPhoto);
+    }
+
+    [AvaloniaFact]
+    public async Task APictureThatCannotBeRead_IsSaidSo_AndChangesNothing()
+    {
+        Seed();
+        var page = await _world.Collections();
+        _world.PickImage = () => Task.FromException<byte[]?>(new InvalidDataException("That file isn't a picture."));
+
+        await page.Items[0].MenuEntries().Choose("Choose photo");
+
+        Assert.Equal("That file isn't a picture.", Assert.Single(_world.Messages));
+        Assert.DoesNotContain(_world.Library.Edits, e => e.StartsWith("collectionimage", StringComparison.Ordinal));
     }
 
     [AvaloniaFact]
@@ -420,7 +491,8 @@ public class CollectionsPageTests
 
         Assert.Equal(["Alien", "Alien Earth", "Prometheus"], page.Names());
         Assert.False(page.CanReorder);
-        Assert.Empty(page.Carried(page.Card("Alien")));
+        page.Move(page.Carried(page.Card("Alien")), 3); // carried to the strip, but rearranges nothing here
+        Assert.Equal(["Alien", "Alien Earth", "Prometheus"], page.Names());
 
         page.SelectedSort = page.SortOptions.Single(o => o.Sort == CollectionSort.Custom);
 

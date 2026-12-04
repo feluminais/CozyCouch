@@ -38,6 +38,7 @@ public sealed class AppHost(
     FolderRecheck recheck,
     SharingController sharing,
     FactsBackfill facts,
+    TmdbLinkBackfill links,
     ImdbBackfill? imdb = null,
     UpdateChecker? updates = null,
     ImdbDataUpdater? imdbData = null)
@@ -51,6 +52,7 @@ public sealed class AppHost(
     private readonly CancellationTokenSource _stopping = new();
     private readonly TaskCompletionSource _sharingSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _keyGate = new();
+    private readonly NoEpisodeReport _noEpisode = new(library, hub);
     private readonly Dictionary<int, string> _failedScans = [];
     private string? _lastKey;
     private string? _lastOmdbKey;
@@ -83,6 +85,7 @@ public sealed class AppHost(
         watcher.Rescanned += OnRescanned;
         watcher.RescanFailed += ShowScanFailed; // the watcher logs it
         playback.ProgressChanged += OnProgressChanged;
+        library.Changed += OnLibraryChanged;
         if (imdb is not null) imdb.RatingsChanged += library.NotifyChanged;
         if (imdbData is not null) imdbData.RatingsChanged += library.NotifyChanged;
 
@@ -102,6 +105,7 @@ public sealed class AppHost(
         watcher.Rescanned -= OnRescanned;
         watcher.RescanFailed -= ShowScanFailed;
         playback.ProgressChanged -= OnProgressChanged;
+        library.Changed -= OnLibraryChanged;
         if (imdb is not null) imdb.RatingsChanged -= library.NotifyChanged;
         if (imdbData is not null) imdbData.RatingsChanged -= library.NotifyChanged;
         await _stopping.CancelAsync().ConfigureAwait(false);
@@ -337,10 +341,29 @@ public sealed class AppHost(
 
     private async Task IdentifyAsync(CancellationToken ct)
     {
+        // First, so a file matched in this run meets the title the library already holds for it.
+        await LinkTitlesAsync(ct).ConfigureAwait(false);
         await identification.RunPendingAsync(ct).ConfigureAwait(false);
         library.NotifyChanged();
         imdb?.FillMissing(); // the run may have stored titles while OMDb's allowance was used up
         _ = BackfillFactsAsync(_stopping.Token); // the caller waits for identification only
+    }
+
+    // Titles OMDb found get TMDB's data once there is a TMDB key. Never throws: some callers don't watch the task.
+    private async Task LinkTitlesAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (await links.RunAsync(ct).ConfigureAwait(false) > 0) library.NotifyChanged();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Closing.
+        }
+        catch (Exception e)
+        {
+            hub.Log(ActivityLevel.Warning, $"Couldn't update titles from TMDB: {e.Message}");
+        }
     }
 
     // Titles stored without genres and cast get them. Never throws: some callers don't watch the task.
@@ -487,9 +510,12 @@ public sealed class AppHost(
         if (emptied) imdb?.FillMissing();
     }
 
+    // Off the caller's thread: the library announces a change from wherever it was made, the UI thread included.
+    private void OnLibraryChanged() => _ = Task.Run(_noEpisode.Update);
+
     private void OnSettingsChanged(AppSettings changed)
     {
-        SyncKeyState(changed);
+        if (SyncKeyState(changed)) _ = LinkTitlesAsync(_stopping.Token);
         SyncRatingsKey(changed);
         SyncRatingSource(changed.LeadRating);
 
@@ -535,14 +561,17 @@ public sealed class AppHost(
 
     // A new key is assumed to work until TMDB says otherwise; TmdbClient reports Rejected on its first 401. Titles can
     // come from OMDb instead, so a missing TMDB key is only a problem when there is no OMDb key either.
-    private void SyncKeyState(AppSettings current)
+    // True when the TMDB key is new.
+    private bool SyncKeyState(AppSettings current)
     {
         var key = current.HasTmdbKey ? current.TmdbKey!.Trim() : null;
         lock (_keyGate)
         {
+            var added = key is not null && key != _lastKey;
             if (key is null) hub.SetKeyState(current.HasOmdbKey ? KeyState.Ok : KeyState.Missing);
-            else if (key != _lastKey || hub.Current.KeyState == KeyState.Missing) hub.SetKeyState(KeyState.Ok);
+            else if (added || hub.Current.KeyState == KeyState.Missing) hub.SetKeyState(KeyState.Ok);
             _lastKey = key;
+            return added;
         }
     }
 }

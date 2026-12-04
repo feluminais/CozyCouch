@@ -1,0 +1,35 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ReelCabin.Desktop.ViewModels"
+        x:Class="ReelCabin.Desktop.Views.EpisodeDialog"
+        x:DataType="vm:EpisodePickerViewModel"
+        Width="460" SizeToContent="Height" CanResize="False"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+    <StackPanel Margin="24,4,24,24" Spacing="8">
+        <TextBlock Text="{Binding FileName}" Classes="muted" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FileName}" Margin="0,0,0,4" />
+        <ComboBox x:Name="SeasonBox" HorizontalAlignment="Stretch" ItemsSource="{Binding Seasons}" SelectedItem="{Binding SelectedSeason}"
+                  AutomationProperties.Name="Season">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:SeasonChoice">
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+        <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Episodes}" SelectedItem="{Binding SelectedEpisode}"
+                  MaxDropDownHeight="320" AutomationProperties.Name="Episode">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:EpisodeChoice">
+                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+        <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Parts}" SelectedIndex="{Binding PartIndex}"
+                  MaxDropDownHeight="320" AutomationProperties.Name="Part" />
+        <CheckBox Content="{Binding OthersText}" IsChecked="{Binding IncludeOthers}" IsVisible="{Binding HasOthers}" />
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button x:Name="CancelButton" Content="Cancel" MinWidth="88" HorizontalContentAlignment="Center" IsCancel="True" />
+            <Button x:Name="ConfirmButton" Content="Save" MinWidth="88" HorizontalContentAlignment="Center" Classes="accent" IsDefault="True"
+                    IsEnabled="{Binding CanSave}" />
+        </StackPanel>
+    </StackPanel>
+</Window>

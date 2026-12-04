@@ -15,6 +15,7 @@ public enum IdentificationStatus { Matched, NeedsReview, Offline, NoKey, KeyReje
 /// <param name="Candidates">The top five candidates by score, best first; empty for a match found by id.</param>
 /// <param name="Source">"id_tag" for a name tag or nfo id, "auto" for a scored match or a review, "none" when the provider could not answer.</param>
 /// <param name="Problem">Why the provider could not answer, with its service and the time it gave; null when it answered.</param>
+/// <param name="Part">The file is this part of its one episode (see <see cref="EpisodeMatch.Part"/>); null for a whole file.</param>
 public sealed record IdentificationResult(
     IdentificationStatus Status,
     TitleDetails? Title,
@@ -22,4 +23,5 @@ public sealed record IdentificationResult(
     double Confidence,
     IReadOnlyList<SearchCandidate> Candidates,
     string Source,
-    MetadataProblem? Problem = null);
+    MetadataProblem? Problem = null,
+    int? Part = null);

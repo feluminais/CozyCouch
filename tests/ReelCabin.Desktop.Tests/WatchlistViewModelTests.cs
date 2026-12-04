@@ -51,7 +51,7 @@ public class WatchlistViewModelTests
         _watchlist.Listed.Add(FakeWatchlist.Entry(2, "Coco", genres: "Animation"));
         var page = Watchlist();
         await page.RefreshAsync();
-        Assert.Equal(["Any genre", "Animation", "Crime"], page.Filter.Genres.Select(g => g.Label));
+        Assert.Equal(["Any", "Animation", "Crime"], page.Filter.Genres.Select(g => g.Label));
 
         page.Filter.SelectedGenre = page.Filter.Genres[2];
 

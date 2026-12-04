@@ -22,7 +22,10 @@ public class EpisodeResolverTests
         result!.Select(e => (e.Season, e.Number)).ToArray();
 
     /// <summary><see cref="EpisodeResolver.ResolveAsync"/> over a show that has exactly these seasons.</summary>
-    private static Task<IReadOnlyList<EpisodeDetails>?> ResolveAsync(ParsedMedia parsed, params SeasonDetails[] seasons)
+    private static async Task<IReadOnlyList<EpisodeDetails>?> ResolveAsync(ParsedMedia parsed, params SeasonDetails[] seasons) =>
+        (await MatchAsync(parsed, seasons))?.Episodes;
+
+    private static Task<EpisodeMatch?> MatchAsync(ParsedMedia parsed, params SeasonDetails[] seasons)
     {
         var byNumber = seasons.ToDictionary(s => s.Season);
         return EpisodeResolver.ResolveAsync(
@@ -389,30 +392,52 @@ public class EpisodeResolverTests
     }
 
     [Theory]
-    [InlineData("Bender's Big Score. Part 1")]
-    [InlineData("Bender's Big Score Part 4")]
-    [InlineData("Bender's Big Score - Part II")]
-    public async Task PartTitle_OfAFilmTmdbListsWhole_LinksNoEpisode(string title)
+    [InlineData("Bender's Big Score. Part 1", 1)]
+    [InlineData("Bender's Big Score Part 4", 4)]
+    [InlineData("Bender's Big Score - Part II", 2)]
+    public async Task PartTitle_OfAFilmTmdbListsWhole_IsThatEpisodesPart(string title, int part)
     {
         var specials = SeasonWith(0, (1, "Bender's Big Score"), (5, "Bender's Game"));
         var five = SeasonWith(5, (1, "Crimes of the Hot"), (4, "A Taste of Freedom"));
 
-        var result = await ResolveAsync(Parsed(5, [1], title), specials, five);
+        var result = await MatchAsync(Parsed(5, [1], title), specials, five);
 
-        Assert.NotNull(result);
-        Assert.Empty(result);
+        Assert.Equal([(0, 1)], Keys(result!.Episodes));
+        Assert.Equal(part, result.Part);
     }
 
     [Fact]
-    public async Task PartTitle_SeasonTmdbLacks_FilmListedWhole_IsTheShowWithNoEpisode()
+    public async Task PartTitle_OfAStoryTmdbListsWholeTwice_LinksNoEpisode()
+    {
+        var specials = SeasonWith(0, (1, "The Heist"));
+        var two = SeasonWith(2, (1, "Pilot"), (7, "The Heist"));
+
+        var result = await MatchAsync(Parsed(2, [1], "The Heist. Part 2"), specials, two);
+
+        Assert.NotNull(result);
+        Assert.Empty(result.Episodes);
+        Assert.Null(result.Part);
+    }
+
+    [Fact]
+    public async Task WholeFile_HasNoPart()
+    {
+        var result = await MatchAsync(Parsed(1, [2], "Second"), Season(1, "Pilot", "Second"));
+
+        Assert.Equal([(1, 2)], Keys(result!.Episodes));
+        Assert.Null(result.Part);
+    }
+
+    [Fact]
+    public async Task PartTitle_SeasonTmdbLacks_FilmListedWhole_IsThatEpisodesPart()
     {
         var specials = SeasonWith(0, (5, "Bender's Game"));
         var five = SeasonWith(5, (1, "Crimes of the Hot"));
 
-        var result = await ResolveAsync(Parsed(9, [2], "Bender's Game. Part 2"), specials, five);
+        var result = await MatchAsync(Parsed(9, [2], "Bender's Game. Part 2"), specials, five);
 
-        Assert.NotNull(result);
-        Assert.Empty(result);
+        Assert.Equal([(0, 5)], Keys(result!.Episodes));
+        Assert.Equal(2, result.Part);
     }
 
     [Fact]
@@ -501,4 +526,48 @@ public class EpisodeResolverTests
 
         Assert.Equal([(1, 1)], Keys(result));
     }
+
+    private static ParsedMedia Film(string title, int? year = null) =>
+        new(MediaKind.Movie, title, year, null, [], [], "Futurama", null, null);
+
+    private static readonly SeasonDetails FuturamaSpecials = new(0,
+    [
+        new EpisodeDetails(0, 1, "Bender's Big Score", 88, new DateOnly(2007, 11, 27)),
+        new EpisodeDetails(0, 2, "Futurama: The Lost Adventure", 30, new DateOnly(2008, 6, 24)),
+        new EpisodeDetails(0, 3, "The Beast with a Billion Backs", 89, new DateOnly(2008, 6, 24)),
+    ]);
+
+    [Theory]
+    [InlineData("Bender's Big Score", null, 1)]
+    [InlineData("Benders Big Score", 2007, 1)]
+    [InlineData("Futurama Bender's Big Score", 2008, 1)] // the year a release printed, one off
+    [InlineData("The Lost Adventure", null, 2)] // TMDB's name carries the show's
+    [InlineData("Futurama - The Beast with a Billion Backs", null, 3)]
+    public void Film_IsTheSpecialWithItsName(string title, int? year, int special)
+    {
+        var match = EpisodeResolver.ResolveFilm(Film(title, year), "Futurama", FuturamaSpecials);
+
+        Assert.Equal([(0, special)], Keys(match!.Episodes));
+        Assert.Null(match.Part);
+    }
+
+    [Fact]
+    public void Film_CutInParts_IsThatPartOfTheSpecial()
+    {
+        var match = EpisodeResolver.ResolveFilm(Film("Bender's Big Score. Part 2"), "Futurama", FuturamaSpecials);
+
+        Assert.Equal([(0, 1)], Keys(match!.Episodes));
+        Assert.Equal(2, match.Part);
+    }
+
+    [Theory]
+    [InlineData("Stargate", null)] // no special has the name
+    [InlineData("Futurama", null)] // the show's own name
+    [InlineData("Bender's Big Score", 1999)] // another film of that name
+    public void Film_ThatIsNoSpecial_IsLeftAlone(string title, int? year) =>
+        Assert.Null(EpisodeResolver.ResolveFilm(Film(title, year), "Futurama", FuturamaSpecials));
+
+    [Fact]
+    public void Film_NamedLikeTwoSpecials_IsLeftAlone() =>
+        Assert.Null(EpisodeResolver.ResolveFilm(Film("Reunion"), "Show", Season(0, "Reunion", "Reunion")));
 }

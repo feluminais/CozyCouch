@@ -420,6 +420,18 @@
                     <Panel x:Name="ConnectionHost" IsVisible="{Binding IsPageCovered}">
                         <views:ConnectionPanel DataContext="{Binding Connection}" Margin="{DynamicResource PageMargin}" />
                     </Panel>
+
+                    <!-- After a title is put into a collection or taken out. -->
+                    <Border x:Name="CollectionNotice" Classes="floating" DataContext="{Binding CollectionNotice}" x:DataType="vm:UndoNoticeViewModel"
+                            IsVisible="{Binding IsOpen}" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                            Margin="0,0,0,16" Padding="16,8,8,8" MaxWidth="560"
+                            PointerEntered="OnNoticeEntered" PointerExited="OnNoticeExited">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Classes="small" Content="Undo" Margin="16,0,0,0"
+                                    VerticalAlignment="Center" Command="{Binding UndoCommand}" />
+                            <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </Border>
                 </Panel>
             </DockPanel>
         </DockPanel>

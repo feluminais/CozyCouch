@@ -99,11 +99,12 @@
 
         <StackPanel Spacing="10">
             <TextBlock Classes="rowTitle" Text="What each key gives" />
-            <Grid Classes="compare" ColumnDefinitions="14*,10*,12*,10*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+            <Grid Classes="compare" ColumnDefinitions="14*,10*,12*,10*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
                 <Border Grid.ColumnSpan="4" />
                 <Border Grid.Row="1" Grid.ColumnSpan="4" />
                 <Border Grid.Row="2" Grid.ColumnSpan="4" />
                 <Border Grid.Row="3" Grid.ColumnSpan="4" />
+                <Border Grid.Row="4" Grid.ColumnSpan="4" IsVisible="{Binding ShowImdbData}" />
 
                 <TextBlock Grid.Column="1" Classes="muted" Text="TMDB only" />
                 <TextBlock Grid.Column="2" Classes="muted" Text="OMDb only" />
@@ -121,21 +122,26 @@
 
                 <TextBlock Grid.Row="3" Classes="muted" Text="Episode descriptions" />
                 <TextBlock Grid.Row="3" Grid.Column="1" Text="Yes" />
-                <TextBlock Grid.Row="3" Grid.Column="2" Text="When you open a show" />
+                <TextBlock Grid.Row="3" Grid.Column="2" Text="Yes" />
                 <TextBlock Grid.Row="3" Grid.Column="3" Text="Yes" />
 
                 <TextBlock Grid.Row="4" Classes="muted" Text="Ratings" />
                 <TextBlock Grid.Row="4" Grid.Column="1" Text="TMDB" />
                 <TextBlock Grid.Row="4" Grid.Column="2" Text="IMDb" />
                 <TextBlock Grid.Row="4" Grid.Column="3" Text="TMDB and IMDb" />
+
+                <TextBlock Grid.Row="5" Classes="muted" Text="Ratings with the IMDb pack" IsVisible="{Binding ShowImdbData}" />
+                <TextBlock Grid.Row="5" Grid.Column="1" Text="TMDB and IMDb" IsVisible="{Binding ShowImdbData}" />
+                <TextBlock Grid.Row="5" Grid.Column="2" Text="IMDb" IsVisible="{Binding ShowImdbData}" />
+                <TextBlock Grid.Row="5" Grid.Column="3" Text="TMDB and IMDb" IsVisible="{Binding ShowImdbData}" />
             </Grid>
             <TextBlock TextWrapping="Wrap">
-                <Run Text="With both keys:" FontWeight="SemiBold" />
-                <Run Text="a title's page shows both ratings. Settings picks the one on cards." />
+                <Run Text="With both keys, " FontWeight="SemiBold" />
+                <Run Text="title pages and cards can show both ratings. Choose their order in Settings." />
             </TextBlock>
-            <TextBlock TextWrapping="Wrap">
-                <Run Text="The IMDb ratings file:" FontWeight="SemiBold" />
-                <Run Text="with a TMDB key it gives IMDb's ratings without an OMDb key. It also has the episode ratings OMDb leaves out, and uses none of OMDb's daily requests." />
+            <TextBlock TextWrapping="Wrap" IsVisible="{Binding ShowImdbData}">
+                <Run Text="The IMDb pack " FontWeight="SemiBold" />
+                <Run Text="gives IMDb ratings without using OMDb requests." />
             </TextBlock>
         </StackPanel>
 

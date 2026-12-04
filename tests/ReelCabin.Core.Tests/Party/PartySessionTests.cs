@@ -82,8 +82,8 @@ public sealed class PartySessionTests : IAsyncLifetime
         var file = AddFile("Movie (2020).mkv");
         _settings.Save(new AppSettings { DefaultPlayerId = PlayerDetector.CustomId, CustomPlayerPath = @"C:\Tools\player.exe" });
 
-        Assert.Equal("Choose MPC-HC, mpv or VLC to watch together.", await _session.StartAsync(file, Ct));
-        Assert.Equal("Choose MPC-HC, mpv or VLC to watch together.", await _session.JoinAsync("r1", Ct));
+        Assert.Equal("Choose a player from the list in Settings to watch together.", await _session.StartAsync(file, Ct));
+        Assert.Equal("Choose a player from the list in Settings to watch together.", await _session.JoinAsync("r1", Ct));
         Assert.Empty(_parties.Calls);
         Assert.Empty(Players);
     }
@@ -152,6 +152,28 @@ public sealed class PartySessionTests : IAsyncLifetime
         Assert.Equal(PartyCommandKind.Play, command.Kind);
         Assert.True(_session.State!.Playing);
         Assert.Equal(file, _session.State.FileId);
+    }
+
+    // The session looks at the player every tick. A pause in the half second after the player took this app's Play is
+    // paused at the look before and at the look after, and only the player's own events tell it from a Play that did
+    // not take.
+    [Fact]
+    public async Task PausedBetweenTwoLooks_AfterThisAppsPlay_PausesTheRoom()
+    {
+        await JoinStartedRoomAsync();
+        Player.Snapshot = () => new PlayerSnapshot(false, TimeSpan.FromSeconds(110));
+        _clock.Advance(PartyRules.TickEvery);
+        Assert.Equal(["play"], Player.Commands);
+
+        Player.Raise(new PlaybackEvent.Playing());
+        Player.Raise(new PlaybackEvent.Paused());
+        _clock.Advance(PartyRules.TickEvery);
+        _clock.Advance(PartyRules.TickEvery);
+
+        Assert.Equal(PartyCommandKind.Pause, Assert.Single(_parties.Commands).Kind);
+        Assert.False(_session.State!.Playing);
+        _clock.Advance(PartyRules.EchoWindow);
+        Assert.Equal(["play"], Player.Commands);
     }
 
     [Fact]
@@ -338,6 +360,40 @@ public sealed class PartySessionTests : IAsyncLifetime
         Assert.Equal("mpv", _playback.CurrentPlayer);
     }
 
+    [Fact]
+    public async Task SwitchingToAClosedRoom_KeepsTheCurrentSession()
+    {
+        await JoinStartedRoomAsync();
+
+        Assert.Equal("This room is no longer available.", await _session.JoinAsync("gone", Ct));
+        Assert.Equal("r1", _session.State?.Id);
+        Assert.DoesNotContain("leave", _parties.Calls);
+        Assert.False(Player.Disposed);
+    }
+
+    [Fact]
+    public async Task ChangesDuringAFetch_QueueOneFollowUp()
+    {
+        await JoinStartedRoomAsync();
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _parties.BeforeGet = () =>
+        {
+            if (first.TrySetResult()) return release.Task;
+            second.TrySetResult();
+            return Task.CompletedTask;
+        };
+
+        _parties.RaiseChanged();
+        await first.Task.WaitAsync(Within, Ct);
+        for (var i = 0; i < 100; i++) _parties.RaiseChanged();
+        release.SetResult();
+        await second.Task.WaitAsync(Within, Ct);
+        await _session.LeaveAsync();
+        Assert.Equal(2, _parties.Calls.Count(call => call == "get"));
+    }
+
     // Joins a room the host started 10 s ago at 100 s, so it is at 110 s now, with a player that runs with the clock.
     private async Task<int> JoinStartedRoomAsync()
     {
@@ -444,10 +500,17 @@ public sealed class PartySessionTests : IAsyncLifetime
             return Room;
         });
 
-        public Task<PartyState?> GetAsync(string id, CancellationToken ct) => Act("get", () => Room);
+        public Func<Task>? BeforeGet { get; set; }
+
+        public async Task<PartyState?> GetAsync(string id, CancellationToken ct)
+        {
+            if (BeforeGet is { } before) await before().WaitAsync(ct);
+            return await Act("get", () => Room);
+        }
 
         public Task<PartyState?> JoinAsync(string id, CancellationToken ct) => Act("join", () =>
         {
+            if (id != "r1") return null;
             Room?.Join(new PartySeat(Me, Owner, "Owner"), NowMs);
             return Room;
         });

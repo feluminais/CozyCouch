@@ -48,7 +48,7 @@ public sealed class LibraryNewerException(long found, int supported)
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 14;
+    private const int CurrentVersion = 17;
     private const string SchemaResource = "Schema.sql";
 
     // SQLite's primary result codes that say whose problem a failed open is.
@@ -225,6 +225,9 @@ public sealed class LibraryDatabase
             if (version < 12) MigrateToV12(connection);
             if (version < 13) MigrateToV13(connection);
             if (version < 14) MigrateToV14(connection);
+            if (version < 15) MigrateToV15(connection);
+            if (version < 16) MigrateToV16(connection);
+            if (version < 17) MigrateToV17(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -579,8 +582,46 @@ public sealed class LibraryDatabase
         );
         """);
 
-    // To v14: a switch for downloads on each account. Every account keeps the downloads it had. Same text as Schema.sql.
+    // To v14: the TMDB id found for a title keyed by its IMDb number, and the answers of the sources that fill a
+    // title's gaps. Both start empty. Same text as Schema.sql.
     private static void MigrateToV14(SqliteConnection connection) => Execute(connection,
+        """
+        CREATE TABLE title_ids (
+            kind    TEXT    NOT NULL,
+            key     INTEGER NOT NULL,
+            tmdb_id INTEGER,
+            PRIMARY KEY (kind, key)
+        );
+        CREATE INDEX ix_title_ids_tmdb ON title_ids(kind, tmdb_id);
+
+        CREATE TABLE source_answers (
+            kind       TEXT    NOT NULL,
+            key        INTEGER NOT NULL,
+            source     TEXT    NOT NULL,
+            json       TEXT    NOT NULL,
+            fetched_at TEXT    NOT NULL,
+            PRIMARY KEY (kind, key, source)
+        );
+        """);
+
+    // To v15: a picture for a collection's tile. No collection has one yet.
+    private static void MigrateToV15(SqliteConnection connection) =>
+        Execute(connection, "ALTER TABLE collections ADD COLUMN poster_path TEXT;");
+
+    // A show's file that identification gave no episode may be a part of one ("Story. Part 2" of a film TMDB lists
+    // whole), which is linked now: those files are identified again. A file matched by hand keeps its match.
+    private static void MigrateToV16(SqliteConnection connection) => Execute(connection,
+        """
+        ALTER TABLE file_episodes ADD COLUMN part INTEGER;
+        UPDATE files SET status = 'pending'
+        WHERE status = 'matched'
+          AND NOT EXISTS (SELECT 1 FROM file_episodes fe WHERE fe.file_id = files.id)
+          AND EXISTS (SELECT 1 FROM file_titles ft JOIN titles t ON t.id = ft.title_id
+                      WHERE ft.file_id = files.id AND t.kind = 'show' AND ft.source IN ('auto', 'id_tag', 'rule'));
+        """);
+
+    // To v17: a switch for downloads on each account. Every account keeps the downloads it had. Same text as Schema.sql.
+    private static void MigrateToV17(SqliteConnection connection) => Execute(connection,
         "ALTER TABLE users ADD COLUMN can_download INTEGER NOT NULL DEFAULT 1");
 
     private static long ReadVersion(SqliteConnection connection)

@@ -1,0 +1,46 @@
+namespace ReelCabin.Core.Metadata;
+
+/// <summary>What a title can lack that a second source may have, and how that source's answer completes it.</summary>
+public static class TitleMerge
+{
+    /// <summary>
+    /// The title lacks a description, a poster, its genres or its cast. A missing runtime or director is no gap: the
+    /// sources leave those out too often to spend a request on.
+    /// </summary>
+    public static bool HasGaps(TitleDetails title) =>
+        title.Overview is null || title.PosterPath is null || title.Facts is not { Genres.Count: > 0, Cast.Count: > 0 };
+
+    /// <summary>
+    /// <paramref name="title"/> with what it lacks taken from <paramref name="other"/>. Its key, kind, name, years,
+    /// rating, seasons and whether it is still running stay its own.
+    /// </summary>
+    public static TitleDetails Fill(TitleDetails title, TitleDetails other)
+    {
+        var ownImdbRating = title.ImdbRating is not null;
+        return title with
+        {
+            Overview = title.Overview ?? other.Overview,
+            PosterPath = title.PosterPath ?? other.PosterPath,
+            RuntimeMin = title.RuntimeMin ?? other.RuntimeMin,
+            ImdbId = title.ImdbId ?? other.ImdbId,
+            ImdbRating = ownImdbRating ? title.ImdbRating : other.ImdbRating,
+            ImdbVotes = ownImdbRating ? title.ImdbVotes : other.ImdbVotes,
+            Facts = Fill(title.Facts, other.Facts),
+            From = title.From | other.From,
+        };
+    }
+
+    private static TitleFacts? Fill(TitleFacts? facts, TitleFacts? other)
+    {
+        if (facts is null || other is null) return facts ?? other;
+
+        return facts with
+        {
+            Genres = facts.Genres.Count > 0 ? facts.Genres : other.Genres,
+            Cast = facts.Cast.Count > 0 ? facts.Cast : other.Cast,
+            Directors = facts.Directors.Count > 0 ? facts.Directors : other.Directors,
+            Language = facts.Language ?? other.Language,
+            RuntimeMin = facts.RuntimeMin ?? other.RuntimeMin,
+        };
+    }
+}

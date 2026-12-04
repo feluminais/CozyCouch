@@ -20,18 +20,17 @@ public sealed class SchemaV12Tests : IDisposable
     }
 
     /// <summary>Turns an open current-schema database into what a v11 file looked like: collections without places.</summary>
-    internal static void DowngradeToV11(SqliteConnection connection)
-    {
-        SchemaV14Tests.DowngradeToV13(connection);
-        connection.Execute(
-            """
-            DROP TABLE IF EXISTS title_order;
-            ALTER TABLE collections DROP COLUMN position;
-            ALTER TABLE collection_titles DROP COLUMN position;
-            ALTER TABLE collection_saved DROP COLUMN position;
-            PRAGMA user_version = 11;
-            """);
-    }
+    internal static void DowngradeToV11(SqliteConnection connection) => connection.Execute(
+        """
+        ALTER TABLE collections DROP COLUMN poster_path;
+        DROP TABLE IF EXISTS title_ids;
+        DROP TABLE IF EXISTS source_answers;
+        DROP TABLE IF EXISTS title_order;
+        ALTER TABLE collections DROP COLUMN position;
+        ALTER TABLE collection_titles DROP COLUMN position;
+        ALTER TABLE collection_saved DROP COLUMN position;
+        ALTER TABLE file_episodes DROP COLUMN part; ALTER TABLE users DROP COLUMN can_download; PRAGMA user_version = 11;
+        """);
 
     private void MakeV11File()
     {
@@ -57,7 +56,7 @@ public sealed class SchemaV12Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(14, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(17, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal([("Crime", 0L), ("Later", 0L)], connection.Query<(string, long)>("SELECT name, position FROM collections ORDER BY id"));
         Assert.Equal([(1L, 0L), (2L, 0L)], connection.Query<(long, long)>("SELECT title_id, position FROM collection_titles ORDER BY title_id"));
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT position FROM collection_saved"));

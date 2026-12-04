@@ -260,6 +260,86 @@ public sealed class PartyReconcilerTests
     }
 
     [Fact]
+    public void PauseBetweenTwoLooks_AfterThisAppsPlay_SendsACommand()
+    {
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(Room(), Player(false, 100), T0), new PartyAction.Play());
+
+        // The player took the Play and a hand paused it again before the next look: paused at both.
+        reconciler.PlayerShowed(playing: true);
+        Is(reconciler.Step(Room(), Player(false, 100.3), T0 + Tick));
+        Is(reconciler.Step(Room(), Player(false, 100.3), T0 + 2 * Tick), Sent(PartyCommandKind.Pause));
+
+        // The room pauses on that, and the player is where the room is.
+        Is(reconciler.Step(Room(playing: false, positionS: 100.3, atMs: T0 + 2 * Tick, seq: Seq + 1), Player(false, 100.3), T0 + 3 * Tick));
+    }
+
+    [Fact]
+    public void PlayThatDidNotTake_IsSentAgain()
+    {
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(Room(), Player(false, 100), T0), new PartyAction.Play());
+
+        // The player never said it plays, so nobody paused it.
+        Is(reconciler.Step(Room(), Player(false, 100), T0 + Tick));
+        Is(reconciler.Step(Room(), Player(false, 100), T0 + Ms(PartyRules.EchoWindow)), new PartyAction.Play());
+    }
+
+    [Fact]
+    public void PlayBetweenTwoLooks_AfterThisAppsPause_SendsACommand()
+    {
+        var room = Room(playing: false);
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(room, Player(true, 100), T0), new PartyAction.Pause());
+
+        reconciler.PlayerShowed(playing: false);
+        Is(reconciler.Step(room, Player(true, 100.2), T0 + Tick), Sent(PartyCommandKind.Play));
+    }
+
+    [Fact]
+    public void PauseBetweenTwoLooks_ByAGuestUnderHostOnly_IsUndone_WithTheNotice()
+    {
+        var room = Room(you: GuestId, control: PartyControl.HostOnly);
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(room, Player(false, 100), T0), new PartyAction.Play());
+
+        reconciler.PlayerShowed(playing: true);
+        Is(reconciler.Step(room, Player(false, 100.3), T0 + Tick));
+        Is(reconciler.Step(room, Player(false, 100.3), T0 + 2 * Tick), new PartyAction.Play(), new PartyAction.Notice(HostOnlyNotice));
+    }
+
+    [Fact]
+    public void PlayedBetweenTwoLooks_BackWhereTheRoomIs_IsNobodysMove()
+    {
+        // Before Start the room holds the player paused. One that cannot open paused plays for a moment first.
+        var room = Room(started: false, playing: false);
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(room, Player(false, 100), T0));
+
+        reconciler.PlayerShowed(playing: true);
+        reconciler.PlayerShowed(playing: false);
+        Is(reconciler.Step(room, Player(false, 100.2), T0 + Tick));
+        Is(reconciler.Step(room, Player(false, 100.2), T0 + 2 * Tick));
+    }
+
+    [Fact]
+    public void WhatThePlayerShowed_IsForgottenOnceALookHasSeenIt()
+    {
+        var reconciler = new PartyReconciler();
+        Is(reconciler.Step(Room(), Player(false, 100), T0), new PartyAction.Play());
+
+        // Seen playing at the next look, so that showing is used up.
+        reconciler.PlayerShowed(playing: true);
+        Is(reconciler.Step(Room(), Player(true, 100.3), T0 + Tick));
+
+        // Someone else pauses the room; the player follows, and that is this app's own pause.
+        var paused = Room(playing: false, positionS: 100.8, atMs: T0 + 2 * Tick, seq: Seq + 1);
+        Is(reconciler.Step(paused, Player(true, 100.8), T0 + 2 * Tick), new PartyAction.Pause());
+        Is(reconciler.Step(paused, Player(false, 100.9), T0 + 3 * Tick));
+        Is(reconciler.Step(paused, Player(false, 100.9), T0 + 4 * Tick));
+    }
+
+    [Fact]
     public void PersonSeek_SendsTheirPosition()
     {
         var reconciler = new PartyReconciler();

@@ -11,9 +11,10 @@ internal static class MatchMover
     /// The library fixes one file at a time, so every file is moved, one after the other. The first failure stops the
     /// run; what already moved stays moved, and the problem says how many did.
     /// </summary>
+    /// <param name="alone">The files move on their own: nothing is remembered for the other files of their show folder.</param>
     /// <returns>How many files moved, and why not all of them; a null problem means all did.</returns>
     public static async Task<(int Moved, string? Problem)> MoveAsync(
-        ILibrary library, ActivityHub hub, IReadOnlyList<int> fileIds, SearchCandidate choice)
+        ILibrary library, ActivityHub hub, IReadOnlyList<int> fileIds, SearchCandidate choice, bool alone = false)
     {
         var moved = 0;
         string? problem = null;
@@ -23,7 +24,8 @@ internal static class MatchMover
             {
                 foreach (var fileId in fileIds)
                 {
-                    await library.FixMatchAsync(fileId, choice.TmdbId, choice.Kind, CancellationToken.None);
+                    if (alone) await library.FixFileMatchAsync(fileId, choice.TmdbId, choice.Kind, CancellationToken.None);
+                    else await library.FixMatchAsync(fileId, choice.TmdbId, choice.Kind, CancellationToken.None);
                     moved++;
                 }
             });

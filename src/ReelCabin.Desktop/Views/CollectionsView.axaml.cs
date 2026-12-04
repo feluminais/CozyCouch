@@ -35,7 +35,14 @@ public partial class CollectionsView : UserControl
         _ = new PosterRepeater(this, SavedCards, Scroller);
         _ = new ScrollMemory(this, Scroller);
         _ = new CardGestures(this, Locate);
-        _ = new CardDrag(this, item => _page?.Carried(item) ?? [], PlaceAt, Scroller);
+        var drag = new CardDrag(this, item => _page?.Carried(item) ?? [], PlaceAt, Scroller);
+        drag.DistanceToTargets = at => Overlay.DistanceToStrip(this, at);
+        drag.Started += carried =>
+        {
+            if (_page is { } page) Overlay.Show(page.DropTargets(carried), page.SortHint);
+            UpdateLayout();
+        };
+        drag.Ended += () => Overlay.Hide();
         DataContextChanged += (_, _) => Follow(this.IsAttachedToVisualTree() ? DataContext as CollectionsViewModel : null);
         AttachedToVisualTree += (_, _) => Follow(DataContext as CollectionsViewModel);
         DetachedFromVisualTree += (_, _) => Follow(null);
@@ -79,15 +86,19 @@ public partial class CollectionsView : UserControl
         e.Handled = true;
     }
 
-    // A drag lands between two cards of the group it started in. Outside the cards' area it lands nowhere.
+    // In an open collection a drag lands on the collection whose name the pointer is over. In the custom sort it lands
+    // between two cards of the group it started in. Outside the cards' area it lands nowhere.
     private DropPlace? PlaceAt(Point at, IReadOnlyList<PosterItemViewModel> carried)
     {
-        if (_page is not { } page || this.TranslatePoint(at, Scroller) is not { } inside) return null;
-        if (!new Rect(Scroller.Bounds.Size).Contains(inside)) return null;
+        if (_page is not { } page) return null;
+        if (Overlay.TargetAt(this, at) is var (target, bounds)) return new DropOnto(bounds, () => _ = page.DropOnAsync(target, carried));
 
-        var repeater = page.Saved.Contains(carried[0]) ? SavedCards : Cards;
-        return CardDrag.InsertionAt(repeater, this, at) is var (index, mark)
-            ? new DropPlace(mark, Outline: false, () => page.Move(carried, index))
+        if (!page.CanReorder || this.TranslatePoint(at, Scroller) is not { } inside) return null;
+        if (!new Rect(Scroller.Bounds.Size).Contains(inside) || Overlay.StripHas(this, at)) return null;
+
+        var (repeater, items) = page.Saved.Contains(carried[0]) ? (SavedCards, page.Saved) : (Cards, page.Items);
+        return CardDrag.InsertionAt(repeater, items, this, at) is { } index
+            ? new DropAmong(items, index, to => page.Move(carried, to))
             : null;
     }
 

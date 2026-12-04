@@ -186,11 +186,22 @@ public sealed class Dialogs
         return await new FixMatchDialog(search, name).ShowDialog<MatchAnswer?>(owner);
     }
 
-    /// <summary>A picture the user picked, as the PNG kept for a poster; null when they cancelled.</summary>
+    /// <summary>"Set episode" for one file; the episode and part picked, or null.</summary>
+    public async Task<EpisodeAnswer?> ChooseEpisodeAsync(EpisodePickerViewModel picker)
+    {
+        if (ShownOwner() is not { } owner) return null;
+
+        return await new EpisodeDialog(picker).ShowDialog<EpisodeAnswer?>(owner);
+    }
+
+    /// <summary>
+    /// A picture the user picked and placed in the photo editor, as the PNG kept for a poster; null when they
+    /// cancelled either.
+    /// </summary>
     /// <exception cref="InvalidDataException">The file is no picture.</exception>
     public async Task<byte[]?> PickImageAsync()
     {
-        if ((_front ?? Owner)?.StorageProvider is not { } storage) return null;
+        if ((_front ?? ShownOwner()) is not { StorageProvider: { } storage } owner) return null;
 
         var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
         {
@@ -201,7 +212,11 @@ public sealed class Dialogs
         if (files.Count == 0) return null;
         if (files[0].TryGetLocalPath() is not { } path) throw new InvalidDataException("Pick a picture saved on this PC.");
 
-        return await Task.Run(() => PosterImport.ToPng(path));
+        using var photo = await Task.Run(() => PosterImport.Load(path));
+        var editor = new PhotoEditorViewModel(photo);
+        if (!await new PhotoEditorDialog(editor).ShowDialog<bool>(owner)) return null;
+
+        return await Task.Run(editor.ToPng);
     }
 
     /// <summary>Says something; finishes when the user has closed it.</summary>

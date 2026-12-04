@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using ReelCabin.Desktop.Controls;
@@ -30,6 +31,39 @@ public partial class GuideWindow : Window
     private double Size(string key, double fallback) => this.TryFindResource(key, out var found) && found is double size ? size : fallback;
 
     public void TakeFocus() => Guide.TakeFocus();
+
+    /// <summary>Lets the app come in front of the guide. Avalonia still counts the guide as the app's, so it closes with it.</summary>
+    public void Release()
+    {
+        SetSystemOwner(null);
+        IsReleased = true;
+    }
+
+    /// <summary>Keeps the guide in front of the app again.</summary>
+    public void Hold()
+    {
+        SetSystemOwner(Owner);
+        IsReleased = false;
+    }
+
+    /// <summary>The app can come in front of the guide, and the system no longer hides the guide along with the app.</summary>
+    public bool IsReleased { get; private set; }
+
+    // Windows keeps an owned window above its owner. Avalonia can't change the owner of a window on screen, so change
+    // the system's owner and leave Avalonia's: the guide still closes with the app.
+    private void SetSystemOwner(WindowBase? owner)
+    {
+        if (!OperatingSystem.IsWindows() || TryGetPlatformHandle() is not { HandleDescriptor: "HWND" } own) return;
+
+        var ownerHandle = owner?.TryGetPlatformHandle() is { HandleDescriptor: "HWND" } handle ? handle.Handle : IntPtr.Zero;
+        SetWindowLongPtr(own.Handle, OwnerIndex, ownerHandle);
+    }
+
+    private const int OwnerIndex = -8; // GWLP_HWNDPARENT
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
 
     // The first time only, so a window that was moved stays where it was put. By hand: the system's centring was off to
     // one side of the app on a scaled display.

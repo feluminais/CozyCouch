@@ -661,6 +661,30 @@ public sealed class LocalLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task FixFileMatch_MovesTheFileAlone_WithNoRuleForItsShowFolder()
+    {
+        _lib.File(@"Mystery\Season 1\Mystery.S01E02.mkv", 4096);
+        _lib.File(@"Mystery\Season 1\Mystery.S01E03.mkv", 4096);
+        await Scan();
+        var file = Row(@"Mystery\Season 1\Mystery.S01E02.mkv");
+        var sibling = Row(@"Mystery\Season 1\Mystery.S01E03.mkv");
+        var provisional = _titles.UpsertProvisional("Mystery", TitleKind.Show, null);
+        SearchCandidate[] wrong = [new(1, TitleKind.Show, "Wrong", null, 2001, 1, 5, null, null)];
+        _matches.SetReview(file.Id, wrong, provisional);
+        _matches.SetReview(sibling.Id, wrong, provisional);
+        _tmdb.OnTitle(new TitleDetails(777, TitleKind.Show, "The Real Show", 2012, null, "Real.", 8.1, "/real.jpg", 40, [1]))
+            .OnSeason(777, new SeasonDetails(1, [new EpisodeDetails(1, 1, "First", 40, null), new EpisodeDetails(1, 2, "Second", 40, null)]));
+
+        await _library.FixFileMatchAsync(file.Id, 777, TitleKind.Show, Ct);
+
+        var real = _titles.ByTmdb(777, TitleKind.Show)!;
+        Assert.Equal(real.Id, Scalar<int>("SELECT title_id FROM file_titles WHERE file_id = @id", new { id = file.Id }));
+        Assert.Equal("user", Scalar<string>("SELECT source FROM file_titles WHERE file_id = @id", new { id = file.Id }));
+        Assert.Null(_matches.FindRule(_folder.Id, "Mystery", "Mystery"));
+        Assert.Equal("review", Row(@"Mystery\Season 1\Mystery.S01E03.mkv").Status);
+    }
+
+    [Fact]
     public async Task FixMatch_RuleReachesReviewSiblings_OnTheNextIdentificationRun()
     {
         var rels = new[]

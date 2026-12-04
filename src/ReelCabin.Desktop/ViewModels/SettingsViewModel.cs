@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Data.Converters;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -6,6 +7,7 @@ using ReelCabin.Core.Activity;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Playback;
 using ReelCabin.Core.Players;
+using ReelCabin.Core.Players.MediaControls;
 using ReelCabin.Core.Settings;
 
 namespace ReelCabin.Desktop.ViewModels;
@@ -59,7 +61,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     {
         ImdbData = imdbData;
         if (imdbData is not null) imdbData.Changed += ReadSavedKeys;
-        GridOptions = [.. Enum.GetValues<GridRatings>().Select(g => new GridOption(g, new GridSourceOption(g, true, false).Label))];
+        GridOptions = [.. Enum.GetValues<GridRatings>().Select(g => new GridOption(g, GridSourceOption.LabelOf(g)))];
         _keySaved = keySaved;
         _followChecks = followChecks;
         _openKeyGuide = openKeyGuide;
@@ -432,7 +434,14 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     /// <summary>The players found on this PC, MPC-HC first.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MpvIconPath), nameof(MpcIconPath), nameof(VlcIconPath))]
     public partial IReadOnlyList<PlayerInfo> Players { get; private set; } = [];
+
+    /// <summary>Where a player was found: its program file, or that it is a Microsoft Store app.</summary>
+    public static string PlaceOf(PlayerInfo player) => StoreApp.AppIdOf(player.ExePath) is null ? player.ExePath : "Microsoft Store app";
+
+    /// <summary><see cref="PlaceOf"/> for bindings.</summary>
+    public static readonly IValueConverter PlayerPlace = new FuncValueConverter<PlayerInfo?, string>(p => p is null ? "" : PlaceOf(p));
 
     /// <summary>The detected player in use; null when a program from the browse dialog is, or none was found.</summary>
     [ObservableProperty]
@@ -488,7 +497,7 @@ public sealed partial class SettingsViewModel : PageViewModel
                 ? data.Detected.FirstOrDefault(p => p.Id == chosen.Id)
                 : null;
             InUse = data.InUse is null ? "No player found. Install MPC-HC, or choose a program." : $"Using {data.InUse.Name}";
-            InUseDetail = data.InUse?.ExePath ?? "";
+            InUseDetail = data.InUse is null ? "" : PlaceOf(data.InUse);
         }
         finally
         {
@@ -505,8 +514,13 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public override void Closed() => EditedRatings?.Stop();
 
-    // Thread pool: detection reads the registry and probes install folders, which can be slow.
-    private PlayersData ReadPlayers() => new(_detector.Detect(), _detector.Resolve(_settings.Load()));
+    // Thread pool: detection reads the registry and probes install folders, which can be slow. The registry is read
+    // afresh here, so a player installed while the app runs shows up when Settings opens.
+    private PlayersData ReadPlayers()
+    {
+        _detector.Refresh();
+        return new(_detector.Detect(), _detector.Resolve(_settings.Load()));
+    }
 
     private sealed record PlayersData(IReadOnlyList<PlayerInfo> Detected, PlayerInfo? InUse);
 
@@ -520,6 +534,18 @@ public sealed partial class SettingsViewModel : PageViewModel
     public string FollowLabel => "Follow players you start yourself";
 
     public string MpvHint => "mpv: add this line to mpv.conf, then restart mpv.";
+
+    /// <summary>The program of the found player each line is about, for its icon; null when none of them is on this PC.</summary>
+    public string? MpvIconPath => FoundPath("mpv", PlayerDetector.MpvNetId);
+
+    /// <inheritdoc cref="MpvIconPath"/>
+    public string? MpcIconPath => FoundPath("mpc-hc", "mpc-be");
+
+    /// <inheritdoc cref="MpvIconPath"/>
+    public string? VlcIconPath => FoundPath("vlc");
+
+    private string? FoundPath(params string[] ids) =>
+        ids.Select(id => Players.FirstOrDefault(p => p.Id == id)?.ExePath).FirstOrDefault(path => path is not null);
 
     public string MpvLine => @"input-ipc-server=\\.\pipe\" + PlayerWatcher.MpvPipeName;
 

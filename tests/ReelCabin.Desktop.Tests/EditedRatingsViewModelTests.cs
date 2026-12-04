@@ -30,7 +30,8 @@ public sealed class EditedRatingsViewModelTests : IDisposable
         _edits = _stack.Services.GetRequiredService<EpisodeRatingStore>();
         _cache = new MetadataCache(_provider, _stack.Services.GetRequiredService<MetadataCacheStore>(), (_, _) => true,
             () => RatingSource.Imdb, _provider, imdbWanted: () => true);
-        _vm = new EditedRatingsViewModel(_edits, _cache, _hub);
+        _vm = new EditedRatingsViewModel(_edits, _cache, _hub, () => new GridSources(Tmdb: true, Omdb: true, Pack: false),
+            omdb: _provider, answers: new SourceAnswerStore(_stack.Services.GetRequiredService<LibraryDatabase>()));
     }
 
     public void Dispose() => _stack.Dispose();
@@ -46,6 +47,7 @@ public sealed class EditedRatingsViewModelTests : IDisposable
         await _cache.GetSeasonAsync(Show, 1, Ct);
         await _cache.GetSeasonAsync(Show, 2, Ct);
         _provider.SeasonCalls.Clear();
+        _provider.ImdbSeasonCalls.Clear();
     }
 
     private static EpisodeRatingKey Imdb(int season, int episode) => new(season, episode, RatingSource.Imdb);
@@ -54,28 +56,59 @@ public sealed class EditedRatingsViewModelTests : IDisposable
         Assert.Single(_vm.Rows, r => r.Edit.Episode.Season == season && r.Edit.Episode.Episode == episode);
 
     [AvaloniaFact]
-    public async Task Load_ListsEveryEdit_BesideTheStoredProviderScore_WithoutAskingAnyone()
+    public async Task Load_ListsEveryEdit_WithEachSourceScore_AndAsksOmdbOncePerSeason()
     {
         await StoreShow();
         _edits.Set(Show, Imdb(1, 2), 7.5);
         _edits.Set(Show, Imdb(1, 1), 9.5);
         _edits.Set(Show, new EpisodeRatingKey(2, 1, RatingSource.Tmdb), 6.0);
-        _edits.Set(4242, Imdb(3, 4), 5.0); // a show the cache never stored
 
         Assert.False(_vm.IsEmpty); // nothing is known before the first load
         await _vm.LoadAsync();
 
         Assert.Equal(
         [
-            ("Game of Thrones", "S01E01 · Winter Is Coming", "9.5", "IMDb: 9.0 (last known)", true),
-            ("Game of Thrones", "S01E02 · The Kingsroad", "7.5", "IMDb: no stored rating", false),
-            ("Game of Thrones", "S02E01 · The North Remembers", "6.0", "TMDB: 7.0 (last known)", true),
-            ("Show 4242", "S03E04", "5.0", "IMDb: no stored rating", false),
-        ], _vm.Rows.Select(r => (r.Show, r.Episode, r.ManualScore, r.ProviderScore, r.HasProviderRating)));
+            ("Game of Thrones", "S01E01 · Winter Is Coming", "9.5", "Reset to 9.0", "TMDB 7.0 · OMDb 9.0"),
+            ("Game of Thrones", "S01E02 · The Kingsroad", "7.5", "Reset", "TMDB 7.0 · OMDb N/A"),
+            ("Game of Thrones", "S02E01 · The North Remembers", "6.0", "Reset to 7.0", "TMDB 7.0 · OMDb 8.0"),
+        ], _vm.Rows.Select(r => (r.Show, r.Episode, r.Draft, r.ResetLabel, r.SourceLine)));
         Assert.Empty(_provider.SeasonCalls);
+        Assert.Equal([1, 2], _provider.ImdbSeasonCalls);
         Assert.Null(_vm.Status);
         Assert.False(_vm.IsBusy);
-        Assert.True(_vm.CheckProvidersCommand.CanExecute(null));
+
+        // OMDb's answers are kept: the next look asks nobody.
+        await _vm.LoadAsync();
+        Assert.Equal([1, 2], _provider.ImdbSeasonCalls);
+        Assert.Equal("TMDB 7.0 · OMDb 9.0", Row(1, 1).SourceLine);
+    }
+
+    [AvaloniaFact]
+    public async Task Load_FetchesAShowNeverStored_Once()
+    {
+        _edits.Set(4242, Imdb(2, 1), 5.0);
+
+        await _vm.LoadAsync();
+
+        var row = Assert.Single(_vm.Rows);
+        Assert.Equal("Game of Thrones", row.Show);
+        Assert.Equal([2], _provider.SeasonCalls);
+
+        await _vm.LoadAsync();
+        Assert.Equal([2], _provider.SeasonCalls);
+    }
+
+    [AvaloniaFact]
+    public async Task ASourceThatDoesNotAnswer_ShowsNA_AndTheLoadSaysSo()
+    {
+        await StoreShow();
+        _edits.Set(Show, Imdb(1, 1), 9.5);
+        _provider.FailImdb = true;
+
+        await _vm.LoadAsync();
+
+        Assert.Equal("TMDB 7.0 · OMDb N/A", Row(1, 1).SourceLine);
+        Assert.Equal("Some ratings couldn't be loaded.", _vm.Status);
     }
 
     [AvaloniaFact]
@@ -95,65 +128,80 @@ public sealed class EditedRatingsViewModelTests : IDisposable
         _edits.Set(Show, Imdb(1, 2), 7.5);
         _edits.Set(Show, Imdb(2, 1), 8.5);
         await _vm.LoadAsync();
+        _provider.SeasonCalls.Clear();
+        _provider.ImdbSeasonCalls.Clear();
         _provider.Imdb[(1, 2)] = 8.8; // IMDb has it by now
-        _provider.Imdb.Remove((2, 1)); // and no longer sends this one
 
         await _vm.CheckProvidersCommand.ExecuteAsync(null);
 
         Assert.Equal([1, 2], _provider.SeasonCalls);
-        Assert.Equal(["IMDb: 9.0", "IMDb: 8.8", "IMDb: no rating"], _vm.Rows.Select(r => r.ProviderScore));
-        Assert.Equal([true, true, false], _vm.Rows.Select(r => r.HasProviderRating));
+        Assert.Equal([1, 2], _provider.ImdbSeasonCalls); // OMDb's part of the refresh is kept, not asked twice
+        Assert.Equal(["OMDb 9.0", "OMDb 8.8", "OMDb 8.0"], _vm.Rows.Select(r => r.Sources[1].ToString()));
+        Assert.Equal("Reset to 8.8", Row(1, 2).ResetLabel);
         Assert.Equal("Providers checked.", _vm.Status);
         Assert.Empty(_hub.Recent);
-
-        // The next plain read shows what is stored again: the score the cache kept for S02E01 is its last known one.
-        await _vm.LoadAsync();
-        Assert.Equal("IMDb: 8.0 (last known)", Row(2, 1).ProviderScore);
     }
 
     [AvaloniaFact]
-    public async Task ASeasonThatCouldNotBeChecked_OffersNoProviderRating_AndTheOthersStillDo()
+    public async Task ASeasonThatCouldNotBeChecked_IsCounted_AndTheOthersStillAre()
     {
         await StoreShow();
         _edits.Set(Show, Imdb(1, 1), 9.5);
         _edits.Set(Show, Imdb(2, 1), 8.5);
         await _vm.LoadAsync();
-        Assert.True(Row(1, 1).HasProviderRating);
         _provider.FailSeason = 1;
 
         await _vm.CheckProvidersCommand.ExecuteAsync(null);
 
-        Assert.Equal("IMDb: check failed", Row(1, 1).ProviderScore);
-        Assert.False(Row(1, 1).HasProviderRating);
-        Assert.False(_vm.UseProviderRatingCommand.CanExecute(Row(1, 1)));
-        Assert.Equal("IMDb: 8.0", Row(2, 1).ProviderScore);
-        Assert.True(_vm.UseProviderRatingCommand.CanExecute(Row(2, 1)));
         Assert.Equal("1 season couldn't be checked.", _vm.Status);
         Assert.Equal("Couldn't check every edited rating with its provider.", Assert.Single(_hub.Recent).Message);
 
         _provider.FailSeason = null;
         await _vm.CheckProvidersCommand.ExecuteAsync(null);
-        Assert.Equal("IMDb: 9.0", Row(1, 1).ProviderScore);
+        Assert.Equal("Providers checked.", _vm.Status);
         Assert.Empty(_hub.Recent);
     }
 
     [AvaloniaFact]
-    public async Task UseProviderRating_DropsTheEdit_AndTheRow()
+    public async Task TypingARating_SavesIt_AndAnInvalidOneGoesBack()
     {
         await StoreShow();
         _edits.Set(Show, Imdb(1, 1), 9.5);
-        _edits.Set(Show, Imdb(2, 1), 8.5);
         await _vm.LoadAsync();
+        var row = Row(1, 1);
 
-        await _vm.UseProviderRatingCommand.ExecuteAsync(Row(1, 1));
+        row.Draft = "6,25";
+        await _vm.SaveDraftAsync(row);
+        Assert.Equal(6.3, _edits.ForShow(Show)[Imdb(1, 1)]);
+        Assert.Equal("6.3", row.Draft);
+        Assert.Equal("Game of Thrones S01E01 saved.", _vm.Status);
 
-        Assert.Equal([Imdb(2, 1)], _edits.ForShow(Show).Keys);
-        Assert.Equal("S02E01", Assert.Single(_vm.Rows).EpisodeCode);
-        Assert.Equal("Game of Thrones S01E01 now shows the IMDb rating.", _vm.Status);
+        row.Draft = "11";
+        await _vm.SaveDraftAsync(row);
+        Assert.Equal(6.3, _edits.ForShow(Show)[Imdb(1, 1)]);
+        Assert.Equal("6.3", row.Draft);
+        Assert.Equal("Enter a number from 1 to 10.", _vm.Status);
     }
 
     [AvaloniaFact]
-    public async Task UseProviderRating_WithAScoreThatChangedSinceTheRowWasBuilt_KeepsTheEdit_AndShowsTheNewScore()
+    public async Task Reset_DropsTheEdit_AndTheRow()
+    {
+        await StoreShow();
+        _edits.Set(Show, Imdb(1, 1), 9.5);
+        _edits.Set(Show, Imdb(1, 2), 7.5);
+        await _vm.LoadAsync();
+
+        await _vm.ResetCommand.ExecuteAsync(Row(1, 1));
+        Assert.Equal("Game of Thrones S01E01 now shows the IMDb rating.", _vm.Status);
+
+        await _vm.ResetCommand.ExecuteAsync(Row(1, 2)); // no provider score: the episode shows none
+        Assert.Empty(_edits.ForShow(Show));
+        Assert.Empty(_vm.Rows);
+        Assert.Equal("Game of Thrones S01E02 has no IMDb rating now.", _vm.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task Reset_WithAScoreThatChangedSinceTheRowWasBuilt_KeepsTheEdit_AndShowsTheNewScore()
     {
         await StoreShow();
         _edits.Set(Show, Imdb(1, 1), 9.5);
@@ -162,15 +210,15 @@ public sealed class EditedRatingsViewModelTests : IDisposable
         _provider.Imdb[(1, 1)] = 6.5;
         await _cache.RefreshEpisodeRatingsAsync(Show, 1, Ct); // a title page refreshed the season meanwhile
 
-        await _vm.UseProviderRatingCommand.ExecuteAsync(stale);
+        await _vm.ResetCommand.ExecuteAsync(stale);
 
         Assert.Equal(9.5, _edits.ForShow(Show)[Imdb(1, 1)]);
-        Assert.Equal("IMDb: 6.5 (last known)", Row(1, 1).ProviderScore);
+        Assert.Equal("Reset to 6.5", Row(1, 1).ResetLabel);
         Assert.Equal("That rating changed. The list is up to date now.", _vm.Status);
     }
 
     [AvaloniaFact]
-    public async Task UseProviderRating_WithAnEditChangedSinceTheRowWasBuilt_KeepsTheNewEdit()
+    public async Task Reset_WithAnEditChangedSinceTheRowWasBuilt_KeepsTheNewEdit()
     {
         await StoreShow();
         _edits.Set(Show, Imdb(1, 1), 9.5);
@@ -178,7 +226,7 @@ public sealed class EditedRatingsViewModelTests : IDisposable
         var stale = Row(1, 1);
         _edits.Set(Show, Imdb(1, 1), 3.0);
 
-        await _vm.UseProviderRatingCommand.ExecuteAsync(stale);
+        await _vm.ResetCommand.ExecuteAsync(stale);
 
         Assert.Equal(3.0, _edits.ForShow(Show)[Imdb(1, 1)]);
         Assert.Equal("3.0", Row(1, 1).ManualScore);
@@ -192,12 +240,14 @@ public sealed class EditedRatingsViewModelTests : IDisposable
         _edits.Set(Show, Imdb(2, 1), 8.5);
         await _vm.LoadAsync();
         var before = _vm.Rows;
+        _provider.SeasonCalls.Clear();
         _provider.Hold = new TaskCompletionSource();
 
         var check = _vm.CheckProvidersCommand.ExecuteAsync(null);
         await Ui.WaitUntil(() => _provider.SeasonCalls.Count == 1);
         Assert.Equal("Checking 1 of 2…", _vm.Status);
-        Assert.False(_vm.UseProviderRatingCommand.CanExecute(Row(1, 1)));
+        Assert.False(_vm.ResetCommand.CanExecute(Row(1, 1)));
+        Assert.False(_vm.CanEdit);
         _vm.Stop();
         _provider.Hold.SetResult();
         await check;
@@ -230,7 +280,7 @@ public sealed class EditedRatingsViewModelTests : IDisposable
             Assert.False(scroller.IsEffectivelyVisible);
 
             heading.Command!.Execute(null);
-            await Ui.WaitUntil(() => _vm.Rows.Count == 12);
+            await Ui.WaitUntil(() => _vm.Rows.Count == 12 && !_vm.IsBusy);
             window.UpdateLayout();
             var list = view.GetVisualDescendants().OfType<EditedRatingsView>().Single();
 
@@ -244,6 +294,8 @@ public sealed class EditedRatingsViewModelTests : IDisposable
             Assert.All(rows, row =>
             {
                 Assert.InRange(row.Bounds.Width, 300, list.Bounds.Width);
+                var box = row.GetVisualDescendants().OfType<TextBox>().Single();
+                Assert.True(box.IsEffectivelyEnabled, "The rating can't be typed in.");
                 var button = row.GetVisualDescendants().OfType<Button>().Single();
                 Assert.True(button.Bounds.Right <= row.Bounds.Width + 0.5, "The button is pushed off the row.");
             });
@@ -269,6 +321,11 @@ public sealed class EditedRatingsViewModelTests : IDisposable
 
         public List<int> SeasonCalls { get; } = [];
 
+        /// <summary>The seasons IMDb's scores were asked for.</summary>
+        public List<int> ImdbSeasonCalls { get; } = [];
+
+        public bool FailImdb { get; set; }
+
         public int? FailSeason { get; set; }
 
         /// <summary>While set, a season is answered only once this completes.</summary>
@@ -291,9 +348,14 @@ public sealed class EditedRatingsViewModelTests : IDisposable
 
         Task<ImdbRating?> IRatingLookup.GetTitleAsync(string imdbId, CancellationToken ct) => Task.FromResult<ImdbRating?>(new ImdbRating(9.2, 1000));
 
-        Task<IReadOnlyDictionary<int, ImdbRating>> IRatingLookup.GetSeasonAsync(string showImdbId, int season, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<int, ImdbRating>>(
+        Task<IReadOnlyDictionary<int, ImdbRating>> IRatingLookup.GetSeasonAsync(string showImdbId, int season, CancellationToken ct)
+        {
+            ImdbSeasonCalls.Add(season);
+            if (FailImdb) throw new MetadataUnavailableException(UnavailableReason.ServerError, "OMDb answered 500.");
+
+            return Task.FromResult<IReadOnlyDictionary<int, ImdbRating>>(
                 Imdb.Where(p => p.Key.Season == season).ToDictionary(p => p.Key.Episode, p => new ImdbRating(p.Value, 100)));
+        }
 
         public Task<IReadOnlyList<SearchCandidate>> SearchAsync(string title, int? year, TitleKind kind, CancellationToken ct) =>
             throw new NotSupportedException();

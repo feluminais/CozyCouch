@@ -47,7 +47,7 @@ public interface IPlaybackService
     Task StopAsync(bool closePlayer, CancellationToken ct);
 
     /// <summary>
-    /// Whether the chosen player is one the app can drive: MPC-HC, MPC-BE, mpv or VLC. Resolving it logs a missing player,
+    /// Whether the chosen player is one the app can drive: any but a program picked by its exe. Resolving it logs a missing player,
     /// as Play does.
     /// </summary>
     bool CanControlChosenPlayer { get; }

@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -43,8 +44,9 @@ public sealed class SharingViewTests
     private static List<Button> Buttons(Window window) =>
         window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
 
+    // A button is found by its text, or by its name when it shows an icon.
     private static Button Button(Window window, string label) =>
-        Buttons(window).First(b => label.Equals(b.Content as string, StringComparison.Ordinal));
+        Buttons(window).First(b => label.Equals(b.Content as string ?? AutomationProperties.GetName(b), StringComparison.Ordinal));
 
     private static List<string?> Actions(Window window, PersonRow row)
     {

@@ -145,8 +145,23 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
     }
 }
 
-/// <summary>Where dragged cards can be dropped: a collection, or a new one when <paramref name="Id"/> is null.</summary>
-public sealed record DropTarget(int? Id, string Name);
+/// <summary>
+/// Where dragged cards can be dropped: a collection, or a new one when <paramref name="Id"/> is null. With
+/// <paramref name="Removes"/>, the drop takes them out of collection <paramref name="Id"/>. <paramref name="Holds"/>
+/// marks a collection that holds every dragged title already, which the drop takes them out of too.
+/// </summary>
+public sealed record DropTarget(int? Id, string Name, bool Removes = false, bool Holds = false)
+{
+    /// <summary>The collections as places for dragged cards, each marked when it holds them all.</summary>
+    public static IEnumerable<DropTarget> For(IEnumerable<CollectionName> collections, IReadOnlyList<PosterItemViewModel> carried)
+    {
+        var cards = carried.OfType<PosterCardViewModel>().ToList();
+        return collections.Select(c => new DropTarget(c.Id, c.Name, Holds: cards.Count > 0 && cards.All(c.Holds)));
+    }
+
+    /// <summary>Whether a drop here puts the cards into the collection.</summary>
+    public bool Adds => !Removes && !Holds;
+}
 
 /// <summary>A sort the grid offers.</summary>
 public sealed record SortOption(TitleSort Sort, string Label);
@@ -252,17 +267,24 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         });
     }
 
-    /// <summary>What dragged cards can be dropped on: a new collection, then every collection by name.</summary>
-    public IReadOnlyList<DropTarget> DropTargets() =>
-        [new DropTarget(null, "New collection"), .. (_menu?.Collections ?? []).Select(c => new DropTarget(c.Id, c.Name))];
+    /// <summary>Over the cards while one is dragged in a sort that can't be rearranged; null in the custom sort.</summary>
+    public string? SortHint =>
+        CanReorder || !SortOptions.Any(o => o.Sort == TitleSort.Custom) ? null : "Choose Custom sorting to rearrange titles";
 
-    /// <summary>Adds the dropped cards' titles to the collection; a new one asks for its name first.</summary>
+    /// <summary>What dragged cards can be dropped on: a new collection, then every collection by name.</summary>
+    public IReadOnlyList<DropTarget> DropTargets(IReadOnlyList<PosterItemViewModel> carried) =>
+        [new DropTarget(null, "New collection"), .. DropTarget.For(_menu?.Collections ?? [], carried)];
+
+    /// <summary>
+    /// Adds the dropped cards' titles to the collection, or takes them out of one that holds them all; a new one asks
+    /// for its name first.
+    /// </summary>
     public Task DropOnAsync(DropTarget target, IReadOnlyList<PosterItemViewModel> items)
     {
         var cards = items.OfType<PosterCardViewModel>().ToList();
         if (_menu is null || cards.Count == 0) return Task.CompletedTask;
 
-        return target.Id is { } id ? _menu.SetMembershipAsync(id, cards, member: true, this) : _menu.NewCollectionAsync(cards, this);
+        return target.Id is { } id ? _menu.SetMembershipAsync(id, cards, target.Adds, this) : _menu.NewCollectionAsync(cards, this);
     }
 
     /// <summary>Hidden titles never leave the owner's PC, so a viewer has nothing to switch on.</summary>
@@ -274,7 +296,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
     public partial SortOption SelectedSort { get; set; } = Sorts[0];
 
     /// <summary>The filter box and the Filters panel.</summary>
-    public FilterBarViewModel Filter { get; } = new(showUnwatched: true);
+    public FilterBarViewModel Filter { get; } = new(showSeen: true);
 
     /// <summary>What the filter box holds.</summary>
     public string FilterText

@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private GuideWindow? _guide;
     private bool _guideAsked;
     private InputElement? _guideOpener;
+    private bool _guideReleased;
 
     private const string MaximizeIcon = "M5.5 5.5 H14.5 V14.5 H5.5 Z";
     private const string RestoreIcon = "M7.5 5.5 H14.5 V12.5 M5.5 7.5 H12.5 V14.5 H5.5 Z";
@@ -32,8 +33,17 @@ public partial class MainWindow : Window
     {
         base.OnPropertyChanged(change);
         // Shown for the first time, or back from the tray. A start in the tray has nothing to put a guide over.
-        if (change.Property == IsVisibleProperty) Dispatcher.UIThread.Post(SyncGuide, DispatcherPriority.Loaded);
+        if (change.Property == IsVisibleProperty)
+        {
+            if (!IsVisible) PutGuideAway();
+            Dispatcher.UIThread.Post(SyncGuide, DispatcherPriority.Loaded);
+        }
+
         if (change.Property != WindowStateProperty) return;
+
+        // Minimised, the system hides an owned guide along with this window, but not a released one.
+        if (WindowState == WindowState.Minimized) PutGuideAway();
+        else Dispatcher.UIThread.Post(SyncGuide, DispatcherPriority.Loaded);
 
         var maximized = WindowState == WindowState.Maximized;
         MaximizeGlyph.Data = Geometry.Parse(maximized ? RestoreIcon : MaximizeIcon);
@@ -47,6 +57,11 @@ public partial class MainWindow : Window
 
     private void OnClose(object? sender, RoutedEventArgs e) => Close();
 
+    // The collection message stays while the pointer is over it, on its way to Undo.
+    private void OnNoticeEntered(object? sender, PointerEventArgs e) => (CollectionNotice.DataContext as UndoNoticeViewModel)?.Hold();
+
+    private void OnNoticeExited(object? sender, PointerEventArgs e) => (CollectionNotice.DataContext as UndoNoticeViewModel)?.Release();
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         if (_vm is not null)
@@ -57,6 +72,7 @@ public partial class MainWindow : Window
             {
                 guided.PropertyChanged -= OnGuideChanged;
                 guided.Asked -= OnGuideAsked;
+                guided.Followed -= OnGuideFollowed;
             }
         }
 
@@ -69,6 +85,7 @@ public partial class MainWindow : Window
             {
                 guide.PropertyChanged += OnGuideChanged;
                 guide.Asked += OnGuideAsked;
+                guide.Followed += OnGuideFollowed;
             }
         }
 
@@ -88,11 +105,32 @@ public partial class MainWindow : Window
         _guideOpener = FocusedHere() ?? _guideOpener;
         if (_guide is { IsVisible: true } open)
         {
+            open.Hold();
             open.WindowState = WindowState.Normal;
             open.Activate();
             open.TakeFocus();
         }
         else _guideAsked = true;
+    }
+
+    // A link in the guide opened a page here: this window comes in front, and the guide stays open behind it until it
+    // is asked for again.
+    private void OnGuideFollowed()
+    {
+        if (_guide is not { IsVisible: true } open) return;
+
+        open.Release();
+        Activate();
+    }
+
+    // A released guide would stay on screen without the app. It goes, and SyncGuide brings it back with the app, where it
+    // was and still behind it.
+    private void PutGuideAway()
+    {
+        if (_guide is not { IsVisible: true, IsReleased: true } released) return;
+
+        _guideReleased = true;
+        released.Hide();
     }
 
     private void OnGuideChanged(object? sender, PropertyChangedEventArgs e)
@@ -109,6 +147,7 @@ public partial class MainWindow : Window
             if (_guide is not { } leaving) return;
 
             _guide = null;
+            _guideReleased = false;
             leaving.Close();
             GiveFocusBack();
             return;
@@ -121,6 +160,8 @@ public partial class MainWindow : Window
         var window = _guide ?? NewGuideWindow(guide);
         window.ShowActivated = asked;
         window.Show(this);
+        if (_guideReleased && !asked) window.Release();
+        _guideReleased = false;
         if (asked) Dispatcher.UIThread.Post(window.TakeFocus, DispatcherPriority.Loaded);
     }
 

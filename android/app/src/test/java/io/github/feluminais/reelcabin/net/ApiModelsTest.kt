@@ -82,6 +82,7 @@ class ApiModelsTest {
         EnumType("RatingSource", RatingSource.serializer()),
         EnumType("SeasonRatingsIssue", SeasonRatingsIssue.serializer()),
         EnumType("TitleKind", TitleKind.serializer()),
+        EnumType("TitleSource", TitleSource.serializer()),
         EnumType("UnavailableReason", UnavailableReason.serializer()),
     ).associateBy { it.name }
 

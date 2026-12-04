@@ -11,9 +11,9 @@
         <DockPanel x:Name="Header" DockPanel.Dock="Top" Margin="0,0,0,20">
             <WrapPanel x:Name="HeaderControls" DockPanel.Dock="Right" VerticalAlignment="Center">
                 <views:FilterBar x:Name="Filters" DataContext="{Binding Filter}" Margin="0,0,12,0" />
-                <TextBlock Classes="muted" Text="Sort" Margin="0,0,12,0" VerticalAlignment="Center" />
+                <Path Classes="icon label" Data="{StaticResource IconSort}" ToolTip.Tip="Sort" />
                 <ComboBox MinWidth="120" Margin="0,0,12,0" VerticalAlignment="Center" ItemsSource="{Binding SortOptions}"
-                          SelectedItem="{Binding SelectedSort}">
+                          SelectedItem="{Binding SelectedSort}" AutomationProperties.Name="Sort">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:SortOption">
                             <TextBlock Text="{Binding Label}" />
@@ -22,16 +22,8 @@
                 </ComboBox>
                 <CheckBox Content="Show hidden" IsChecked="{Binding ShowHidden}" IsVisible="{Binding CanShowHidden}" />
             </WrapPanel>
-            <DockPanel>
-                <TextBlock x:Name="HeadingText" DockPanel.Dock="Left" Classes="pageTitle" Text="{Binding Title}"
-                           VerticalAlignment="Center" Margin="0,0,16,0" TextTrimming="CharacterEllipsis" />
-                <!-- While a card is dragged in another sort: dropping among the cards moves it only in the custom one. -->
-                <Border x:Name="SortHint" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="10,5"
-                        CornerRadius="6" BorderThickness="1" Background="{DynamicResource PanelBrush}"
-                        BorderBrush="{DynamicResource AccentBrush}">
-                    <TextBlock Text="Choose Custom sorting to rearrange titles" TextTrimming="CharacterEllipsis" />
-                </Border>
-            </DockPanel>
+            <TextBlock x:Name="HeadingText" Classes="pageTitle" Text="{Binding Title}" VerticalAlignment="Center" Margin="0,0,16,0"
+                       TextTrimming="CharacterEllipsis" />
         </DockPanel>
 
         <views:SelectionBar DockPanel.Dock="Bottom" DataContext="{Binding Selection}" />
@@ -59,32 +51,7 @@
                 </ItemsRepeater>
             </ScrollViewer>
 
-            <!-- While a card is dragged: the collections to drop it on, over the bottom of the cards. -->
-            <Border x:Name="DropStrip" IsVisible="False" VerticalAlignment="Bottom" Padding="14,10,14,4" CornerRadius="8"
-                    Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1"
-                    BoxShadow="0 4 16 0 #33000000" Margin="0,0,0,8">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Drop on a collection to add" Margin="0,0,0,8" />
-                    <ScrollViewer MaxHeight="150" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                        <ItemsControl x:Name="DropTargets">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:DropTarget">
-                                    <Border Padding="12,6" Margin="0,0,8,6" CornerRadius="6" MaxWidth="260"
-                                            Background="{DynamicResource HoverBrush}" BorderBrush="{DynamicResource ButtonBorderBrush}"
-                                            BorderThickness="1">
-                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
-                </DockPanel>
-            </Border>
+            <views:DragOverlay x:Name="Overlay" />
         </Panel>
     </DockPanel>
 </UserControl>

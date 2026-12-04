@@ -34,16 +34,25 @@
             <!-- As wide as the graph under it: a long list wraps and scrolls, and the block keeps its width when it opens. -->
             <ScrollViewer x:Name="MissingList" MaxHeight="96" HorizontalAlignment="Left" Width="{Binding #Plots.Bounds.Width}"
                           IsVisible="{Binding ShowMissingRatingLinks}">
-                <ItemsControl ItemsSource="{Binding MissingRatings}">
+                <ItemsControl ItemsSource="{Binding MissingBlocks}">
                     <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel ItemSpacing="12" LineSpacing="4" />
-                        </ItemsPanelTemplate>
+                        <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:MissingRating">
-                            <Button Classes="textLink" Content="{Binding EpisodeCode}" CommandParameter="{Binding}"
-                                    Command="{Binding #Root.((vm:EpisodeGraphViewModel)DataContext).LocateRatingCommand}" />
+                        <DataTemplate>
+                            <ItemsControl ItemsSource="{ReflectionBinding}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel ItemSpacing="12" LineSpacing="4" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:MissingRating">
+                                        <Button Classes="textLink" Content="{Binding EpisodeCode}" CommandParameter="{Binding}"
+                                                Command="{Binding #Root.((vm:EpisodeGraphViewModel)DataContext).LocateRatingCommand}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -56,7 +65,7 @@
             <TextBlock x:Name="RatingsHeading" Grid.Column="2" Classes="rowTitle" Text="Ratings" Margin="0,0,0,8" IsVisible="False" />
             <!-- Whose ratings the cells show, then what the cells mean: the rating bands, or the viewer's progress. -->
             <StackPanel x:Name="RatingsLegend" Grid.Row="1" Grid.Column="2" Margin="0,0,0,8" Spacing="8">
-                <ItemsControl x:Name="SourcePicker" ItemsSource="{Binding SourceOptions}" IsVisible="{Binding ShowSourcePicker}">
+                <ItemsControl x:Name="SourcePicker" ItemsSource="{Binding SourceOptions}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <WrapPanel ItemSpacing="6" LineSpacing="6" />
@@ -113,7 +122,7 @@
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
                     <Border Width="14" Height="14" CornerRadius="3" BorderBrush="{DynamicResource MutedTextBrush}" BorderThickness="1"
-                            VerticalAlignment="Center" Opacity="0.7" />
+                            VerticalAlignment="Center" Opacity="{x:Static controls:EpisodeGraph.NoFileOpacity}" />
                     <TextBlock Text="No file" Classes="muted" FontSize="{DynamicResource MetaFontSize}" VerticalAlignment="Center" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">

@@ -4,8 +4,8 @@ using System.Globalization;
 namespace ReelCabin.Core.Players.Mpv;
 
 /// <summary>
-/// Plays one file in mpv and follows it over mpv's JSON IPC: mpv is started with <c>--input-ipc-server</c> on a
-/// named pipe of its own, and the session observes <c>path</c>, <c>time-pos</c>, <c>duration</c>, <c>pause</c> and
+/// Plays one file in mpv, or in mpv.net, which takes the same switches and speaks the same IPC, and follows it over
+/// mpv's JSON IPC: mpv is started with <c>--input-ipc-server</c> on a named pipe of its own, and the session observes <c>path</c>, <c>time-pos</c>, <c>duration</c>, <c>pause</c> and
 /// <c>eof-reached</c>. mpv's own configuration is never touched. When mpv moves to another file, the session raises
 /// <see cref="PlaybackEvent.FileChanged"/> and what follows belongs to that file.
 /// </summary>
@@ -66,6 +66,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
     private long? _lastPositionStamp;
     private string? _currentFile;
     private bool _pathSeen;
+    private bool _redirected;
     private readonly string? _attachPipeName;
 
     /// <param name="player">mpv as detected; <see cref="PlayerInfo.ExePath"/> is launched.</param>
@@ -96,7 +97,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
         _retryDelay = retryDelay ?? DefaultRetryDelay;
         _closeTimeout = closeTimeout ?? PlayerLaunch.DefaultCloseTimeout;
         _exitDrain = exitDrain ?? DefaultExitDrain;
-        _pump = new EventPump(Name, () => Event);
+        _pump = new EventPump(player.Name, () => Event);
     }
 
     /// <summary>A session wired to a real named pipe and process.</summary>
@@ -107,10 +108,15 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
     /// A session for an mpv the viewer started, which listens on <c>\\.\pipe\&lt;pipeName&gt;</c> because their
     /// <c>mpv.conf</c> says <c>input-ipc-server</c>. Use <see cref="AttachAsync"/>, not <see cref="StartAsync"/>.
     /// </summary>
-    public static MpvSession CreateAttached(string pipeName) =>
-        new(new PlayerInfo("mpv", Name, "", TracksProgress: true), NamedPipeMpvPipe.TryConnectAsync, PlayerProcess.Start, attachPipeName: pipeName);
+    /// <param name="mpvNet">The player on the pipe is mpv.net, which reads the same <c>mpv.conf</c> line; it is named so.</param>
+    public static MpvSession CreateAttached(string pipeName, bool mpvNet = false) =>
+        new(
+            mpvNet ? new PlayerInfo(PlayerDetector.MpvNetId, "mpv.net", "", TracksProgress: true) : new PlayerInfo("mpv", Name, "", TracksProgress: true),
+            NamedPipeMpvPipe.TryConnectAsync,
+            PlayerProcess.Start,
+            attachPipeName: pipeName);
 
-    public string PlayerName => Name;
+    public string PlayerName => _player.Name;
 
     public bool TracksProgress => true;
 
@@ -151,7 +157,8 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
         Start(filePath, startAt, controlled: false, paused: false, ct);
 
     /// <summary>
-    /// Launches mpv to be driven. It stays on the last frame, paused, at the end of the file (<c>--keep-open=yes</c>),
+    /// Launches mpv to be driven. It stays on the last frame, paused, at the end of the file (<c>--keep-open=always</c>,
+    /// which also holds when a playlist has a next file, as mpv.net's always has),
     /// where a <see cref="StartAsync(string, TimeSpan?, CancellationToken)"/> closes; <c>eof-reached</c> raises
     /// <see cref="PlaybackEvent.Ended"/> as before. With <paramref name="paused"/> it opens the file without playing
     /// (<c>--pause</c>).
@@ -174,7 +181,10 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
         var startInfo = new ProcessStartInfo(_player.ExePath) { UseShellExecute = false };
         startInfo.ArgumentList.Add("--input-ipc-server=" + PipeDirectory + pipeName);
         startInfo.ArgumentList.Add("--force-window=yes");
-        if (controlled) startInfo.ArgumentList.Add("--keep-open=yes");
+
+        // mpv.net hands the file to a copy of itself that is already open and exits, which would look like the player closing.
+        if (_player.Id == PlayerDetector.MpvNetId) startInfo.ArgumentList.Add("--process-instance=multi");
+        if (controlled) startInfo.ArgumentList.Add("--keep-open=always");
         if (paused) startInfo.ArgumentList.Add("--pause");
         if (startAt > TimeSpan.Zero)
         {
@@ -184,7 +194,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
         startInfo.ArgumentList.Add(filePath);
 
         _startStamp = _time.GetTimestamp();
-        var process = PlayerLaunch.TryStart(_start, startInfo, Name, _player.ExePath, out var failure);
+        var process = PlayerLaunch.TryStart(_start, startInfo, _player.Name, _player.ExePath, out var failure);
         if (process is null)
         {
             _pump.Raise(new PlaybackEvent.Failed(failure));
@@ -324,7 +334,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            Trace.TraceError($"{Name} session: sending a command failed: {e.GetType().Name}: {e.Message}");
+            Trace.TraceError($"{_player.Name} session: sending a command failed: {e.GetType().Name}: {e.Message}");
         }
     }
 
@@ -413,8 +423,11 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
             case MpvMessage.EndFile { Reason: "eof" }:
                 RaiseEnded();
                 break;
+            case MpvMessage.EndFile { Reason: "redirect" }:
+                _redirected = true;
+                break;
             case MpvMessage.EndFile { Reason: "error" }:
-                _pump.Raise(new PlaybackEvent.Failed("mpv could not open the file"));
+                _pump.Raise(new PlaybackEvent.Failed($"{_player.Name} could not open the file"));
                 break;
         }
     }
@@ -424,6 +437,11 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
     {
         // Before the first file is open mpv has no path; that is not a file closing.
         if (file is null && !_pathSeen) return;
+
+        // Neither is the gap after a redirect: the file was replaced by a playlist and its first entry opens next.
+        // mpv.net does this at every start, since it opens the file's whole folder as a playlist.
+        if (file is null && _redirected) return;
+        _redirected = false;
         _pathSeen = true;
         if (PlayerPaths.Same(file, _currentFile)) return;
 
@@ -469,7 +487,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
         if (answered) await Task.WhenAny(run, Task.Delay(_exitDrain)).ConfigureAwait(false);
         await _stop.CancelAsync().ConfigureAwait(false);
 
-        var exit = PlayerLaunch.ExitEvent(Name, PlayerLaunch.ExitCodeOrZero(process), answered, _time.GetElapsedTime(_startStamp));
+        var exit = PlayerLaunch.ExitEvent(_player.Name, PlayerLaunch.ExitCodeOrZero(process), answered, _time.GetElapsedTime(_startStamp));
         _pump.Raise(exit);
     }
 }

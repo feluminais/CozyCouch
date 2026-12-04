@@ -56,6 +56,12 @@ public interface ILibrary
     /// <summary>Files in the owner's folders that a link brings in from elsewhere, which sharing leaves out.</summary>
     int FilesBehindLinks() => 0;
 
+    /// <summary>
+    /// The shows identified with TMDB that have files linked to no episode ("Other files" on their pages), by name.
+    /// Hidden files, hidden shows and files missing from disk are not counted. Empty for a library read from another PC.
+    /// </summary>
+    IReadOnlyList<ShowLooseFiles> ShowsWithLooseFiles() => [];
+
     /// <summary>Instant, offline search over the titles in the library.</summary>
     IReadOnlyList<TitleCard> SearchLocal(string query, int limit);
 
@@ -97,6 +103,22 @@ public interface ILibrary
     Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct);
 
     /// <summary>
+    /// <see cref="FixMatchAsync"/> for this file alone: the other files of its show folder stay where they are, now and
+    /// in later scans.
+    /// </summary>
+    Task FixFileMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct);
+
+    /// <summary>
+    /// Links the file to an episode chosen by the user, on the episode's show: as the whole episode (one more version
+    /// when the episode has a file already), or as part <paramref name="part"/> of it, counted from 1. The choice
+    /// stays through later scans.
+    /// </summary>
+    void SetEpisode(int fileId, int episodeId, int? part);
+
+    /// <summary>The part number in the file's name and the other parts of its story; see <see cref="NamedParts"/>.</summary>
+    NamedParts PartsNamedLike(int fileId) => NamedParts.None;
+
+    /// <summary>
     /// Takes back the "Fix match" picks behind a title: every file on it is queued for identification again and the
     /// folder rules those picks left are dropped. A file keeps its title until identification places it, so a run
     /// that cannot reach TMDB loses nothing. Returns the files queued.
@@ -111,6 +133,9 @@ public interface ILibrary
     /// switched off. The title page lists one file for an episode; a change to the whole title needs them all.
     /// </summary>
     IReadOnlyList<int> FileIdsOf(int titleId);
+
+    /// <summary>Where these files are on this PC's disk, missing ones included; empty for a library on another PC.</summary>
+    IReadOnlyList<string> FilePaths(IReadOnlyCollection<int> fileIds) => [];
 
     /// <summary>
     /// The file is not a movie or show: it leaves the lists and is not identified again, until
@@ -148,6 +173,12 @@ public interface ILibrary
 
     /// <summary>Removes the collection. Its titles stay in the library and no file is touched.</summary>
     void DeleteCollection(int collectionId);
+
+    /// <summary>
+    /// Keeps a copy of the picture (PNG) in the app's data and shows it as the collection's tile; null goes back to
+    /// its titles' posters.
+    /// </summary>
+    void SetCollectionImage(int collectionId, byte[]? png);
 
     /// <summary>Adds the titles to the collection. They stay in the other collections they are in.</summary>
     void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds);

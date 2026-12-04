@@ -767,6 +767,48 @@ public sealed class MetadataCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task AnImdbKeyedTitleThatTmdbAnswered_GetsItsImdbRatingLookedUp()
+    {
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(new TitleDetails(-113277, TitleKind.Movie, "Heat", 1995, null, null, 7.9, null, 170, [],
+            ImdbId: "tt0113277", From: TitleSource.Tmdb));
+        _imdb.OnTitle("tt0113277", 8.3, 700_000);
+
+        var title = await _cache.GetTitleAsync(-113277, TitleKind.Movie, Ct);
+
+        Assert.Equal(8.3, title.ImdbRating);
+        Assert.Equal(["tt0113277"], _imdb.TitleCalls);
+    }
+
+    [Fact]
+    public async Task ATitleOmdbAnswered_IsNotLookedUpAgain_WhateverItsKey()
+    {
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(new TitleDetails(949, TitleKind.Movie, "Heat", 1995, null, null, 7.9, null, 170, [],
+            ImdbId: "tt0113277", ImdbRating: 8.3, From: TitleSource.Tmdb | TitleSource.Omdb));
+
+        var title = await _cache.GetTitleAsync(949, TitleKind.Movie, Ct);
+
+        Assert.Equal(8.3, title.ImdbRating);
+        Assert.Empty(_imdb.TitleCalls);
+    }
+
+    [Fact]
+    public async Task ASeasonTmdbAnsweredForAnImdbKeyedShow_GetsItsImdbScoresLookedUp()
+    {
+        _source = RatingSource.Imdb;
+        _tmdb.OnTitle(Show(-100, ongoing: false) with { From = TitleSource.Tmdb })
+            .OnSeason(-100, Season(1) with { From = TitleSource.Tmdb });
+        _imdb.OnTitle("tt100", 8.1).OnSeason("tt100", 1, (1, 9.0));
+        await _cache.GetTitleAsync(-100, TitleKind.Show, Ct);
+
+        var season = await _cache.GetSeasonAsync(-100, 1, Ct);
+
+        Assert.Equal(9.0, season.Episodes[0].ImdbRating);
+        Assert.Equal([("tt100", 1)], _imdb.SeasonCalls);
+    }
+
+    [Fact]
     public async Task StoredWithoutImdb_TitlesAndSeasons_AreListed_AndCompletedOneByOne()
     {
         InLibrary(1);

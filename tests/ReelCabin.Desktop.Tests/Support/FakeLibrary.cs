@@ -248,10 +248,31 @@ internal sealed class FakeLibrary : ILibrary
     public static int MatchedTitleId(int tmdbId) => 1000 + tmdbId;
 
     /// <summary>Moves the file to the title for <paramref name="tmdbId"/> (made on first use); a title left with no file goes away.</summary>
-    public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct)
+    public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => MoveAsync("fix", fileId, tmdbId, kind);
+
+    /// <summary>What <see cref="ShowsWithLooseFiles"/> answers; null makes it throw.</summary>
+    public IReadOnlyList<ShowLooseFiles>? LooseFiles { get; set; } = [];
+
+    public IReadOnlyList<ShowLooseFiles> ShowsWithLooseFiles() => LooseFiles ?? throw new InvalidOperationException("The library is closed.");
+
+    /// <summary>What <see cref="PartsNamedLike"/> answers for every file.</summary>
+    public NamedParts NamedParts { get; set; } = NamedParts.None;
+
+    public NamedParts PartsNamedLike(int fileId) => NamedParts;
+
+    /// <summary>The same move, logged as "fixfile".</summary>
+    public Task FixFileMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => MoveAsync("fixfile", fileId, tmdbId, kind);
+
+    /// <summary>Logs "episode:31:302:2" (file, episode, part) and moves nothing.</summary>
+    public void SetEpisode(int fileId, int episodeId, int? part)
+    {
+        lock (Edits) Edits.Add($"episode:{fileId}:{episodeId}:{part}");
+    }
+
+    private Task MoveAsync(string what, int fileId, int tmdbId, TitleKind kind)
     {
         OnFixMatch?.Invoke(fileId);
-        lock (Edits) Edits.Add($"fix:{fileId}:{tmdbId}:{kind}");
+        lock (Edits) Edits.Add($"{what}:{fileId}:{tmdbId}:{kind}");
         lock (Review) Review.RemoveAll(r => r.FileId == fileId); // only the file itself: the rule for its siblings is the real library's job
 
         var destinationId = MatchedTitleId(tmdbId);
@@ -348,6 +369,9 @@ internal sealed class FakeLibrary : ILibrary
     /// <summary>The collections, as the id, the name and the ids of the member titles in <see cref="TitleCards"/>.</summary>
     public List<(int Id, string Name, int[] TitleIds)> CollectionRows { get; } = [];
 
+    /// <summary>The picture each collection's tile shows.</summary>
+    public Dictionary<int, string> CollectionPosters { get; } = [];
+
     /// <summary>The watchlist titles of each collection, by collection id.</summary>
     public Dictionary<int, List<SavedRef>> SavedRows { get; } = [];
 
@@ -365,7 +389,10 @@ internal sealed class FakeLibrary : ILibrary
             return CollectionRows
                 .Select(c => new CollectionView(c.Id, c.Name, TitleCards
                     .Where(t => c.TitleIds.Contains(t.TitleId) && (includeHidden || !t.Hidden))
-                    .OrderBy(t => Array.IndexOf(c.TitleIds, t.TitleId)).ToList(), SavedRows.GetValueOrDefault(c.Id)?.ToList()))
+                    .OrderBy(t => Array.IndexOf(c.TitleIds, t.TitleId)).ToList(), SavedRows.GetValueOrDefault(c.Id)?.ToList())
+                {
+                    PosterPath = CollectionPosters.GetValueOrDefault(c.Id),
+                })
                 .ToList(); // the rows and each row's ids are in the custom order
         }
     }
@@ -502,6 +529,18 @@ internal sealed class FakeLibrary : ILibrary
     public void SetPoster(int titleId, string? posterPath)
     {
         Log($"poster:{titleId}:{posterPath}");
+        RaiseChanged();
+    }
+
+    public void SetCollectionImage(int collectionId, byte[]? png)
+    {
+        Log($"collectionimage:{collectionId}:{png?.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}");
+        lock (CollectionRows)
+        {
+            if (png is null) CollectionPosters.Remove(collectionId);
+            else CollectionPosters[collectionId] = $"/customposter{collectionId:D32}.png";
+        }
+
         RaiseChanged();
     }
 

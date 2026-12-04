@@ -28,7 +28,7 @@ public sealed record ActivityItem(string Time, ActivityLevel Level, string Messa
         new(entry.At.ToString("HH:mm", CultureInfo.InvariantCulture), entry.Level, entry.Message, entry.Hint) { Entry = entry };
 }
 
-/// <summary>Recent events and errors, newest first. New entries arrive on background threads and are posted to the UI thread.</summary>
+/// <summary>Recent events and errors, oldest first, the way a console prints them. New entries arrive on background threads and are posted to the UI thread.</summary>
 public sealed partial class ActivityPanelViewModel : ObservableObject
 {
     // Entries read from the hub at construction. One logged between subscribing and reading is in that snapshot
@@ -45,7 +45,7 @@ public sealed partial class ActivityPanelViewModel : ObservableObject
         hub.EntryLogged += OnEntryLogged;
         hub.EntryReplaced += (_, entry) => OnKeyChanged(entry);
         hub.EntryResolved += OnKeyChanged;
-        foreach (var entry in hub.Recent.Reverse())
+        foreach (var entry in hub.Recent)
         {
             if (entry.Key is null) _listed.Add(entry);
             Entries.Add(ItemOf(entry));
@@ -133,8 +133,8 @@ public sealed partial class ActivityPanelViewModel : ObservableObject
 
     private void Insert(ActivityEntry entry)
     {
-        Entries.Insert(0, ItemOf(entry));
-        while (Entries.Count > ActivityHub.MaxEntries) Entries.RemoveAt(Entries.Count - 1);
+        Entries.Add(ItemOf(entry));
+        while (Entries.Count > ActivityHub.MaxEntries) Entries.RemoveAt(0);
         OnPropertyChanged(nameof(IsEmpty));
     }
 }
