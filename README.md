@@ -335,3 +335,6 @@ use, change and share it, but a modified version you distribute must come with i
 This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata and images come from
 [The Movie Database](https://www.themoviedb.org). IMDb ratings, and titles when there is no TMDB key, come from IMDb through
 [OMDb](https://www.omdbapi.com).
+
+The Gruvbox Dark theme uses the colours of [Gruvbox](https://github.com/morhetz/gruvbox) by Pavel Pertsev, under the MIT
+licence. The Gruvbox name belongs to that project.

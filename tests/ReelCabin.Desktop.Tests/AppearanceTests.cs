@@ -1,0 +1,73 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media;
+using Avalonia.Styling;
+
+namespace ReelCabin.Desktop.Tests;
+
+public class AppearanceTests
+{
+    private static readonly ThemeVariant[] Every = [ThemeVariant.Light, ThemeVariant.Dark, .. Appearance.Named];
+
+    [Fact]
+    public void Resolve_GivesEachNamedTheme_AndDefaultForAnythingElse()
+    {
+        foreach (var variant in Appearance.Named) Assert.Same(variant, Appearance.Resolve((string)variant.Key));
+        Assert.Equal(ThemeVariant.Default, Appearance.Resolve("unknown"));
+        Assert.Equal(ThemeVariant.Default, Appearance.Resolve(null));
+    }
+
+    // A role added to Dark and forgotten in a named theme would fall back to Dark's colour there.
+    [AvaloniaFact]
+    public void EveryNamedTheme_DefinesEveryKeyThatDarkDoes()
+    {
+        var themes = Application.Current!.Resources.ThemeDictionaries;
+        var dark = Keys(themes[ThemeVariant.Dark]);
+        foreach (var variant in Appearance.Named)
+            Assert.Empty(dark.Except(Keys(themes[variant])));
+    }
+
+    [AvaloniaTheory]
+    [InlineData("SystemControlForegroundBaseHighBrush", "PageBrush")]
+    [InlineData("SystemControlForegroundBaseHighBrush", "PanelBrush")]
+    [InlineData("SystemControlForegroundBaseHighBrush", "SelectedNavBrush")]
+    [InlineData("MutedTextBrush", "PageBrush")]
+    [InlineData("MutedTextBrush", "PanelBrush")]
+    [InlineData("ErrorTextBrush", "PanelBrush")]
+    [InlineData("WarningTextBrush", "PanelBrush")]
+    [InlineData("WarningTextBrush", "WarningSurfaceBrush")]
+    [InlineData("LinkTextBrush", "PanelBrush")]
+    [InlineData("OnAccentBrush", "AccentBrush")]
+    [InlineData("AccentButtonForeground", "AccentButtonBackground")]
+    public void TextRoles_ReadAt45To1_OnEveryTheme(string text, string surface)
+    {
+        foreach (var variant in Every)
+        {
+            var ratio = Contrast(Colour(text, variant), Colour(surface, variant));
+            Assert.True(ratio >= 4.5, $"{variant.Key}: {text} on {surface} is {ratio:0.00}:1");
+        }
+    }
+
+    private static HashSet<object> Keys(IThemeVariantProvider theme) => ((IResourceDictionary)theme).Keys.ToHashSet();
+
+    private static Color Colour(string key, ThemeVariant variant)
+    {
+        Assert.True(Application.Current!.TryGetResource(key, variant, out var found), $"{variant.Key}: no {key}");
+        return ((ISolidColorBrush)found!).Color;
+    }
+
+    private static double Contrast(Color a, Color b)
+    {
+        static double Channel(byte c)
+        {
+            var v = c / 255.0;
+            return v <= 0.03928 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+        }
+
+        static double Luminance(Color c) => 0.2126 * Channel(c.R) + 0.7152 * Channel(c.G) + 0.0722 * Channel(c.B);
+
+        var (x, y) = (Luminance(a), Luminance(b));
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+}
