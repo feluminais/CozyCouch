@@ -84,6 +84,51 @@
                     <GeometryDrawing Brush="#FFFFFF" Geometry="M7.6 5.5 H12.4 L13 7.7 H7 Z M6.4 9.9 H13.6 L14.2 12.1 H5.8 Z" />
                 </DrawingGroup>
             </DrawingImage>
+            <DrawingImage x:Key="PlayerIconPotPlayer">
+                <DrawingGroup>
+                    <GeometryDrawing Brush="Transparent" Geometry="M0 0 H20 V20 H0 Z" />
+                    <GeometryDrawing Geometry="M10 1 A9 9 0 1 0 10 19 A9 9 0 1 0 10 1 Z">
+                        <GeometryDrawing.Brush>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                <GradientStop Offset="0" Color="#FFD84D" />
+                                <GradientStop Offset="1" Color="#F09A00" />
+                            </LinearGradientBrush>
+                        </GeometryDrawing.Brush>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#FFFFFF" Geometry="M7.6 5.6 L14.6 10 L7.6 14.4 Z" />
+                </DrawingGroup>
+            </DrawingImage>
+            <DrawingImage x:Key="PlayerIconKodi">
+                <DrawingGroup>
+                    <GeometryDrawing Brush="Transparent" Geometry="M0 0 H20 V20 H0 Z" />
+                    <GeometryDrawing Brush="#17B2E7"
+                                     Geometry="M10 0.8 L14 4.8 L10 8.8 L6 4.8 Z M15.2 6 L19.2 10 L15.2 14 L11.2 10 Z M10 11.2 L14 15.2 L10 19.2 L6 15.2 Z M4.8 6 L8.8 10 L4.8 14 L0.8 10 Z" />
+                </DrawingGroup>
+            </DrawingImage>
+            <DrawingImage x:Key="PlayerIconMediaPlayer">
+                <DrawingGroup>
+                    <GeometryDrawing Brush="Transparent" Geometry="M0 0 H20 V20 H0 Z" />
+                    <GeometryDrawing Geometry="M5 1.5 H15 Q18.5 1.5 18.5 5 V15 Q18.5 18.5 15 18.5 H5 Q1.5 18.5 1.5 15 V5 Q1.5 1.5 5 1.5 Z">
+                        <GeometryDrawing.Brush>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                <GradientStop Offset="0" Color="#FF8F3F" />
+                                <GradientStop Offset="0.55" Color="#E5336F" />
+                                <GradientStop Offset="1" Color="#8A3FD6" />
+                            </LinearGradientBrush>
+                        </GeometryDrawing.Brush>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#FFFFFF" Geometry="M7.8 5.8 L14.2 10 L7.8 14.2 Z" />
+                </DrawingGroup>
+            </DrawingImage>
+            <DrawingImage x:Key="PlayerIconMoviesTv">
+                <DrawingGroup>
+                    <GeometryDrawing Brush="Transparent" Geometry="M0 0 H20 V20 H0 Z" />
+                    <GeometryDrawing Brush="#0F6CBD" Geometry="M2.5 7 H17.5 V16.5 Q17.5 18 16 18 H4 Q2.5 18 2.5 16.5 Z" />
+                    <GeometryDrawing Brush="#0F6CBD" Geometry="M2.2 3.6 L16.9 1.6 L17.4 4.8 L2.7 6.8 Z" />
+                    <GeometryDrawing Brush="#FFFFFF" Geometry="M5.2 3.25 L7.6 2.9 L6.2 6.1 L3.8 6.4 Z M10 2.55 L12.4 2.2 L11 5.45 L8.6 5.8 Z" />
+                    <GeometryDrawing Brush="#FFFFFF" Geometry="M8.3 9.6 L13.3 12.5 L8.3 15.4 Z" />
+                </DrawingGroup>
+            </DrawingImage>
             <FontFamily x:Key="DisplayFont">Segoe UI Variable Display, Segoe UI</FontFamily>
 
             <!-- Shape: three radii, used by nesting level. Controls 6, panels 10, floating surfaces 12. -->
