@@ -171,6 +171,18 @@ internal sealed class FakeSearch : ISearchService
 
     public Task<OnlineAnswer<PersonCredits>> GetPersonCreditsAsync(int personId, CancellationToken ct) => Task.FromResult(Answer(Credits));
 
+    /// <summary>What GetDetailsWithCastAsync answers; a title not here gets no answer.</summary>
+    public Dictionary<(int TmdbId, TitleKind Kind), TitleDetails> WithCast { get; } = [];
+
+    /// <summary>Every GetDetailsWithCastAsync call, in order.</summary>
+    public List<(int TmdbId, TitleKind Kind)> CastRequests { get; } = [];
+
+    public Task<OnlineAnswer<TitleDetails>> GetDetailsWithCastAsync(int tmdbId, TitleKind kind, CancellationToken ct)
+    {
+        lock (CastRequests) CastRequests.Add((tmdbId, kind));
+        return Task.FromResult(new OnlineAnswer<TitleDetails>(WithCast.GetValueOrDefault((tmdbId, kind))));
+    }
+
     /// <summary>Every GetOnlineDetailsAsync call, in order.</summary>
     public List<(int TmdbId, TitleKind Kind)> DetailRequests { get; } = [];
 

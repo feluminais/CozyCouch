@@ -635,6 +635,19 @@ public sealed class RemoteLibraryTests
     }
 
     [Fact]
+    public async Task Search_DetailsWithCast_CarryEveryActor()
+    {
+        await using var world = await World.StartAsync();
+        IReadOnlyList<CastMember> cast = [new CastMember(1, "Al Pacino", "Vincent Hanna", null, "/al.jpg")];
+        world.Fixture.Provider.Titles[(101, TitleKind.Movie)] =
+            new TitleDetails(101, TitleKind.Movie, "Heat", 1995, null, "A thief.", 8.2, "/heat.jpg", 170, [], Cast: cast);
+
+        var details = await new RemoteSearchService(world.Client).GetDetailsWithCastAsync(101, TitleKind.Movie, Ct);
+
+        Assert.Equal(cast, details.Value!.Cast);
+    }
+
+    [Fact]
     public async Task Search_ASeasonWithOmdbScores_AsksTheOwnersProviderForThem()
     {
         await using var world = await World.StartAsync();

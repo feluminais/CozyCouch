@@ -1521,6 +1521,55 @@ public class TitleViewModelTests
         Assert.False(await new Dialogs().ConfirmDeleteAsync(PreviewOf()));
     }
 
+    [AvaloniaFact]
+    public async Task ALibraryPage_ShowsItsGenres_ThenAsksForTheWholeCastOnce()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Heat") with
+        {
+            TmdbId = 949,
+            Facts = new TitleFacts(["Crime"], [new PersonRef(1158, "Al Pacino")], []),
+        };
+        _t.Search.WithCast[(949, TitleKind.Movie)] = Online with
+        {
+            TmdbId = 949, Cast = [new CastMember(1158, "Al Pacino", "Vincent Hanna"), new CastMember(380, "Robert De Niro", "Neil McCauley")],
+        };
+
+        var page = await Loaded(1);
+        await Ui.WaitUntil(() => page.Facts.Cast.Count == 2);
+        await page.RefreshAsync();
+
+        Assert.Equal(["Crime"], page.Facts.Genres.Select(g => g.Name));
+        Assert.Equal(["Vincent Hanna", "Neil McCauley"], page.Facts.Cast.Select(c => c.Role));
+        Assert.Equal([(949, TitleKind.Movie)], _t.Search.CastRequests);
+    }
+
+    [AvaloniaFact]
+    public async Task AnOnlinePage_ListsTheCastItCameWith_AndFoldsALongOne()
+    {
+        _t.Search.Details = Online with
+        {
+            Facts = new TitleFacts(["Action", "Science Fiction"], [], []),
+            Cast = Enumerable.Range(1, 12).Select(i => new CastMember(i, $"Actor {i}", $"Role {i}")).ToList(),
+        };
+        _t.Posters = Posters.Local([]);
+        var page = _t.OnlinePage(603, TitleKind.Movie);
+        await page.RefreshAsync();
+
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1000, Height = 700, Content = view };
+        window.Show();
+        Ui.Flush();
+        var texts = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+
+        Assert.Contains("Science Fiction", texts);
+        Assert.Contains("Actor 8", texts);
+        Assert.Contains("Role 8", texts);
+        Assert.DoesNotContain("Actor 9", texts);
+        Assert.Contains("Show all 12", texts);
+        Assert.Empty(_t.Search.CastRequests);
+        window.Close();
+    }
+
     private static readonly TitleDetails Online = new(603, TitleKind.Movie, "The Matrix", 1999, null, "A hacker learns.", 8.2, "/m.jpg", 136, []);
 
     [AvaloniaFact]

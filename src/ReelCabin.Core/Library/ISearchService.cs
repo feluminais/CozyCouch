@@ -67,6 +67,13 @@ public interface ISearchService
     Task<OnlineAnswer<SeasonDetails>> GetOnlineSeasonAsync(int tmdbId, int season, bool omdbScores, CancellationToken ct) =>
         GetOnlineSeasonAsync(tmdbId, season, ct);
 
+    /// <summary>
+    /// The title with every actor its source lists (<see cref="TitleDetails.Cast"/>), for the title page. Unlike
+    /// <see cref="GetOnlineDetailsAsync"/> it never refreshes a library title; offline it answers from what is stored.
+    /// </summary>
+    Task<OnlineAnswer<TitleDetails>> GetDetailsWithCastAsync(int tmdbId, TitleKind kind, CancellationToken ct) =>
+        Task.FromResult(new OnlineAnswer<TitleDetails>(null));
+
     /// <summary>A person's movies and shows, or why TMDB cannot give them (nothing at all, for a viewer).</summary>
     Task<OnlineAnswer<PersonCredits>> GetPersonCreditsAsync(int personId, CancellationToken ct) =>
         Task.FromResult(new OnlineAnswer<PersonCredits>(null));

@@ -23,6 +23,9 @@ public interface IMetadataProvider
 
     Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct);
 
+    /// <summary>The title with its whole <see cref="TitleDetails.Cast"/>, for a page that lists it.</summary>
+    Task<TitleDetails> GetTitleWithCastAsync(int tmdbId, TitleKind kind, CancellationToken ct) => GetTitleAsync(tmdbId, kind, ct);
+
     Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct);
 
     /// <summary>
@@ -49,4 +52,7 @@ public interface IMetadataProvider
 
     /// <summary>The season as the provider last stored it, without asking the source; null when it stores none.</summary>
     SeasonDetails? StoredSeason(int showTmdbId, int season) => null;
+
+    /// <summary>The stored title, however old, without asking the source; null from a source that keeps none.</summary>
+    TitleDetails? Stored(int tmdbId, TitleKind kind) => null;
 }

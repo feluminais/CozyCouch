@@ -1,0 +1,137 @@
+using System.Net;
+using System.Text;
+using ReelCabin.Core.Activity;
+using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Metadata.Tmdb;
+using ReelCabin.Core.Settings;
+using ReelCabin.Core.Storage;
+using ReelCabin.Core.Tests.Support;
+using Microsoft.Data.Sqlite;
+
+namespace ReelCabin.Core.Tests.Metadata;
+
+public sealed class TitleCastTests : IDisposable
+{
+    private static readonly CancellationToken Ct = CancellationToken.None;
+
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "reelcabin-cast-" + Guid.NewGuid().ToString("N"));
+    private readonly FakeClock _clock = new();
+    private readonly FakeMetadataProvider _source = new();
+    private readonly MetadataCache _cache;
+
+    public TitleCastTests()
+    {
+        Directory.CreateDirectory(_dir);
+        var db = new LibraryDatabase(Path.Combine(_dir, "library.db"));
+        _cache = new MetadataCache(_source, new MetadataCacheStore(db, _clock), (_, _) => true, () => RatingSource.Tmdb, time: _clock);
+    }
+
+    public void Dispose()
+    {
+        SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+    }
+
+    private static readonly IReadOnlyList<CastMember> Two =
+        [new CastMember(1, "Al Pacino", "Vincent Hanna"), new CastMember(2, "Robert De Niro", "Neil McCauley")];
+
+    private static TitleDetails Movie(IReadOnlyList<CastMember>? cast, TitleSource from = TitleSource.Tmdb, int id = 949) =>
+        new(id, TitleKind.Movie, "Heat", 1995, null, null, 7.9, null, 170, [], Ongoing: false, Cast: cast, From: from);
+
+    private static TmdbClient Client(string json) => new(
+        new HttpClient(new StubHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        })),
+        () => "0123456789abcdef0123456789abcdef",
+        new ActivityHub(new FakeClock()));
+
+    [Fact]
+    public async Task AMovie_KeepsItsWholeCast_InBillingOrder_WithRolesAndPhotos()
+    {
+        var cast = string.Join(',', Enumerable.Range(0, 25).Reverse().Select(i =>
+            $$"""{"id":{{100 + i}},"name":"Actor {{i}}","order":{{i}},"character":"Role {{i}}","profile_path":"/p{{i}}.jpg"}"""));
+        var json = """{"id":1,"title":"M","credits":{"cast":[CAST,{"id":9,"name":"Nobody","order":30,"character":""}]}}"""
+            .Replace("CAST", cast, StringComparison.Ordinal);
+
+        var title = await Client(json).GetTitleAsync(1, TitleKind.Movie, Ct);
+
+        Assert.Equal(26, title.Cast!.Count);
+        Assert.Equal(new CastMember(100, "Actor 0", "Role 0", null, "/p0.jpg"), title.Cast[0]);
+        Assert.Equal(new CastMember(9, "Nobody"), title.Cast[^1]);
+        Assert.Equal(TitleFacts.MaxCast, title.Facts!.Cast.Count); // the filters' list stays short
+    }
+
+    [Fact]
+    public async Task AShow_TakesEachActorsMainRole_AndEpisodeCount_Once()
+    {
+        const string json = """
+            {"id":2,"name":"S","aggregate_credits":{"cast":[
+              {"id":3,"name":"Lee","order":0,"total_episode_count":62,"profile_path":"/lee.jpg",
+               "roles":[{"character":"Walt","episode_count":60},{"character":"Heisenberg","episode_count":2}]},
+              {"id":4,"name":"Kim","order":1,"total_episode_count":3,"roles":[]},
+              {"id":3,"name":"Lee","order":5,"total_episode_count":62,"roles":[]}]}}
+            """;
+
+        var title = await Client(json).GetTitleAsync(2, TitleKind.Show, Ct);
+
+        Assert.Equal(
+            [new CastMember(3, "Lee", "Walt", 62, "/lee.jpg"), new CastMember(4, "Kim", null, 3)],
+            title.Cast);
+    }
+
+    [Fact]
+    public void Fill_TakesTheOtherSourcesCast_OnlyWhenItHasNone()
+    {
+        var omdb = Movie([new CastMember(-5, "Robert De Niro")], TitleSource.Omdb, -113277);
+
+        Assert.Equal(omdb.Cast, TitleMerge.Fill(Movie(null), omdb).Cast);
+        Assert.Equal(omdb.Cast, TitleMerge.Fill(Movie([]), omdb).Cast);
+        Assert.Equal(Two, TitleMerge.Fill(Movie(Two), omdb).Cast);
+    }
+
+    [Fact]
+    public async Task ATmdbTitleStoredBeforeItsCastWasKept_IsFetchedOnce()
+    {
+        _source.OnTitle(Movie(null));
+        await _cache.GetTitleAsync(949, TitleKind.Movie, Ct);
+        _source.OnTitle(Movie(Two));
+
+        Assert.Equal(Two, (await _cache.GetTitleWithCastAsync(949, TitleKind.Movie, Ct)).Cast);
+        Assert.Equal(Two, (await _cache.GetTitleWithCastAsync(949, TitleKind.Movie, Ct)).Cast);
+        Assert.Equal(2, _source.TitleFetches.Count);
+    }
+
+    [Fact]
+    public async Task ACastTmdbLeftEmpty_IsNotAskedForAgain()
+    {
+        _source.OnTitle(Movie([]));
+        await _cache.GetTitleAsync(949, TitleKind.Movie, Ct);
+
+        Assert.Empty((await _cache.GetTitleWithCastAsync(949, TitleKind.Movie, Ct)).Cast!);
+        Assert.Single(_source.TitleFetches);
+    }
+
+    [Fact]
+    public async Task ATitleOnlyOmdbAnswered_IsNotFetchedForACast()
+    {
+        _source.OnTitle(Movie(null, TitleSource.Omdb, -113277));
+        await _cache.GetTitleAsync(-113277, TitleKind.Movie, Ct);
+
+        Assert.Null((await _cache.GetTitleWithCastAsync(-113277, TitleKind.Movie, Ct)).Cast);
+        Assert.Single(_source.TitleFetches);
+    }
+
+    [Fact]
+    public async Task WhenTheSourceCannotAnswer_TheStoredTitleIsServed()
+    {
+        _source.OnTitle(Movie(null));
+        await _cache.GetTitleAsync(949, TitleKind.Movie, Ct);
+        _source.Unavailable = UnavailableReason.Offline;
+
+        var title = await _cache.GetTitleWithCastAsync(949, TitleKind.Movie, Ct);
+
+        Assert.Equal("Heat", title.Name);
+        Assert.Null(title.Cast);
+    }
+}

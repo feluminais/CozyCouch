@@ -85,6 +85,7 @@ public sealed class OmdbProviderTests
         Assert.Equal(["Adam Scott", "Britt Lower"], title.Facts.Cast.Select(p => p.Name));
         Assert.Equal(["Dan Erickson"], title.Facts.Directors.Select(p => p.Name));
         Assert.All(title.Facts.Cast, p => Assert.True(p.Id < 0));
+        Assert.Equal(title.Facts.Cast.Select(p => new CastMember(p.Id, p.Name)), title.Cast);
         Assert.Equal("en", title.Facts.Language);
     }
 

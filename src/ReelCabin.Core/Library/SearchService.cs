@@ -114,6 +114,20 @@ public sealed class SearchService(
         }
     }
 
+    public async Task<OnlineAnswer<TitleDetails>> GetDetailsWithCastAsync(int tmdbId, TitleKind kind, CancellationToken ct)
+    {
+        if (!connectivity.IsOnline) return StoredOrOffline(provider.Stored(tmdbId, kind) ?? watchlist?.Saved(tmdbId, kind));
+
+        try
+        {
+            return new(await provider.GetTitleWithCastAsync(tmdbId, kind, ct).ConfigureAwait(false));
+        }
+        catch (MetadataUnavailableException e)
+        {
+            return new(null, Failure(e));
+        }
+    }
+
     public async Task<OnlineAnswer<PersonCredits>> GetPersonCreditsAsync(int personId, CancellationToken ct)
     {
         if (!connectivity.IsOnline) return new(null, Offline);

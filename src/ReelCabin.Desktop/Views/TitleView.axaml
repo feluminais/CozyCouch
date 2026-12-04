@@ -7,6 +7,20 @@
              x:Class="ReelCabin.Desktop.Views.TitleView"
              x:DataType="vm:TitleViewModel">
     <UserControl.Styles>
+        <!-- A genre or actor under the description: plain text that opens its page, underlined under the pointer. -->
+        <Style Selector="Button.fact">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+        </Style>
+        <Style Selector="Button.fact:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <Style Selector="Button.fact:pointerover TextBlock">
+            <Setter Property="TextDecorations" Value="Underline" />
+        </Style>
         <!-- An episode row: a fixed height, so the list scrolls without its scroll bar moving. -->
         <Style Selector="Border.episodeRow">
             <Setter Property="Height" Value="56" />
@@ -141,6 +155,47 @@
 
                                 <TextBlock Text="{Binding Overview}" TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left"
                                            IsVisible="{Binding Overview, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                                <!-- Genres, then the cast with roles; each name opens its page in Browse. -->
+                                <StackPanel Spacing="6" MaxWidth="640" HorizontalAlignment="Left" IsVisible="{Binding Facts.HasAny}">
+                                    <ItemsControl ItemsSource="{Binding Facts.Genres}" IsVisible="{Binding Facts.HasGenres}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:FactLink">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="·" Classes="muted" Margin="7,0" IsVisible="{Binding Separated}" />
+                                                    <Button Classes="fact" Command="{Binding Open}" ToolTip.Tip="Titles in this genre">
+                                                        <TextBlock Text="{Binding Name}" Classes="muted" />
+                                                    </Button>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ItemsControl ItemsSource="{Binding Facts.Cast}" IsVisible="{Binding Facts.HasCast}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel ItemSpacing="0" LineSpacing="4" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:FactLink">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="·" Classes="muted" Margin="7,0" IsVisible="{Binding Separated}" />
+                                                    <Button Classes="fact" Command="{Binding Open}">
+                                                        <TextBlock Text="{Binding Name}" />
+                                                    </Button>
+                                                    <TextBlock Text="{Binding Role}" Classes="muted" Margin="5,0,0,0" IsVisible="{Binding HasRole}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button Classes="textLink" HorizontalAlignment="Left" Content="{Binding Facts.ToggleText}"
+                                            Command="{Binding Facts.ToggleCommand}" IsVisible="{Binding Facts.CanExpand}" />
+                                </StackPanel>
 
                                 <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding ShowWatchlist}">
                                     <Button x:Name="WatchlistButton" Content="{Binding WatchlistText}"

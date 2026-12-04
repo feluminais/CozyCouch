@@ -123,7 +123,8 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
                 Facts: FactsOf(movie.Genres, movie.Credits?.Cast,
                     movie.Credits?.Crew?.Where(c => c.Job == "Director").Select(c => (c.Id, c.Name)),
                     movie.OriginalLanguage, movie.Runtime),
-                From: TitleSource.Tmdb);
+                From: TitleSource.Tmdb,
+                Cast: CastOf(movie.Credits?.Cast));
         }
 
         var show = await GetAsync<TmdbTvDetails>($"/3/tv/{id}",
@@ -138,7 +139,8 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             Ongoing: !ended, ImdbId: NullIfEmpty(show.ExternalIds?.ImdbId),
             Facts: FactsOf(show.Genres, show.AggregateCredits?.Cast, show.CreatedBy?.Select(c => (c.Id, c.Name)),
                 show.OriginalLanguage, runtime),
-            From: TitleSource.Tmdb);
+            From: TitleSource.Tmdb,
+            Cast: CastOf(show.AggregateCredits?.Cast));
     }
 
     public async Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct)
@@ -296,6 +298,18 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             People(directors ?? []).ToList(),
             NullIfEmpty(language),
             runtime is > 0 ? runtime : null);
+
+    // A show's actor gets the role with the most episodes; TMDB lists those first, and the sort keeps it so.
+    private static List<CastMember> CastOf(List<TmdbCredit>? cast) =>
+        (cast ?? []).Where(c => !string.IsNullOrWhiteSpace(c.Name)).OrderBy(c => c.Order).DistinctBy(c => c.Id)
+            .Select(c => new CastMember(
+                c.Id, c.Name!,
+                NullIfEmpty(c.Roles is { Count: > 0 } roles
+                    ? roles.OrderByDescending(r => r.EpisodeCount).First().Character
+                    : c.Character),
+                c.TotalEpisodeCount is > 0 ? c.TotalEpisodeCount : null,
+                NullIfEmpty(c.ProfilePath)))
+            .ToList();
 
     private static IEnumerable<PersonRef> People(IEnumerable<(int Id, string? Name)> credits) =>
         credits.Where(c => !string.IsNullOrWhiteSpace(c.Name)).Select(c => new PersonRef(c.Id, c.Name!)).DistinctBy(p => p.Id);

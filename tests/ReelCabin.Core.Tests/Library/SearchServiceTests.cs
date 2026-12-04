@@ -79,6 +79,38 @@ public sealed class SearchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DetailsWithCast_FetchATitleStoredBeforeTheCastOnce_AndConfirmNothing()
+    {
+        var wired = WireWithRefresher();
+        _titles.Upsert(Show(1399, ongoing: false, 1));
+        _tmdb.OnTitle(Show(1399, ongoing: false, 1) with { From = TitleSource.Tmdb });
+        await wired.Cache.GetTitleAsync(1399, TitleKind.Show, Ct);
+        _tmdb.OnTitle(Show(1399, ongoing: false, 1) with { From = TitleSource.Tmdb, Cast = [new CastMember(3, "Lee", "Walt", 62)] });
+
+        var first = (await wired.Service.GetDetailsWithCastAsync(1399, TitleKind.Show, Ct)).Value;
+        var again = (await wired.Service.GetDetailsWithCastAsync(1399, TitleKind.Show, Ct)).Value;
+
+        Assert.Equal("Walt", first!.Cast!.Single().Role);
+        Assert.Equal(first.Cast, again!.Cast);
+        Assert.Equal(2, _tmdb.TitleFetches.Count);
+    }
+
+    [Fact]
+    public async Task DetailsWithCast_Offline_AnswerFromWhatIsStored()
+    {
+        var wired = WireWithRefresher();
+        _titles.Upsert(Show(1399, ongoing: false, 1));
+        _tmdb.OnTitle(Show(1399, ongoing: false, 1) with { Cast = [new CastMember(3, "Lee")] });
+        await wired.Cache.GetTitleAsync(1399, TitleKind.Show, Ct);
+        _connectivity.ReportOffline();
+
+        var answer = await wired.Service.GetDetailsWithCastAsync(1399, TitleKind.Show, Ct);
+
+        Assert.Equal("Lee", answer.Value!.Cast!.Single().Name);
+        Assert.Single(_tmdb.TitleFetches);
+    }
+
+    [Fact]
     public async Task OnlineDetails_ForATitleNotInTheLibrary_UseTheCacheForADay()
     {
         var wired = WireWithRefresher();

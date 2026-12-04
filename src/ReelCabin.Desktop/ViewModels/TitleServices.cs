@@ -134,5 +134,7 @@ public sealed record ConfirmPrompt(string Question, string Detail, string Yes);
 /// <param name="OpenSettings">Opens Settings (the Play button does when there is no player).</param>
 /// <param name="Replace">Shows another library title in place of this page (a fixed match moved the file to it).</param>
 /// <param name="OpenRatingSources">Opens Settings at what sets up a rating source: a key, or the IMDb pack.</param>
+/// <param name="OpenBrowse">Opens the page of a genre or person.</param>
 public sealed record TitleNavigation(
-    Action Back, Action OpenSettings, Action<int> Replace, Action? OpenRatingGuide = null, Action<GridRatings>? OpenRatingSources = null);
+    Action Back, Action OpenSettings, Action<int> Replace, Action? OpenRatingGuide = null, Action<GridRatings>? OpenRatingSources = null,
+    Action<BrowseTarget>? OpenBrowse = null);

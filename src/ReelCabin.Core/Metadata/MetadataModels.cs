@@ -37,6 +37,13 @@ public sealed record SearchCandidate(
 /// <summary>A person TMDB credits on a title.</summary>
 public sealed record PersonRef(int Id, string Name);
 
+/// <summary>An actor of a title, as its source lists them.</summary>
+/// <param name="Id">TMDB's id of the person; from OMDb, a negative id made from the name.</param>
+/// <param name="Role">The character; for a show, the one played in the most episodes. Null when the source gives none.</param>
+/// <param name="Episodes">For a show, how many episodes the actor is in.</param>
+/// <param name="ProfilePath">TMDB's photo of the person, for the image cache.</param>
+public sealed record CastMember(int Id, string Name, string? Role = null, int? Episodes = null, string? ProfilePath = null);
+
 /// <summary>What the filters and the search know about a title beyond its name and year.</summary>
 /// <param name="Cast">The first-billed actors, at most <see cref="MaxCast"/>.</param>
 /// <param name="Directors">A movie's directors, or a show's creators.</param>
@@ -71,6 +78,10 @@ public sealed record TitleFacts(
 /// <param name="TmdbRating">TMDB's rating, once the cache has chosen which one leads.</param>
 /// <param name="RatingFrom">Whose rating <see cref="Rating"/> is, once the cache has chosen; null before that.</param>
 /// <param name="From">The sources that answered; <see cref="AnsweredBy"/> reads it.</param>
+/// <param name="Cast">
+/// Every actor the source lists, in billing order. Null for details stored before it was kept;
+/// <see cref="TitleFacts.Cast"/> has the first-billed names for the filters.
+/// </param>
 public sealed record TitleDetails(
     int TmdbId,
     TitleKind Kind,
@@ -90,7 +101,8 @@ public sealed record TitleDetails(
     TitleFacts? Facts = null,
     double? TmdbRating = null,
     RatingSource? RatingFrom = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] TitleSource From = TitleSource.None)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] TitleSource From = TitleSource.None,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CastMember>? Cast = null)
 {
     /// <summary>TMDB's rating, whether or not the cache has chosen which one leads.</summary>
     [JsonIgnore]

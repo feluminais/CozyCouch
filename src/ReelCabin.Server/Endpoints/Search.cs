@@ -35,12 +35,16 @@ internal static class Search
             return ApiResults.Ok(results);
         });
 
-        api.MapGet("online/{kind}/{tmdbId:int}", async (HttpContext context, string kind, int tmdbId) =>
+        // cast=true: the title page's call, with every actor the source lists (ISearchService.GetDetailsWithCastAsync).
+        api.MapGet("online/{kind}/{tmdbId:int}", async (HttpContext context, string kind, int tmdbId, bool? cast) =>
         {
             if (KindOf(kind) is not { } titleKind) return ApiResults.Error(ApiErrorCode.NotFound);
             if (!tmdb.TryTake(UserOf(context))) return ApiResults.Error(ApiErrorCode.Busy);
 
-            var answer = await SearchFor(context, shared).GetOnlineDetailsAsync(tmdbId, titleKind, context.RequestAborted);
+            var search = SearchFor(context, shared);
+            var answer = cast == true
+                ? await search.GetDetailsWithCastAsync(tmdbId, titleKind, context.RequestAborted)
+                : await search.GetOnlineDetailsAsync(tmdbId, titleKind, context.RequestAborted);
             return answer.Value is { } details ? ApiResults.Ok(details) : ApiResults.NoAnswer(answer.Problem);
         });
 

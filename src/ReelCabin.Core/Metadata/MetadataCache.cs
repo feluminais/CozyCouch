@@ -109,6 +109,29 @@ public sealed class MetadataCache(
         }
     }
 
+    /// <summary>
+    /// The title with its whole cast. A TMDB title stored before the cast was kept is fetched once more; when that
+    /// fails, the stored copy is served. An OMDb title is not: OMDb's answer has no more names than the stored one.
+    /// </summary>
+    public async Task<TitleDetails> GetTitleWithCastAsync(int tmdbId, TitleKind kind, CancellationToken ct)
+    {
+        var details = await GetTitleAsync(tmdbId, kind, ct).ConfigureAwait(false);
+        if (details.Cast is not null || !details.AnsweredBy(TitleSource.Tmdb)) return details;
+
+        var scope = ScopeOf(tmdbId, kind);
+        try
+        {
+            var (fresh, imdbAt) = await PrepareTitleAsync(tmdbId, kind, store.GetTitle(scope, tmdbId, kind), ct).ConfigureAwait(false);
+            var now = _clock.GetUtcNow();
+            store.PutTitle(scope, RatingProjection.Raw(fresh), now, imdbAt);
+            return RatingProjection.Apply(fresh with { FetchedAt = now }, source());
+        }
+        catch (MetadataUnavailableException)
+        {
+            return details;
+        }
+    }
+
     /// <summary>What is stored for the title, however old, without asking the source; null if nothing is.</summary>
     public TitleDetails? Stored(int tmdbId, TitleKind kind) =>
         store.GetTitle(ScopeOf(tmdbId, kind), tmdbId, kind) is { } entry ? RatingProjection.Apply(entry.Details, source()) : null;
