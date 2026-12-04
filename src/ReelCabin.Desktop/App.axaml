@@ -673,6 +673,49 @@
         <Style Selector="Button.icon:disabled Path.icon">
             <Setter Property="Opacity" Value="0.5" />
         </Style>
+        <!-- The arrow over a row's end: a small round chip that fades in while the pointer is near that end and takes no
+             clicks while hidden. -->
+        <Style Selector="Button.rowEdge">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.rowEdge Path.icon">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="Stretch" Value="Uniform" />
+        </Style>
+        <Style Selector="Button.rowEdge.shown">
+            <Setter Property="Opacity" Value="0.9" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+        </Style>
+        <Style Selector="Button.rowEdge:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.rowEdge:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="Button.rowEdge:pointerover">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Button.rowEdge:pointerover Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
         <!-- A page's tools beside its heading (Filters, Sort): icon and label with no box, tinted under the pointer, so
              they read as one set beside the boxed text field. -->
         <Style Selector="Button.tool">

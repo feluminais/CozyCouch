@@ -8,30 +8,53 @@ namespace ReelCabin.Desktop.Controls;
 /// <summary>
 /// Pages a row of cards sideways with a Previous and a Next button. A page ends after the last card that shows whole, so
 /// a card cut off at the edge is the first one of the next page. The buttons show only while the row is wider than its
-/// room, and each one is off at its end of the row.
+/// room, and each one is off at its end of the row. A second pair floats over the row's ends and fades in while the
+/// pointer is near that end.
 /// </summary>
 public sealed class RowPager
 {
     private const double Edge = 1;
+    // How far from a row's end the pointer brings up the arrow on that end.
+    private const double EdgeZone = 120;
     private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(220);
 
     private readonly ScrollViewer _row;
     private readonly ItemsControl _items;
     private readonly Button _previous;
     private readonly Button _next;
+    private readonly Control _edges;
+    private readonly Button _edgePrevious;
+    private readonly Button _edgeNext;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(15) };
     private readonly Stopwatch _clock = new();
     private double _from;
     private double? _to;
+    private double? _pointerX;
 
-    public RowPager(ScrollViewer row, ItemsControl items, Button previous, Button next)
+    public RowPager(ScrollViewer row, ItemsControl items, Button previous, Button next,
+        Control edges, Button edgePrevious, Button edgeNext)
     {
         _row = row;
         _items = items;
         _previous = previous;
         _next = next;
+        _edges = edges;
+        _edgePrevious = edgePrevious;
+        _edgeNext = edgeNext;
         previous.Click += (_, _) => Go(back: true);
         next.Click += (_, _) => Go(back: false);
+        edgePrevious.Click += (_, _) => Go(back: true);
+        edgeNext.Click += (_, _) => Go(back: false);
+        edges.PointerMoved += (_, e) =>
+        {
+            _pointerX = e.GetPosition(edges).X;
+            Update();
+        };
+        edges.PointerExited += (_, _) =>
+        {
+            _pointerX = null;
+            Update();
+        };
         row.ScrollChanged += (_, _) => Update();
         _timer.Tick += (_, _) => Step();
         Update();
@@ -83,6 +106,10 @@ public sealed class RowPager
         if (!canBack && _previous.IsFocused && canNext) _next.Focus();
         _previous.IsEnabled = canBack;
         _next.IsEnabled = canNext;
+
+        var zone = Math.Min(EdgeZone, _edges.Bounds.Width / 4);
+        _edgePrevious.Classes.Set("shown", canBack && _pointerX < zone);
+        _edgeNext.Classes.Set("shown", canNext && _pointerX > _edges.Bounds.Width - zone);
     }
 
     // Where each card starts and ends along the row.
