@@ -19,7 +19,7 @@
 
     <StackPanel Spacing="24">
         <StackPanel Spacing="6">
-            <SelectableTextBlock IsTabStop="False" Classes="emptyTitle" Text="How sharing works" />
+            <SelectableTextBlock IsTabStop="False" Classes="emptyTitle" Text="Sharing security" />
             <SelectableTextBlock IsTabStop="False" Classes="muted" TextWrapping="Wrap"
                        Text="Your PC holds the library. Others watch it from their own PCs, on your network or over the internet." />
         </StackPanel>
@@ -27,7 +27,7 @@
         <views:SharingDiagram x:Name="Diagram" />
 
         <StackPanel Classes="points" Spacing="12">
-            <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="What protects you" />
+            <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="Protection" />
             <StackPanel>
                 <SelectableTextBlock IsTabStop="False" Classes="name" Text="Encrypted connection" />
                 <SelectableTextBlock IsTabStop="False" Classes="muted" Text="A PC that joins remembers your PC's certificate and connects only to it, so nobody in between can read the traffic or pose as your PC." />
@@ -55,7 +55,7 @@
         </StackPanel>
 
         <StackPanel Classes="points" Spacing="12">
-            <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="What can still happen" />
+            <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="Risks" />
             <StackPanel>
                 <SelectableTextBlock IsTabStop="False" Classes="name" Text="Someone else uses an invite first" />
                 <SelectableTextBlock IsTabStop="False" Classes="muted" Text="For a new person, whoever opens the invite chooses the password. Activity shows who joined." />
@@ -71,7 +71,7 @@
         </StackPanel>
 
         <StackPanel Spacing="10">
-            <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="How to stay safe" />
+            <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="Stay safe" />
             <Grid Classes="advice" ColumnDefinitions="20,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
                 <TextBlock Classes="muted" Text="•" />
                 <SelectableTextBlock IsTabStop="False" Grid.Column="1" Text="When Windows asks about the firewall, allow Private networks only." />

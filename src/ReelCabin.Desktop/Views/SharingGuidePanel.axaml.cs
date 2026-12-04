@@ -6,7 +6,7 @@ using ReelCabin.Desktop.ViewModels;
 namespace ReelCabin.Desktop.Views;
 
 /// <summary>
-/// The guide's "How sharing works": the picture of a shared library's connections, what guards them and what to watch out
+/// The guide's "Sharing security": the picture of a shared library's connections, what guards them and what to watch out
 /// for. Every number in it is one the sharing server enforces.
 /// </summary>
 public partial class SharingGuidePanel : UserControl

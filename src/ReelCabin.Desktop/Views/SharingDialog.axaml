@@ -17,7 +17,7 @@
                                Foreground="{DynamicResource ErrorTextBrush}" />
                 </StackPanel>
                 <StackPanel Spacing="4">
-                    <TextBlock Text="What they can see" />
+                    <TextBlock Text="Folders" />
                     <CheckBox Content="All folders" IsChecked="{Binding AllFolders}" />
                     <TextBlock Classes="muted" Text="No folders yet" IsVisible="{Binding HasNoFolders}" />
                     <ItemsControl ItemsSource="{Binding Folders}" IsVisible="{Binding !AllFolders}" MaxHeight="200">

@@ -28,7 +28,7 @@ public sealed class SharingViewModelTests
 
         public List<SharingPanel> Panels { get; } = [];
 
-        /// <summary>The port each "How sharing works" was asked for with.</summary>
+        /// <summary>The port each "Sharing security" was asked for with.</summary>
         public List<int> Guides { get; } = [];
 
         public bool Answer { get; set; } = true;
