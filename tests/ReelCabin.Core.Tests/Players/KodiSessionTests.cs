@@ -240,6 +240,47 @@ public class KodiSessionTests
             _events.All.Skip(3).Take(3));
     }
 
+    // Kodi is asked every half second; a play and a pause between two looks are known only from what it announces.
+    [Fact]
+    public async Task PlayedAndPausedBetweenTwoLooks_RaisesPlayingThenPaused()
+    {
+        await using var session = Create();
+        _kodi.Play(File, timeMs: 1000, totalMs: 60_000, speed: 0);
+        await session.StartAsync(File, null, Ct);
+        await _events.WaitFor<PlaybackEvent.Paused>();
+
+        _kodi.Notify(KodiRpc.OnResume, """{"player":{"playerid":1,"speed":1}}""");
+        _kodi.Notify(KodiRpc.OnPause, """{"player":{"playerid":1,"speed":0}}""");
+        await Waiting.Until(() => _events.OfType<PlaybackEvent.Paused>().Count == 2);
+
+        Assert.Equal(
+            [new PlaybackEvent.Paused(), new PlaybackEvent.Playing(), new PlaybackEvent.Paused()],
+            _events.All.Where(e => e is PlaybackEvent.Playing or PlaybackEvent.Paused));
+    }
+
+    [Fact]
+    public async Task PauseAnnounced_WhileAnOlderAnswerIsOnItsWay_StandsOverThatAnswer()
+    {
+        await using var session = Create();
+        _kodi.Play(File, timeMs: 1000, totalMs: 60_000);
+        await session.StartAsync(File, null, Ct);
+        await _events.WaitFor<PlaybackEvent.Playing>();
+
+        // Kodi answered "playing", then paused and said so before the session read that answer.
+        _kodi.AfterNextAnswer(KodiRpc.Properties, () =>
+        {
+            _kodi.Play(File, timeMs: 1500, totalMs: 60_000, speed: 0);
+            _kodi.Notify(KodiRpc.OnPause, """{"player":{"playerid":1,"speed":0}}""");
+        });
+        await Waiting.Until(() => _events.OfType<PlaybackEvent.Paused>().Count > 0);
+        var looks = _kodi.CallCount(KodiRpc.Properties);
+        await Waiting.Until(() => _kodi.CallCount(KodiRpc.Properties) >= looks + 3);
+
+        Assert.Equal(
+            [new PlaybackEvent.Playing(), new PlaybackEvent.Paused()],
+            _events.All.Where(e => e is PlaybackEvent.Playing or PlaybackEvent.Paused));
+    }
+
     [Fact]
     public async Task PlayedToTheEnd_RaisesEndedOnce_AndKeepsTheFile()
     {
@@ -478,6 +519,7 @@ public class KodiSessionTests
         private long _totalMs;
         private int _speed;
         private string? _file;
+        private (string Method, Action Then)? _afterAnswer;
 
         public event Action<string, JsonElement>? Notified;
 
@@ -508,6 +550,12 @@ public class KodiSessionTests
 
         public void Notify(string method, string data) => Notified?.Invoke(method, Json(data));
 
+        /// <summary>Runs <paramref name="then"/> once, after the next answer to <paramref name="method"/> is made and before the caller reads it.</summary>
+        public void AfterNextAnswer(string method, Action then)
+        {
+            lock (_gate) _afterAnswer = (method, then);
+        }
+
         public void Close() => _closed.TrySetResult();
 
         public bool Called(string method) => CallCount(method) > 0;
@@ -524,11 +572,18 @@ public class KodiSessionTests
 
         public Task<JsonElement?> CallAsync(string method, string? parameters, CancellationToken ct)
         {
+            JsonElement? answer;
+            Action? then = null;
             lock (_gate)
             {
                 _calls.Add((method, parameters));
-                return Task.FromResult(Answer(method, parameters));
+                answer = Answer(method, parameters);
+                if (_afterAnswer is { } after && after.Method == method)
+                    (then, _afterAnswer) = (after.Then, null);
             }
+
+            then?.Invoke();
+            return Task.FromResult(answer);
         }
 
         public ValueTask DisposeAsync()
