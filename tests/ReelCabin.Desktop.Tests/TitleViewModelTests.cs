@@ -1629,6 +1629,8 @@ public class TitleViewModelTests
         Assert.True(box.Bounds.Height <= 280, $"box is {box.Bounds.Height} high");
         Assert.InRange(rows, 8, 40); // virtualized: only the rows in view exist
         Assert.Equal("807 episodes", page.Facts.FullCast[0].EpisodesText);
+        // The box takes the place of the inline names: the lead shows once, in the box.
+        Assert.Single(view.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.DataContext is FactLink { Name: "Actor 1" });
 
         view.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "CastFilterBox").Text = "role 80";
         Ui.Flush();

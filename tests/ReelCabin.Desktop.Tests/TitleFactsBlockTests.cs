@@ -91,6 +91,23 @@ public sealed class TitleFactsBlockTests
     }
 
     [Fact]
+    public void ShowAll_SwapsTheInlineNamesForTheBox_SoEachNameShowsOnce()
+    {
+        _block.ShowFacts(949, TitleKind.Movie, Facts(3));
+        _block.ShowCast(949, TitleKind.Movie, Cast(20));
+        Assert.True(_block.ShowsFirstNames);
+        Assert.Empty(_block.FullCast);
+
+        _block.ToggleCommand.Execute(null);
+        Assert.False(_block.ShowsFirstNames);
+        Assert.Equal(20, _block.FullCast.Count);
+
+        _block.ToggleCommand.Execute(null);
+        Assert.True(_block.ShowsFirstNames);
+        Assert.Empty(_block.FullCast);
+    }
+
+    [Fact]
     public void ARefreshOfTheSameTitle_KeepsTheWholeCast_AndItsExpansion()
     {
         _block.ShowFacts(949, TitleKind.Movie, Facts(3));
