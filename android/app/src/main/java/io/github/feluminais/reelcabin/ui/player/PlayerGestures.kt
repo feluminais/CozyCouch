@@ -61,9 +61,16 @@ import kotlin.time.Duration.Companion.milliseconds
  * adding up over taps in a row. With [Gestures.swipes], a vertical swipe on the left half sets the screen's brightness
  * and on the right half the volume, with a bar on that side; the brightness goes back to the phone's own when the
  * player closes. A swipe that starts at the top or bottom edge is left to the system, which shows its bars from there.
+ * While [locked], a tap is all it takes.
  */
 @Composable
-internal fun PlayerGestures(gestures: Gestures, onSkip: (Double) -> Unit, onTap: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PlayerGestures(
+    gestures: Gestures,
+    onSkip: (Double) -> Unit,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+    locked: Boolean = false,
+) {
     val window = LocalActivity.current?.window
     val audio = LocalContext.current.getSystemService(AudioManager::class.java)
     val context = LocalContext.current
@@ -92,18 +99,22 @@ internal fun PlayerGestures(gestures: Gestures, onSkip: (Double) -> Unit, onTap:
     Box(
         modifier
             .fillMaxSize()
-            .pointerInput(gestures.skipSeconds) {
+            .pointerInput(gestures.skipSeconds, locked) {
                 detectTapGestures(
                     onTap = { tap() },
-                    onDoubleTap = { at ->
-                        val seconds = if (at.x < size.width / 2f) -gestures.skipSeconds else gestures.skipSeconds
-                        skip(seconds.toDouble())
-                        skipped = skipped.adding(seconds)
+                    onDoubleTap = if (locked) {
+                        null
+                    } else {
+                        { at ->
+                            val seconds = if (at.x < size.width / 2f) -gestures.skipSeconds else gestures.skipSeconds
+                            skip(seconds.toDouble())
+                            skipped = skipped.adding(seconds)
+                        }
                     },
                 )
             }
             .then(
-                if (gestures.swipes) {
+                if (gestures.swipes && !locked) {
                     Modifier.levelSwipes(window, audio, context, onLevel = { level = it }, onDragging = { dragging = it })
                 } else {
                     Modifier
