@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Players;
@@ -50,10 +52,25 @@ public sealed class PlayerListTests : IDisposable
             Assert.Equal(Vlc, settings.VlcIconPath);
             Assert.Equal(Mpc, settings.MpcIconPath);
             Assert.Null(settings.MpvIconPath);
+
+            box.IsDropDownOpen = false;
+            Ui.Flush();
+            Assert.IsType<Bitmap>(FollowIcon(view, settings.MpcHint)); // the program's own icon
+            Assert.IsType<DrawingImage>(FollowIcon(view, settings.MpvHint)); // the drawn one, for a player not on this PC
+            Assert.IsType<DrawingImage>(FollowIcon(view, settings.VlcHint)); // found, but its program gives no icon
         }
         finally
         {
             window.Close();
         }
+    }
+
+    // The icon beside a line of "Other players", found by the line's hint.
+    private static IImage? FollowIcon(SettingsView view, string hint)
+    {
+        var line = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == hint);
+        line.BringIntoView();
+        Ui.Flush();
+        return line.FindAncestorOfType<DockPanel>()!.Children.OfType<Image>().Single().Source;
     }
 }

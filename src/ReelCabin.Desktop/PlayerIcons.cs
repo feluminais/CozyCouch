@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Data.Converters;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
@@ -39,6 +40,9 @@ public static partial class PlayerIcons
 
     /// <summary>A program path to its icon, for bindings.</summary>
     public static readonly IValueConverter FromPath = new FuncValueConverter<string?, Bitmap?>(For);
+
+    /// <summary><see cref="FromPath"/>, with the image in the parameter for a program that gives no icon or is not on this PC.</summary>
+    public static readonly IValueConverter FromPathOr = new FuncValueConverter<string?, IImage?, IImage?>((path, fallback) => For(path) ?? fallback);
 
     private static Bitmap? Load(string path, int pixels, bool lightTheme) =>
         StoreApp.AppIdOf(path) is { } appId
