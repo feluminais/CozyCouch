@@ -1,0 +1,115 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+
+namespace ReelCabin.Desktop.Controls;
+
+/// <summary>
+/// Pages a row of cards sideways with a Previous and a Next button. A page ends after the last card that shows whole, so
+/// a card cut off at the edge is the first one of the next page. The buttons show only while the row is wider than its
+/// room, and each one is off at its end of the row.
+/// </summary>
+public sealed class RowPager
+{
+    private const double Edge = 1;
+    private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(220);
+
+    private readonly ScrollViewer _row;
+    private readonly ItemsControl _items;
+    private readonly Button _previous;
+    private readonly Button _next;
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(15) };
+    private readonly Stopwatch _clock = new();
+    private double _from;
+    private double? _to;
+
+    public RowPager(ScrollViewer row, ItemsControl items, Button previous, Button next)
+    {
+        _row = row;
+        _items = items;
+        _previous = previous;
+        _next = next;
+        previous.Click += (_, _) => Go(back: true);
+        next.Click += (_, _) => Go(back: false);
+        row.ScrollChanged += (_, _) => Update();
+        _timer.Tick += (_, _) => Step();
+        Update();
+    }
+
+    private double Max => Math.Max(0, _row.Extent.Width - _row.Viewport.Width);
+
+    private void Go(bool back)
+    {
+        var at = _to ?? _row.Offset.X;
+        var cards = Cards();
+        var target = back
+            ? PreviousPage(cards, at, _row.Viewport.Width, Max)
+            : NextPage(cards, at, _row.Viewport.Width, Max);
+        if (Math.Abs(target - at) <= Edge) return;
+
+        _from = _row.Offset.X;
+        _to = target;
+        _clock.Restart();
+        _timer.Start();
+        Update();
+    }
+
+    private void Step()
+    {
+        if (_to is not { } to) return;
+        var t = Math.Min(1, _clock.Elapsed / Slide);
+        var eased = 1 - Math.Pow(1 - t, 3);
+        if (t >= 1)
+        {
+            _timer.Stop();
+            _to = null;
+        }
+        _row.Offset = _row.Offset.WithX(_from + (to - _from) * eased);
+        Update();
+    }
+
+    private void Update()
+    {
+        var max = Max;
+        var at = _to ?? _row.Offset.X;
+        var overflows = max > Edge;
+        _previous.IsVisible = _next.IsVisible = overflows;
+        var canBack = overflows && at > Edge;
+        var canNext = overflows && at < max - Edge;
+
+        // A button that turns off under the keyboard hands the focus to the other one.
+        if (!canNext && _next.IsFocused && canBack) _previous.Focus();
+        if (!canBack && _previous.IsFocused && canNext) _next.Focus();
+        _previous.IsEnabled = canBack;
+        _next.IsEnabled = canNext;
+    }
+
+    // Where each card starts and ends along the row.
+    private List<(double Left, double Right)> Cards()
+    {
+        var cards = new List<(double, double)>();
+        for (var i = 0; i < _items.ItemCount; i++)
+            if (_items.ContainerFromIndex(i) is { IsVisible: true } card)
+                cards.Add((card.Bounds.Left, card.Bounds.Right));
+        return cards;
+    }
+
+    /// <summary>The offset that starts the row at the first card not shown whole.</summary>
+    public static double NextPage(IReadOnlyList<(double Left, double Right)> cards, double offset, double viewport, double max)
+    {
+        var end = offset + viewport;
+        var target = cards.Where(c => c.Right > end + Edge).Select(c => c.Left).DefaultIfEmpty(max).First();
+        // A card wider than the room is already at the start: move on by the room instead.
+        if (target <= offset + Edge) target = offset + viewport;
+        return Math.Clamp(target, 0, max);
+    }
+
+    /// <summary>The offset that ends the row at the last card left of the room that is not shown whole.</summary>
+    public static double PreviousPage(IReadOnlyList<(double Left, double Right)> cards, double offset, double viewport, double max)
+    {
+        var target = cards.Where(c => c.Left < offset - Edge).Select(c => c.Right - viewport).DefaultIfEmpty(0).Last();
+        if (target >= offset - Edge) target = offset - viewport;
+        return Math.Clamp(target, 0, max);
+    }
+}
