@@ -81,10 +81,10 @@ public sealed class ImageCache(
     /// fetched for a minute, and the activity log says so), or a path that is not a plain file name.
     /// A chosen picture has one size, whatever width is asked for.
     /// </summary>
-    /// <param name="width">342 or 780 for a poster, 300 for an episode still.</param>
+    /// <param name="width">342 or 780 for a poster, 300 for an episode still, 185 for a person's photo.</param>
     public async Task<string?> GetAsync(string posterPath, int width, CancellationToken ct)
     {
-        if (width is not (300 or 342 or 780)) throw new ArgumentOutOfRangeException(nameof(width), width, "Only 300, 342 and 780 are cached.");
+        if (width is not (185 or 300 or 342 or 780)) throw new ArgumentOutOfRangeException(nameof(width), width, "Only 185, 300, 342 and 780 are cached.");
 
         if (CustomPosters.IsCustom(posterPath)) return custom?.PathOf(posterPath);
 

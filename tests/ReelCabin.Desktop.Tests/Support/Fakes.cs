@@ -294,6 +294,9 @@ internal sealed class Titles
 
     public PosterLoader Posters { get; set; } = Support.Posters.None();
 
+    /// <summary>People's photos under a description; none unless a test sets them.</summary>
+    public PersonPhotos? People { get; set; }
+
     public string? Player { get; set; } = "MPC-HC";
 
     /// <summary>Every player "Play in" can offer; empty unless a test adds some.</summary>
@@ -347,6 +350,7 @@ internal sealed class Titles
         Party = Party,
         Dialogs = Dialogs,
         Owner = Library,
+        People = People,
     };
 
     public TitleNavigation Navigation() => new(() => WentBack++, () => SettingsOpened++, Replaced.Add);

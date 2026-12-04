@@ -55,6 +55,9 @@ public sealed record TitleServices(
     /// <summary>Where "Change poster" finds other posters; null where the owner's PC isn't this one.</summary>
     public IPosterSource? PosterSource { get; init; }
 
+    /// <summary>People's photos for the cast under a description; null shows none.</summary>
+    public PersonPhotos? People { get; init; }
+
     /// <summary>The session bar, which "Watch together" opens a room through; null for a run without watch together.</summary>
     public PartyBarViewModel? Party { get; init; }
 

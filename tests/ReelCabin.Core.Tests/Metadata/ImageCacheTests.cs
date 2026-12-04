@@ -89,6 +89,7 @@ public sealed class ImageCacheTests : IDisposable
     [Theory]
     [InlineData("/abc123.jpg", 342, "w342abc123.jpg", "https://image.tmdb.org/t/p/w342/abc123.jpg")] // a poster
     [InlineData("/still.jpg", 300, "w300still.jpg", "https://image.tmdb.org/t/p/w300/still.jpg")] // an episode still
+    [InlineData("/al.jpg", 185, "w185al.jpg", "https://image.tmdb.org/t/p/w185/al.jpg")] // a person's photo
     public async Task Missing_Online_Downloads(string posterPath, int width, string fileName, string url)
     {
         Uri? requested = null;

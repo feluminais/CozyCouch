@@ -16,6 +16,9 @@ public sealed class PosterLoader
     /// <summary>The width TMDB serves episode stills at (stills have no 342).</summary>
     public const int StillWidth = 300;
 
+    /// <summary>The width TMDB serves a person's photo at (photos have no 342).</summary>
+    public const int ProfileWidth = 185;
+
     private readonly Func<string, int, CancellationToken, Task<string?>> _source;
     private readonly SemaphoreSlim _slots;
 
@@ -31,6 +34,9 @@ public sealed class PosterLoader
 
     /// <summary>The local file of an episode still, with the same rules as <see cref="LoadAsync(string, CancellationToken)"/>.</summary>
     public Task<string?> LoadStillAsync(string stillPath, CancellationToken ct) => LoadAsync(stillPath, StillWidth, ct);
+
+    /// <summary>The local file of a person's photo, with the same rules as <see cref="LoadAsync(string, CancellationToken)"/>.</summary>
+    public Task<string?> LoadProfileAsync(string profilePath, CancellationToken ct) => LoadAsync(profilePath, ProfileWidth, ct);
 
     private async Task<string?> LoadAsync(string path, int width, CancellationToken ct)
     {

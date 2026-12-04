@@ -22,7 +22,7 @@ public sealed class TitleFactsBlockTests
         _block.ShowFacts(949, TitleKind.Movie, Facts(5, "Crime", "Drama"));
 
         Assert.Equal(["Crime", "Drama"], _block.Genres.Select(g => g.Name));
-        Assert.Equal([false, true], _block.Genres.Select(g => g.Separated));
+        Assert.Equal([true, false], _block.Genres.Select(g => g.HasNext));
         Assert.Equal(5, _block.Cast.Count);
         Assert.All(_block.Cast, c => Assert.False(c.HasRole));
         Assert.False(_block.CanExpand);

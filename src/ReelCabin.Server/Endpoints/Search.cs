@@ -60,7 +60,7 @@ internal static class Search
         api.MapGet("images/{width:int}/{name}", async (HttpContext context, int width, string name) =>
         {
             // Only a TMDB file name and a width the cache keeps. The cache turns the name into a path of its own.
-            if (width is not (300 or 342 or 780) || !TmdbImageName.IsValid(name)) return ApiResults.Error(ApiErrorCode.NotFound);
+            if (width is not (185 or 300 or 342 or 780) || !TmdbImageName.IsValid(name)) return ApiResults.Error(ApiErrorCode.NotFound);
 
             // What's on disk costs nothing. A miss is a download, so it needs room and a share of the budget.
             var cached = shared.Images.Has("/" + name, width);

@@ -1544,6 +1544,41 @@ public class TitleViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task AnActorsName_ShowsTheirPhotoOnHover_AndRightClickOffersChangePicture()
+    {
+        var people = Path.Combine(Path.GetTempPath(), "reelcabin-people-" + Guid.NewGuid().ToString("N"));
+        _t.People = new PersonPhotos(new PosterLoader((path, _, _) => Task.FromResult<string?>("cache" + path)),
+            new PersonPictures(people), () => Task.FromResult<byte[]?>(null), _ => Task.CompletedTask, _hub);
+        _t.Search.Details = Online with
+        {
+            Cast = [new CastMember(1158, "Al Pacino", "Vincent Hanna", null, "/al.jpg"), new CastMember(5, "Nobody", "Extra")],
+        };
+        var page = _t.OnlinePage(603, TitleKind.Movie);
+        await page.RefreshAsync();
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1000, Height = 800, Content = view };
+        window.Show();
+        Ui.Flush();
+        window.UpdateLayout();
+        Button NameOf(string name) =>
+            view.GetVisualDescendants().OfType<Button>().Single(b => b.DataContext is FactLink l && l.Name == name);
+
+        var al = NameOf("Al Pacino");
+        var at = al.TranslatePoint(new Point(4, al.Bounds.Height / 2), window)!.Value;
+        window.MouseMove(at);
+        await Ui.WaitUntil(() => ((FactLink)al.DataContext!).Photo!.LocalPath is not null);
+        window.MouseDown(at, MouseButton.Right);
+        window.MouseUp(at, MouseButton.Right);
+        Ui.Flush();
+
+        Assert.Equal("cache/al.jpg", Assert.IsType<PersonPhoto>(ToolTip.GetTip(al)).LocalPath);
+        Assert.Null(ToolTip.GetTip(NameOf("Nobody"))); // no photo: no empty card
+        Assert.True(al.ContextMenu!.IsOpen);
+        Assert.Equal([PersonPhoto.ChangeEntry], al.ContextMenu.Items.OfType<MenuItem>().Select(i => i.Header as string));
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task AnOnlinePage_ListsTheCastItCameWith_AndFoldsALongOne()
     {
         _t.Search.Details = Online with

@@ -6,9 +6,10 @@ using ReelCabin.Core.Metadata;
 namespace ReelCabin.Desktop.ViewModels;
 
 /// <summary>A genre or actor under a title's description; <see cref="Open"/> shows its page in Browse.</summary>
-/// <param name="Separated">A dot goes before it: it is not the first one.</param>
+/// <param name="HasNext">A dot follows it: it is not the last one. A wrapped line ends with the dot rather than starting with it.</param>
 /// <param name="Role">The actor's character; null for a genre, or when the source gives none.</param>
-public sealed record FactLink(string Name, string? Role, bool Separated, IRelayCommand Open)
+/// <param name="Photo">The actor's photo, shown on hover and changed from the name's menu; null for a genre.</param>
+public sealed record FactLink(string Name, string? Role, bool HasNext, IRelayCommand Open, PersonPhoto? Photo = null)
 {
     public bool HasRole => Role is not null;
 }
@@ -18,7 +19,8 @@ public sealed record FactLink(string Name, string? Role, bool Separated, IRelayC
 /// roles, arrives when the source has answered, and replaces them. A page refresh that brings only the names again keeps
 /// the whole cast it already has for the same title.
 /// </summary>
-public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse) : ObservableObject
+/// <param name="photos">Where actors' photos come from; null shows none.</param>
+public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, PersonPhotos? photos = null) : ObservableObject
 {
     /// <summary>How many actors show before "Show all".</summary>
     public const int Shown = 8;
@@ -57,7 +59,8 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse) : 
     public void ShowFacts(int? tmdbId, TitleKind kind, TitleFacts? facts)
     {
         Keep(tmdbId, kind);
-        Genres = (facts?.Genres ?? []).Select((g, i) => new FactLink(g, null, i > 0, new RelayCommand(() => OpenGenre(g)))).ToList();
+        var genres = facts?.Genres ?? [];
+        Genres = genres.Select((g, i) => new FactLink(g, null, i < genres.Count - 1, new RelayCommand(() => OpenGenre(g)))).ToList();
         _names = facts?.Cast.Select(p => new CastMember(p.Id, p.Name)).ToList() ?? [];
         Rebuild();
     }
@@ -88,8 +91,10 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse) : 
         CanExpand = all.Count > Shown;
         if (!CanExpand) Expanded = false;
         OnPropertyChanged(nameof(ToggleText));
-        Cast = (Expanded ? all : all.Take(Shown))
-            .Select((m, i) => new FactLink(m.Name, m.Role, i > 0, new RelayCommand(() => OpenPerson(m))))
+        var shown = Expanded ? all : all.Take(Shown).ToList();
+        Cast = shown
+            .Select((m, i) => new FactLink(m.Name, m.Role, i < shown.Count - 1, new RelayCommand(() => OpenPerson(m)),
+                photos is null ? null : new PersonPhoto(m.Id, m.Name, m.ProfilePath, photos)))
             .ToList();
     }
 

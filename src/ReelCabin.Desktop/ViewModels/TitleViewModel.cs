@@ -73,7 +73,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         _players = new Lazy<IReadOnlyList<PlayerChoice>>(services.Players);
         Header = new EditableItem(null, TargetKind.Title, titleId, "", false);
         PlayText = "Play";
-        Facts = new TitleFactsBlock(navigation.OpenBrowse);
+        Facts = new TitleFactsBlock(navigation.OpenBrowse, services.People);
     }
 
     /// <summary>The genres and cast under the description.</summary>

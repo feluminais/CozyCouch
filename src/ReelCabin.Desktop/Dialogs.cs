@@ -198,14 +198,15 @@ public sealed class Dialogs
     /// A picture the user picked and placed in the photo editor, as the PNG kept for a poster; null when they
     /// cancelled either.
     /// </summary>
+    /// <param name="title">The file picker's title.</param>
     /// <exception cref="InvalidDataException">The file is no picture.</exception>
-    public async Task<byte[]?> PickImageAsync()
+    public async Task<byte[]?> PickImageAsync(string title = "Choose a poster")
     {
         if ((_front ?? ShownOwner()) is not { StorageProvider: { } storage } owner) return null;
 
         var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Choose a poster",
+            Title = title,
             AllowMultiple = false,
             FileTypeFilter = [Pictures],
         });

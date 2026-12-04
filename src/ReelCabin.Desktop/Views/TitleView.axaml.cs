@@ -60,6 +60,23 @@ public partial class TitleView : UserControl
         else menu.ItemsSource = MenuViews.Items(entries);
     }
 
+    // An actor's photo is fetched when the pointer first rests on their name, before the tooltip opens.
+    private void OnPersonPointerEntered(object? sender, PointerEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is FactLink { Photo: { } photo }) _ = photo.Load(); // it never throws
+    }
+
+    private void OnPersonContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (sender is not Control { DataContext: FactLink { Photo: { } photo }, ContextMenu: { } menu })
+        {
+            e.Handled = true;
+            return;
+        }
+
+        menu.ItemsSource = MenuViews.Items(photo.Menu());
+    }
+
     private void Listen(TitleViewModel? page)
     {
         if (ReferenceEquals(page, _page)) return;

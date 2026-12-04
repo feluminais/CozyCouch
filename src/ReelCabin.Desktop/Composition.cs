@@ -45,6 +45,9 @@ public sealed record DataPaths(string Database, string Settings, string Images, 
     /// <summary>Pictures chosen as posters, next to the settings file. Unlike the image cache, nothing here can be fetched again.</summary>
     public string Posters => Path.Combine(Path.GetDirectoryName(Settings) ?? ".", "posters");
 
+    /// <summary>Pictures chosen for people, next to the settings file. Like <see cref="Posters"/>, nothing here can be fetched again.</summary>
+    public string People => Path.Combine(Path.GetDirectoryName(Settings) ?? ".", "people");
+
     /// <summary>
     /// A viewer's unsent progress, next to the settings file. It holds bare file ids that mean nothing on another server or
     /// to another account, so each pair has its own file. The name is a hash because an account name can be anything.
@@ -394,6 +397,7 @@ public static class Composition
         // One client for TMDB, the connectivity probe, images and the release check. It is created by hand, not through
         // IHttpClientFactory, whose default logging would write request URLs (with api_key) to the log.
         services.AddSingleton(_ => CreateHttpClient());
+        services.AddSingleton(_ => new PersonPictures(paths.People));
         services.AddSingleton(sp => new UpdateChecker(
             sp.GetRequiredService<HttpClient>(), sp.GetRequiredService<SettingsStore>(), sp.GetRequiredService<ActivityHub>(),
             paths.Updates, AppVersion.Running, sp.GetRequiredService<TimeProvider>()));
@@ -496,6 +500,9 @@ public static class Composition
                 Owner = sp.GetService<IOwnerLibrary>(), // only this PC's own library takes edits
                 Watchlist = sp.GetService<IWatchlist>(), // only this PC's own library has one
                 PosterSource = sp.GetService<IPosterSource>(),
+                People = new PersonPhotos(
+                    sp.GetRequiredService<PosterLoader>(), sp.GetRequiredService<PersonPictures>(),
+                    () => dialogs.PickImageAsync("Choose a picture"), dialogs.ShowMessageAsync, sp.GetRequiredService<ActivityHub>()),
                 Party = sp.GetRequiredService<PartyBarViewModel>(),
                 Confirm = prompt => dialogs.ConfirmAsync(prompt.Question, prompt.Yes, danger: true, detail: prompt.Detail),
                 Dialogs = new CardDialogs(
@@ -521,7 +528,7 @@ public static class Composition
                             ratings.Current),
                         name),
                     dialogs.ShowMessageAsync,
-                    dialogs.PickImageAsync) { ChooseEpisode = dialogs.ChooseEpisodeAsync },
+                    () => dialogs.PickImageAsync()) { ChooseEpisode = dialogs.ChooseEpisodeAsync },
             };
         });
 
