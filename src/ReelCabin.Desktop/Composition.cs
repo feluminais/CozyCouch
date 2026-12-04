@@ -488,7 +488,7 @@ public static class Composition
                 {
                     var current = settings.Load();
                     var chosen = detector.Resolve(current)?.Id;
-                    return detector.Installed(current).Select(p => new PlayerChoice(p.Id, p.Name, p.Id == chosen)).ToList();
+                    return detector.Installed(current).Select(p => new PlayerChoice(p.Id, p.Name, p.Id == chosen, p.ExePath)).ToList();
                 },
                 Ratings = ratings,
                 EpisodeRatings = sp.GetService<EpisodeRatingStore>(),
