@@ -6,7 +6,7 @@ namespace ReelCabin.Core.Parsing;
 
 public static partial class NfoReader
 {
-    [GeneratedRegex(@"^tt\d+$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^tt[0-9]+$", RegexOptions.IgnoreCase)]
     private static partial Regex ImdbShape();
 
     /// <summary>

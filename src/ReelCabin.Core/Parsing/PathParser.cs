@@ -20,15 +20,15 @@ public static class PathParser
 
     // A folder that is only a season: "Season 01 (2015)", "S02", "Season 1-6". The second number marks a range.
     private static readonly Regex SeasonFolder = new(
-        @"^(?:Seasons?|Series|S)[\s._]*(?<n>\d{1,2})(?:\s*[-–]\s*S?(?<n2>\d{1,2}))?(?![A-Za-z0-9])",
+        @"^(?:Seasons?|Series|S)[\s._]*(?<n>[0-9]{1,2})(?:\s*[-–]\s*S?(?<n2>[0-9]{1,2}))?(?![A-Za-z0-9])",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     // A season marker after the show title: "Show - Season 1", "Show S01 BluRay".
     private static readonly Regex SeasonSuffix = new(
-        @"^(?<title>.*?)[\s\-–_.]*\b(?:(?:Seasons?|Series)[\s._]*|S)(?<n>\d{1,2})(?:\s*[-–]\s*S?(?<n2>\d{1,2}))?(?![A-Za-z0-9]).*$",
+        @"^(?<title>.*?)[\s\-–_.]*\b(?:(?:Seasons?|Series)[\s._]*|S)(?<n>[0-9]{1,2})(?:\s*[-–]\s*S?(?<n2>[0-9]{1,2}))?(?![A-Za-z0-9]).*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    private static readonly Regex NumberPrefix = new(@"^\d{1,3}\.\s+", RegexOptions.Compiled);
+    private static readonly Regex NumberPrefix = new(@"^[0-9]{1,3}\.\s+", RegexOptions.Compiled);
 
     public static ParsedMedia Parse(string relativePath, IReadOnlyList<string> siblingFileNames)
     {
