@@ -205,6 +205,12 @@ public sealed class AppHost(
         {
             db.Open().Dispose();
             hub.SetLibraryError(null);
+            if (db.SetAside is { } kept)
+            {
+                hub.Log(ActivityLevel.Warning, "Started a new library. The old one is from a test build this version can't open.",
+                    $"The old library is saved as {Path.GetFileName(kept)} in {Path.GetDirectoryName(kept)}.");
+            }
+
             return true;
         }
         catch (Exception e)

@@ -50,8 +50,9 @@ public sealed class LibraryDatabase
 {
     private const int CurrentVersion = 18;
 
-    // The first release shipped version 4. An older file only exists on a development PC and is not upgraded.
-    private const int OldestUpgradable = 4;
+    // Older files come from development builds and the 0.1 and 0.2 test releases (versions 4 and 7). They are set
+    // aside and a new library is started (see SetAside).
+    private const int OldestUpgradable = 8;
     private const string SchemaResource = "Schema.sql";
 
     // SQLite's primary result codes that say whose problem a failed open is.
@@ -93,6 +94,12 @@ public sealed class LibraryDatabase
     }
 
     public string FilePath { get; }
+
+    /// <summary>
+    /// Where a library file too old to upgrade was moved before a new library was started, or null when none was. A
+    /// copy of that version that was already there is kept, and the file itself is deleted then.
+    /// </summary>
+    public string? SetAside { get; private set; }
 
     /// <summary>
     /// Moves each time something is written to the file through any <see cref="LibraryDatabase"/> on it, and never on a
@@ -179,6 +186,7 @@ public sealed class LibraryDatabase
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
         _step = Step.Opening;
+        SetAsideIfTooOld();
         using var connection = OpenConnection();
         _step = Step.BackingUp;
         BackUpBeforeUpgrade(connection);
@@ -203,13 +211,6 @@ public sealed class LibraryDatabase
         {
             Interlocked.Exchange(ref _upgradingFrom, version);
             _step = Step.Upgrading;
-            if (version < OldestUpgradable)
-                throw new InvalidOperationException($"It's from a build before the first release (file version {version}).");
-
-            if (version < 5) MigrateToV5(connection);
-            if (version < 6) MigrateToV6(connection);
-            if (version < 7) MigrateToV7(connection);
-            if (version < 8) MigrateToV8(connection);
             if (version < 9) MigrateToV9(connection);
             if (version < 10) MigrateToV10(connection);
             if (version < 11) MigrateToV11(connection);
@@ -225,6 +226,27 @@ public sealed class LibraryDatabase
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
         transaction.Commit();
         _step = Step.Opening;
+    }
+
+    private void SetAsideIfTooOld()
+    {
+        long version;
+        using (var connection = OpenConnection())
+        {
+            version = ReadVersion(connection);
+            if (version is < 1 or >= OldestUpgradable) return;
+
+            // Folds the WAL into the file, which then moves alone; a pooled connection would keep the file open.
+            Execute(connection, "PRAGMA wal_checkpoint(TRUNCATE)");
+            SqliteConnection.ClearPool(connection);
+        }
+
+        var kept = BackupPath(version);
+        if (File.Exists(kept)) File.Delete(FilePath);
+        else File.Move(FilePath, kept);
+        File.Delete(FilePath + "-wal");
+        File.Delete(FilePath + "-shm");
+        SetAside = kept;
     }
 
     /// <summary>
@@ -334,97 +356,6 @@ public sealed class LibraryDatabase
             return null;
         }
     }
-
-    // v4 to v5: the metadata caches, the request counters and the recent searches. Same text as Schema.sql.
-    private static void MigrateToV5(SqliteConnection connection) => Execute(connection,
-        """
-        CREATE TABLE title_cache (
-            scope           TEXT    NOT NULL CHECK (scope IN ('library', 'search')),
-            kind            TEXT    NOT NULL,
-            tmdb_id         INTEGER NOT NULL,
-            json            TEXT    NOT NULL,
-            fetched_at      TEXT    NOT NULL,
-            imdb_fetched_at TEXT,
-            PRIMARY KEY (scope, kind, tmdb_id)
-        );
-
-        CREATE TABLE season_cache (
-            scope           TEXT    NOT NULL CHECK (scope IN ('library', 'search')),
-            tmdb_id         INTEGER NOT NULL,
-            season          INTEGER NOT NULL,
-            json            TEXT    NOT NULL,
-            fetched_at      TEXT    NOT NULL,
-            imdb_fetched_at TEXT,
-            PRIMARY KEY (scope, tmdb_id, season)
-        );
-
-        CREATE TABLE api_usage (
-            id      INTEGER PRIMARY KEY AUTOINCREMENT,
-            service TEXT    NOT NULL,
-            at      TEXT    NOT NULL
-        );
-        CREATE INDEX ix_api_usage_service_at ON api_usage(service, at);
-
-        CREATE TABLE recent_searches (
-            query     TEXT PRIMARY KEY COLLATE NOCASE,
-            last_used TEXT NOT NULL
-        );
-        """);
-
-    // v5 to v6: collections and the poster override. Same text as Schema.sql.
-    private static void MigrateToV6(SqliteConnection connection) => Execute(connection,
-        """
-        ALTER TABLE overrides ADD COLUMN poster_path TEXT;
-
-        CREATE TABLE collections (
-            id   INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT    NOT NULL
-        );
-
-        CREATE TABLE collection_titles (
-            title_id      INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE CASCADE,
-            collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE
-        );
-        CREATE INDEX ix_collection_titles_collection ON collection_titles(collection_id);
-        """);
-
-    // To v7: genres and people on titles, and the watchlist. Same text as Schema.sql.
-    private static void MigrateToV7(SqliteConnection connection) => Execute(connection,
-        """
-        ALTER TABLE titles ADD COLUMN facts TEXT;
-
-        CREATE TABLE watchlist (
-            kind     TEXT    NOT NULL,
-            tmdb_id  INTEGER NOT NULL,
-            added_at TEXT    NOT NULL,
-            PRIMARY KEY (kind, tmdb_id)
-        );
-        """);
-
-    // To v8: both ratings of a title and whose the shown one is. Until now rating held the one shown, so both values
-    // come from the stored source answers; a title with none stored had TMDB's.
-    private static void MigrateToV8(SqliteConnection connection) => Execute(connection,
-        """
-        ALTER TABLE titles ADD COLUMN tmdb_rating REAL;
-        ALTER TABLE titles ADD COLUMN imdb_rating REAL;
-        ALTER TABLE titles ADD COLUMN rating_source TEXT;
-
-        UPDATE titles SET
-            tmdb_rating = (SELECT json_extract(c.json, '$.rating') FROM title_cache c
-                           WHERE c.scope = 'library' AND c.kind = titles.kind AND c.tmdb_id = titles.tmdb_id),
-            imdb_rating = (SELECT json_extract(c.json, '$.imdbRating') FROM title_cache c
-                           WHERE c.scope = 'library' AND c.kind = titles.kind AND c.tmdb_id = titles.tmdb_id)
-        WHERE tmdb_id IS NOT NULL;
-
-        UPDATE titles SET tmdb_rating = rating
-        WHERE tmdb_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM title_cache c
-                                                  WHERE c.scope = 'library' AND c.kind = titles.kind AND c.tmdb_id = titles.tmdb_id);
-
-        UPDATE titles SET rating_source = CASE
-            WHEN rating IS NULL THEN NULL
-            WHEN imdb_rating IS NOT NULL AND rating = imdb_rating AND (tmdb_rating IS NULL OR rating <> tmdb_rating) THEN 'imdb'
-            ELSE 'tmdb' END;
-        """);
 
     // To v9: the episode ratings typed by the user. Same text as Schema.sql.
     private static void MigrateToV9(SqliteConnection connection) => Execute(connection,
