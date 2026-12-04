@@ -545,6 +545,37 @@ public class HomeViewModelTests : IDisposable
         Assert.False(next.IsEnabled);
         await Ui.WaitUntil(() => Math.Abs(row.Extent.Width - row.Viewport.Width - row.Offset.X) < 0.5);
 
+        // Arrows over the row's ends: shown only with the pointer near an end the row can move towards.
+        for (var i = 0; i < 20 && previous.IsEnabled; i++)
+        {
+            previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Ui.Flush();
+        }
+        await Ui.WaitUntil(() => row.Offset.X == 0);
+        var edges = view.GetVisualDescendants().OfType<Panel>().First(p => p.Name == "RecentEdges");
+        var edgePrevious = view.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RecentEdgePrevious");
+        var edgeNext = view.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RecentEdgeNext");
+        Point Over(double x) => edges.TranslatePoint(new Point(x, 100), window) ?? default;
+        Assert.DoesNotContain("shown", edgeNext.Classes);
+        window.MouseMove(Over(edges.Bounds.Width / 2));
+        Ui.Flush();
+        Assert.DoesNotContain("shown", edgeNext.Classes);
+        window.MouseMove(Over(edges.Bounds.Width - 20));
+        Ui.Flush();
+        Assert.Contains("shown", edgeNext.Classes);
+        window.MouseMove(Over(20));
+        Ui.Flush();
+        Assert.DoesNotContain("shown", edgeNext.Classes);
+        Assert.DoesNotContain("shown", edgePrevious.Classes); // at the start, nothing to go back to
+
+        edgeNext.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Ui.WaitUntil(() => Math.Abs(row.Offset.X - cut.Bounds.Left) < 1);
+        window.MouseMove(Over(21));
+        Ui.Flush();
+        Assert.Contains("shown", edgePrevious.Classes);
+        edgePrevious.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Ui.WaitUntil(() => row.Offset.X == 0 && !edgePrevious.Classes.Contains("shown"));
+
         // A wide window fits the row: no arrows.
         window.Width = 4000;
         Ui.Flush();
