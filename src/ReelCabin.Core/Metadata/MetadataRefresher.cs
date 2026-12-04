@@ -120,15 +120,15 @@ public sealed class MetadataRefresher(
         }
     }
 
-    // Copies what was fetched into the library's own rows, as the fetch did into the cache. Only the seasons the library
-    // holds are written; the cache may hold others that were only looked at.
+    // Copies what was fetched into the library's own rows, as the fetch did into the cache: every regular season, so
+    // the episodes with no file are listed too, and the specials only when the library holds them.
     private void StoreInLibrary(int tmdbId, TitleKind kind, CacheRefresh result)
     {
         if (titles.ByTmdb(tmdbId, kind) is null) return;
 
         var titleId = titles.Upsert(result.Details);
         var held = titles.StoredSeasons(titleId);
-        foreach (var season in result.Seasons.Where(s => held.Contains(s.Season))) titles.UpsertEpisodes(titleId, season);
+        foreach (var season in result.Seasons.Where(s => s.Season > 0 || held.Contains(s.Season))) titles.UpsertEpisodes(titleId, season);
     }
 
     private RefreshOutcome OutcomeOf(MetadataUnavailableException e)
