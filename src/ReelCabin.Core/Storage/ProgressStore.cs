@@ -201,18 +201,46 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
     public static bool IsUnknownFile(Exception exception) => exception is SqliteException { SqliteExtendedErrorCode: SqliteConstraintForeignKey };
 
     /// <summary>
-    /// Takes the title off Continue watching until something of it is played after <paramref name="playedAt"/>. The
-    /// progress rows are not touched.
+    /// Takes the title off Recently added until a file of it is added after <paramref name="addedAt"/>. Nothing else
+    /// about the title changes.
     /// </summary>
-    public void DismissContinue(int userId, int titleId, DateTime playedAt)
+    public void DismissRecent(int userId, int titleId, DateTime addedAt)
     {
         using var connection = db.Open();
         connection.Execute(
             """
-            INSERT INTO continue_dismissed(user_id, title_id, played_at) VALUES (@userId, @titleId, @playedAt)
-            ON CONFLICT(user_id, title_id) DO UPDATE SET played_at = excluded.played_at
+            INSERT INTO recent_dismissed(user_id, title_id, added_at) VALUES (@userId, @titleId, @addedAt)
+            ON CONFLICT(user_id, title_id) DO UPDATE SET added_at = excluded.added_at
             """,
-            new { userId, titleId, playedAt = FileStore.FormatTime(new DateTimeOffset(DateTime.SpecifyKind(playedAt, DateTimeKind.Utc))) });
+            new { userId, titleId, addedAt = FileStore.FormatTime(new DateTimeOffset(DateTime.SpecifyKind(addedAt, DateTimeKind.Utc))) });
+    }
+
+    /// <summary>
+    /// Forgets all the account watched of these titles, as if none was ever played: the watched flag and place of
+    /// each of their files, a show's own mark, and the marks of episodes and movies, those with no file now included.
+    /// When each file was last played stays, as <see cref="ResetProgress"/> keeps it.
+    /// </summary>
+    public void ResetTitles(int userId, IReadOnlyCollection<int> titleIds)
+    {
+        if (titleIds.Count == 0) return;
+
+        var rows = titleIds.Distinct().Select(titleId => new { userId, titleId }).ToList();
+        using var connection = db.Open();
+        using var transaction = connection.BeginTransaction();
+        connection.Execute(
+            """
+            UPDATE progress SET watched = 0, position_s = 0
+            WHERE user_id = @userId AND file_id IN (SELECT file_id FROM file_titles WHERE title_id = @titleId)
+            """,
+            rows, transaction);
+        connection.Execute(
+            """
+            DELETE FROM episode_watched
+            WHERE user_id = @userId AND episode_id IN (SELECT id FROM episodes WHERE title_id = @titleId)
+            """,
+            rows, transaction);
+        connection.Execute("DELETE FROM title_watched WHERE user_id = @userId AND title_id = @titleId", rows, transaction);
+        transaction.Commit();
     }
 
     /// <summary>The ids of the episodes the account watched, in order.</summary>

@@ -40,6 +40,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private IReadOnlyList<(int FileId, bool Watched)> _files = [];
     private bool _showMarked; // the show's own watched mark; its episodes say what each of them is
     private bool _movieWatched; // the movie's mark, which outlives the copy it was watched on
+    private bool _anyProgress; // something of the title is watched or started, so "Reset progress" changes something
     private string? _posterPath;
     private (RatingVisibility Visibility, RatingSource Lead)? _onlineRatings;
     private bool _headerLoaded;
@@ -370,11 +371,15 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     /// <summary>The title has files on this PC for File Explorer to show.</summary>
     public bool CanReveal => _s.FilesHere && _files.Count > 0;
 
-    /// <summary>The "⋯" menu has something in it: the owner's edits, or the entries a viewer may use too.</summary>
-    public bool ShowMore => CanEdit || CanReveal || CanMarkEpisodesWatched || CanMarkEpisodesUnwatched;
+    /// <summary>Something of the title is watched or started.</summary>
+    public bool CanResetProgress => _anyProgress;
 
-    /// <summary>The line between the episode entries and what follows, when the menu holds both.</summary>
-    public bool ShowEpisodeMarksSeparator => (CanEdit || CanReveal) && (CanMarkEpisodesWatched || CanMarkEpisodesUnwatched);
+    /// <summary>The "⋯" menu has something in it: the owner's edits, or the entries a viewer may use too.</summary>
+    public bool ShowMore => CanEdit || CanReveal || CanMarkEpisodesWatched || CanMarkEpisodesUnwatched || CanResetProgress;
+
+    /// <summary>The line between the watched entries and what follows, when the menu holds both.</summary>
+    public bool ShowEpisodeMarksSeparator =>
+        (CanEdit || CanReveal) && (CanMarkEpisodesWatched || CanMarkEpisodesUnwatched || CanResetProgress);
 
     /// <summary>The line between "Open in File Explorer" and the edits.</summary>
     public bool ShowRevealSeparator => CanEdit && CanReveal;
@@ -460,6 +465,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             ShowRemoveMissing = false;
             _showMarked = false;
             _movieWatched = false;
+            _anyProgress = false;
             RaiseWatchedChanged();
             return;
         }
@@ -523,6 +529,9 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         var rows = seasons.SelectMany(s => s.Episodes).SelectMany(e => e.Parts.Prepend(e)).Concat(files).Where(i => i.FileId is not null).ToList();
         _files = rows.GroupBy(i => i.FileId!.Value).Select(g => (g.Key, g.Any(i => i.IsWatched))).ToList();
+        // Episodes with no file count too: their marks outlive the files.
+        _anyProgress = _showMarked || _movieWatched
+            || seasons.SelectMany(s => s.Episodes).SelectMany(e => e.Parts.Prepend(e)).Concat(files).Any(i => i.IsWatched || i.PositionS > 0);
         OnPropertyChanged(nameof(HideText));
         RaiseWatchedChanged();
 
@@ -538,6 +547,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         OnPropertyChanged(nameof(CanMarkWatched));
         OnPropertyChanged(nameof(CanMarkEpisodesWatched));
         OnPropertyChanged(nameof(CanMarkEpisodesUnwatched));
+        OnPropertyChanged(nameof(CanResetProgress));
         OnPropertyChanged(nameof(CanReveal));
         OnPropertyChanged(nameof(ShowMore));
         OnPropertyChanged(nameof(ShowEpisodeMarksSeparator));
@@ -940,6 +950,15 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (!await _s.Confirm(prompt)) return;
 
         await EditAsync("change the watched state", () => _s.Library.SetShowEpisodesWatched(_titleId, watched));
+    }
+
+    // Everything watched of the title goes back to unwatched. A show asks first: it can be many episodes.
+    [RelayCommand]
+    private async Task ResetTitleProgressAsync()
+    {
+        if (_kind == TitleKind.Show && !await _s.Confirm(ProgressReset.Prompt(Header.Name))) return;
+
+        await EditAsync("reset the progress", () => _s.Library.ResetTitles([_titleId]));
     }
 
     // ---- Playing ----

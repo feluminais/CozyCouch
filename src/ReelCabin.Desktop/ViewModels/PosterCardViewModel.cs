@@ -93,7 +93,7 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
 
-    /// <summary>A Continue watching card can be taken off the list.</summary>
+    /// <summary>A Recently added card can be taken off the list.</summary>
     public bool CanRemove => _remove is not null;
 
     /// <summary>Clicking the poster: starts the file on a Continue watching card, opens the title page on any other.</summary>
@@ -103,21 +103,23 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
     [RelayCommand]
     private void OpenTitle() => (_openTitle ?? _open)(this);
 
-    /// <summary>Takes the title off Continue watching; its progress stays.</summary>
+    /// <summary>Takes the title off Recently added.</summary>
     [RelayCommand]
     private void Remove() => _remove?.Invoke(this);
 
     public override IReadOnlyList<MenuEntry> MenuEntries() =>
         Menu is not null ? Menu()
-        : CanRemove ? [new MenuEntry(CardMenu.RemoveFromList, () => { RemoveCommand.Execute(null); return Task.CompletedTask; })]
+        : CanRemove ? [new MenuEntry(CardMenu.RemoveFromRecent, () => { RemoveCommand.Execute(null); return Task.CompletedTask; })]
         : [];
 
     /// <param name="waiting">What identification waits for, which a title with no match yet names in its subtitle.</param>
+    /// <param name="remove">Takes the card off its list, Recently added; null where a card can't be taken off.</param>
     public static PosterCardViewModel For(
-        TitleCard card, PosterLoader loader, Action<PosterCardViewModel> open, bool withDate = false, MetadataProblem? waiting = null) =>
+        TitleCard card, PosterLoader loader, Action<PosterCardViewModel> open, bool withDate = false, MetadataProblem? waiting = null,
+        Action<PosterCardViewModel>? remove = null) =>
         new(card, $"t{card.TitleId}", card.TitleId, null, card.Name, TitleSubtitle(card, waiting),
             withDate ? "Added " + card.DateAdded.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture) : null,
-            card.PosterPath, 0, card.Hidden || card.Missing, loader, open)
+            card.PosterPath, 0, card.Hidden || card.Missing, loader, open, remove)
         {
             Kind = card.Kind,
             IsHidden = card.Hidden,
@@ -130,10 +132,9 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
         new(posterPath, $"p{posterPath}", 0, null, name, null, null, posterPath, 0, false, loader, _ => { });
 
     public static PosterCardViewModel For(
-        ContinueItem item, PosterLoader loader, Action<PosterCardViewModel> open, Action<PosterCardViewModel>? remove = null,
-        Action<PosterCardViewModel>? openTitle = null) =>
+        ContinueItem item, PosterLoader loader, Action<PosterCardViewModel> open, Action<PosterCardViewModel>? openTitle = null) =>
         new(item, $"f{item.FileId}", item.TitleId, item.FileId, item.TitleName, ContinueSubtitle(item), null,
-            item.PosterPath, item.IsNext ? 0 : StartedProgress(item), item.Missing, loader, open, remove, openTitle)
+            item.PosterPath, item.IsNext ? 0 : StartedProgress(item), item.Missing, loader, open, openTitle: openTitle)
         {
             Kind = item.Kind,
             Ratings = RatingProjection.Of(item.Rating, item.RatingFrom, item.TmdbRating, item.ImdbRating),
@@ -225,11 +226,11 @@ internal static class PosterCards
     {
         try
         {
-            library.DismissContinue(titleId);
+            library.DismissRecent(titleId);
         }
         catch (Exception e)
         {
-            hub.Log(ActivityLevel.Error, $"Couldn't remove it from Continue watching: {e.Message}");
+            hub.Log(ActivityLevel.Error, $"Couldn't remove it from Recently added: {e.Message}");
         }
     });
 

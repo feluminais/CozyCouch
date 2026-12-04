@@ -18,11 +18,15 @@ public sealed class SchemaV18Tests : IDisposable
     }
 
     /// <summary>Turns an open current-schema database into what a v17 file looked like: no download switch.</summary>
-    internal static void DowngradeToV17(SqliteConnection connection) => connection.Execute(
-        """
-        ALTER TABLE users DROP COLUMN can_download;
-        PRAGMA user_version = 17;
-        """);
+    internal static void DowngradeToV17(SqliteConnection connection)
+    {
+        SchemaV19Tests.DowngradeToV18(connection);
+        connection.Execute(
+            """
+            ALTER TABLE users DROP COLUMN can_download;
+            PRAGMA user_version = 17;
+            """);
+    }
 
     private void MakeV17File()
     {
@@ -50,7 +54,7 @@ public sealed class SchemaV18Tests : IDisposable
         Assert.All(accounts, account => Assert.True(account.CanDownload));
         Assert.True(accounts.Single(a => a.Name == "Sam").Disabled);
         using var connection = new LibraryDatabase(DbPath).Open();
-        Assert.Equal(18, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(19, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.True(File.Exists(Path.Combine(_dir, "library.v17.bak")));
     }
 

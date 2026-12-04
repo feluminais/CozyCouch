@@ -25,13 +25,16 @@ public interface ILibrary
     IReadOnlyList<ContinueItem> ContinueWatching(int limit);
 
     /// <summary>
-    /// Takes the title off <see cref="ContinueWatching"/> without touching its progress. It returns once something
-    /// of the title is played again.
+    /// Newest first by the date a file of the title was first seen, without the titles taken off with
+    /// <see cref="DismissRecent"/>. <c>int.MaxValue</c> returns the whole library.
     /// </summary>
-    void DismissContinue(int titleId);
-
-    /// <summary>Newest first by the date a file of the title was first seen. <c>int.MaxValue</c> returns the whole library.</summary>
     IReadOnlyList<TitleCard> RecentlyAdded(int limit);
+
+    /// <summary>
+    /// Takes the title off <see cref="RecentlyAdded"/> for this viewer. It returns once a file of the title is added
+    /// later. A title not on the list is left alone.
+    /// </summary>
+    void DismissRecent(int titleId);
 
     IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden);
 
@@ -67,6 +70,13 @@ public interface ILibrary
 
     /// <summary>Forgets that the file was watched and where it was left.</summary>
     void ResetProgress(int fileId);
+
+    /// <summary>
+    /// Forgets everything watched of these titles, as if none was ever played: every file's watched flag and place, a
+    /// show's own mark, and the marks of episodes and movies with no file now. The titles leave
+    /// <see cref="ContinueWatching"/>.
+    /// </summary>
+    void ResetTitles(IReadOnlyCollection<int> titleIds);
 
     /// <summary>
     /// Sets or clears the watched mark of a show as a whole. The mark is separate from the episodes: their watched flags

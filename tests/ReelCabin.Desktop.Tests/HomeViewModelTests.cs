@@ -309,43 +309,43 @@ public class HomeViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task ContinueCard_Remove_DropsItFromTheRowOnly()
+    public async Task RecentCard_Remove_DropsItFromTheRowOnly()
     {
-        _library.Continue.Add(FakeLibrary.Resume(1, "Klaus"));
-        _library.Continue.Add(FakeLibrary.Resume(2, "Arcane"));
-        _library.Recent.Add(FakeLibrary.Card(3, "Coco"));
+        _library.Recent.Add(FakeLibrary.Card(1, "Klaus"));
+        _library.Recent.Add(FakeLibrary.Card(2, "Arcane"));
+        _library.Continue.Add(FakeLibrary.Resume(3, "Coco"));
         var (_, home) = await LoadedHome();
-        Assert.All(home.ContinueWatching, c => Assert.True(c.CanRemove));
-        Assert.False(home.RecentlyAdded[0].CanRemove);
+        Assert.All(home.RecentlyAdded, c => Assert.True(c.CanRemove));
+        Assert.False(home.ContinueWatching[0].CanRemove);
 
-        home.ContinueWatching.Single(c => c.Name == "Klaus").RemoveCommand.Execute(null);
+        home.RecentlyAdded.Single(c => c.Name == "Klaus").RemoveCommand.Execute(null);
 
-        await Ui.WaitUntil(() => home.ContinueWatching.Count == 1);
-        Assert.Equal("Arcane", home.ContinueWatching[0].Name);
+        await Ui.WaitUntil(() => home.RecentlyAdded.Count == 1);
+        Assert.Equal("Arcane", home.RecentlyAdded[0].Name);
         Assert.Contains("dismiss:1", _library.Edits);
-        Assert.Single(home.RecentlyAdded);
+        Assert.Single(home.ContinueWatching);
     }
 
     [AvaloniaFact]
-    public async Task ContinueCard_Remove_Failure_IsLogged()
+    public async Task RecentCard_Remove_Failure_IsLogged()
     {
-        _library.Continue.Add(FakeLibrary.Resume(1, "Klaus"));
+        _library.Recent.Add(FakeLibrary.Card(1, "Klaus"));
         _library.DismissFailure = new InvalidOperationException("The server can't be reached.");
         var (_, home) = await LoadedHome();
 
-        home.ContinueWatching.Single().RemoveCommand.Execute(null);
+        home.RecentlyAdded.Single().RemoveCommand.Execute(null);
 
         await Ui.WaitUntil(() => _hub.Recent.Any(e => e.Level == ActivityLevel.Error && e.Message.Contains("The server can't be reached.", StringComparison.Ordinal)));
-        Assert.Single(home.ContinueWatching);
+        Assert.Single(home.RecentlyAdded);
     }
 
     [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
-    public void PosterCard_RightClick_OpensTheMenuOnlyOnAContinueCard(bool continueCard)
+    public void PosterCard_RightClick_OpensTheMenuOnlyOnARemovableCard(bool removable)
     {
-        var card = continueCard
-            ? PosterCardViewModel.For(FakeLibrary.Resume(1, "Klaus"), Posters.None(), _ => { }, _ => { })
+        var card = removable
+            ? PosterCardViewModel.For(FakeLibrary.Card(1, "Klaus"), Posters.None(), _ => { }, remove: _ => { })
             : PosterCardViewModel.For(FakeLibrary.Card(1, "Klaus"), Posters.None(), _ => { });
         var view = new PosterCard { DataContext = card };
         var window = new Window { Content = view };
@@ -357,8 +357,8 @@ public class HomeViewModelTests : IDisposable
         {
             button.RaiseEvent(new ContextRequestedEventArgs());
 
-            Assert.Equal(continueCard, view.ContextMenu!.IsOpen);
-            if (continueCard) Assert.Equal(["Remove from list"], view.ContextMenu.Items.OfType<MenuItem>().Select(i => i.Header));
+            Assert.Equal(removable, view.ContextMenu!.IsOpen);
+            if (removable) Assert.Equal(["Remove from recently added"], view.ContextMenu.Items.OfType<MenuItem>().Select(i => i.Header));
             view.ContextMenu.Close();
         }
     }

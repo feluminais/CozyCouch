@@ -203,7 +203,35 @@ public sealed class LibraryEndpointTests
     }
 
     [Fact]
-    public async Task Dismiss_IsPerAccount()
+    public async Task DismissRecent_IsPerAccount()
+    {
+        await using var world = await World.CreateAsync();
+        var anna = world.Fixture.NewPerson("Anna");
+        var annaToken = world.Fixture.Devices.Issue(anna.Id, "Phone", "198.51.100.1").Token;
+
+        var (status, _) = await world.SendAsync("POST", $"/api/v1/recent/{world.Heat}/dismiss");
+
+        Assert.Equal(HttpStatusCode.NoContent, status);
+        Assert.DoesNotContain(await world.GetAsync<List<TitleCard>>("/api/v1/recent"), c => c.TitleId == world.Heat);
+        Assert.Contains(await world.GetAsync<List<TitleCard>>("/api/v1/recent", annaToken), c => c.TitleId == world.Heat);
+    }
+
+    [Fact]
+    public async Task DismissRecent_ForbiddenTitle_Is404_SameBodyAsUnknown_AndChangesNothing()
+    {
+        await using var world = await World.CreateAsync();
+
+        var forbidden = await world.SendAsync("POST", $"/api/v1/recent/{world.Ronin}/dismiss");
+        var unknown = await world.SendAsync("POST", "/api/v1/recent/99999/dismiss");
+
+        Assert.Equal(HttpStatusCode.NotFound, forbidden.Status);
+        Assert.Equal(unknown, forbidden);
+        using var connection = world.Fixture.Db.Open();
+        Assert.Equal(0, Dapper.SqlMapper.ExecuteScalar<int>(connection, "SELECT COUNT(*) FROM recent_dismissed"));
+    }
+
+    [Fact]
+    public async Task ResetTitleProgress_IsPerAccount()
     {
         await using var world = await World.CreateAsync();
         var anna = world.Fixture.NewPerson("Anna");
@@ -211,30 +239,27 @@ public sealed class LibraryEndpointTests
         world.Fixture.Progress.Save(world.Sam.Id, world.HeatFile, 60, 2700);
         world.Fixture.Progress.Save(anna.Id, world.HeatFile, 90, 2700);
 
-        var (status, _) = await world.SendAsync("POST", $"/api/v1/continue/{world.Heat}/dismiss");
+        var (status, _) = await world.SendAsync("DELETE", $"/api/v1/titles/{world.Heat}/progress");
 
         Assert.Equal(HttpStatusCode.NoContent, status);
         Assert.Empty(await world.GetAsync<List<ContinueItem>>("/api/v1/continue"));
+        Assert.Equal(0, world.Fixture.Progress.Get(world.Sam.Id, world.HeatFile)!.PositionS);
         Assert.Single(await world.GetAsync<List<ContinueItem>>("/api/v1/continue", annaToken));
     }
 
     [Fact]
-    public async Task Dismiss_ForbiddenTitle_Is404_SameBodyAsUnknown_AndChangesNothing()
+    public async Task ResetTitleProgress_ForbiddenTitle_Is404_SameBodyAsUnknown_AndChangesNothing()
     {
         await using var world = await World.CreateAsync();
         var roninFile = new FileStore(world.Fixture.Db).ByFolder(world.Closed.Id).Single().Id;
-        world.Fixture.Progress.Save(LibraryDatabase.OwnerId, roninFile, 60, 2700);
         world.Fixture.Progress.Save(world.Sam.Id, roninFile, 60, 2700);
 
-        var forbidden = await world.SendAsync("POST", $"/api/v1/continue/{world.Ronin}/dismiss");
-        var unknown = await world.SendAsync("POST", "/api/v1/continue/99999/dismiss");
+        var forbidden = await world.SendAsync("DELETE", $"/api/v1/titles/{world.Ronin}/progress");
+        var unknown = await world.SendAsync("DELETE", "/api/v1/titles/99999/progress");
 
         Assert.Equal(HttpStatusCode.NotFound, forbidden.Status);
         Assert.Equal(unknown, forbidden);
-        // The dismissal would have been recorded for the viewer if the handler had gone ahead.
-        Assert.Single(await world.GetAsync<List<ContinueItem>>("/api/v1/continue", world.OwnerToken));
-        using var connection = world.Fixture.Db.Open();
-        Assert.Equal(0, Dapper.SqlMapper.ExecuteScalar<int>(connection, "SELECT COUNT(*) FROM continue_dismissed"));
+        Assert.Equal(60, world.Fixture.Progress.Get(world.Sam.Id, roninFile)!.PositionS);
     }
 
     [Fact]

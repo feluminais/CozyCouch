@@ -88,7 +88,7 @@ internal sealed class LibrarySnapshot
         Dictionary<int, (int Shows, int Movies)> titleCountByFolder,
         Dictionary<int, TitleRow> titles,
         Dictionary<(TargetKind, int), OverrideRow> overrides,
-        Dictionary<int, DateTime> continueDismissed,
+        Dictionary<int, DateTime> recentDismissed,
         Dictionary<int, DateTime> markedShows,
         HashSet<int> watchedEpisodes,
         HashSet<int> watchedMovies,
@@ -97,7 +97,7 @@ internal sealed class LibrarySnapshot
     {
         Library = library;
         SeesHidden = seesHidden;
-        ContinueDismissed = continueDismissed;
+        RecentDismissed = recentDismissed;
         MarkedShows = markedShows;
         WatchedEpisodes = watchedEpisodes;
         WatchedMovies = watchedMovies;
@@ -149,8 +149,8 @@ internal sealed class LibrarySnapshot
 
     public Dictionary<int, List<FileEntry>> FilesByTitle { get; }
 
-    /// <summary>Titles removed from Continue watching, with the last_played they showed then.</summary>
-    public Dictionary<int, DateTime> ContinueDismissed { get; }
+    /// <summary>Titles removed from Recently added, with the date added they showed then.</summary>
+    public Dictionary<int, DateTime> RecentDismissed { get; }
 
     /// <summary>Shows marked watched as a whole, with when each was marked. Their episodes keep their own progress.</summary>
     public Dictionary<int, DateTime> MarkedShows { get; }
@@ -221,9 +221,9 @@ internal sealed class LibrarySnapshot
             (fileCountByFolder, titleCountByFolder) = CountByFolder(files, titles);
         }
 
-        var dismissed = connection.Query<DismissedDto>("SELECT title_id AS TitleId, played_at AS PlayedAt " +
-                                                         "FROM continue_dismissed WHERE user_id = @UserId", new { viewer.UserId })
-            .ToDictionary(r => (int)r.TitleId, r => ParseTime(r.PlayedAt));
+        var dismissed = connection.Query<DismissedDto>("SELECT title_id AS TitleId, added_at AS AddedAt " +
+                                                         "FROM recent_dismissed WHERE user_id = @UserId", new { viewer.UserId })
+            .ToDictionary(r => (int)r.TitleId, r => ParseTime(r.AddedAt));
 
         var markedShows = new Dictionary<int, DateTime>();
         var watchedMovies = new HashSet<int>();
@@ -294,7 +294,7 @@ internal sealed class LibrarySnapshot
     private sealed class DismissedDto
     {
         public long TitleId { get; set; }
-        public string PlayedAt { get; set; } = "";
+        public string AddedAt { get; set; } = "";
     }
 
     private sealed class MarkedDto

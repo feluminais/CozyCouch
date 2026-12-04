@@ -48,7 +48,7 @@ public sealed class LibraryNewerException(long found, int supported)
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 18;
+    private const int CurrentVersion = 19;
 
     // Older files come from development builds and the 0.1 and 0.2 test releases (versions 4 and 7). They are set
     // aside and a new library is started (see SetAside).
@@ -221,6 +221,7 @@ public sealed class LibraryDatabase
             if (version < 16) MigrateToV16(connection);
             if (version < 17) MigrateToV17(connection);
             if (version < 18) MigrateToV18(connection);
+            if (version < 19) MigrateToV19(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -515,6 +516,18 @@ public sealed class LibraryDatabase
     // To v18: a switch for downloads on each account. Every account keeps the downloads it had. Same text as Schema.sql.
     private static void MigrateToV18(SqliteConnection connection) => Execute(connection,
         "ALTER TABLE users ADD COLUMN can_download INTEGER NOT NULL DEFAULT 1");
+
+    private static void MigrateToV19(SqliteConnection connection) => Execute(connection,
+        """
+        DROP TABLE continue_dismissed;
+        CREATE TABLE recent_dismissed (
+            user_id  INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+            title_id INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+            added_at TEXT    NOT NULL,
+            PRIMARY KEY (user_id, title_id)
+        );
+        CREATE INDEX ix_recent_dismissed_title ON recent_dismissed(title_id);
+        """);
 
     private static long ReadVersion(SqliteConnection connection)
     {

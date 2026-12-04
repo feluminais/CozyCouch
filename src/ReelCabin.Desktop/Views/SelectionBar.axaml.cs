@@ -24,6 +24,7 @@ public partial class SelectionBar : UserControl
         ["Mark episode watched"] = "IconWatched",
         ["Mark episodes watched"] = "IconWatched",
         ["Mark unwatched"] = "IconUnwatched",
+        [ProgressReset.Reset] = "IconResetProgress",
         ["Hide"] = "IconHide",
         ["Show"] = "IconShow",
         ["Delete from disk"] = "IconDelete",

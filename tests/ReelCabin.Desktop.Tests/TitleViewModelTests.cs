@@ -1126,6 +1126,38 @@ public class TitleViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task ResetProgress_OfAShow_AsksFirst_ThenEveryEpisodeIsUnwatched()
+    {
+        AddShow();
+        var page = await Loaded(2);
+        Assert.True(page.CanResetProgress);
+
+        await page.ResetTitleProgressCommand.ExecuteAsync(null);
+
+        Assert.Equal("Every episode becomes unwatched. This can't be undone.", Assert.Single(_t.Confirmations).Detail);
+        Assert.Equal(["resettitles:2"], _library.Edits);
+        Assert.All(EpisodeStates(page), e => Assert.False(e.Watched));
+        Assert.Equal(0, page.Seasons[0].Episodes[0].PositionS);
+        Assert.False(page.CanResetProgress);
+    }
+
+    [AvaloniaFact]
+    public async Task ResetProgress_OfAMovie_AsksNothing_AndIsOfferedOnlyWithProgress()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", fileId: 10) with { Watched = true };
+        _library.Details[3] = FakeLibrary.Movie(3, "Coco", fileId: 30);
+        var page = await Loaded(1);
+        Assert.True(page.ShowMore);
+
+        await page.ResetTitleProgressCommand.ExecuteAsync(null);
+
+        Assert.Empty(_t.Confirmations);
+        Assert.Equal(["resettitles:1"], _library.Edits);
+        Assert.Equal("Mark watched", page.WatchedText);
+        Assert.False((await Loaded(3)).CanResetProgress);
+    }
+
+    [AvaloniaFact]
     public async Task MarkEveryEpisode_Cancelled_ChangesNothing()
     {
         AddShow();
@@ -1605,7 +1637,7 @@ public class TitleViewModelTests
         Assert.DoesNotContain("Not in library", texts);
         var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
         Assert.Equal(
-            ["Mark every episode watched", "Mark every episode unwatched", "Open in File Explorer", "Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
+            ["Mark every episode watched", "Mark every episode unwatched", "Reset progress", "Open in File Explorer", "Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
             MoreMenu.Open(more).Select(i => i.Header as string));
         window.Close();
     }

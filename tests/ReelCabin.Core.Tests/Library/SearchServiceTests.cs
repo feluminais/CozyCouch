@@ -443,7 +443,8 @@ public sealed class SearchServiceTests : IDisposable
 
         public IReadOnlyList<ContinueItem> ContinueWatching(int limit) => throw new NotSupportedException();
 
-        public void DismissContinue(int titleId) => throw new NotSupportedException();
+        public void DismissRecent(int titleId) => throw new NotSupportedException();
+        public void ResetTitles(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
         public IReadOnlyList<TitleCard> RecentlyAdded(int limit) => throw new NotSupportedException();
         public IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden) => throw new NotSupportedException();
         public TitleDetailsView? Title(int titleId) => throw new NotSupportedException();

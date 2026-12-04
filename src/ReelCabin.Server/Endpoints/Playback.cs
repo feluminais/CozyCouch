@@ -131,6 +131,16 @@ internal static class Playback
             }
         });
 
+        // Everything the viewer watched of the title, the show's own mark and the marks with no file now included.
+        api.MapDelete("titles/{id:int}/progress", (HttpContext context, int id) =>
+        {
+            var viewer = DeviceAuth.Viewer(context).Viewer;
+            if (!shared.Access.CanReachTitle(viewer, id)) return ApiResults.Error(ApiErrorCode.NotFound);
+
+            shared.Owner.ForViewer(viewer).ResetTitles([id]);
+            return Results.NoContent();
+        });
+
         // The show's own mark. No episode changes, so taking the mark back loses nothing.
         api.MapPut("titles/{id:int}/show-watched", async (HttpContext context, int id) =>
         {
