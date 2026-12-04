@@ -142,7 +142,7 @@ private fun PlayerContent(
                 onTap = { if (lock.locked) lock.onTap() else controls = !controls },
                 locked = lock.locked,
             )
-            // In and out as a fade, as a tap asks; the seconds of playing that hide them end in the same fade.
+            // A tap fades the controls in or out; hiding them after a few seconds of playing uses the same fade.
             AnimatedVisibility(shown, enter = fadeIn(tween(FADE_IN_MS)), exit = fadeOut(tween(FADE_OUT_MS))) {
                 PlayerControls(
                     state = state,
