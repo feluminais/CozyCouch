@@ -117,7 +117,8 @@ internal sealed class FakeLibrary : ILibrary
 
     public static TitleDetailsView Movie(int id, string name, double position = 0, bool watched = false, bool missing = false, int fileId = 0) =>
         new(id, TitleKind.Movie, name, 100 + id, 1999, null, "About " + name, 7.4, "/p.jpg", false, false, missing, [],
-            [new FileView(fileId == 0 ? id * 10 : fileId, name + ".mkv", name + ".mkv", false, watched, position, 6000, missing)]);
+            [new FileView(fileId == 0 ? id * 10 : fileId, name + ".mkv", name + ".mkv", false, watched, position, 6000, missing)],
+            Watched: watched);
 
     public static EpisodeRow Episode(int id, int season, int number, string name, int? fileId, bool watched = false, double position = 0,
         bool missing = false, bool hidden = false) =>
@@ -227,6 +228,8 @@ internal sealed class FakeLibrary : ILibrary
 
         return details with
         {
+            // A movie's mark goes with its files, as in the real library.
+            Watched = details.Kind == TitleKind.Movie && details.Files.Any(f => which(f.FileId)) ? watched : details.Watched,
             Seasons = details.Seasons.Select(s => s with
             {
                 Episodes = s.Episodes

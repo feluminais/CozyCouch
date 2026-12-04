@@ -88,9 +88,11 @@ internal static class WatchHistory
     /// Brings the marks in line with the file's new match. A mark the file gave an episode or movie it no longer holds
     /// passes to another watched file of the account that holds it whole, or goes. Each account that watched the file
     /// then has the episodes and movie it holds now marked, at the time of the file's earlier marks (else of its last
-    /// play). Marks with no file (a show's own mark), and marks of what the file still holds, stay as they are.
+    /// play, else <paramref name="now"/>). Marks with no file (a show's own mark), and marks of what the file still holds,
+    /// stay as they are.
     /// </summary>
-    public static void FollowFile(SqliteConnection connection, SqliteTransaction transaction, int fileId)
+    /// <param name="now">The time to mark at when the file has neither, as <see cref="FileStore.FormatTime"/> text.</param>
+    public static void FollowFile(SqliteConnection connection, SqliteTransaction transaction, int fileId, string now)
     {
         var watchedBy = connection.Query<(long UserId, string? At)>(
             """
@@ -137,7 +139,7 @@ internal static class WatchHistory
 
         foreach (var (userId, at) in watchedBy)
         {
-            Mark(connection, transaction, (int)userId, [fileId], at ?? FileStore.FormatTime(DateTimeOffset.UtcNow));
+            Mark(connection, transaction, (int)userId, [fileId], at ?? now);
         }
     }
 }

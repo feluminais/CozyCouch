@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Dapper;
 using ReelCabin.Core.Accounts;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
@@ -508,6 +509,22 @@ public sealed class RemoteLibraryTests
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task MarkWatched_OnAMovieWatchedOnARemovedCopy_TakesItsMarkBack()
+    {
+        await using var world = await World.StartAsync();
+        await world.Fixture.AddFileAsync(world.Fixture.Folders.All().Single(), "Heat (1995) 1080p.mkv", world.Heat);
+        world.Library.SetWatched(world.HeatFile, true);
+        using (var connection = world.Fixture.Db.Open())
+            connection.Execute("DELETE FROM files WHERE id = @id", new { id = world.HeatFile });
+        world.Fixture.Owner.NotifyChanged();
+        Assert.True(world.Library.Title(world.Heat)!.Watched);
+
+        world.Library.MarkWatched([world.Heat], [], watched: false);
+
+        Assert.False(world.Library.Title(world.Heat)!.Watched);
     }
 
     [Fact]

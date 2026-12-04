@@ -43,6 +43,7 @@ public sealed partial class LocalLibrary : ILibrary
     private readonly CurrentLibraryBase _current;
     private readonly Viewer _viewer;
     private readonly bool _usesSharedBase;
+    private readonly TimeProvider _time;
 
     public LocalLibrary(
         LibraryDatabase db,
@@ -65,7 +66,7 @@ public sealed partial class LocalLibrary : ILibrary
         _files = new FileStore(db);
         _folders = new FolderStore(db, timeProvider);
         _titles = new TitleStore(db, timeProvider);
-        _matches = new MatchStore(db);
+        _matches = new MatchStore(db, timeProvider);
         _progress = new ProgressStore(db, timeProvider);
         _overrides = new OverrideStore(db);
         _scans = new ConcurrentDictionary<int, ScanInfo>();
@@ -73,6 +74,7 @@ public sealed partial class LocalLibrary : ILibrary
         _viewer = Viewer.Owner;
         _usesSharedBase = false;
         _current = new CurrentLibraryBase(db);
+        _time = timeProvider ?? TimeProvider.System;
     }
 
     private LocalLibrary(LocalLibrary source, Viewer viewer)
@@ -96,6 +98,7 @@ public sealed partial class LocalLibrary : ILibrary
         _viewer = viewer;
         _usesSharedBase = true;
         _current = source._current;
+        _time = source._time;
     }
 
     /// <summary>
@@ -228,13 +231,21 @@ public sealed partial class LocalLibrary : ILibrary
         if (!snapshot.Titles.ContainsKey(titleId)) return 0;
 
         var named = fileIds.ToHashSet();
-        var changing = snapshot.FilesByTitle[titleId].Where(f => named.Contains(f.Id) && f.Watched != watched).Select(f => f.Id).ToList();
+        var files = snapshot.FilesByTitle[titleId].Where(f => named.Contains(f.Id)).ToList();
+        var changing = files.Where(f => f.Watched != watched).Select(f => f.Id)
+            .Concat(watched ? [] : MarkedMovieFile(snapshot, titleId, files))
+            .Distinct().ToList();
         if (changing.Count == 0) return 0;
 
         _progress.SetWatched(_viewer.UserId, changing, watched);
         NotifyProgressChanged();
         return changing.Count;
     }
+
+    // A movie watched on a copy that is gone keeps its mark with no watched file here. Unwatching one of its files is
+    // what takes the mark back, so one of the given files goes along.
+    private static IEnumerable<int> MarkedMovieFile(LibrarySnapshot snapshot, int titleId, IEnumerable<FileEntry> files) =>
+        snapshot.WatchedMovies.Contains(titleId) ? files.Take(1).Select(f => f.Id) : [];
 
     public void MarkNotMedia(int fileId)
     {
@@ -303,7 +314,9 @@ public sealed partial class LocalLibrary : ILibrary
         var shows = titles[TitleKind.Show].Where(id => snapshot.MarkedShows.ContainsKey(id) != watched).ToList();
         var named = titles[TitleKind.Movie].SelectMany(id => snapshot.FilesByTitle[id])
             .Concat(fileIds.Where(snapshot.FilesById.ContainsKey).Select(id => snapshot.FilesById[id]));
-        var changing = named.Where(f => f.Watched != watched).Select(f => f.Id).Distinct().ToList();
+        var changing = named.Where(f => f.Watched != watched).Select(f => f.Id)
+            .Concat(watched ? [] : titles[TitleKind.Movie].SelectMany(id => MarkedMovieFile(snapshot, id, snapshot.FilesByTitle[id])))
+            .Distinct().ToList();
         if (changing.Count == 0 && shows.Count == 0) return;
 
         _progress.SetWatched(_viewer.UserId, changing, watched, shows);
@@ -735,14 +748,16 @@ public sealed partial class LocalLibrary : ILibrary
     /// one edits and tests write around, so it reads the library part again after every write and keeps it until the next.
     /// </summary>
     internal LibrarySnapshot Snapshot() => _usesSharedBase
-        ? LibrarySnapshot.Load(_db, _viewer, _shared.Base)
-        : LibrarySnapshot.Load(_db, _viewer, known: _current.Get());
+        ? LibrarySnapshot.Load(_db, _viewer, _shared.Base, today: Today)
+        : LibrarySnapshot.Load(_db, _viewer, known: _current.Get(), today: Today);
+
+    private DateOnly Today => DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime);
 
     /// <inheritdoc />
     public int FilesBehindLinks()
     {
         // Links are read from the disk and a base remembers the answer, so the owner reads one for this question alone.
-        var snapshot = _usesSharedBase ? Snapshot() : LibrarySnapshot.Load(_db, _viewer);
+        var snapshot = _usesSharedBase ? Snapshot() : LibrarySnapshot.Load(_db, _viewer, today: Today);
         var behindLinks = snapshot.Library.BehindLinks(new FolderLinks());
         return snapshot.Files.Count(f => !f.Hidden && behindLinks.Contains(f.Id));
     }

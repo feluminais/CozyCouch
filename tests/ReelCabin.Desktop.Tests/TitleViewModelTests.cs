@@ -1087,6 +1087,20 @@ public class TitleViewModelTests
         Assert.Equal("Resume | 00:25:00/01:40:00", page.PlayText);
     }
 
+    [AvaloniaFact]
+    public async Task AMovieWatchedOnARemovedCopy_OffersMarkUnwatched_WhichTakesItBackThroughTheCopyLeft()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus", fileId: 10) with { Watched = true };
+        _library.Next[1] = 10;
+        var page = await Loaded(1);
+        Assert.Equal("Mark unwatched", page.WatchedText);
+
+        await page.ToggleWatchedCommand.ExecuteAsync(null);
+
+        Assert.Equal(["watched:10:False"], _library.Edits);
+        Assert.Equal("Mark watched", page.WatchedText);
+    }
+
     [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
