@@ -4,6 +4,7 @@
              xmlns:players="using:ReelCabin.Core.Players"
              xmlns:views="using:ReelCabin.Desktop.Views"
              xmlns:desktop="using:ReelCabin.Desktop"
+             xmlns:controls="using:ReelCabin.Desktop.Controls"
              x:Class="ReelCabin.Desktop.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
     <DockPanel>
@@ -48,7 +49,11 @@
                                   SelectedItem="{Binding SelectedTheme}" AutomationProperties.Name="Theme">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ThemeOption">
-                                    <TextBlock Text="{Binding Label}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <controls:ThemeTile ThemeId="{Binding Id}" VerticalAlignment="Center"
+                                                            Width="{DynamicResource EmptyTitleFontSize}" Height="{DynamicResource EmptyTitleFontSize}" />
+                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                    </StackPanel>
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>

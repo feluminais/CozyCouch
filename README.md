@@ -116,11 +116,11 @@ Both are in [docs/sharing.md](docs/sharing.md#android).
 ## Customize
 
 <p align="center">
-  <img src="docs/screenshots/themes.webp" alt="The Home page cut into four strips: light, dark, Haze Purple OLED and Gruvbox Dark" width="860">
+  <img src="docs/screenshots/themes.webp" alt="The Home page cut into four strips: Star Platinum light and dark, Purple Haze and Hierophant Green" width="860">
 </p>
 
-- Three themes: **Default (system)** follows Windows' light or dark mode, **Haze Purple OLED** is black with purple
-  accents, and **Gruvbox Dark** has warm grey surfaces and an aqua accent.
+- Three themes: **Star Platinum (system)** follows Windows' light or dark mode, with ultramarine blue and a gold
+  marker; **Purple Haze** is black with purple accents; **Hierophant Green** has warm grey surfaces and a green accent.
 - **UI size** from 90% to 150%, **Poster size** small, medium or large, and **Grow with window** for wide screens.
 - **Settings > Ratings** picks which ratings show and where, which source leads, and whether the TMDB and IMDb labels
   appear.
@@ -160,5 +160,5 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. Metadat
 [The Movie Database](https://www.themoviedb.org). IMDb ratings, and titles when there is no TMDB key, come from IMDb through
 [OMDb](https://www.omdbapi.com). Screenshots show public-domain and Creative Commons films, and series with public-domain episodes.
 
-The Gruvbox Dark theme uses the colours of [Gruvbox](https://github.com/morhetz/gruvbox) by Pavel Pertsev, under the MIT
+The Hierophant Green theme uses the colours of [Gruvbox](https://github.com/morhetz/gruvbox) by Pavel Pertsev, under the MIT
 licence. The Gruvbox name belongs to that project.
