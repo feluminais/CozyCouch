@@ -39,6 +39,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -142,12 +143,50 @@ class LibrarySessionTest {
         session.close()
     }
 
-    private fun TestScope.session(saved: SavedConnection, account: Account, downloads: DownloadsRepository): LibrarySession {
-        val progress = folder.root.resolve("progress.json")
-        return LibrarySession(saved, account, preferences, FakeFinder(), backgroundScope, progress, downloads, playing = {}) {
-            error("No posters here.")
+    // Progress one account left unsent waits for that account: another signing in to the same server never sends it.
+    @Test
+    fun UnsentProgress_GoesOnlyWithItsOwnAccount() = runTest(main) {
+        val account = Account(connections, tokens, main)
+        val endpoint = ServerEndpoint("Anna's PC", listOf(server.address), TestCertificate.fingerprint)
+        val taking = AtomicBoolean(false)
+        routes.on("ping") { ping() }
+            .on("events") { openEvents() }
+            .on(PROGRESS) { MockResponse().setResponseCode(if (taking.get()) NO_CONTENT else BAD_GATEWAY) }
+
+        val anna = signIn(account, endpoint, "Anna")
+        anna.progress.save(FILE_ID, 600.0, 6000.0)
+        anna.progress.flush()
+        anna.close()
+        val tried = routes.count(PROGRESS)
+
+        taking.set(true)
+        val ben = signIn(account, endpoint, "Ben")
+        ben.progress.flush()
+
+        assertEquals(tried, routes.count(PROGRESS))
+        assertNull(ben.progress.waiting(FILE_ID))
+        ben.close()
+
+        val again = signIn(account, endpoint, "Anna")
+        again.progress.flush()
+
+        assertEquals(tried + 1, routes.count(PROGRESS))
+        assertNull(again.progress.waiting(FILE_ID))
+        again.close()
+    }
+
+    private suspend fun TestScope.signIn(account: Account, endpoint: ServerEndpoint, name: String): LibrarySession {
+        account.save(Joined(endpoint, TestLibrary.TOKEN, name), "Pixel 9")
+        val saved = checkNotNull((account.saved() as Outcome.Ok).value)
+        return session(saved, account, noDownloads()).also { session ->
+            session.monitor.state.first { it == ConnectionState.Connected }
         }
     }
+
+    private fun TestScope.session(saved: SavedConnection, account: Account, downloads: DownloadsRepository): LibrarySession =
+        LibrarySession(saved, account, preferences, FakeFinder(), backgroundScope, folder.root, downloads, playing = {}) {
+            error("No posters here.")
+        }
 
     private fun TestScope.repository(db: FakeDownloadDb, dir: File) =
         DownloadsRepository(db, dir, freeBytes = { 0 }, start = {}, scope = backgroundScope)
@@ -157,5 +196,8 @@ class LibrarySessionTest {
     private companion object {
         const val EVENT_DELAY_MS = 1500L
         const val NO_CONTENT = 204
+        const val BAD_GATEWAY = 502
+        const val FILE_ID = 7
+        const val PROGRESS = "files/$FILE_ID/progress"
     }
 }

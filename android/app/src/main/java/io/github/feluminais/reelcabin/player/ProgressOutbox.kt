@@ -11,6 +11,7 @@ import io.github.feluminais.reelcabin.net.ConnectionState
 import io.github.feluminais.reelcabin.net.ProgressEntry
 import io.github.feluminais.reelcabin.net.WatchedRequest
 import io.github.feluminais.reelcabin.net.apiCall
+import io.github.feluminais.reelcabin.net.sha256
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,7 @@ import java.io.IOException
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /**
  * The newest state of one file that the server hasn't taken yet. [positionS] is null when only the watched state
@@ -219,8 +221,20 @@ public class ProgressOutbox(
         fun entry(): PendingProgress = PendingProgress(fileId, positionS, durationS, watched, Instant.parse(at))
     }
 
-    private companion object {
-        const val TAG = "Outbox"
-        val STORE = Json { ignoreUnknownKeys = true }
+    public companion object {
+        private const val TAG = "Outbox"
+        private const val NAME_BYTES = 16
+        private val STORE = Json { ignoreUnknownKeys = true }
+
+        /**
+         * The outbox of one account on one server, in [folder]. It holds bare file ids that mean nothing on another server
+         * or to another account, so each pair has its own file. The name is a hash because an account name can be anything.
+         * Keep in step with `Composition.cs`'s `Outbox`, so both apps tell the pairs apart by the same rule.
+         */
+        public fun fileIn(folder: File, fingerprint: String, accountName: String): File {
+            val who = sha256("${fingerprint.uppercase(Locale.ROOT)}\n$accountName".encodeToByteArray())
+            val name = who.copyOf(NAME_BYTES).joinToString("") { "%02x".format(Locale.ROOT, it) }
+            return File(folder, "pending-progress-$name.json")
+        }
     }
 }

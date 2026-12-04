@@ -28,7 +28,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
 import java.io.IOException
-import java.util.Locale
 
 /** Builds what the app is made of, once, and hands each screen what it needs. */
 public class AppContainer(context: Context) {
@@ -79,10 +78,10 @@ public class AppContainer(context: Context) {
     private val posters by lazy { posterDiskCache(app) }
 
     public val sessions: Sessions = Sessions(account) { saved ->
-        // One outbox per server, so progress kept for a library left behind never goes to another.
-        val progress = File(app.filesDir, "progress/${saved.endpoint.fingerprint.lowercase(Locale.ROOT)}.json")
         val playing = { on: Boolean -> PlaybackService.hold(app, on) }
-        LibrarySession(saved, account, preferences, finder, scope, progress, downloads, playing) { api -> posterLoader(app, api, posters) }
+        LibrarySession(saved, account, preferences, finder, scope, outboxes = app.filesDir, downloads, playing) { api ->
+            posterLoader(app, api, posters)
+        }
     }
 
     public fun connectViewModels(): ViewModelProvider.Factory =

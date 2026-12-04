@@ -20,6 +20,7 @@ import java.io.File
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -149,6 +150,18 @@ class ProgressOutboxTest {
         outbox.save(FILE_ID, 610.0, 6000.0)
         eventually { test.routes.count(PROGRESS) == 2 }
         assertEquals(610.0, sent(test).positionS)
+    }
+
+    // The desktop's name for the same pair, from Composition.cs's Outbox.
+    @Test
+    fun FileIn_OnePerAccountAndServer() {
+        val dir = folder.root
+        val anna = ProgressOutbox.fileIn(dir, "ab12cd", "Anna")
+
+        assertEquals(dir.resolve("pending-progress-ca3fddd3dabc1c337b307ccd96766437.json"), anna)
+        assertEquals(anna, ProgressOutbox.fileIn(dir, "AB12CD", "Anna"))
+        assertNotEquals(anna, ProgressOutbox.fileIn(dir, "ab12cd", "Ben"))
+        assertNotEquals(anna, ProgressOutbox.fileIn(dir, "ab12ce", "Anna"))
     }
 
     private fun outbox(test: TestLibrary) = ProgressOutbox(test.api, file) { now }

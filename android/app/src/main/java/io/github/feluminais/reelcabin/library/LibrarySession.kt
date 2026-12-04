@@ -39,7 +39,8 @@ import java.time.Instant
  * its own store, so closing it ends them along with its connection.
  *
  * @param parent the app's scope; the session runs in a child of it.
- * @param progressFile the outbox of this server's progress, which outlives the session until the server has it.
+ * @param outboxes the folder of every account's unsent progress. This account's file outlives the session until the
+ *   server has it, and no other account's session sends it.
  * @param downloads the app's downloads: they go on when the server is back, and lock when it signs this phone out.
  * @param playing told true when something starts streaming and false when the last stream is let go.
  * @param images makes the poster loader for this session's [Api].
@@ -50,7 +51,7 @@ public class LibrarySession(
     public val preferences: Preferences,
     finder: ServerFinder,
     parent: CoroutineScope,
-    progressFile: File,
+    outboxes: File,
     public val downloads: DownloadsRepository,
     playing: (Boolean) -> Unit,
     images: (Api) -> ImageLoader,
@@ -67,7 +68,8 @@ public class LibrarySession(
     public val library: LibraryRepository = LibraryRepository(api, monitor, scope, places = downloads)
     public val signOut: SignOut = SignOut(api, monitor, account, downloads, scope)
     public val streams: StreamProxy = StreamProxy(api, onListening = playing)
-    public val progress: ProgressOutbox = ProgressOutbox(api, progressFile, places = downloads, clock = Instant::now)
+    public val progress: ProgressOutbox =
+        ProgressOutbox(api, ProgressOutbox.fileIn(outboxes, fingerprint, connection.accountName), places = downloads, clock = Instant::now)
     public val downloadSource: DownloadSource = DownloadSource(api, Owner(connection.accountName, fingerprint))
     public val parties: PartyService = RemotePartyService(api, monitor, scope)
 
