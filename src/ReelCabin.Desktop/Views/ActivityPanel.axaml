@@ -45,15 +45,15 @@
         <Grid RowDefinitions="Auto,*">
             <!-- The whole heading row hides the panel, the way the status bar under it shows it. -->
             <Button x:Name="Header" Classes="panelHeader" Command="{Binding #Root.HeaderCommand}"
-                    ToolTip.Tip="Hide activity">
+                    ToolTip.Tip="Hide status">
                 <DockPanel>
                     <Path DockPanel.Dock="Right" Data="M0.75 0.75 L5 5 L9.25 0.75" Width="10" Height="6"
                           StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
                           Stroke="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
-                    <TextBlock Text="Activity" FontWeight="SemiBold" />
+                    <TextBlock Text="Status" FontWeight="SemiBold" />
                 </DockPanel>
             </Button>
-            <TextBlock Grid.Row="1" Classes="muted" Text="No activity yet" Margin="12,0"
+            <TextBlock Grid.Row="1" Classes="muted" Text="Nothing yet" Margin="12,0"
                        IsVisible="{Binding IsEmpty}" />
             <!-- Newest at the bottom, like a console: the list follows new entries until it is scrolled up. -->
             <ScrollViewer x:Name="Scroller" Grid.Row="1">

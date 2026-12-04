@@ -260,7 +260,7 @@ public static class GuideTopics
                 ]),
                 new("Find the score",
                 [
-                    "In Activity, find the show's entry.",
+                    "In Status, find the show's entry.",
                     "Click IMDb episode list or TMDB episode list. The season's page opens in your browser.",
                     "Note the episode's rating out of 10.",
                 ], Numbered: true),
@@ -272,7 +272,7 @@ public static class GuideTopics
                 new("Notes",
                 [
                     "A pencil marks a score you entered.",
-                    "The episode leaves the list on the show's page. The show's entry in Activity counts one fewer.",
+                    "The episode is no longer listed under unavailable ratings on the show's page or counted in the show's Status entry.",
                     "Reset rating, in the episode's menu: brings back the provider's score.",
                     "Settings > Edited ratings lists every score you entered.",
                     "Check providers: asks IMDb and TMDB again.",
