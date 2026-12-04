@@ -122,6 +122,16 @@ class DownloaderTest {
         assertFalse(dir.resolve(VIDEO).exists())
     }
 
+    // The file left the PC's disk after it was queued: the reply has no size, and the reason is the missing file.
+    @Test
+    fun FileGoneFromThePc_FailsAsMissing() = runTest {
+        val test = library(fileReply().copy(missing = true, sizeBytes = null, version = null))
+
+        val end = downloader(test).run(FILE_ID) { progress += it }
+
+        assertEquals(DownloadEnd(DownloadState.Failed, DownloadProblem.Missing), end)
+    }
+
     private fun TestScope.library(file: io.github.feluminais.reelcabin.net.FileReply): TestLibrary {
         val test = TestLibrary(this).also(libraries::add)
         test.routes.on("files/$FILE_ID") { json(file) }

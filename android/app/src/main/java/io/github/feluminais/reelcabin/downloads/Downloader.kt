@@ -49,6 +49,8 @@ public class Downloader(
             is Outcome.Ok -> outcome.value
         }
         val version = file.version
+        // A file gone from the PC's disk has no size either, so this comes before the older-server check.
+        if (file.missing) return DownloadEnd(DownloadState.Failed, DownloadProblem.Missing)
         if (file.sizeBytes == null || version == null) return DownloadEnd(DownloadState.Failed, DownloadProblem.ServerBehind)
 
         val names = DownloadNames(dir, fileId)
