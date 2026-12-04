@@ -135,7 +135,7 @@ public sealed partial class SeasonItem : EditableItem
         var withFile = episodes.Count(e => e.FileId is not null);
         if (withFile == 0) return episodes.Count == 0 ? "No episodes" : "No files";
 
-        var watched = episodes.Count(e => e.IsWatched);
+        var watched = episodes.Count(e => e.IsWatched && e.FileId is not null);
         var without = episodes.Count - withFile;
         return without == 0 ? $"{watched} of {withFile} watched" : $"{watched} of {withFile} watched, {without} without a file";
     }
@@ -244,7 +244,7 @@ public sealed partial class EpisodeItem : EditableItem
         IsWatched = watched;
         Missing = missing;
         Progress = !watched && durationS > 0 ? Math.Clamp(positionS / durationS, 0, 1) : 0;
-        StatusText = fileId is null ? "No file"
+        StatusText = fileId is null ? watched ? "Watched · No file" : "No file"
             : missing ? "File missing"
             : watched ? "Watched"
             : positionS > 0 ? TimeText.Format(positionS)

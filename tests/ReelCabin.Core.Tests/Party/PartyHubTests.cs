@@ -355,6 +355,33 @@ public sealed class PartyHubTests : IDisposable
     }
 
     [Fact]
+    public async Task Ended_HostLimitedToSomeFolders_IsAskedForTheNextFileOnce()
+    {
+        var asked = 0;
+        using var hub = NewHub(nextFile: (viewer, fileId) =>
+        {
+            asked++;
+            return _owner.ForViewer(viewer).NextEpisodeFileAfter(fileId);
+        });
+        var show = Show("Skippy", 2);
+        var first = await FileIn(_folderA, _rootA, "Skippy.S01E01.mkv", show, (1, 1));
+        await FileIn(_folderA, _rootA, "Skippy.S01E02.mkv", show, (1, 2));
+
+        // The server makes a viewer anew for each request: equal, never the same object.
+        PartyGuest Sam() => new(_sam.Seat, _sam.Viewer with { AllowedFolderIds = new HashSet<int>(_sam.Viewer.AllowedFolderIds!) });
+        var room = hub.Create(Sam(), first)!;
+        Assert.True(Ended(hub, Sam(), room)!.CanMoveOn);
+
+        for (var i = 0; i < 5; i++)
+        {
+            hub.Report(Sam(), room.Id, new PartyStatus(MemberState.Ended, 60));
+            Assert.True(hub.Get(Sam(), room.Id)!.CanMoveOn);
+        }
+
+        Assert.Equal(1, asked);
+    }
+
+    [Fact]
     public async Task Next_ToTheSameFile_ChangesNothing()
     {
         using var hub = NewHub(nextFile: (_, fileId) => fileId);

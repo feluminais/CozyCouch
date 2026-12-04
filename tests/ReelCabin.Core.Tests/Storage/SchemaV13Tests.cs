@@ -20,13 +20,14 @@ public sealed class SchemaV13Tests : IDisposable
     {
         using (var connection = new LibraryDatabase(DbPath).Open())
         {
+            SchemaV17Tests.DowngradeToV16(connection);
             connection.Execute(
                 """
                 ALTER TABLE collections DROP COLUMN poster_path;
                 DROP TABLE IF EXISTS title_ids;
                 DROP TABLE IF EXISTS source_answers;
                 DROP TABLE title_order;
-                ALTER TABLE file_episodes DROP COLUMN part; ALTER TABLE users DROP COLUMN can_download; PRAGMA user_version = 12;
+                ALTER TABLE file_episodes DROP COLUMN part; PRAGMA user_version = 12;
                 INSERT INTO titles(kind, name) VALUES ('movie', 'Heat'), ('movie', 'Ronin'), ('movie', 'Alien');
                 """);
         }
@@ -41,7 +42,7 @@ public sealed class SchemaV13Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(17, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(18, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM title_order"));
         Assert.True(File.Exists(Path.Combine(_dir, "library.v12.bak")));
     }

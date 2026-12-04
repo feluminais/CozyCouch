@@ -24,10 +24,11 @@ public sealed class SchemaV16Tests : IDisposable
     {
         using (var connection = new LibraryDatabase(DbPath).Open())
         {
+            SchemaV17Tests.DowngradeToV16(connection);
             connection.Execute(
                 """
                 ALTER TABLE file_episodes DROP COLUMN part;
-                ALTER TABLE users DROP COLUMN can_download;
+               
                 PRAGMA user_version = 15;
                 INSERT INTO folders(id, path, added_at) VALUES (1, 'M:\Shows', '2026-01-01T00:00:00Z');
                 INSERT INTO titles(id, tmdb_id, kind, name) VALUES (1, 615, 'show', 'Futurama'), (2, 603, 'movie', 'The Matrix');
@@ -54,7 +55,7 @@ public sealed class SchemaV16Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(17, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(18, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(
             [(1, "pending"), (2, "matched"), (3, "matched"), (4, "matched"), (5, "pending")],
             connection.Query<(int, string)>("SELECT id, status FROM files ORDER BY id"));

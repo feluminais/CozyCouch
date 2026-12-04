@@ -512,6 +512,7 @@ public data class TitleDetailsView(
     public val pickedByHand: Boolean = false,
     public val showMarkedWatched: Boolean = false,
     public val canRemoveMissing: Boolean = false,
+    public val watched: Boolean = false,
 )
 
 // Search and metadata.

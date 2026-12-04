@@ -57,5 +57,6 @@
   "ratingFrom": "Imdb",
   "pickedByHand": true,
   "showMarkedWatched": true,
-  "canRemoveMissing": true
+  "canRemoveMissing": true,
+  "watched": false
 }

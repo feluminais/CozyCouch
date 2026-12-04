@@ -49,7 +49,7 @@ public sealed class SchemaV7Tests : IDisposable
 
         using var connection = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(17, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(18, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("Heat", connection.ExecuteScalar<string>("SELECT name FROM titles WHERE facts IS NULL"));
         Assert.Equal("Crime", connection.ExecuteScalar<string>("SELECT name FROM collections"));
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM watchlist"));

@@ -36,7 +36,7 @@ public sealed partial class LocalLibrary
         foreach (var (titleId, title) in snapshot.Titles)
         {
             if (snapshot.IsTitleHidden(titleId)) continue;
-            if (ResumePoint(title, snapshot.FilesByTitle[titleId]) is not { } point) continue;
+            if (ResumePoint(snapshot, title, snapshot.FilesByTitle[titleId]) is not { } point) continue;
             // Removed by the user; it returns when the title is played again.
             if (snapshot.ContinueDismissed.TryGetValue(titleId, out var dismissedAt) && point.LastPlayed <= dismissedAt) continue;
             // A show marked watched is done with until something of it is played after the mark.
@@ -51,7 +51,7 @@ public sealed partial class LocalLibrary
     {
         var snapshot = Snapshot();
         if (!snapshot.Titles.TryGetValue(titleId, out var title)) return;
-        if (ResumePoint(title, snapshot.FilesByTitle[titleId]) is not { } point) return;
+        if (ResumePoint(snapshot, title, snapshot.FilesByTitle[titleId]) is not { } point) return;
 
         _progress.DismissContinue(_viewer.UserId, titleId, point.LastPlayed);
         NotifyProgressChanged();
@@ -166,8 +166,8 @@ public sealed partial class LocalLibrary
         var seasons = new List<SeasonView>();
         foreach (var group in _titles.Episodes(titleId).GroupBy(e => e.Season))
         {
-            // A season the library holds nothing of is TMDB's list, not the user's.
-            if (!group.Any(e => filesByEpisode.ContainsKey(e.Id))) continue;
+            // A season the library holds nothing of, and the viewer watched nothing of, is TMDB's list, not the user's.
+            if (!group.Any(e => filesByEpisode.ContainsKey(e.Id) || snapshot.WatchedEpisodes.Contains(e.Id))) continue;
 
             // An episode the viewer may not see is not listed, not even as an empty row with its name.
             var rows = group.Where(e => snapshot.SeesHidden || !snapshot.IsHidden(TargetKind.Episode, e.Id))
@@ -187,7 +187,8 @@ public sealed partial class LocalLibrary
             title.Id, title.Kind, snapshot.TitleName(title), title.TmdbId, title.Year, title.EndYear, title.Overview,
             title.Rating, snapshot.PosterPath(title), title.TmdbId is null, snapshot.IsTitleHidden(titleId), files.All(f => f.Missing),
             seasons, loose, UpdatedOf(title), title.TmdbRating, title.ImdbRating, title.RatingFrom,
-            files.Any(f => f.PickedByHand), snapshot.MarkedShows.ContainsKey(titleId), CanRemove(files, unread));
+            files.Any(f => f.PickedByHand), snapshot.MarkedShows.ContainsKey(titleId), CanRemove(files, unread),
+            snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(snapshot, title, files));
     }
 
     // When the title's data last came from the source: the cache's time, else when the library row itself was written.
@@ -218,7 +219,7 @@ public sealed partial class LocalLibrary
         var parts = (held ?? []).Where(f => f.Part is not null).GroupBy(f => f.Part).OrderBy(g => g.Key).Select(g => Preferred(g)!).ToList();
         var whole = Preferred((held ?? []).Where(f => f.Part is null));
         var file = whole ?? parts.FirstOrDefault(f => !f.Watched && !f.Missing) ?? parts.FirstOrDefault();
-        var watched = held is not null && WatchedEpisodes(held).Contains(episode.Id);
+        var watched = snapshot.WatchedEpisodes.Contains(episode.Id);
 
         return new EpisodeRow(
             episode.Id, episode.Season, episode.Number, name, episode.AirDate, episode.RuntimeMin, hidden,
@@ -309,7 +310,7 @@ public sealed partial class LocalLibrary
         var snapshot = Snapshot();
         if (!snapshot.Titles.TryGetValue(titleId, out var title)) return null;
 
-        return NextToPlay(title, snapshot.FilesByTitle[titleId])?.Id;
+        return NextToPlay(snapshot, title, snapshot.FilesByTitle[titleId])?.Id;
     }
 
     /// <summary>
@@ -331,24 +332,25 @@ public sealed partial class LocalLibrary
         return (after.FirstOrDefault(f => !f.Missing && f.FirstKey == next.FirstKey && f.SamePartAs(next)) ?? next).Id;
     }
 
-    private static FileEntry? NextToPlay(TitleRow title, List<FileEntry> all)
+    private static FileEntry? NextToPlay(LibrarySnapshot snapshot, TitleRow title, List<FileEntry> all)
     {
-        if (ResumePoint(title, all) is { File.Missing: false } point) return point.File;
+        if (ResumePoint(snapshot, title, all) is { File.Missing: false } point) return point.File;
 
         // Nothing started, or what was started leads nowhere: the first episode not watched yet, else the first
         // one again. Specials only count when the title has nothing else.
         var playable = InPlayOrder(all.Where(f => !f.Hidden && !f.Missing)).ToList();
         var regular = playable.Where(f => !f.OnlySpecials).ToList();
         if (regular.Count == 0) regular = playable;
-        var watched = WatchedEpisodes(all);
-        return regular.FirstOrDefault(f => !IsWatched(f, watched)) ?? regular.FirstOrDefault();
+        return regular.FirstOrDefault(f => !IsWatched(f, snapshot.WatchedEpisodes)) ?? regular.FirstOrDefault();
     }
 
     private static CardState StateOf(LibrarySnapshot snapshot, TitleRow title, FileEntry? next, bool resumes, HashSet<int> unread)
     {
         var files = snapshot.FilesByTitle[title.Id];
+        var movieWatched = title.Kind == TitleKind.Movie && snapshot.WatchedMovies.Contains(title.Id);
         return new CardState(
-            next is not null, resumes, files.Any(f => f.Watched), files.All(f => f.Watched), files.Any(f => !f.Missing),
+            next is not null, resumes, movieWatched || files.Any(f => f.Watched), movieWatched || files.All(f => f.Watched),
+            files.Any(f => !f.Missing),
             snapshot.IsHidden(TargetKind.Title, title.Id), snapshot.MarkedShows.ContainsKey(title.Id),
             files.Any(f => snapshot.IsHidden(TargetKind.File, f.Id)), CanRemove(files, unread));
     }
@@ -359,7 +361,7 @@ public sealed partial class LocalLibrary
     /// Where the user would pick up. Looks at the file played last: left half-way, it is the answer; finished, a
     /// show moves on to the next episode that has a file and is not watched. A movie that was finished has none.
     /// </summary>
-    private static Resume? ResumePoint(TitleRow title, List<FileEntry> allFiles)
+    private static Resume? ResumePoint(LibrarySnapshot snapshot, TitleRow title, List<FileEntry> allFiles)
     {
         var files = allFiles.Where(f => !f.Hidden).ToList();
         var played = files.Where(f => f.WasPlayed)
@@ -368,7 +370,7 @@ public sealed partial class LocalLibrary
         if (played.InProgress) return new Resume(played, false, played.Progress!.LastPlayed);
         if (title.Kind != TitleKind.Show) return null;
 
-        return NextAfter(files, WatchedEpisodes(allFiles), played) is { } next
+        return NextAfter(files, snapshot.WatchedEpisodes, played) is { } next
             ? new Resume(next, true, played.Progress!.LastPlayed)
             : null;
     }
@@ -401,27 +403,9 @@ public sealed partial class LocalLibrary
         files.OrderBy(f => f.FirstKey).ThenBy(f => f.Part ?? 0).ThenBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Episodes covered by a watched file; one file can cover several. An episode held in parts is covered once
-    /// every part has a watched file.
+    /// The file was played to the end, or every episode it holds is watched (on any copy, with or without a file
+    /// now). A part counts by its own play, since its episode is watched only once every part is.
     /// </summary>
-    private static HashSet<int> WatchedEpisodes(IEnumerable<FileEntry> files)
-    {
-        var watched = new HashSet<int>();
-        var parts = new List<FileEntry>();
-        foreach (var file in files)
-        {
-            if (file.Part is not null) parts.Add(file);
-            else if (file.Watched) watched.UnionWith(file.Episodes.Select(e => e.EpisodeId));
-        }
-
-        foreach (var episode in parts.GroupBy(f => f.Episodes[0].EpisodeId))
-        {
-            if (episode.GroupBy(f => f.Part).All(copies => copies.Any(f => f.Watched))) watched.Add(episode.Key);
-        }
-
-        return watched;
-    }
-
     private static bool IsWatched(FileEntry file, HashSet<int> watchedEpisodes) =>
         file.Watched || (file.Episodes.Count > 0 && file.Episodes.All(e => watchedEpisodes.Contains(e.EpisodeId)));
 
@@ -467,23 +451,32 @@ public sealed partial class LocalLibrary
             var hidden = snapshot.IsTitleHidden(titleId);
             if (hidden && !includeHidden) continue;
 
-            var next = NextToPlay(title, files);
+            var next = NextToPlay(snapshot, title, files);
             yield return new TitleCard(
                 titleId, title.Kind, snapshot.TitleName(title), title.Year, title.EndYear, snapshot.PosterPath(title), title.Rating,
                 title.TmdbId is null, hidden, files.All(f => f.Missing), files.Max(f => f.FirstSeen), title.Facts,
-                snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(title.Kind, files),
+                snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(snapshot, title, files),
                 title.TmdbId, StateOf(snapshot, title, next, next is { InProgress: true }, unread),
                 title.RatingFrom, title.TmdbRating, title.ImdbRating);
         }
     }
 
-    // A movie with two versions is watched once either is.
-    private static bool IsTitleWatched(TitleKind kind, List<FileEntry> files)
+    /// <summary>
+    /// A movie by its mark. A show when every regular episode that has aired, and is not hidden itself or by its
+    /// season, is watched; a show with none such stored (one known only by its files, or one whose air dates are
+    /// unknown) when every file of it is.
+    /// </summary>
+    private static bool IsTitleWatched(LibrarySnapshot snapshot, TitleRow title, List<FileEntry> files)
     {
-        if (kind == TitleKind.Movie) return files.Any(f => f.Watched);
+        if (title.Kind == TitleKind.Movie) return snapshot.WatchedMovies.Contains(title.Id);
 
-        var watched = WatchedEpisodes(files);
-        return files.All(f => IsWatched(f, watched));
+        var aired = snapshot.AiredEpisodes.GetValueOrDefault(title.Id)?
+            .Where(e => !snapshot.IsHidden(TargetKind.Episode, e.Id)
+                        && !(LibraryIds.TrySeason(title.Id, e.Season) is { } season && snapshot.IsHidden(TargetKind.Season, season)))
+            .ToList();
+        return aired is { Count: > 0 }
+            ? aired.All(e => snapshot.WatchedEpisodes.Contains(e.Id))
+            : files.All(f => IsWatched(f, snapshot.WatchedEpisodes));
     }
 
     /// <summary>Sorts "The Sopranos" under S, like the search does.</summary>

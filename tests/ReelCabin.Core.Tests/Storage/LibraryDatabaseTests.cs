@@ -30,12 +30,12 @@ public sealed class LibraryDatabaseTests : IDisposable
 
         using (var first = db.Open())
         {
-            Assert.Equal(17, first.ExecuteScalar<int>("PRAGMA user_version"));
+            Assert.Equal(18, first.ExecuteScalar<int>("PRAGMA user_version"));
             first.Execute("INSERT INTO folders(path, enabled, added_at) VALUES ('X:\\Media', 1, '2026-01-01')");
         }
 
         using var second = db.Open();
-        Assert.Equal(17, second.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(18, second.ExecuteScalar<int>("PRAGMA user_version"));
         // A second open must not re-run the schema.
         Assert.Equal(1, second.ExecuteScalar<int>("SELECT COUNT(*) FROM folders"));
     }
@@ -47,7 +47,7 @@ public sealed class LibraryDatabaseTests : IDisposable
             conn.Execute("INSERT INTO folders(path, enabled, added_at) VALUES ('X:\\Media', 1, '2026-01-01')");
 
         using var again = new LibraryDatabase(DbPath).Open();
-        Assert.Equal(17, again.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(18, again.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(1, again.ExecuteScalar<int>("SELECT COUNT(*) FROM folders"));
     }
 
@@ -68,7 +68,7 @@ public sealed class LibraryDatabaseTests : IDisposable
         SqliteConnection.ClearAllPools();
         using var again = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(17, again.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(18, again.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("matched", again.ExecuteScalar<string>("SELECT status FROM files WHERE rel_path = 'a.mkv'"));
         Assert.Null(again.ExecuteScalar<string?>("SELECT value FROM meta WHERE key = 'parser_version'"));
     }
@@ -86,7 +86,7 @@ public sealed class LibraryDatabaseTests : IDisposable
         SqliteConnection.ClearAllPools();
         using var again = new LibraryDatabase(DbPath).Open();
 
-        Assert.Equal(17, again.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(18, again.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(1, again.ExecuteScalar<int>("SELECT COUNT(*) FROM folders"));
         Assert.Equal(0, again.ExecuteScalar<int>("SELECT COUNT(*) FROM continue_dismissed"));
     }
@@ -97,7 +97,7 @@ public sealed class LibraryDatabaseTests : IDisposable
         await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
         {
             using var conn = new LibraryDatabase(DbPath).Open();
-            Assert.Equal(17, conn.ExecuteScalar<int>("PRAGMA user_version"));
+            Assert.Equal(18, conn.ExecuteScalar<int>("PRAGMA user_version"));
         })));
     }
 
@@ -317,7 +317,7 @@ public sealed class LibraryDatabaseTests : IDisposable
     {
         using (var connection = new LibraryDatabase(DbPath).Open())
         {
-            connection.Execute("PRAGMA user_version = 18");
+            connection.Execute("PRAGMA user_version = 19");
         }
 
         SqliteConnection.ClearAllPools();
@@ -325,11 +325,11 @@ public sealed class LibraryDatabaseTests : IDisposable
 
         var e = Assert.Throws<LibraryNewerException>(() => db.Open().Dispose());
 
-        Assert.Equal((18, 17), (e.Found, e.Supported));
+        Assert.Equal((19, 18), (e.Found, e.Supported));
         Assert.Equal(new LibraryProblem(LibraryProblemKind.NewerThanApp, null), db.Describe(e));
 
-        File.WriteAllText(Path.Combine(_dir, "library.v17.bak"), "");
-        Assert.Equal(new LibraryProblem(LibraryProblemKind.NewerThanApp, Path.Combine(_dir, "library.v17.bak")), db.Describe(e));
+        File.WriteAllText(Path.Combine(_dir, "library.v18.bak"), "");
+        Assert.Equal(new LibraryProblem(LibraryProblemKind.NewerThanApp, Path.Combine(_dir, "library.v18.bak")), db.Describe(e));
     }
 
     [Fact]
@@ -338,6 +338,7 @@ public sealed class LibraryDatabaseTests : IDisposable
         using (var connection = new LibraryDatabase(DbPath).Open())
         {
             // Version 9 with version 10's table already there: the step that creates it fails.
+            SchemaV17Tests.DowngradeToV16(connection);
             connection.Execute("ALTER TABLE file_episodes DROP COLUMN part; PRAGMA user_version = 9");
         }
 

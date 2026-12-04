@@ -10,7 +10,7 @@ namespace ReelCabin.Core.Library;
 /// <param name="Missing">Every file of the title is missing from disk.</param>
 /// <param name="DateAdded">When the most recently added file of the title was first seen, in UTC.</param>
 /// <param name="Facts">Genres and people, for the filters; null until fetched.</param>
-/// <param name="Watched">A watched movie, or a show marked watched or with every file watched.</param>
+/// <param name="Watched">A watched movie, or a show marked watched or with every aired episode watched (every file, when no aired episode is known).</param>
 /// <param name="TmdbId">Null for a title TMDB does not know.</param>
 /// <param name="State">What can be done with the title from its card.</param>
 /// <param name="Rating">The rating shown first; <see cref="RatingFrom"/> says whose it is.</param>
@@ -37,8 +37,8 @@ public sealed record TitleCard(
 /// <summary>What a card's menu needs to know about its title, so it offers only what applies.</summary>
 /// <param name="CanPlay">A file of the title can be started.</param>
 /// <param name="Resumes">Starting it picks up where it was left.</param>
-/// <param name="AnyWatched">A file of the title is watched.</param>
-/// <param name="AllWatched">Every file of the title is watched.</param>
+/// <param name="AnyWatched">A file of the title is watched, or the title is a watched movie.</param>
+/// <param name="AllWatched">Every file of the title is watched, or the title is a watched movie.</param>
 /// <param name="OnDisk">A file of the title is on disk, so there is something to delete.</param>
 /// <param name="HiddenByEdit">The title itself was hidden. A title can also be out of sight because its folder or files are.</param>
 /// <param name="ShowMarkedWatched">The show is marked watched as a whole (see <see cref="ILibrary.SetShowWatched"/>).</param>
@@ -105,6 +105,7 @@ public sealed record ContinueItem(
 /// <param name="PickedByHand">A file is on this title because of a "Fix match" pick, which <see cref="ILibrary.ForgetMatch"/> takes back.</param>
 /// <param name="ShowMarkedWatched">The show is marked watched as a whole. The episodes say what each of them is.</param>
 /// <param name="CanRemoveMissing">Every file is missing from a folder the last scan could read, so <see cref="ILibrary.RemoveMissing"/> applies.</param>
+/// <param name="Watched">The title is watched, as <see cref="TitleCard.Watched"/> says.</param>
 public sealed record TitleDetailsView(
     int TitleId,
     TitleKind Kind,
@@ -126,7 +127,8 @@ public sealed record TitleDetailsView(
     RatingSource? RatingFrom = null,
     bool PickedByHand = false,
     bool ShowMarkedWatched = false,
-    bool CanRemoveMissing = false);
+    bool CanRemoveMissing = false,
+    bool Watched = false);
 
 /// <param name="Id">The target id for <see cref="TargetKind.Season"/> edits.</param>
 public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IReadOnlyList<EpisodeRow> Episodes);
@@ -134,7 +136,7 @@ public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IR
 /// <param name="EpisodeId">The target id for <see cref="TargetKind.Episode"/> edits.</param>
 /// <param name="FileId">The file that holds the episode; null when the library has no file for it.</param>
 /// <param name="Watched">
-/// A file that holds the episode is watched (one file can hold several episodes); for an episode in parts, every part is.
+/// The viewer watched the episode, whether or not a file holds it now (for an episode in parts, every part was watched).
 /// </param>
 /// <param name="CanRemove">Every file of the episode is missing from a folder the last scan could read.</param>
 /// <param name="Parts">

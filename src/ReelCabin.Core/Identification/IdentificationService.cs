@@ -75,7 +75,7 @@ public sealed class IdentificationService : IDisposable
         _time = timeProvider ?? TimeProvider.System;
         _files = new FileStore(db);
         _titles = new TitleStore(db, timeProvider);
-        _matches = new MatchStore(db);
+        _matches = new MatchStore(db, _time);
         _overrides = new OverrideStore(db);
     }
 

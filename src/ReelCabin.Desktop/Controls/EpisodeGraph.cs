@@ -54,7 +54,7 @@ public sealed class EpisodeGraph : Control
     public static readonly StyledProperty<bool> IsCompactProperty =
         AvaloniaProperty.Register<EpisodeGraph, bool>(nameof(IsCompact));
 
-    private enum Ink { White, Black, Normal, OnAccent, Muted, Warning }
+    private enum Ink { White, Black, Normal, OnAccent, Muted, Warning, Accent }
 
     private static readonly Typeface CellFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
     private static readonly Typeface LabelFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.Normal);
@@ -80,6 +80,7 @@ public sealed class EpisodeGraph : Control
     private IBrush _text = Brushes.Black;
     private IBrush _surfaceAccent = Brushes.Teal;
     private Pen _noFilePen = new(Brushes.Gray, 1);
+    private Pen _accentPen = new(Brushes.Teal, 1);
 
     static EpisodeGraph()
     {
@@ -309,6 +310,10 @@ public sealed class EpisodeGraph : Control
                     context.DrawRectangle(_surfaceAccent, null, rect, 5, 5);
                 DrawText(context, CellText(text, Ink.Normal), rect.X, rect.Y, rect.Width, rect.Height);
                 break;
+            case EpisodeState.WatchedNoFile:
+                context.DrawRectangle(null, _accentPen, inner, 5, 5);
+                DrawText(context, CellText(text, Ink.Accent), rect.X, rect.Y, rect.Width, rect.Height);
+                break;
             case EpisodeState.NoFile:
                 context.DrawRectangle(null, _noFilePen, inner, 5, 5);
                 DrawText(context, CellText(text, Ink.Muted), rect.X, rect.Y, rect.Width, rect.Height);
@@ -341,6 +346,7 @@ public sealed class EpisodeGraph : Control
             Ink.OnAccent => _onAccent,
             Ink.Muted => _labelBrush,
             Ink.Warning => _warningText,
+            Ink.Accent => _accent,
             _ => _text,
         };
         return _cellText[(text, ink)] = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, CellFace, _layout.Metrics.CellFontSize, brush);
@@ -372,6 +378,7 @@ public sealed class EpisodeGraph : Control
         _warningSurface = FindBrush("WarningSurfaceBrush") ?? Brushes.Gold;
         _warningText = FindBrush("WarningTextBrush") ?? Brushes.Black;
         _noFilePen = new Pen(_labelBrush is ISolidColorBrush muted ? new SolidColorBrush(muted.Color, NoFileOpacity) : _labelBrush, 1);
+        _accentPen = new Pen(_accent, 1);
         _surfaceAccent = _accent is ISolidColorBrush solid ? new SolidColorBrush(solid.Color, 0.45) : _accent;
     }
 

@@ -39,6 +39,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private TitleKind _kind;
     private IReadOnlyList<(int FileId, bool Watched)> _files = [];
     private bool _showMarked; // the show's own watched mark; its episodes say what each of them is
+    private bool _movieWatched; // the movie's mark, which outlives the copy it was watched on
     private string? _posterPath;
     private (RatingVisibility Visibility, RatingSource Lead)? _onlineRatings;
     private bool _headerLoaded;
@@ -350,10 +351,10 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     public string HideText => Header.HideText;
 
-    /// <summary>A show's button sets or clears the show's own mark; a movie's marks its files.</summary>
+    /// <summary>A show's button sets or clears the show's own mark; a movie's marks its files, and its mark with them.</summary>
     public string WatchedText => IsWatched ? "Mark unwatched" : "Mark watched";
 
-    private bool IsWatched => _kind == TitleKind.Show ? _showMarked : _files.Count > 0 && _files.All(f => f.Watched);
+    private bool IsWatched => _kind == TitleKind.Show ? _showMarked : _movieWatched;
 
     public bool CanMarkWatched => _files.Count > 0;
 
@@ -458,6 +459,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             PlayReason = null;
             ShowRemoveMissing = false;
             _showMarked = false;
+            _movieWatched = false;
             RaiseWatchedChanged();
             return;
         }
@@ -465,6 +467,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         NotFound = false;
         _kind = d.Kind;
         _showMarked = d.ShowMarkedWatched;
+        _movieWatched = d.Kind == TitleKind.Movie && d.Watched;
         _pickedByHand = d.PickedByHand;
         ShowRemoveMissing = CanEdit && d.CanRemoveMissing;
 
@@ -598,7 +601,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     private static LibraryEpisode LibraryEpisodeOf(EpisodeRow e)
     {
-        var (state, status) = e.FileId is null ? (EpisodeState.NoFile, "No file")
+        var (state, status) = e.FileId is null ? e.Watched ? (EpisodeState.WatchedNoFile, "Watched · No file") : (EpisodeState.NoFile, "No file")
             : e.Missing ? (EpisodeState.Missing, "File missing")
             : e.Watched ? (EpisodeState.Watched, "Watched")
             : e.PositionS > 0 ? (EpisodeState.Started, $"Stopped at {TimeText.Format(e.PositionS)}")
@@ -908,7 +911,8 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     /// <summary>
     /// A show: sets or clears the show's own mark, which leaves every episode as it is. A movie: marks its files watched,
-    /// or unwatched when they all are.
+    /// or unwatched when it is watched. Every file goes to the library, which changes those not that way already: a movie
+    /// watched on a copy that is gone has no watched file here, and unwatching the one left takes its mark back.
     /// </summary>
     [RelayCommand]
     private Task ToggleWatchedAsync()
@@ -916,8 +920,8 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         var target = !IsWatched;
         if (_kind == TitleKind.Show) return EditAsync("change the watched state", () => _s.Library.SetShowWatched(_titleId, target));
 
-        var changing = _files.Where(f => f.Watched != target).Select(f => f.FileId).ToList();
-        return EditAsync("change the watched state", () => _s.Library.SetTitleWatched(_titleId, changing, target));
+        var files = _files.Select(f => f.FileId).ToList();
+        return EditAsync("change the watched state", () => _s.Library.SetTitleWatched(_titleId, files, target));
     }
 
     [RelayCommand]

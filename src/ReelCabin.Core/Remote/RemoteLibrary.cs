@@ -146,8 +146,10 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
                 continue;
             }
 
-            var changing = title.Files.Where(f => f.Watched != watched).Select(f => f.FileId).ToList();
-            if (changing.Count > 0) SetTitleWatched(titleId, changing, watched);
+            // Every file goes, and the server changes those not that way already: a movie watched on a copy that is
+            // gone has no watched file, and unwatching the one left takes its mark back.
+            if (title.Watched != watched || title.Files.Any(f => f.Watched != watched))
+                SetTitleWatched(titleId, title.Files.Select(f => f.FileId).ToList(), watched);
         }
 
         foreach (var fileId in fileIds) SetWatched(fileId, watched);

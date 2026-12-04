@@ -158,6 +158,26 @@ public class LibraryEpisodeMapTests
     }
 
     [AvaloniaFact]
+    public async Task WatchedEpisodeWithNoFile_IsItsOwnState_InTheGraphAndTheList()
+    {
+        _library.Details[2] = FakeLibrary.Show(2, "Dark",
+            FakeLibrary.Season(2, 1,
+                FakeLibrary.Episode(201, 1, 1, "Secrets", 21, watched: true),
+                FakeLibrary.Episode(202, 1, 2, "Lies", null, watched: true),
+                FakeLibrary.Episode(203, 1, 3, "Nobody has this", null)));
+        _library.Next[2] = 21;
+
+        var page = await Loaded();
+
+        var cells = page.Graph!.Seasons[0].Episodes;
+        Assert.Equal([EpisodeState.Watched, EpisodeState.WatchedNoFile, EpisodeState.NoFile], cells.Select(e => e.State));
+        Assert.Equal("Watched · No file", cells[1].StatusText);
+        Assert.Equal(["Watched", "Watched · No file", "No file"], page.Rows.OfType<EpisodeItem>().Select(e => e.StatusText));
+        // The season line counts the files, as before: an episode watched with no file is one of those without.
+        Assert.Equal("1 of 1 watched, 2 without a file", page.ListedSeason!.Summary);
+    }
+
+    [AvaloniaFact]
     public async Task Rows_SayWhatIsKnown_InOneLineEach()
     {
         _library.Details[2] = FakeLibrary.Show(2, "Dark",

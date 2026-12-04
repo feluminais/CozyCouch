@@ -20,7 +20,9 @@ import kotlin.time.DurationUnit
  * further ahead next time the room is playing.
  *
  * A flip to paused is acted on a step late: a player at the end of the file shows paused just before it says it ended.
- * From [playerEnded] on, the player is left alone until it plays on or the room moves to another file.
+ * From [playerEnded] on, the player is left alone until it plays on or the room moves to another file. A room that has
+ * not ended [PartyRules.endConfirmAfter] after the player did plays on without it: that end was a dropped stream, and the
+ * player follows the room again.
  *
  * Keep in step with PartyReconciler.cs, rule for rule: tests/fixtures/party holds the scenarios both run, and two
  * followers that differ fight each other in a room.
@@ -37,6 +39,12 @@ public class PartyReconciler {
     private var seekSentMs: Long? = null
     private var guard: SeekGuard? = null
     private var ended = false
+
+    // The step that heard of the player's end.
+    private var endedAtMs: Long? = null
+
+    // The first step of the player's present buffering.
+    private var bufferingSinceMs: Long? = null
 
     // playerEnded came since the last step, so the snapshot of this step may still be from before the end.
     private var endedJustNow = false
@@ -62,6 +70,13 @@ public class PartyReconciler {
 
         val endedNow = endedJustNow
         endedJustNow = false
+        if (endedNow) {
+            endedAtMs = serverNowMs
+        } else if (ended && !state.ended && endedAtMs.let { it != null && serverNowMs - it >= END_CONFIRM_AFTER_MS }) {
+            ended = false
+            endedAtMs = null
+        }
+
         if (player == null) {
             lost()
             return emptyList()
@@ -71,6 +86,7 @@ public class PartyReconciler {
         val (flipped, jumped, leapt) = last?.let { movesSince(it, player, serverNowMs, endedNow) } ?: Moves()
 
         reported = report(state, player, nowS, serverNowMs)
+        bufferingSinceMs = if (reported == MemberState.Buffering) bufferingSinceMs ?: serverNowMs else null
 
         // At the end of the file a player shows paused just before it says it ended, so a flip to paused waits a step.
         // Once it ended, nobody paused it.
@@ -98,6 +114,7 @@ public class PartyReconciler {
         last = null
         pauseHeld = false
         playingSince.clear()
+        bufferingSinceMs = null
         reported = if (ended) MemberState.Ended else MemberState.Loading
     }
 
@@ -120,7 +137,10 @@ public class PartyReconciler {
 
         // Playing on from where it was, the player never reached the end. The step that hears of the end may still see
         // the player from just before it.
-        if (ended && !endedNow && player.playing && nowS > before.positionS) ended = false
+        if (ended && !endedNow && player.playing && nowS > before.positionS) {
+            ended = false
+            endedAtMs = null
+        }
         return Moves(flipped, jumped, leapt)
     }
 
@@ -171,9 +191,12 @@ public class PartyReconciler {
 
         // A player still sitting where this app seeked it is on its way, however far the room has run since. A room that
         // runs on while the player sits is met where it will be once the player moves. A stalled player is the room's to
-        // wait for: a seek would start its buffering, and the time until the room holds, over.
+        // wait for: a seek would start its buffering, and the time until the room holds, over. Once the stall outlasts
+        // StallAfter and one status more, a room that still plays is not waiting for this member: it held already, or
+        // plays on without them, and the player is seeked to it.
         val drift = abs(nowS - expectedS(state, nowMs))
-        val stalled = reported == MemberState.Buffering && roomPlays(state)
+        val stalled = reported == MemberState.Buffering && roomPlays(state) &&
+            recent(bufferingSinceMs, nowMs, STALL_AFTER_MS + STATUS_EVERY_MS)
         if (drift > DRIFT_LIMIT_S && guard == null && !stalled && !recent(seekSentMs, nowMs, SEEK_GAP_MS)) {
             actions += seekTo(state, nowMs, if (roomPlays(state)) seekDelayS else 0.0)
         }
@@ -241,6 +264,8 @@ public class PartyReconciler {
         seekSentMs = null
         guard = null
         ended = false
+        endedAtMs = null
+        bufferingSinceMs = null
         endedJustNow = false
         pauseHeld = false
         playingSince.clear()
@@ -265,6 +290,9 @@ public class PartyReconciler {
         private val ECHO_WINDOW_MS = PartyRules.echoWindow.toDouble(DurationUnit.MILLISECONDS)
         private val SEEK_GAP_MS = PartyRules.seekGap.toDouble(DurationUnit.MILLISECONDS)
         private val STALL_WINDOW_MS = PartyRules.stallWindow.toDouble(DurationUnit.MILLISECONDS)
+        private val STALL_AFTER_MS = PartyRules.stallAfter.toDouble(DurationUnit.MILLISECONDS)
+        private val STATUS_EVERY_MS = PartyRules.statusEvery.toDouble(DurationUnit.MILLISECONDS)
+        private val END_CONFIRM_AFTER_MS = PartyRules.endConfirmAfter.toDouble(DurationUnit.MILLISECONDS)
 
         /** Where the room's playback is at [nowMs], in seconds. */
         public fun expectedS(state: PartyState, nowMs: Long): Double =

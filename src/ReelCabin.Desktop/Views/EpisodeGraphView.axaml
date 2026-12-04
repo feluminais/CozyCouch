@@ -109,6 +109,11 @@
                     <TextBlock Text="Watched" Classes="muted" FontSize="{DynamicResource MetaFontSize}" VerticalAlignment="Center" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
+                    <Border Width="14" Height="14" CornerRadius="3" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                            VerticalAlignment="Center" />
+                    <TextBlock Text="Watched, no file" Classes="muted" FontSize="{DynamicResource MetaFontSize}" VerticalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
                     <Border Width="14" Height="14" CornerRadius="3" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DividerBrush}"
                             BorderThickness="1" VerticalAlignment="Center">
                         <Border Width="6" HorizontalAlignment="Left" Background="{DynamicResource AccentBrush}" Opacity="0.6" CornerRadius="2,0,0,2" />

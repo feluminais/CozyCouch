@@ -39,6 +39,12 @@ public object PartyRules {
     /** How close to the end of the file a member's end of playback has to come to end the room. */
     public val endMargin: Duration = 30.seconds
 
+    /**
+     * How long a member's player may say it ended while the room does not end before that end counts as a dropped stream,
+     * and the player is brought back into step. A real end ends the room within a status or two.
+     */
+    public val endConfirmAfter: Duration = 10.seconds
+
     /** How far back a playing player's position is compared with now, to tell whether it is buffering. */
     public val stallWindow: Duration = 1.seconds
 
@@ -60,6 +66,7 @@ public object PartyRules {
         "EchoWindow" to echoWindow,
         "TickEvery" to tickEvery,
         "EndMargin" to endMargin,
+        "EndConfirmAfter" to endConfirmAfter,
         "StallWindow" to stallWindow,
         "StallProgress" to stallProgress,
         "PositionStep" to positionStep,
