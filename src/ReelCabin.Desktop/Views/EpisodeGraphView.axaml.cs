@@ -29,6 +29,7 @@ public partial class EpisodeGraphView : UserControl
     private EpisodeGraphViewModel? _model;
     private double _progressWidth;
     private double _ratingsWidth;
+    private double _offeredWidth = double.NaN;
 
     public EpisodeGraphView()
     {
@@ -42,10 +43,21 @@ public partial class EpisodeGraphView : UserControl
         };
         Plots.SizeChanged += (_, e) =>
         {
-            if (!e.WidthChanged) return;
-            ClearHover();
-            UpdateLayoutMode();
+            if (e.WidthChanged) ClearHover();
         };
+    }
+
+    // The plots are split from the width the page offers, not from their own: on a page that takes the width of what
+    // is on it, the split changes how wide the legends wrap, which would change the width it was split from.
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (!availableSize.Width.Equals(_offeredWidth))
+        {
+            _offeredWidth = availableSize.Width;
+            UpdateLayoutMode();
+        }
+
+        return base.MeasureOverride(availableSize);
     }
 
     private void Wire(EpisodeGraph graph)
@@ -154,12 +166,13 @@ public partial class EpisodeGraphView : UserControl
     private void UpdateLayoutMode()
     {
         var showModes = _model?.ShowModes == true;
-        var dual = showModes && _model!.HasRatings && Plots.Bounds.Width >= _progressWidth + PlotGap + _ratingsWidth;
+        var width = double.IsFinite(_offeredWidth) ? _offeredWidth : Plots.Bounds.Width;
+        var dual = showModes && _model!.HasRatings && width >= _progressWidth + PlotGap + _ratingsWidth;
         var mode = _model?.Mode ?? GraphMode.Ratings;
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
         var moveFocus = dual && ModeButtons.IsVisible && (focused == ProgressButton || focused == RatingsButton);
 
-        var extraWidth = Plots.Bounds.Width - _progressWidth - PlotGap - _ratingsWidth;
+        var extraWidth = width - _progressWidth - PlotGap - _ratingsWidth;
         Plots.ColumnDefinitions[0].Width = new GridLength(dual ? _progressWidth + Math.Floor(extraWidth / 2) : 0);
         Plots.ColumnDefinitions[1].Width = new GridLength(dual ? PlotGap : 0);
         Grid.SetColumn(ProgressLegend, dual ? 0 : 2);

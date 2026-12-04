@@ -688,6 +688,50 @@ public class EpisodeGraphTests
         }
     }
 
+    // A library show with a short overview leaves the page narrower than its cap, so the page takes the width of
+    // what is on it; the Progress and Ratings split must not change the width it was split from.
+    [AvaloniaFact]
+    public async Task ProgressAndRatings_OnANarrowPage_KeepOneWidth_AndTheHover()
+    {
+        var library = new FakeLibrary();
+        var titles = new Titles(library, _hub);
+        var episodes = Enumerable.Range(1, 6).Select(i => FakeLibrary.Episode(i, 1, i, $"Episode {i}", i)).ToArray();
+        library.Details[2] = FakeLibrary.Show(2, "Dark", FakeLibrary.Season(2, 1, episodes));
+        titles.Search.Seasons[(102, 1)] = Season(1, episodes.Length);
+        var page = titles.Page(2);
+        await page.RefreshAsync();
+        await Ui.WaitUntil(() => page.Graph!.IsComplete);
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1100, Height = 700, Content = view };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            window.UpdateLayout();
+            var graphView = view.GetVisualDescendants().OfType<EpisodeGraphView>().Single();
+            var plots = graphView.FindControl<Grid>("Plots")!;
+            var plot = graphView.FindControl<EpisodeGraph>("ProgressPlot")!;
+            var changes = 0;
+            plots.SizeChanged += (_, e) => { if (e.WidthChanged) changes++; };
+            for (var i = 0; i < 5; i++)
+            {
+                Ui.Flush();
+                window.UpdateLayout();
+            }
+
+            Assert.Equal(0, changes);
+            Assert.True(plot.IsEffectivelyVisible, "the progress plot shows beside the ratings");
+            var cell = plot.Layout.CellRect(plot.Layout.Columns[0], 0);
+            window.MouseMove(plot.TranslatePoint(cell.Center, window)!.Value);
+            Ui.Flush();
+            Assert.True(graphView.FindControl<Border>("CardBox")!.IsVisible, "the hover card stays");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     // A progress graph's first cells sit at the page's left edge, and the ring around a hovered one draws past that edge.
     [AvaloniaFact]
     public void HoverRing_OnACellAtThePagesLeftEdge_ShowsOnBothSides()
