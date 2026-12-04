@@ -65,7 +65,7 @@ public sealed class GuidePanelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void ThePlayersPage_ComparesEveryPlayer_WithItsIcon()
+    public async Task ThePlayersPage_ComparesEveryPlayer_WithItsIcon()
     {
         var (window, guide) = Shown();
         guide.ShowCommand.Execute(GuidePage.Players);
@@ -79,11 +79,12 @@ public sealed class GuidePanelTests : IDisposable
         // No player is installed here, so each row but Other program shows its drawn icon.
         Assert.Equal(7, table.GetVisualDescendants().OfType<Image>().Count(i => i.Source is not null));
 
+        await guide.PlayersLookup; // the Players page looks for players in the background
         window.Close();
     }
 
     [AvaloniaFact]
-    public void ATile_OnTheOverview_OpensItsPage()
+    public async Task ATile_OnTheOverview_OpensItsPage()
     {
         var (window, guide) = Shown();
         var tile = window.GetVisualDescendants().OfType<Button>().First(b => b.DataContext is GuideTile { Page: GuidePage.Players });
@@ -91,11 +92,12 @@ public sealed class GuidePanelTests : IDisposable
         Click(tile);
 
         Assert.Equal(GuidePage.Players, guide.Current.Page);
+        await guide.PlayersLookup; // the Players page looks for players in the background
         window.Close();
     }
 
     [AvaloniaFact]
-    public void EveryPage_Shows_AndFitsTheWidth()
+    public async Task EveryPage_Shows_AndFitsTheWidth()
     {
         var (window, guide) = Shown();
 
@@ -110,11 +112,12 @@ public sealed class GuidePanelTests : IDisposable
             Assert.True(body.Extent.Width <= body.Viewport.Width + 1, $"{page} is wider than the guide");
         }
 
+        await guide.PlayersLookup; // the Players page looks for players in the background
         window.Close();
     }
 
     [AvaloniaFact]
-    public void EveryPage_TextCanBeSelected_ExceptLinksAndListMarkers()
+    public async Task EveryPage_TextCanBeSelected_ExceptLinksAndListMarkers()
     {
         var (window, guide) = Shown();
 
@@ -130,6 +133,7 @@ public sealed class GuidePanelTests : IDisposable
             Assert.True(!plain.Any(), $"{page}: {string.Join(" | ", plain)}");
         }
 
+        await guide.PlayersLookup; // the Players page looks for players in the background
         window.Close();
     }
 
