@@ -353,26 +353,11 @@ public sealed partial class ReviewViewModel : PageViewModel
             return;
         }
 
-        Identification = IdentifyAsync();
+        Identification = MatchMover.IdentifyRestAsync(_s);
         await RefreshAsync();
 
         var followed = before - _rows.Count - 1;
         Hint = folder is not null && followed > 0 ? $"Saved for {folder}. Identifying {Plural.Of(followed, "more file")}." : null;
-    }
-
-    private async Task IdentifyAsync()
-    {
-        try
-        {
-            await _s.IdentifyPending();
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception e)
-        {
-            _s.Hub.Log(ActivityLevel.Warning, $"Couldn't identify the rest: {e.Message}");
-        }
     }
 
     // ---- Not a movie or show ----
