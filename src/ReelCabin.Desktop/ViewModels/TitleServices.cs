@@ -37,6 +37,9 @@ public sealed record TitleServices(
     /// <summary>Which ratings are shown; null shows all.</summary>
     public RatingSwitches? Ratings { get; init; }
 
+    /// <summary>Tiles or rows on the Continue watching and Recently added pages.</summary>
+    public ListLooks Looks { get; init; } = new();
+
     public RatingVisibility VisibleRatings => Ratings?.Current ?? RatingVisibility.All;
 
     public EpisodeRatingStore? EpisodeRatings { get; init; }

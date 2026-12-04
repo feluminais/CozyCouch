@@ -26,12 +26,13 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
     private readonly ActivityHub _hub;
     private readonly CardMenu? _menu;
     private readonly RatingSwitches? _ratings;
+    private readonly ListLooks _looks;
     private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
     private StatusFeed? _feed;
 
     public ListViewModel(
         ListKind kind, ILibrary library, ActivityHub hub, PosterLoader posters, PageActions actions,
-        AppCapabilities? capabilities = null, CardMenu? menu = null, RatingSwitches? ratings = null)
+        AppCapabilities? capabilities = null, CardMenu? menu = null, RatingSwitches? ratings = null, ListLooks? looks = null)
         : base(kind == ListKind.ContinueWatching ? "Continue watching" : "Recently added")
     {
         _kind = kind;
@@ -41,12 +42,31 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
         _hub = hub;
         _menu = menu;
         _ratings = ratings;
+        _looks = looks ?? new ListLooks();
+        Look = _looks.For(kind);
         _query = new BackgroundQuery(hub, Title, NoteLoadFailed, capabilities);
         Selection = new CardSelection(
             () => Items, (capabilities ?? AppCapabilities.Local).CanEditLibrary, cards => _menu?.ForSelection(cards, this) ?? []);
     }
 
     public ListKind Kind => _kind;
+
+    /// <summary>Poster tiles or rows; the choice is kept for this list's next visit.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTiles), nameof(ShowRows))]
+    public partial ListLook Look { get; set; }
+
+    public bool ShowTiles => Look == ListLook.Tiles;
+
+    public bool ShowRows => Look == ListLook.List;
+
+    [RelayCommand]
+    private void ShowAsTiles() => Look = ListLook.Tiles;
+
+    [RelayCommand]
+    private void ShowAsList() => Look = ListLook.List;
+
+    partial void OnLookChanged(ListLook value) => _looks.Save(_kind, value);
 
     public CardSelection Selection { get; }
 

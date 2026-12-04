@@ -491,6 +491,7 @@ public static class Composition
                     return detector.Installed(current).Select(p => new PlayerChoice(p.Id, p.Name, p.Id == chosen, p.ExePath)).ToList();
                 },
                 Ratings = ratings,
+                Looks = new ListLooks(settings),
                 EpisodeRatings = sp.GetService<EpisodeRatingStore>(),
                 LeadRating = () => ratings.Lead,
                 Owner = sp.GetService<IOwnerLibrary>(), // only this PC's own library takes edits
