@@ -109,6 +109,12 @@ public sealed record AppSettings
     /// <summary>The size of the poster cards in the grids and Home rows.</summary>
     public PosterSize PosterSize { get; init; } = PosterSize.Medium;
 
+    /// <summary>How the Continue watching page lays out its titles.</summary>
+    public ListLook ContinueWatchingLook { get; init; } = ListLook.List;
+
+    /// <summary>How the Recently added page lays out its titles.</summary>
+    public ListLook RecentlyAddedLook { get; init; } = ListLook.List;
+
     /// <summary>Text and posters step up in a wide window (UiSizes in the desktop app); off keeps the chosen sizes at every width.</summary>
     public bool GrowWithWindow { get; init; } = true;
 
@@ -199,6 +205,14 @@ public enum GridRatings
     Imdb,
     Tmdb,
     ImdbPack,
+}
+
+/// <summary>A page of titles as poster tiles, or as rows with the poster small beside the text.</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<ListLook>))]
+public enum ListLook
+{
+    List,
+    Tiles,
 }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<PosterSize>))]
