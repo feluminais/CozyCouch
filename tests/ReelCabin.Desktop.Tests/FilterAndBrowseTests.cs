@@ -86,12 +86,41 @@ public class FilterAndBrowseTests
         clock.Advance(SearchPaletteViewModel.OnlineDelay);
         await Ui.WaitUntil(() => palette.Settled.IsCompleted);
 
-        Assert.Equal(["Browse", "Drama", "Online", "Dram Ham"], palette.Rows.Select(r => r.Text));
-        Assert.Equal(["Genre · 3", "Person"], palette.Rows.Where(r => r.IsSelectable).Select(r => r.Detail));
+        Assert.Equal(["People", "Dram Ham", "Genres", "Drama"], palette.Rows.Select(r => r.Text));
+        Assert.Equal(["Actor", "3 titles"], palette.Rows.Where(r => r.IsSelectable).Select(r => r.Detail));
 
         foreach (var row in palette.Rows.Where(r => r.IsSelectable).ToList()) row.OpenCommand.Execute(null);
 
-        Assert.Equal(["Drama", "Dram Ham"], opened.Select(t => t.Name));
+        Assert.Equal(["Dram Ham", "Drama"], opened.Select(t => t.Name));
+    }
+
+    [AvaloniaFact]
+    public async Task Palette_ALibraryActorAndTheTmdbPerson_AreOneChoice_AndPeopleLeadWhenTheyAnswerBest()
+    {
+        var opened = new List<BrowseTarget>();
+        var dylan = new SearchCandidate(1, TitleKind.Movie, "Bob Dylan: Odds and Ends", null, 2021, 5, null, null, null);
+        var search = new FakeSearch
+        {
+            OnSearch = (_, _) => Task.FromResult(new SearchResults([], [new OnlineResult(dylan, null)], OnlineState.Ok,
+                [new PersonCandidate(99, "Bob O'Donnell", "Directing"), new PersonCandidate(59410, "Bob Odenkirk", "Acting")])),
+        };
+        var clock = new ManualClock();
+        var palette = new SearchPaletteViewModel(
+            search, _library,
+            new PaletteActions(_ => { }, (_, _) => { }, () => { }, () => Task.CompletedTask, () => { }, opened.Add),
+            _hub, clock, () => { }, facets: new Fixed(new Facet(FacetKind.Actor, "Bob Odenkirk", 2, 59410)));
+
+        palette.Query = "bob od";
+        await Ui.WaitUntil(() => palette.LibraryTask.IsCompleted);
+        clock.Advance(SearchPaletteViewModel.OnlineDelay);
+        await Ui.WaitUntil(() => palette.Settled.IsCompleted);
+
+        Assert.Equal(["People", "Bob Odenkirk", "Bob O'Donnell", "Movies", "Bob Dylan: Odds and Ends"], palette.Rows.Select(r => r.Text));
+        Assert.Equal(["Actor · 2 in library", "Director"], palette.Rows.Skip(1).Take(2).Select(r => r.Detail));
+
+        palette.Rows[1].OpenCommand.Execute(null);
+
+        Assert.Equal(59410, opened.Single().PersonId);
     }
 
     private sealed class Fixed(params Facet[] facets) : IFacetSearch

@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ReelCabin.Core.Activity;
+using ReelCabin.Core.Identification;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Desktop.Controls;
@@ -26,6 +27,9 @@ public sealed record PaletteActions(
     Action<BrowseTarget>? Browse = null);
 
 public enum PaletteRowKind { Header, Note, Item }
+
+/// <summary>The palette's sections, in the order they come when they answer the text equally well.</summary>
+public enum PaletteSection { Movies, Shows, People, Genres, Decades }
 
 /// <summary>
 /// One line of the palette: a group header ("Library"), a note that cannot be chosen ("Offline"), or a choice.
@@ -66,10 +70,18 @@ public sealed partial class PaletteRow(string key, string text, string? detail, 
 [SuppressMessage("Design", "CA1001", Justification = "A cancellation source with no timer or linked token holds nothing to release.")]
 public sealed partial class SearchPaletteViewModel : ObservableObject
 {
-    public const string LibraryHeader = "Library";
-    public const string BrowseHeader = "Browse";
-    public const int MaxFacets = 5;
+    public const string MoviesHeader = "Movies";
+    public const string ShowsHeader = "Shows";
+    public const string PeopleHeader = "People";
+    public const string GenresHeader = "Genres";
+    public const string DecadesHeader = "Decades";
+    public const int MaxFacets = 20;
     public const string OnlineHeader = "Online";
+    public const string LibraryTag = "Library";
+    public const string DefaultPlaceholder = "Search, or type > for commands";
+
+    /// <summary>How many choices a section lists before its "Show more".</summary>
+    public const int SectionSize = 4;
     public const string CommandsHeader = "Commands";
     public const string RecentHeader = "Recent";
     public const string OfflineNote = "Offline";
@@ -105,6 +117,8 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     private string? _lastFailure;
     private bool _libraryPending; // a viewer's library group hasn't answered for the current text
     private string _rowQuery = ""; // the text the rows being built answer for; opening one of them remembers it
+    private PaletteSection? _scope; // a "Search people" command keeps the results to that section
+    private readonly HashSet<PaletteSection> _expanded = []; // sections whose "Show more" was chosen for this text
 
     public SearchPaletteViewModel(
         ISearchService search,
@@ -133,6 +147,15 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     [ObservableProperty]
     public partial string Query { get; set; } = "";
 
+    /// <summary>The one section searched, beside the box ("People"); null when every section is.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasScope), nameof(Placeholder))]
+    public partial string? ScopeText { get; private set; }
+
+    public bool HasScope => ScopeText is not null;
+
+    public string Placeholder => _scope is { } scope ? $"Search {HeaderOf(scope).ToLowerInvariant()}" : DefaultPlaceholder;
+
     /// <summary>Headers, notes and choices, in the order shown.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasRows))]
@@ -160,6 +183,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     /// <summary>Empties the box and the results, for the next time the palette opens.</summary>
     public void Reset()
     {
+        SetScope(null);
         Query = "";
         Update(""); // the text may already have been empty, which raises no change
     }
@@ -183,12 +207,28 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     [RelayCommand]
     private void Close() => _close();
 
-    /// <summary>Escape peels one layer: the typed text first, then the palette.</summary>
+    /// <summary>Escape peels one layer: the typed text first, then the section searched, then the palette.</summary>
     [RelayCommand]
     private void Escape()
     {
         if (Query.Length > 0) Query = "";
+        else if (_scope is not null) ClearScope();
         else _close();
+    }
+
+    /// <summary>Back to searching every section; Backspace in an empty box does it.</summary>
+    [RelayCommand]
+    private void ClearScope()
+    {
+        SetScope(null);
+        Update(Query);
+    }
+
+    private void SetScope(PaletteSection? scope)
+    {
+        _scope = scope;
+        ScopeText = scope is { } s ? HeaderOf(s) : null;
+        OnPropertyChanged(nameof(Placeholder));
     }
 
     partial void OnQueryChanged(string value) => Update(value);
@@ -196,6 +236,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     private void Update(string text)
     {
         Cancel();
+        _expanded.Clear();
         _onlineHits = [];
         _peopleHits = [];
         _onlineState = null;
@@ -316,24 +357,27 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
 
         if (trimmed.Length > 0 && trimmed[0] == '>')
         {
-            var commands = _search.Commands(trimmed[1..].Trim());
-            if (commands.Count == 0) empty = NoCommands;
+            var filter = trimmed[1..].Trim();
+            var scopes = PaletteCommands.Filter(ScopeCommands, filter);
+            var commands = _search.Commands(filter);
+            if (commands.Count == 0 && scopes.Count == 0) empty = NoCommands;
             else
             {
                 rows.Add(Header(CommandsHeader));
+                rows.AddRange(scopes.Select(c => new PaletteRow(
+                    $"command:{c.Id}", c.Label, null, PaletteRowKind.Item, () => ScopeTo(Enum.Parse<PaletteSection>(c.Id[6..])))));
                 rows.AddRange(commands.Select(c => Item($"command:{c.Id}", c.Label, null, () => RunCommand(c.Id))));
             }
         }
         else if (trimmed.Length > 0)
         {
-            AddLibraryGroup(rows);
-            AddBrowseGroup(rows);
-            AddOnlineGroup(rows);
+            AddSections(rows, trimmed);
+            AddOnlineProblem(rows);
             var waiting = _libraryPending || (_searchesServer && _onlineState is null);
             if (rows.Count == 0 && waiting) rows.Add(new PaletteRow("note:searching", SearchingNote, null, PaletteRowKind.Note, null));
             else if (rows.Count == 0 && _onlineState is not null) empty = NoMatches;
         }
-        else
+        else if (_scope is null)
         {
             AddRecentGroup(rows);
         }
@@ -365,60 +409,181 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         };
     }
 
-    // The library's own hits, then TMDB hits the library already has (the local search missed them, for instance
-    // because it matched the original title): they open the local page. Online lists them again, as the full TMDB page.
-    private void AddLibraryGroup(List<PaletteRow> rows)
+    // ---- Sections ----
+
+    private static readonly IReadOnlyList<PaletteCommand> ScopeCommands =
+    [
+        new("scope:Movies", "Search movies"),
+        new("scope:Shows", "Search shows"),
+        new("scope:People", "Search people"),
+    ];
+
+    private void ScopeTo(PaletteSection scope)
     {
-        var shown = new HashSet<int>(_libraryHits.Select(h => h.TitleId));
-        var group = _libraryHits
-            .Select(card => LibraryItem(card.TitleId, card.Name, card.Year, card.Kind,
-                RatingProjection.Of(card.Rating, card.RatingFrom, card.TmdbRating, card.ImdbRating)))
-            .ToList();
+        SetScope(scope);
+        Query = "";
+        Update("");
+    }
+
+    // A choice of a section, with how well its name answers the text and where it came from.
+    private sealed record Entry(int Rank, bool Library, int Order, PaletteRow Row);
+
+    // Movies, shows, people, genres and decades, each under its heading. The section whose best choice answers the text
+    // best comes first, so "bob od" leads with Bob Odenkirk and "heat" with the film. Within a section the same rule
+    // orders the choices, then what the library has, then the order the search gave.
+    private void AddSections(List<PaletteRow> rows, string text)
+    {
+        var sections = new Dictionary<PaletteSection, List<Entry>>();
+        void Add(PaletteSection section, Entry entry)
+        {
+            if (_scope is { } scope && scope != section) return;
+            if (!sections.TryGetValue(section, out var list)) sections[section] = list = [];
+            list.Add(entry);
+        }
+
+        AddTitles(text, Add);
+        AddPeople(text, Add);
+        if (_actions.Browse is { } browse)
+        {
+            var order = 0;
+            foreach (var facet in _facetHits.Where(f => f.Kind is FacetKind.Genre or FacetKind.Decade))
+            {
+                var section = facet.Kind == FacetKind.Genre ? PaletteSection.Genres : PaletteSection.Decades;
+                var titles = facet.Count == 1 ? "1 title" : string.Create(CultureInfo.InvariantCulture, $"{facet.Count} titles");
+                Add(section, new Entry(SearchRank.Of(text, facet.Value), true, order++, Item(
+                    $"facet:{facet.Kind}:{facet.Value}", facet.Value, titles, Remembering(() => browse(BrowseTarget.Of(facet))))));
+            }
+        }
+
+        var ordered = sections
+            .Select(pair => (Section: pair.Key, Entries: pair.Value.OrderBy(e => e.Rank).ThenBy(e => !e.Library).ThenBy(e => e.Order).ToList()))
+            .OrderBy(group => group.Entries[0].Rank).ThenBy(group => group.Section);
+        foreach (var (section, entries) in ordered)
+        {
+            rows.Add(Header(HeaderOf(section)));
+            var whole = _scope is not null || _expanded.Contains(section) || entries.Count <= SectionSize + 1;
+            rows.AddRange(entries.Take(whole ? entries.Count : SectionSize).Select(e => e.Row));
+            if (!whole) rows.Add(MoreRow(section, entries.Count - SectionSize));
+        }
+    }
+
+    // The library's hits open the local page; TMDB hits the library has (the local search missed them, for instance
+    // because it matched the original title) open it too, and are listed once.
+    private void AddTitles(string text, Action<PaletteSection, Entry> add)
+    {
+        var shown = new HashSet<int>();
+        var order = 0;
+        foreach (var card in _libraryHits)
+        {
+            if (!shown.Add(card.TitleId)) continue;
+            add(SectionOf(card.Kind), new Entry(SearchRank.Of(text, card.Name), true, order++, LibraryItem(
+                card.TitleId, card.Name, card.Year, RatingProjection.Of(card.Rating, card.RatingFrom, card.TmdbRating, card.ImdbRating))));
+        }
+
+        if (_onlineState != OnlineState.Ok) return;
 
         foreach (var hit in _onlineHits)
         {
-            if (hit.LibraryTitleId is not { } id || !shown.Add(id)) continue;
             var c = hit.Candidate;
-            group.Add(LibraryItem(id, c.Name, c.Year, c.Kind, RatingProjection.Of(c.Rating, c.RatingFrom, c.TmdbRating, c.ImdbRating)));
+            var rank = Math.Min(SearchRank.Of(text, c.Name), SearchRank.Of(text, c.OriginalName));
+            var ratings = RatingProjection.Of(c.Rating, c.RatingFrom, c.TmdbRating, c.ImdbRating);
+            if (hit.LibraryTitleId is { } id)
+            {
+                if (shown.Add(id)) add(SectionOf(c.Kind), new Entry(rank, true, order++, LibraryItem(id, c.Name, c.Year, ratings)));
+                continue;
+            }
+
+            add(SectionOf(c.Kind), new Entry(rank, false, order++, Item(
+                $"online:{c.Kind}:{c.TmdbId}", c.Name, Describe(c.Year, ratings, library: false),
+                Remembering(() => _actions.OpenOnlineTitle(c.TmdbId, c.Kind)))));
+        }
+    }
+
+    // A person the library knows and the same person TMDB found are one choice: TMDB's, which lists all they did,
+    // with how many library titles they are in.
+    private void AddPeople(string text, Action<PaletteSection, Entry> add)
+    {
+        if (_actions.Browse is not { } browse) return;
+
+        var known = _facetHits.Where(f => f.Kind is FacetKind.Actor or FacetKind.Director)
+            .GroupBy(f => f.PersonId > 0 ? f.PersonId.ToString(CultureInfo.InvariantCulture) : NameKey(f.Value))
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var order = 0;
+        foreach (var person in _peopleHits)
+        {
+            var key = person.Id.ToString(CultureInfo.InvariantCulture);
+            if (!known.Remove(key, out var facets) && known.Remove(NameKey(person.Name), out var named)) facets = named;
+
+            var count = facets?.Max(f => f.Count) ?? 0;
+            var role = facets is { Count: > 0 } ? RoleOf(facets) : RoleOf(person.Department);
+            add(PaletteSection.People, new Entry(SearchRank.Of(text, person.Name), count > 0, order++, Item(
+                $"person:{person.Id}", person.Name, PersonDetail(role, count), Remembering(() => browse(BrowseTarget.Of(person))))));
         }
 
-        if (group.Count == 0) return;
-        rows.Add(Header(LibraryHeader));
-        rows.AddRange(group);
+        foreach (var facets in known.Values)
+        {
+            var facet = facets[0];
+            add(PaletteSection.People, new Entry(SearchRank.Of(text, facet.Value), true, order++, Item(
+                $"facet:{facet.PersonId}:{facet.Value}", facet.Value, PersonDetail(RoleOf(facets), facets.Max(f => f.Count)),
+                Remembering(() => browse(BrowseTarget.Of(facet))))));
+        }
     }
 
-    // Genres, people and decades of the library and the watchlist.
-    private void AddBrowseGroup(List<PaletteRow> rows)
+    private static string NameKey(string name) => "name:" + TitleNormalizer.Normalize(name);
+
+    private static string? RoleOf(List<Facet> facets) =>
+        facets.Any(f => f.Kind == FacetKind.Actor) ? "Actor" : facets.Any(f => f.Kind == FacetKind.Director) ? "Director" : null;
+
+    // TMDB's department names what a person is known for.
+    private static string? RoleOf(string? department) => department switch
     {
-        if (_facetHits.Count == 0 || _actions.Browse is not { } browse) return;
+        null or "" => null,
+        "Acting" => "Actor",
+        "Directing" => "Director",
+        "Writing" => "Writer",
+        "Production" => "Producer",
+        "Editing" => "Editor",
+        _ => department,
+    };
 
-        rows.Add(Header(BrowseHeader));
-        rows.AddRange(_facetHits.Select(facet => Item(
-            $"facet:{facet.Kind}:{facet.PersonId}:{facet.Value}",
-            facet.Value,
-            string.Create(CultureInfo.InvariantCulture, $"{facet.Kind} · {facet.Count}"),
-            Remembering(() => browse(BrowseTarget.Of(facet))))));
+    // "Actor · 3 in library".
+    private static string? PersonDetail(string? role, int inLibrary)
+    {
+        var parts = new List<string>(2);
+        if (role is not null) parts.Add(role);
+        if (inLibrary > 0) parts.Add(string.Create(CultureInfo.InvariantCulture, $"{inLibrary} in library"));
+        return parts.Count > 0 ? string.Join(" · ", parts) : null;
     }
 
-    private void AddOnlineGroup(List<PaletteRow> rows)
+    // Lists the rest of a section in place; the selection moves to the first choice it adds.
+    private PaletteRow MoreRow(PaletteSection section, int hidden)
+    {
+        var key = $"more:{section}";
+        return new PaletteRow(key, $"Show {hidden} more", null, PaletteRowKind.Item, () =>
+        {
+            var at = Rows.ToList().FindIndex(r => r.Key == key);
+            _expanded.Add(section);
+            Rebuild(keepSelection: false);
+            if (at >= 0 && at < Rows.Count && Rows[at].IsSelectable) Select(at);
+        });
+    }
+
+    private static PaletteSection SectionOf(TitleKind kind) => kind == TitleKind.Movie ? PaletteSection.Movies : PaletteSection.Shows;
+
+    private static string HeaderOf(PaletteSection section) => section switch
+    {
+        PaletteSection.Movies => MoviesHeader,
+        PaletteSection.Shows => ShowsHeader,
+        PaletteSection.People => PeopleHeader,
+        PaletteSection.Genres => GenresHeader,
+        _ => DecadesHeader,
+    };
+
+    // When TMDB could not answer, why, under its own heading after the sections.
+    private void AddOnlineProblem(List<PaletteRow> rows)
     {
         switch (_onlineState)
         {
-            case OnlineState.Ok:
-                // Every hit is listed, library titles too: the library page only has the seasons on disk,
-                // the online page has all of them with their ratings.
-                var hits = _onlineHits.Select(h => h.Candidate).ToList();
-                if (hits.Count == 0 && _peopleHits.Count == 0) return;
-                rows.Add(Header(OnlineHeader));
-                rows.AddRange(hits.Select(c => Item(
-                    $"online:{c.Kind}:{c.TmdbId}",
-                    c.Name,
-                    Describe(c.Year, c.Kind, RatingProjection.Of(c.Rating, c.RatingFrom, c.TmdbRating, c.ImdbRating)),
-                    Remembering(() => _actions.OpenOnlineTitle(c.TmdbId, c.Kind)))));
-                rows.AddRange(_peopleHits.Select(person => Item(
-                    $"person:{person.Id}", person.Name, "Person",
-                    Remembering(() => _actions.Browse!(BrowseTarget.Of(person))))));
-                break;
             case OnlineState.Offline:
                 rows.Add(Header(OnlineHeader));
                 rows.Add(new PaletteRow("note:offline", OfflineNote, null, PaletteRowKind.Note, null));
@@ -449,8 +614,8 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     private string ProblemNote(UnavailableReason reason) =>
         ProblemText.Line(_onlineProblem ?? new MetadataProblem(reason), _time, ownKeys: !_searchesServer);
 
-    private PaletteRow LibraryItem(int titleId, string name, int? year, TitleKind kind, IReadOnlyList<RatingPick> ratings) =>
-        Item($"title:{titleId}", name, Describe(year, kind, ratings), Remembering(() => _actions.OpenTitle(titleId)));
+    private PaletteRow LibraryItem(int titleId, string name, int? year, IReadOnlyList<RatingPick> ratings) =>
+        Item($"title:{titleId}", name, Describe(year, ratings, library: true), Remembering(() => _actions.OpenTitle(titleId)));
 
     private static PaletteRow Header(string text) => new($"header:{text}", text, null, PaletteRowKind.Header, null);
 
@@ -478,12 +643,15 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         }
     }
 
-    /// <summary>"1999 · Movie · ★ 8.2 IMDb"; a missing year or rating is left out, and so is an unknown source.</summary>
-    private string Describe(int? year, TitleKind kind, IReadOnlyList<RatingPick> ratings)
+    /// <summary>
+    /// "Library · 1999 · ★ 8.2 IMDb"; the section says whether it is a movie or a show. A missing year or rating is left
+    /// out, and so is an unknown source.
+    /// </summary>
+    private string? Describe(int? year, IReadOnlyList<RatingPick> ratings, bool library)
     {
         var parts = new List<string>(3);
+        if (library) parts.Add(LibraryTag);
         if (year is { } y) parts.Add(y.ToString(CultureInfo.InvariantCulture));
-        parts.Add(kind == TitleKind.Movie ? "Movie" : "Show");
         var visible = _ratings?.Current ?? RatingVisibility.All;
         var shown = visible.Shown(ratings);
         if (shown.Count > 0)
@@ -492,7 +660,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
             parts.Add("★ " + first.Value.ToString("0.0", CultureInfo.InvariantCulture)
                 + (first.Icon is { } source ? " " + SourcePill.Name(source) : ""));
         }
-        return string.Join(" · ", parts);
+        return parts.Count > 0 ? string.Join(" · ", parts) : null;
     }
 
     // The selection wraps round, and headers and notes are skipped.

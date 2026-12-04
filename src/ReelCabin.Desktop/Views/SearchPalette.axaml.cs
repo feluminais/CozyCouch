@@ -52,6 +52,9 @@ public partial class SearchPalette : UserControl
             case Key.Escape:
                 _vm.EscapeCommand.Execute(null);
                 break;
+            case Key.Back when _vm.HasScope && _vm.Query.Length == 0:
+                _vm.ClearScopeCommand.Execute(null);
+                break;
             default:
                 return;
         }

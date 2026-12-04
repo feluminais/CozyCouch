@@ -81,14 +81,8 @@ public static class Facets
             .ToList();
     }
 
-    private static int Rank(string typed, string[] words, string name)
-    {
-        if (name == typed) return 0;
-        if (name.StartsWith(typed, StringComparison.Ordinal)) return 1;
-
-        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return words.All(w => parts.Any(p => p.StartsWith(w, StringComparison.Ordinal))) ? 2 : -1;
-    }
+    private static int Rank(string typed, string[] words, string name) =>
+        SearchRank.Normalized(typed, words, name) is var rank and < SearchRank.Other ? rank : -1;
 
     // "1990s" and "90s". A bare year is a title search, and "1917" or "2012" are titles themselves.
     private static int? DecadeNamed(string typed)
