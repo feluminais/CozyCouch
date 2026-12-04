@@ -223,6 +223,7 @@ public sealed class RemoteUiTests : IDisposable
         await grid.RefreshAsync();
 
         Assert.False(grid.CanShowHidden);
+        Assert.False(grid.Filter.ShowHiddenSwitch);
         Assert.Equal("No movies yet", grid.EmptyTitle);
         Assert.False(grid.HasEmptyHint);
     }

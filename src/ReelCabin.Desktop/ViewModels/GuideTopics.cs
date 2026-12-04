@@ -197,8 +197,8 @@ public static class GuideTopics
                 [
                     "Search title: narrows the page by name.",
                     "Filters: genre, actor, director or creator, decade, rating, length, language, unwatched.",
+                    "Show hidden (in Filters): adds the titles you hid to the page.",
                     "Sort menu: name, year or date added.",
-                    "Show hidden: lists the titles you hid.",
                 ]),
                 new("Change titles",
                 [
