@@ -24,4 +24,7 @@ public sealed class ImdbRatings(ImdbDataset data, IRatingLookup omdb, Func<bool>
 
     public async Task<IReadOnlyDictionary<int, ImdbRating>?> GetOmdbSeasonAsync(string showImdbId, int season, CancellationToken ct) =>
         hasOmdbKey() ? await omdb.GetSeasonAsync(showImdbId, season, ct).ConfigureAwait(false) : null;
+
+    public async Task<IReadOnlyList<ImdbListedEpisode>?> GetEpisodeListAsync(string showImdbId, int season, CancellationToken ct) =>
+        hasOmdbKey() ? await omdb.GetEpisodeListAsync(showImdbId, season, ct).ConfigureAwait(false) : null;
 }

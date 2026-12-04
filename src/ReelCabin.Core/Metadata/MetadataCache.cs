@@ -235,7 +235,7 @@ public sealed class MetadataCache(
         if (found is null) return details; // OMDb has no key
 
         hub?.Resolve(ImdbKey(imdbId));
-        var filled = WithOmdb(entry.Details, found);
+        var filled = WithOmdb(await PlaceAsync(entry.Details, imdbId, found, ct).ConfigureAwait(false), found);
         store.PutSeason(scope, showTmdbId, filled, entry.FetchedAt, entry.ImdbFetchedAt);
         return RatingProjection.Apply(filled, source()) with { ShowImdbId = imdbId, RatingsIssue = details.RatingsIssue };
     }
@@ -524,7 +524,9 @@ public sealed class MetadataCache(
         if (details.AnsweredBy(TitleSource.Omdb, showTmdbId))
             return (WithImdb(details, found: null, old?.Details), _clock.GetUtcNow(), details);
 
+        details = ImdbNumbering.Carry(details, old?.Details);
         var (found, issue) = await LookUpSeasonAsync(show, season, ct).ConfigureAwait(false);
+        if (found is not null) details = await PlaceAsync(details, show!.ImdbId!, found, ct).ConfigureAwait(false);
         var observed = (found is null ? details : WithImdb(details, found)) with { RatingsIssue = issue };
         var merged = old is null ? observed : WithImdb(observed, found: null, old.Details);
         return (merged, found is not null ? _clock.GetUtcNow() : old?.ImdbFetchedAt, observed);
@@ -539,9 +541,11 @@ public sealed class MetadataCache(
         {
             Episodes = season.Episodes.Select(e =>
             {
-                var old = before?.GetValueOrDefault(e.Number) is { } earlier && SameEpisode(e, earlier) ? earlier : null;
+                var old = before?.GetValueOrDefault(e.Number) is { } earlier && SameEpisode(e, earlier) && earlier.ImdbNumber == e.ImdbNumber
+                    ? earlier
+                    : null;
                 var rated = e;
-                if (found?.TryGetValue(e.Number, out var rating) == true)
+                if (found?.TryGetValue(e.ImdbNumber, out var rating) == true)
                     rated = WithOmdbBeside(e with { ImdbRating = rating.Value, ImdbVotes = rating.Votes, ImdbFrom = rating.From }, e.OmdbScore);
                 else if (e.ImdbRating is null && old is { ImdbRating: not null })
                     rated = e with { ImdbRating = old.ImdbRating, ImdbVotes = old.ImdbVotes, ImdbFrom = old.ImdbFrom };
@@ -562,7 +566,7 @@ public sealed class MetadataCache(
         OmdbAsked = true,
         Episodes = season.Episodes.Select(e =>
         {
-            if (!found.TryGetValue(e.Number, out var rating)) return e;
+            if (!found.TryGetValue(e.ImdbNumber, out var rating)) return e;
 
             return e.ImdbFromFile
                 ? e with { OmdbRating = rating.Value, OmdbVotes = rating.Votes }
@@ -597,23 +601,48 @@ public sealed class MetadataCache(
         if (!ImdbOn || entry.Details.AnsweredBy(TitleSource.Omdb, showTmdbId) || title?.Details.ImdbId is not { } imdbId) return entry;
 
         IReadOnlyDictionary<int, ImdbRating>? found;
+        SeasonDetails placed;
         if (entry.ImdbFetchedAt is { } checkedAt)
         {
             if (!RecheckDue(entry.Details, checkedAt)) return entry;
 
             found = await RecheckSeasonAsync(imdbId, entry.Details.Season, ct).ConfigureAwait(false);
             if (found is null) return entry; // what is stored is still the last answer
+
+            using (ApiBudget.BackgroundScope())
+                placed = await PlaceAsync(entry.Details, imdbId, found, ct).ConfigureAwait(false);
         }
         else
         {
             (found, var issue) = await LookUpSeasonAsync(title.Details, entry.Details.Season, ct).ConfigureAwait(false);
             if (found is null) return entry with { Details = entry.Details with { RatingsIssue = issue } };
+
+            placed = await PlaceAsync(entry.Details, imdbId, found, ct).ConfigureAwait(false);
         }
 
         var now = _clock.GetUtcNow();
-        var details = WithImdb(entry.Details, found);
+        var details = WithImdb(placed, found);
         store.PutSeason(scope, showTmdbId, details, entry.FetchedAt, now);
         return entry with { Details = details, ImdbFetchedAt = now };
+    }
+
+    // TMDB and IMDb number some seasons differently (see ImdbNumbering). Until OMDb lists such a season, IMDb's numbers
+    // are taken as TMDB's, as before. A failed request has been logged by the client and is tried at the next lookup.
+    private async Task<SeasonDetails> PlaceAsync(SeasonDetails season, string showImdbId, IReadOnlyDictionary<int, ImdbRating> found,
+        CancellationToken ct)
+    {
+        var today = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
+        if (!ImdbNumbering.Needed(season, found, today)) return season;
+
+        try
+        {
+            var listed = await ratings!.GetEpisodeListAsync(showImdbId, season.Season, ct).ConfigureAwait(false);
+            return listed is { Count: > 0 } ? ImdbNumbering.Number(season, listed, today) : season;
+        }
+        catch (MetadataUnavailableException)
+        {
+            return season;
+        }
     }
 
     private bool RecheckDue(SeasonDetails season, DateTimeOffset checkedAt)

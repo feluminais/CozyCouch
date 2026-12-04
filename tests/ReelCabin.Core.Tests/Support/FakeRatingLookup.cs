@@ -7,9 +7,11 @@ public sealed class FakeRatingLookup : IRatingLookup
 {
     private readonly Dictionary<string, ImdbRating> _titles = [];
     private readonly Dictionary<(string Show, int Season), Dictionary<int, ImdbRating>> _seasons = [];
+    private readonly Dictionary<(string Show, int Season), IReadOnlyList<ImdbListedEpisode>> _lists = [];
 
     public List<string> TitleCalls { get; } = [];
     public List<(string Show, int Season)> SeasonCalls { get; } = [];
+    public List<(int Season, bool Background)> ListCalls { get; } = [];
 
     /// <summary>When set, every call throws <see cref="MetadataUnavailableException"/> with this reason.</summary>
     public UnavailableReason? Unavailable { get; set; }
@@ -30,6 +32,20 @@ public sealed class FakeRatingLookup : IRatingLookup
     {
         _seasons[(showImdbId, season)] = episodes.ToDictionary(e => e.Episode, e => new ImdbRating(e.Rating, 0));
         return this;
+    }
+
+    /// <summary>IMDb's episodes of a season as OMDb lists them; a season with none registered has no list (no OMDb key).</summary>
+    public FakeRatingLookup OnEpisodeList(string showImdbId, int season, params ImdbListedEpisode[] episodes)
+    {
+        _lists[(showImdbId, season)] = episodes;
+        return this;
+    }
+
+    public Task<IReadOnlyList<ImdbListedEpisode>?> GetEpisodeListAsync(string showImdbId, int season, CancellationToken ct)
+    {
+        ThrowIfUnavailable();
+        ListCalls.Add((season, ApiBudget.IsBackground));
+        return Task.FromResult(_lists.GetValueOrDefault((showImdbId, season)));
     }
 
     public Task<ImdbRating?> GetTitleAsync(string imdbId, CancellationToken ct)
