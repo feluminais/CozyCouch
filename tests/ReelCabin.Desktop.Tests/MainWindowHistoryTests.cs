@@ -4,6 +4,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using ReelCabin.Core.Settings;
+using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
 using ReelCabin.Desktop.Views;
 
@@ -67,6 +68,80 @@ public partial class MainWindowViewModelTests
         window.KeyPress(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, "\b");
         Flush();
         Assert.IsType<SettingsViewModel>(vm.CurrentPage);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Escape_OnATitlePage_GoesBack_ButNotFromAPageTheSidebarOpens()
+    {
+        _library.Details[1] = FakeLibrary.Movie(1, "Klaus");
+        var vm = Create();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        vm.NavigateCommand.Execute(MainWindowViewModel.MoviesPage);
+        var movies = vm.CurrentPage;
+        vm.OpenTitle(1);
+        await WaitUntil(() => vm.CurrentPage is TitleViewModel { IsLoaded: true });
+
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Flush();
+        Assert.Same(movies, vm.CurrentPage);
+
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Flush();
+        Assert.Same(movies, vm.CurrentPage);
+        window.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(PhysicalKey.Escape)]
+    [InlineData(PhysicalKey.Backspace)]
+    public async Task EscapeOrBackspace_InACollection_GoesBackToTheCollections(PhysicalKey key)
+    {
+        _library.TitleCards.Add(FakeLibrary.Card(1, "Alien"));
+        _library.CollectionRows.Add((1, "Alien saga", [1]));
+        var vm = Create();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        vm.NavigateCommand.Execute(MainWindowViewModel.HomePage);
+        vm.NavigateCommand.Execute(MainWindowViewModel.CollectionsPage);
+        var page = Assert.IsType<CollectionsViewModel>(vm.CurrentPage);
+        await WaitUntil(() => page.IsLoaded);
+        page.OpenCollection(1);
+        Flush();
+
+        window.KeyPressQwerty(key, RawInputModifiers.None);
+        Flush();
+
+        Assert.Same(page, vm.CurrentPage);
+        Assert.False(page.IsOpen);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Escape_WhileAddingToACollection_EndsAdding_ThenLeavesTheCollection()
+    {
+        _library.TitleCards.Add(FakeLibrary.Card(1, "Alien"));
+        _library.CollectionRows.Add((1, "Alien saga", [1]));
+        var vm = Create();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        vm.NavigateCommand.Execute(MainWindowViewModel.CollectionsPage);
+        var page = Assert.IsType<CollectionsViewModel>(vm.CurrentPage);
+        await WaitUntil(() => page.IsLoaded);
+        page.OpenCollection(1);
+        page.StartAdding();
+        Flush();
+        window.Focus(); // the add box takes Escape itself
+
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Flush();
+        Assert.False(page.IsAdding);
+        Assert.True(page.IsOpen);
+
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Flush();
+        Assert.False(page.IsOpen);
         window.Close();
     }
 

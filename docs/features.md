@@ -20,6 +20,8 @@
   pointing at a name shows all of it.
 - To act on several titles at once, `Ctrl+click` one or hold the mouse button on it. Further clicks add and remove
   titles, `Shift+click` takes a range, `Ctrl+A` takes everything shown and `Escape` ends the selection.
+- `Escape` goes back from a title's page, an open collection or a list of results, and closes the Guide. `Backspace`,
+  `Alt+Left` and the mouse's back button go back too, also between the pages the sidebar opens.
 
 ## Watchlist
 

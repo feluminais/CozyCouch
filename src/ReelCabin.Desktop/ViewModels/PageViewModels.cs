@@ -41,6 +41,9 @@ public abstract class PageViewModel(string title) : ObservableObject
     /// </summary>
     public virtual bool RefreshesWhileHidden => true;
 
+    /// <summary>Does what the page's Back link does, for Escape and the other back keys. False when it has none.</summary>
+    public virtual bool GoBack() => false;
+
     /// <summary>For a page's <see cref="BackgroundQuery"/> to call.</summary>
     protected void NoteLoadFailed()
     {

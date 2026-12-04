@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using ReelCabin.Core.Library;
 using ReelCabin.Core.Settings;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
@@ -137,6 +138,55 @@ public partial class MainWindowViewModelTests
 
         Assert.Null(GuideOf(window));
         Assert.Same(button, Focused(window));
+        window.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Escape_ClosesTheGuide_WithTheWindowOrItsTextFocused(bool onText)
+    {
+        var window = Shown(WithGuide(s => s with { OmdbKey = "def" }).Shell);
+        Press(Named<Button>(window, "GuideButton"));
+        var guide = GuideOf(window)!;
+        guide.UpdateLayout();
+
+        if (onText) guide.GetVisualDescendants().OfType<SelectableTextBlock>().First(t => t.IsEffectivelyVisible).Focus();
+        else guide.Focus();
+        guide.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Flush();
+
+        Assert.Null(GuideOf(window));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Escape_InTheApp_ClosesTheGuideThatOpenedByItself_ButNotOneLeftBehindTheApp_OrBeforeThePageBack()
+    {
+        var shell = WithGuide().Shell;
+        var window = Shown(shell);
+        Assert.NotNull(GuideOf(window)); // opened at the start, without the focus
+
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Flush();
+        Assert.Null(GuideOf(window));
+
+        shell.Guide!.OpenAt(GuidePage.Overview);
+        Flush();
+        GuideOf(window)!.Release(); // as after a link in the guide opened a page
+        window.Activate();
+        Named<Button>(window, "GuideButton").Focus();
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Flush();
+        Assert.NotNull(GuideOf(window));
+
+        GuideOf(window)!.Hold();
+        shell.OpenBrowse(new BrowseTarget("Drama", [new TitleFilter(Genre: "Drama")]));
+        Flush();
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Flush();
+        Assert.IsNotType<BrowseViewModel>(shell.CurrentPage);
+        Assert.NotNull(GuideOf(window));
         window.Close();
     }
 

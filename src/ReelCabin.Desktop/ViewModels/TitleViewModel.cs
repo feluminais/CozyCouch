@@ -1004,7 +1004,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     }
 
     [RelayCommand]
-    private void Back() => _nav.Back();
+    private void Back() => GoBack();
+
+    public override bool GoBack()
+    {
+        _nav.Back();
+        return true;
+    }
 
     // ---- Fix match ----
 

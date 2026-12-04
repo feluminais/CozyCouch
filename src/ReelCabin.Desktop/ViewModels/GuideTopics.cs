@@ -176,6 +176,7 @@ public static class GuideTopics
                     "Play: resumes where you stopped, or starts the next episode.",
                     "Episode graph: a show's seasons as a grid, coloured by rating or progress.",
                     "Refresh: fetches the title again from TMDB or OMDb.",
+                    "Escape or Backspace: goes back. Escape also closes this Guide.",
                 ]),
             ],
             new("Open Movies", MainWindowViewModel.MoviesPage)),

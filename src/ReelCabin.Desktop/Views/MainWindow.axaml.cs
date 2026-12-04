@@ -250,30 +250,49 @@ public partial class MainWindow : Window
         }, DispatcherPriority.Loaded);
     }
 
-    // Escape closes the palette when focus is not in it (inside, the palette takes the key first). A bubbling handler,
-    // not a KeyBinding: a binding would run before every handler below the window. A page with a selection takes
-    // Escape and Ctrl+A even with the focus outside it, such as on the sidebar button that opened it.
+    // Escape peels one layer, after the focused control had its turn (a text box clears its text): the palette when focus
+    // is not in it, a page's selection, the page's Back link (a page the sidebar opens has none), then the guide while it
+    // is in front of this window, such as the one that opened by itself without the focus. A bubbling handler, not a
+    // KeyBinding: a binding would run before every handler below the window. A page with a selection takes Escape and
+    // Ctrl+A even with the focus outside it, such as on the sidebar button that opened it.
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
         if (e.Handled || _vm is null) return;
 
+        var escape = e is { Key: Key.Escape, KeyModifiers: KeyModifiers.None };
         if (_vm.IsSearchOpen)
         {
-            if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
+            if (!escape) return;
 
             _vm.CloseSearchCommand.Execute(null);
             e.Handled = true;
         }
-        else if (!_vm.IsPageCovered && _vm.CurrentPage is ISelectionPage page && page.Selection.HandleKey(e.Key, e.KeyModifiers))
+        else if (_vm.IsPageCovered)
+        {
+            // The connection panel stands in for the page and takes no page keys.
+        }
+        else if (_vm.CurrentPage is ISelectionPage page && page.Selection.HandleKey(e.Key, e.KeyModifiers))
         {
             e.Handled = true;
         }
-        else if (!_vm.IsPageCovered && HistoryStep(e) is { } back && FocusManager?.GetFocusedElement() is not TextBox)
+        else if (escape)
+        {
+            e.Handled = _vm.CurrentPage is PageViewModel shown && shown.GoBack() || CloseGuideInFront();
+        }
+        else if (HistoryStep(e) is { } back && FocusManager?.GetFocusedElement() is not TextBox)
         {
             // Only a key no control used: a list moving its selection, or a text box deleting a letter, keeps it.
-            e.Handled = back ? _vm.Back() : _vm.Forward();
+            e.Handled = back ? _vm.StepBack() : _vm.Forward();
         }
+    }
+
+    private bool CloseGuideInFront()
+    {
+        if (_guide is not { IsVisible: true, IsReleased: false } || _vm?.Guide is not { IsOpen: true } guide) return false;
+
+        guide.CloseCommand.Execute(null);
+        return true;
     }
 
     // Backspace goes back and the right arrow forward; Alt with the left or right arrow as in a browser.
@@ -290,7 +309,7 @@ public partial class MainWindow : Window
         if (_vm is null || _vm.IsSearchOpen || _vm.IsPageCovered) return;
 
         var point = e.GetCurrentPoint(this).Properties;
-        if (point.IsXButton1Pressed) e.Handled = _vm.Back();
+        if (point.IsXButton1Pressed) e.Handled = _vm.StepBack();
         else if (point.IsXButton2Pressed) e.Handled = _vm.Forward();
     }
 
