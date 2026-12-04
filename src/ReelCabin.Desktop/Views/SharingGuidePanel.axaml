@@ -82,7 +82,7 @@
                 <TextBlock Grid.Row="4" Classes="muted" Text="•" />
                 <SelectableTextBlock IsTabStop="False" x:Name="ForwardAdvice" Grid.Row="4" Grid.Column="1" />
                 <TextBlock Grid.Row="5" Classes="muted" Text="•" />
-                <SelectableTextBlock IsTabStop="False" Grid.Row="5" Grid.Column="1" Text="Look through the sharing log and each person's devices now and then." />
+                <SelectableTextBlock IsTabStop="False" Grid.Row="5" Grid.Column="1" Text="Check the sharing log when something seems off." />
                 <TextBlock Grid.Row="6" Classes="muted" Text="•" />
                 <SelectableTextBlock IsTabStop="False" Grid.Row="6" Grid.Column="1" Text="Install a new version when the status bar announces one." />
                 <TextBlock Grid.Row="7" Classes="muted" Text="•" />
