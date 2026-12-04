@@ -106,6 +106,7 @@ public sealed record ContinueItem(
 /// <param name="ShowMarkedWatched">The show is marked watched as a whole. The episodes say what each of them is.</param>
 /// <param name="CanRemoveMissing">Every file is missing from a folder the last scan could read, so <see cref="ILibrary.RemoveMissing"/> applies.</param>
 /// <param name="Watched">The title is watched, as <see cref="TitleCard.Watched"/> says.</param>
+/// <param name="RuntimeMin">A movie's length in minutes: what the source lists, else the length of its file once played; null for a show.</param>
 public sealed record TitleDetailsView(
     int TitleId,
     TitleKind Kind,
@@ -128,7 +129,8 @@ public sealed record TitleDetailsView(
     bool PickedByHand = false,
     bool ShowMarkedWatched = false,
     bool CanRemoveMissing = false,
-    bool Watched = false);
+    bool Watched = false,
+    int? RuntimeMin = null);
 
 /// <param name="Id">The target id for <see cref="TargetKind.Season"/> edits.</param>
 public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IReadOnlyList<EpisodeRow> Episodes);

@@ -478,6 +478,27 @@ public sealed class LocalLibraryTests : IDisposable
         Assert.Equal(100, shown.PositionS);
     }
 
+    [Fact]
+    public async Task Title_GivesAMoviesLength_FromTheSourceElseItsPlayedFile()
+    {
+        var listed = _titles.Upsert(new TitleDetails(949, TitleKind.Movie, "Heat", 1995, null, null, 7.0, null, 170, [],
+            Facts: new TitleFacts([], [], [], RuntimeMin: 170)));
+        var heat = await Linked(@"Heat (1995).mkv", listed);
+        Played(heat, 100, 7000, false, 12);
+
+        var unlisted = MovieTitle("Klaus", 508439, 2019);
+        var klaus = await Linked(@"Klaus (2019).mkv", unlisted);
+        Played(klaus, 100, 5730, false, 12);
+
+        var show = ShowTitle("Lost", 4607, 1);
+        var episode = await Linked(@"Lost\Season 1\Lost.S01E01.mkv", show, (1, 1));
+        Played(episode, 100, 2700, false, 12);
+
+        Assert.Equal(170, _library.Title(listed)!.RuntimeMin);
+        Assert.Equal(96, _library.Title(unlisted)!.RuntimeMin);
+        Assert.Null(_library.Title(show)!.RuntimeMin);
+    }
+
     // ---- Overrides ----
 
     [Fact]

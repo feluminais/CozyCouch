@@ -288,6 +288,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     [ObservableProperty]
     public partial string? YearText { get; private set; }
 
+    /// <summary>A movie's length under the year, "1 h 35 min"; null for a show or while unknown.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLengthText))]
+    public partial string? LengthText { get; private set; }
+
+    public bool HasLengthText => LengthText is not null;
+
     /// <summary>"★ 8.4": the rating shown first.</summary>
     [ObservableProperty]
     public partial string? RatingText { get; private set; }
@@ -324,6 +331,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     [ObservableProperty]
     public partial string PlayText { get; private set; }
+
+    /// <summary>The progress of what Resume starts, 0 to 1, drawn as a bar under <see cref="PlayText"/>; 0 for Play.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPlayProgress))]
+    public partial double PlayProgress { get; private set; }
+
+    public bool HasPlayProgress => PlayProgress > 0;
 
     /// <summary>The Play button works: a file can start, or there is no player and the button opens Settings.</summary>
     [ObservableProperty]
@@ -460,6 +474,8 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             Rows.Clear();
             ListHeight = 0;
             CanPlay = false;
+            PlayProgress = 0;
+            LengthText = null;
             RaiseWatchTogetherChanged();
             PlayReason = null;
             ShowRemoveMissing = false;
@@ -479,6 +495,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
         Tag = d.Offline ? NotIdentified.Label(_s.Hub.Current.IdentificationPause) : null;
         YearText = YearOf(d.Year, d.EndYear);
+        LengthText = LengthOf(d.Kind, d.RuntimeMin);
         ShowRatings(d.Rating, d.RatingFrom, d.TmdbRating, d.ImdbRating);
         Overview = d.Overview;
         ShowPoster(d.PosterPath);
@@ -671,9 +688,11 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         if (item is not null) item.IsNext = true;
 
         var code = item?.Code is { } c ? c + " " : "";
+        var started = _playerName is not null && item is { IsWatched: false, PositionS: > 0 } ? item : null;
         PlayText = _playerName is null ? "Choose a player"
-            : item is { IsWatched: false, PositionS: > 0 } started ? $"Resume {code}| {ResumeTime(started)}"
+            : started is not null ? $"Resume {code}from {TimeText.Clock(started.PositionS)}"
             : $"Play {code}".TrimEnd();
+        PlayProgress = started?.Progress ?? 0;
         PlayReason = _playFileId is not null ? null
             : next is null && !d.Missing ? "Nothing to play"
             : FailureText.FileMissing;
@@ -681,12 +700,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         RaiseWatchTogetherChanged();
     }
 
-    /// <summary>"00:47:39/01:58:00", or the place alone while the length is unknown.</summary>
-    private static string ResumeTime(EpisodeItem item) => item.DurationS > 0
-        ? $"{TimeText.Clock(item.PositionS)}/{TimeText.Clock(item.DurationS)}"
-        : TimeText.Clock(item.PositionS);
-
-        private void ApplyOnline(OnlineAnswer<TitleDetails> answer)
+    private void ApplyOnline(OnlineAnswer<TitleDetails> answer)
     {
         IsLoaded = true;
         Tag = NotInLibraryTag;
@@ -707,6 +721,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         OfflineAdvice = null;
         Header = new EditableItem(null, TargetKind.Title, 0, details.Name, false);
         YearText = YearOf(details.Year, details.EndYear);
+        LengthText = LengthOf(details.Kind, details.RuntimeMin);
         ShowRatings(details.Rating, details.RatingFrom, details.TmdbValue, details.ImdbRating);
         Overview = details.Overview;
         ShowPoster(details.PosterPath);
@@ -813,6 +828,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         year is not { } y ? null
         : endYear is { } end && end != y ? string.Create(CultureInfo.InvariantCulture, $"{y}–{end}")
         : y.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>"1 h 35 min", or "45 min" under an hour; null for a show.</summary>
+    private static string? LengthOf(TitleKind kind, int? runtimeMin) =>
+        kind != TitleKind.Movie || runtimeMin is not ({ } m and > 0) ? null
+        : m < 60 ? string.Create(CultureInfo.InvariantCulture, $"{m} min")
+        : m % 60 == 0 ? string.Create(CultureInfo.InvariantCulture, $"{m / 60} h")
+        : string.Create(CultureInfo.InvariantCulture, $"{m / 60} h {m % 60} min");
 
     private static string? RatingOf(double? rating) =>
         rating is { } r && r > 0 ? "★ " + r.ToString("0.0", CultureInfo.InvariantCulture) : null;
