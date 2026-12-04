@@ -668,6 +668,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     [
         new("default", "Default (system)"),
         new(Appearance.HazeId, "Haze Purple OLED"),
+        new(Appearance.GruvboxId, "Gruvbox Dark"),
     ];
 
     [ObservableProperty]

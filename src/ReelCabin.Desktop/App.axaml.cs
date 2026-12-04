@@ -36,8 +36,8 @@ public partial class App : Application
         var defaultAccent = dark.Accent;
         ActualThemeVariantChanged += (_, _) =>
         {
-            dark.Accent = ActualThemeVariant == Appearance.Haze &&
-                Resources.TryGetResource("AccentBrush", Appearance.Haze, out var brush) &&
+            dark.Accent = Appearance.Named.Contains(ActualThemeVariant) &&
+                Resources.TryGetResource("AccentBrush", ActualThemeVariant, out var brush) &&
                 brush is Avalonia.Media.ISolidColorBrush accent ? accent.Color : defaultAccent;
         };
     }

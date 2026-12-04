@@ -364,6 +364,8 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.Equal("default", vm.SelectedTheme?.Id);
         vm.SelectedTheme = vm.ThemeOptions.Single(o => o.Id == Appearance.HazeId);
         Assert.Equal(Appearance.HazeId, Create(store).SelectedTheme?.Id);
+        vm.SelectedTheme = vm.ThemeOptions.Single(o => o.Id == Appearance.GruvboxId);
+        Assert.Equal(Appearance.GruvboxId, Create(store).SelectedTheme?.Id);
         Assert.Equal(115, store.Load().UiSizePercent);
     }
 

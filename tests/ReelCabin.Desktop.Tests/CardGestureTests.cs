@@ -349,6 +349,7 @@ public class CardGestureTests
             {
                 (Avalonia.Styling.ThemeVariant.Dark, "#171A20", "#252A32"),
                 (Appearance.Haze, "#000000", "#0E0818"),
+                (Appearance.Gruvbox, "#1D2021", "#32302F"),
                 (Avalonia.Styling.ThemeVariant.Light, "#F7F8FA", "#FFFFFF"),
             })
             {
