@@ -34,7 +34,7 @@ internal fun rememberRotate(): () -> Unit {
         onDispose { listener?.disable() }
     }
     DisposableEffect(activity) {
-        // A turn of the screen makes the activity anew and the turn holds; closing the player gives the phone its say back.
+        // Closing the player gives the phone its say back.
         onDispose { if (!activity.isChangingConfigurations) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
     return { forced = if (landscape) Turn.Portrait else Turn.Landscape }

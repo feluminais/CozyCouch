@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -13,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Subtitles
@@ -41,8 +43,9 @@ import io.github.feluminais.reelcabin.ui.library.BackButton
 import kotlin.math.roundToInt
 
 /**
- * Back, the title, the tracks and another player along the top; play or pause in the middle; Next, the seek bar between
- * the time and the length, then Lock and Rotate along the bottom.
+ * Back, the title, the tracks, the speed (not in a watch-together room), picture-in-picture and a third-party player
+ * along the top; back, play or pause, and forward in the middle; Next, the seek bar between the time and the length,
+ * then Lock, the picture's fit and Rotate along the bottom.
  * [onBottomCover] gets how far the bottom strip reaches up from the bottom edge, in pixels.
  */
 @Composable
@@ -62,28 +65,22 @@ internal fun PlayerControls(
                 .background(MaterialTheme.colorScheme.scrim.copy(alpha = SHADE))
                 .safeDrawingPadding(),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BackButton(onBack)
-                Column(Modifier.weight(1f)) {
-                    Text(state.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    state.episode?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                }
-                IconButton(onClick = menu.onTracks, enabled = playback.tracks.isNotEmpty()) {
-                    Icon(Icons.Filled.Subtitles, contentDescription = stringResource(R.string.player_tracks))
-                }
-                menu.onOpenElsewhere?.let { open ->
-                    IconButton(onClick = open, enabled = !state.loading) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.external_open))
-                    }
-                }
-            }
+            TopRow(state, playback, actions, menu, onBack)
             if (!state.loading) {
-                IconButton(onClick = actions::onPlayPause, modifier = Modifier.align(Alignment.Center).size(PLAY_BUTTON)) {
-                    Icon(
-                        if (playback.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(if (playback.playing) R.string.player_pause else R.string.player_play),
-                        modifier = Modifier.size(PLAY_ICON),
-                    )
+                Row(
+                    Modifier.align(Alignment.Center),
+                    horizontalArrangement = Arrangement.spacedBy(MIDDLE_GAP),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SkipButton(menu.skipSeconds, forward = false, onClick = { actions.onSkip(-menu.skipSeconds.toDouble()) })
+                    IconButton(onClick = actions::onPlayPause, modifier = Modifier.size(PLAY_BUTTON)) {
+                        Icon(
+                            if (playback.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(if (playback.playing) R.string.player_pause else R.string.player_play),
+                            modifier = Modifier.size(PLAY_ICON),
+                        )
+                    }
+                    SkipButton(menu.skipSeconds, forward = true, onClick = { actions.onSkip(menu.skipSeconds.toDouble()) })
                 }
             }
             Column(
@@ -108,14 +105,42 @@ internal fun PlayerControls(
                     SeekBar(playback.positionS, playback.durationS, actions::onSeek, Modifier.weight(1f))
                     Time(playback.durationS)
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = menu.onLock) {
                         Icon(Icons.Filled.LockOpen, contentDescription = stringResource(R.string.player_lock))
                     }
+                    Spacer(Modifier.weight(1f))
+                    FitButton(state.fit, actions::onFitPicked)
                     IconButton(onClick = menu.onRotate) {
                         Icon(Icons.Filled.ScreenRotation, contentDescription = stringResource(R.string.player_rotate))
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Back, the title, and what opens over the picture: tracks, speed, the small window, a third-party player. */
+@Composable
+private fun TopRow(state: PlayerScreenState, playback: PlayerState, actions: PlaybackActions, menu: PlayerMenu, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        BackButton(onBack)
+        Column(Modifier.weight(1f)) {
+            Text(state.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            state.episode?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+        IconButton(onClick = menu.onTracks, enabled = playback.tracks.isNotEmpty()) {
+            Icon(Icons.Filled.Subtitles, contentDescription = stringResource(R.string.player_tracks))
+        }
+        if (!state.inRoom) SpeedButton(state.speed, actions::onSpeedPicked)
+        menu.onPictureInPicture?.let { small ->
+            IconButton(onClick = small) {
+                Icon(Icons.Filled.PictureInPictureAlt, contentDescription = stringResource(R.string.player_picture_in_picture))
+            }
+        }
+        menu.onOpenElsewhere?.let { open ->
+            IconButton(onClick = open, enabled = !state.loading) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.external_open))
             }
         }
     }
@@ -129,4 +154,5 @@ private fun Time(seconds: Double) {
 
 private const val SHADE = 0.45f
 private val PLAY_BUTTON = 72.dp
+private val MIDDLE_GAP = 32.dp
 private val PLAY_ICON = 48.dp

@@ -12,6 +12,7 @@ import io.github.feluminais.reelcabin.net.PartyStatus
 import io.github.feluminais.reelcabin.net.PartySummary
 import io.github.feluminais.reelcabin.player.Player
 import io.github.feluminais.reelcabin.player.PlayerState
+import io.github.feluminais.reelcabin.player.VideoFit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -186,6 +187,10 @@ internal class ClockPlayer(private val now: () -> Long) : Player {
     override fun selectAudio(id: Int) = Unit
 
     override fun selectSubtitle(id: Int?) = Unit
+
+    override fun setSpeed(speed: Double) = Unit
+
+    override fun setFit(fit: VideoFit) = Unit
 
     override fun close() {
         closed = true

@@ -30,6 +30,7 @@ import io.github.feluminais.reelcabin.library.HomeState
 import io.github.feluminais.reelcabin.net.ContinueItem
 import io.github.feluminais.reelcabin.net.TitleCard
 import io.github.feluminais.reelcabin.party.PartyRoomRow
+import io.github.feluminais.reelcabin.ui.library.ConnectionStatus
 import io.github.feluminais.reelcabin.ui.library.PageLoading
 import io.github.feluminais.reelcabin.ui.library.PageMessage
 import io.github.feluminais.reelcabin.ui.library.PosterCard
@@ -50,8 +51,9 @@ public fun HomeScreen(
     modifier: Modifier = Modifier,
     rooms: List<PartyRoomRow> = emptyList(),
     onJoin: (id: String) -> Unit = {},
+    status: ConnectionStatus? = null,
 ) {
-    Scaffold(modifier, topBar = { TabBar(stringResource(R.string.tab_home), onSearch = onSearch) }) { padding ->
+    Scaffold(modifier, topBar = { TabBar(stringResource(R.string.tab_home), onSearch = onSearch, status = status) }) { padding ->
         val page = Modifier
             .padding(padding)
             .consumeWindowInsets(padding)

@@ -6,7 +6,6 @@ import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -26,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -58,7 +58,6 @@ import io.github.feluminais.reelcabin.downloads.DownloadsEvent
 import io.github.feluminais.reelcabin.downloads.DownloadsViewModel
 import io.github.feluminais.reelcabin.external.ExternalPlaybackViewModel
 import io.github.feluminais.reelcabin.external.ExternalPlayers
-import io.github.feluminais.reelcabin.library.Banner
 import io.github.feluminais.reelcabin.library.ConnectionEvent
 import io.github.feluminais.reelcabin.library.ConnectionViewModel
 import io.github.feluminais.reelcabin.library.Frame
@@ -77,6 +76,7 @@ import io.github.feluminais.reelcabin.party.PartyBarViewModel
 import io.github.feluminais.reelcabin.player.MpvPlayer
 import io.github.feluminais.reelcabin.player.PlayerViewModel
 import io.github.feluminais.reelcabin.ui.downloads.problemText
+import io.github.feluminais.reelcabin.ui.library.ConnectionStatus
 import io.github.feluminais.reelcabin.ui.library.PageLoading
 import io.github.feluminais.reelcabin.ui.party.PartyBarView
 import io.github.feluminais.reelcabin.ui.party.PartyEvents
@@ -181,7 +181,18 @@ private fun SessionPages(
     PartyInBackground(session.party)
     when (val shown = frame) {
         is Frame.Covered -> CoveredScreen(shown, snackbars, connection::onRetry, connection::onSignOut, modifier)
-        is Frame.Pages -> Pages(navController, session, access, shown.banner, connection::onRetry, shareLog, modifier)
+        is Frame.Pages -> {
+            val link by connection.link.collectAsStateWithLifecycle()
+            val endpoint = session.connection.endpoint
+            val status = ConnectionStatus(
+                link,
+                endpoint.serverName,
+                endpoint.addresses.firstOrNull(),
+                onRetry = connection::onRetry,
+                onOpenDownloads = { navController.openTab(Tab.Downloads) },
+            )
+            Pages(navController, session, access, shareLog, status, modifier)
+        }
         Frame.Left -> {
             LaunchedEffect(shown) { leave() }
             PageLoading(modifier)
@@ -194,11 +205,12 @@ private fun Pages(
     navController: NavHostController,
     session: LibrarySession,
     access: DownloadAccess,
-    banner: Banner?,
-    onRetry: () -> Unit,
     shareLog: () -> Intent?,
+    status: ConnectionStatus,
     modifier: Modifier = Modifier,
 ) {
+    // Read where a tab draws its bar, so a change of link leaves the pages' graph as it is.
+    val current = rememberUpdatedState(status)
     val entry by navController.currentBackStackEntryAsState()
     val tab = Tab.of(entry?.destination)
     val context = LocalContext.current.applicationContext
@@ -241,15 +253,7 @@ private fun Pages(
         snackbarHost = { SnackbarHost(snackbars) },
         // The player shows the bar above its picture.
         topBar = { bar?.takeIf { !playing }?.let { PartyBarView(it, party) } },
-        bottomBar = {
-            Column {
-                // The player fills the screen, and a downloaded film plays on with no connection: no banner over it.
-                if (banner != null && !playing) {
-                    ConnectionBanner(banner, session.connection.endpoint.serverName, overNavigationBar = tab == null, onRetry = onRetry)
-                }
-                if (tab != null) BottomTabs(tab, onPick = { navController.openTab(it) })
-            }
-        },
+        bottomBar = { if (tab != null) BottomTabs(tab, onPick = { navController.openTab(it) }) },
     ) { padding ->
         NavHost(
             navController,
@@ -258,7 +262,7 @@ private fun Pages(
                 .padding(padding)
                 .consumeWindowInsets(padding),
         ) {
-            tabs(navController, session, players, Shared(external, downloads, party), shareLog)
+            tabs(navController, session, players, Shared(external, downloads, party), shareLog, current)
             composable<SearchRoute> {
                 val search: SearchViewModel = viewModel(factory = SearchViewModel.factory(session.library))
                 val query by search.query.collectAsStateWithLifecycle()
@@ -336,8 +340,8 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
     val gestures by produceState(Gestures(), session.preferences) {
         value = (session.preferences.gestures() as? Outcome.Ok)?.value ?: Gestures()
     }
-    // Locked, or another app in front: the film waits where it was. A turn of the phone also stops the activity, to
-    // make it anew; the player lives on in its view model and only its surface is handed over, so it plays on.
+    // Locked, or another app in front: the film waits where it was. The small picture-in-picture window keeps the
+    // activity started, so the film plays on in it.
     val activity = LocalActivity.current
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (activity?.isChangingConfigurations != true) player.onLeft()
@@ -397,6 +401,7 @@ private fun NavGraphBuilder.tabs(
     players: ExternalPlayers,
     shared: Shared,
     shareLog: () -> Intent?,
+    status: State<ConnectionStatus>,
 ) {
     val open: (Int) -> Unit = { navController.navigate(TitleRoute(it)) }
     val search: () -> Unit = { navController.navigate(SearchRoute) }
@@ -414,6 +419,7 @@ private fun NavGraphBuilder.tabs(
             onRetry = home::onRetry,
             rooms = rooms,
             onJoin = shared.party::onJoin,
+            status = status.value,
         )
     }
     composable<MoviesRoute> {
@@ -427,6 +433,7 @@ private fun NavGraphBuilder.tabs(
             onOpen = open,
             onSearch = search,
             onRetry = movies::onRetry,
+            status = status.value,
         )
     }
     composable<ShowsRoute> {
@@ -440,6 +447,7 @@ private fun NavGraphBuilder.tabs(
             onOpen = open,
             onSearch = search,
             onRetry = shows::onRetry,
+            status = status.value,
         )
     }
     composable<DownloadsRoute> {
@@ -450,14 +458,15 @@ private fun NavGraphBuilder.tabs(
             onPlay = shared.external::onPlay,
             onRetry = shared.downloads::onRetry,
             onRemove = shared.downloads::onRemove,
+            status = status.value,
         )
     }
-    composable<SettingsRoute> { SettingsPage(session, players, shareLog) }
+    composable<SettingsRoute> { SettingsPage(session, players, shareLog, status.value) }
 }
 
 /** Settings, with the events it shows as snackbars, and Share log started off the main thread. */
 @Composable
-private fun SettingsPage(session: LibrarySession, players: ExternalPlayers, shareLog: () -> Intent?) {
+private fun SettingsPage(session: LibrarySession, players: ExternalPlayers, shareLog: () -> Intent?, status: ConnectionStatus) {
     val settings: SettingsViewModel = viewModel(
         factory = SettingsViewModel.factory(session.account, session.preferences, session.signOut, session.downloads.all, players),
     )
@@ -493,6 +502,7 @@ private fun SettingsPage(session: LibrarySession, players: ExternalPlayers, shar
                 if (share == null) snackbars.showSnackbar(logNotShared) else context.startActivity(share)
             }
         },
+        status = status,
     )
 }
 

@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.library.GridState
+import io.github.feluminais.reelcabin.ui.library.ConnectionStatus
 import io.github.feluminais.reelcabin.ui.library.PageLoading
 import io.github.feluminais.reelcabin.ui.library.PageMessage
 import io.github.feluminais.reelcabin.ui.library.PosterCard
@@ -33,8 +34,9 @@ public fun GridScreen(
     onSearch: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    status: ConnectionStatus? = null,
 ) {
-    Scaffold(modifier, topBar = { TabBar(title, onSearch = onSearch) }) { padding ->
+    Scaffold(modifier, topBar = { TabBar(title, onSearch = onSearch, status = status) }) { padding ->
         val page = Modifier
             .padding(padding)
             .consumeWindowInsets(padding)

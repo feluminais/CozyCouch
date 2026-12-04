@@ -41,6 +41,9 @@ public data class PlayerScreenState(
     val problem: PlayerProblem? = null,
     val ended: Boolean = false,
     val nextFileId: Int? = null,
+    val speed: Double = 1.0,
+    val fit: VideoFit = VideoFit.Fit,
+    val inRoom: Boolean = false,
 )
 
 /**
@@ -121,6 +124,17 @@ public class PlayerViewModel(
         player.selectSubtitle(id)
     }
 
+    override fun onSpeedPicked(speed: Double) {
+        if (followed) return
+        player.setSpeed(speed)
+        _state.update { it.copy(speed = speed) }
+    }
+
+    override fun onFitPicked(fit: VideoFit) {
+        player.setFit(fit)
+        _state.update { it.copy(fit = fit) }
+    }
+
     /**
      * The screen went out of sight, as when the phone is locked: playback waits for the viewer. In a session it plays on
      * with the room, and waits once the session lets it go.
@@ -153,6 +167,9 @@ public class PlayerViewModel(
         seat.followed.collect { now ->
             val isFollowed = now === player
             if (wasFollowed && !isFollowed && hidden) onLeft()
+            // The room plays at one speed.
+            if (isFollowed && _state.value.speed != 1.0) player.setSpeed(1.0)
+            _state.update { it.copy(inRoom = isFollowed, speed = if (isFollowed) 1.0 else it.speed) }
             wasFollowed = isFollowed
         }
     }
@@ -193,7 +210,8 @@ public class PlayerViewModel(
         val at = room?.startS ?: startS
         this.durationS = durationS
         savedAtS = at
-        _state.value = PlayerScreenState(title = title, episode = episode, loading = false)
+        // A new file starts clean; the viewer's speed and fit, and the room, carry over.
+        _state.update { PlayerScreenState(title, episode, loading = false, speed = it.speed, fit = it.fit, inRoom = it.inRoom) }
         viewModelScope.launch { player.state.collect(::onPlayback) }
         player.open(url, at, paused = room?.paused ?: false, subtitleUrls = subtitles)
     }
