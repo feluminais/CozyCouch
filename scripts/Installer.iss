@@ -50,6 +50,17 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
+[InstallDelete]
+; The AppId stays the same, so Setup upgrades the old installation in place.
+Type: files; Name: "{app}\CozyCouch.Desktop.exe"
+Type: files; Name: "{app}\CozyCouch.Desktop.dll"
+Type: files; Name: "{app}\CozyCouch.Desktop.deps.json"
+Type: files; Name: "{app}\CozyCouch.Desktop.runtimeconfig.json"
+Type: files; Name: "{app}\CozyCouch.Core.dll"
+Type: files; Name: "{app}\CozyCouch.Server.dll"
+Type: files; Name: "{autoprograms}\CozyCouch.lnk"; Check: LegacyShortcutPointsHere(ExpandConstant('{autoprograms}\CozyCouch.lnk'))
+Type: files; Name: "{autodesktop}\CozyCouch.lnk"; Check: LegacyShortcutPointsHere(ExpandConstant('{autodesktop}\CozyCouch.lnk'))
+
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -57,5 +68,35 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Name: "{autoprograms}\ReelCabin"; Filename: "{app}\ReelCabin.Desktop.exe"
 Name: "{autodesktop}\ReelCabin"; Filename: "{app}\ReelCabin.Desktop.exe"; Tasks: desktopicon
 
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ReelCabin"; ValueData: """{app}\ReelCabin.Desktop.exe"" --tray"; Flags: uninsdeletevalue; Check: HasLegacyRunEntry
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "CozyCouch"; Flags: deletevalue; Check: HasLegacyRunEntry
+
 [Run]
 Filename: "{app}\ReelCabin.Desktop.exe"; Description: "Start ReelCabin"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function HasLegacyRunEntry: Boolean;
+var
+  Command: String;
+begin
+  Result := RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'CozyCouch', Command)
+    and (CompareText(Command, ExpandConstant('"{app}\CozyCouch.Desktop.exe" --tray')) = 0);
+end;
+
+function LegacyShortcutPointsHere(const ShortcutPath: String): Boolean;
+var
+  Shell, Shortcut: Variant;
+  Target: String;
+begin
+  Result := False;
+  if not FileExists(ShortcutPath) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(ShortcutPath);
+    Target := Shortcut.TargetPath;
+    Result := CompareText(Target, ExpandConstant('{app}\CozyCouch.Desktop.exe')) = 0;
+  except
+    Log('Could not read the old shortcut: ' + ShortcutPath);
+  end;
+end;

@@ -1,5 +1,6 @@
 package io.github.feluminais.reelcabin.ui
 
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -48,6 +49,8 @@ import io.github.feluminais.reelcabin.connect.ConnectMessage
 import io.github.feluminais.reelcabin.connect.ConnectStep
 import io.github.feluminais.reelcabin.connect.ConnectViewModel
 import io.github.feluminais.reelcabin.connect.Form
+import io.github.feluminais.reelcabin.connect.FoundServer
+import io.github.feluminais.reelcabin.connect.Nearby
 import io.github.feluminais.reelcabin.connect.Notice
 import io.github.feluminais.reelcabin.ui.connect.InviteSection
 import io.github.feluminais.reelcabin.ui.connect.NearbySection
@@ -106,27 +109,14 @@ public fun ConnectScreen(viewModel: ConnectViewModel, modifier: Modifier = Modif
                 else -> {
                     Text(stringResource(R.string.connect_title), style = MaterialTheme.typography.headlineSmall)
                     if (step == ConnectStep.Start) {
-                        NearbySection(
+                        StartSections(
                             nearby = nearby,
-                            enabled = !busy,
+                            invite = form.invite,
+                            busy = busy,
                             onPick = viewModel::onPick,
                             onSearch = viewModel::onSearch,
-                            onOpenSettings = {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()),
-                                )
-                            },
-                        )
-                        InviteSection(
-                            form.invite,
-                            enabled = !busy,
                             onInviteChange = viewModel::onInviteChanged,
-                            onScan = {
-                                GmsBarcodeScanning.getClient(context, ScanQrOnly)
-                                    .startScan()
-                                    .addOnSuccessListener { code -> code.rawValue?.let(viewModel::onInviteScanned) }
-                                    .addOnFailureListener { viewModel.onScanFailed() }
-                            },
+                            onScan = { scanInvite(context, viewModel::onInviteScanned, viewModel::onScanFailed) },
                         )
                     } else {
                         StepFields(
@@ -153,6 +143,37 @@ public fun ConnectScreen(viewModel: ConnectViewModel, modifier: Modifier = Modif
             }
         }
     }
+}
+
+/** The first step: servers found nearby, then an invite to paste or scan. */
+@Composable
+private fun StartSections(
+    nearby: Nearby,
+    invite: String,
+    busy: Boolean,
+    onPick: (FoundServer) -> Unit,
+    onSearch: () -> Unit,
+    onInviteChange: (String) -> Unit,
+    onScan: () -> Unit,
+) {
+    val context = LocalContext.current
+    NearbySection(
+        nearby = nearby,
+        enabled = !busy,
+        onPick = onPick,
+        onSearch = onSearch,
+        onOpenSettings = {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
+        },
+    )
+    InviteSection(invite, enabled = !busy, onInviteChange = onInviteChange, onScan = onScan)
+}
+
+private fun scanInvite(context: Context, onScanned: (String) -> Unit, onFailed: () -> Unit) {
+    GmsBarcodeScanning.getClient(context, ScanQrOnly)
+        .startScan()
+        .addOnSuccessListener { code -> code.rawValue?.let(onScanned) }
+        .addOnFailureListener { onFailed() }
 }
 
 @Composable
