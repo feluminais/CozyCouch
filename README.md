@@ -24,8 +24,6 @@ same library from their own PC or Android phone.
 - It asks TMDB and OMDb for little: a finished show or a movie is fetched once, and
   [request limits](docs/features.md#ratings-and-fresh-data) keep it well inside what the free keys allow.
 
-ReelCabin is for a Windows PC that plays local files. To stream to TVs, use a media server such as Plex or Jellyfin.
-
 ## Quick start
 
 Download the installer ending in `win-x64-setup.exe` from the [latest release](https://github.com/feluminais/ReelCabin/releases)
