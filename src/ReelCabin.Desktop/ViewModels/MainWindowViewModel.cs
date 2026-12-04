@@ -335,6 +335,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (!Back()) Navigate(HomePage);
     }
 
+    /// <summary>The back keys and the mouse's back button: the page's own Back link first, such as out of a collection, then the page before.</summary>
+    public bool StepBack() => CurrentPage is PageViewModel page && page.GoBack() || Back();
+
     /// <summary>Returns to the page before this one; false when there is none.</summary>
     public bool Back() => CurrentPage is PageViewModel current && _history.Back(current) is { } page && Return(page);
 

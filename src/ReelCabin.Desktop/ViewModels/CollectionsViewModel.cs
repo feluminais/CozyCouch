@@ -198,6 +198,15 @@ public sealed partial class CollectionsViewModel : PageViewModel, ICardPage, ISe
         FocusRequested?.Invoke($"c{id}", 0);
     }
 
+    // Adding ends first, then the collection closes.
+    public override bool GoBack()
+    {
+        if (IsAdding) StopAdding();
+        else if (IsOpen) CloseCollection();
+        else return false;
+        return true;
+    }
+
     [RelayCommand]
     private Task NewCollectionAsync() => _menu.NewCollectionAsync([], this);
 

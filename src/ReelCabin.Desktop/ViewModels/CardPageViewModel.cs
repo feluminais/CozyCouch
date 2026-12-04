@@ -89,5 +89,11 @@ public abstract partial class CardPageViewModel : PageViewModel, ICardPage, ISel
     }
 
     [RelayCommand]
-    private void Back() => _back?.Invoke();
+    private void Back() => GoBack();
+
+    public override bool GoBack()
+    {
+        _back?.Invoke();
+        return _back is not null;
+    }
 }
