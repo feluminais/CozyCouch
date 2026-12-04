@@ -1,14 +1,18 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 using ReelCabin.Desktop.ViewModels;
+
+using Path = Avalonia.Controls.Shapes.Path;
 
 namespace ReelCabin.Desktop.Views;
 
 /// <summary>
 /// A guide table as a grid: the header, then a row per thing compared, a hairline under each (styled as
-/// <c>Grid.guideTable</c> in the guide). A player's row starts with its own icon, or the drawn one when it is not on this PC.
+/// <c>Grid.guideTable</c> in the guide). A row can start with an icon: a player's own, the drawn one when the player is
+/// not on this PC, or one of the app's stroke icons as its button shows it.
 /// </summary>
 public sealed class GuideTableView : UserControl
 {
@@ -41,22 +45,27 @@ public sealed class GuideTableView : UserControl
 
         for (var c = 0; c < table.Columns.Count; c++) Place(grid, Text(table.Columns[c], muted: true), 0, c);
 
+        var marked = table.Rows.Any(r => r.PlayerIds is not null || r.FallbackIcon is not null);
         for (var r = 0; r < table.Rows.Count; r++)
         {
             var row = table.Rows[r];
-            Place(grid, RowName(row), r + 1, 0);
+            Place(grid, marked ? RowName(row) : Text(row.Name), r + 1, 0);
             for (var c = 0; c < row.Cells.Count; c++) Place(grid, Text(row.Cells[c]), r + 1, c + 1);
         }
 
         return grid;
     }
 
-    private static Control RowName(GuideTableRow row)
+    // In a table with icons: a row with no icon keeps the icon's place, so every name starts at the same x.
+    private static DockPanel RowName(GuideTableRow row)
     {
         var name = new DockPanel();
-        var icon = Icon(row);
-        // A row with no icon keeps its place, so every name starts at the same x.
-        Control mark = icon is null ? new Border { Width = 20 } : new Image { Source = icon, Classes = { "playerIcon" } };
+        Control mark = Icon(row) switch
+        {
+            IImage image => new Image { Source = image, Classes = { "playerIcon" } },
+            Geometry stroke => new Path { Data = stroke, Classes = { "icon" } },
+            _ => new Border { Width = 20 },
+        };
         // Level with the name's first line, which sits 5 below the row's top.
         mark.Margin = new Thickness(0, 3, 8, 3);
         mark.VerticalAlignment = VerticalAlignment.Top;
@@ -66,9 +75,10 @@ public sealed class GuideTableView : UserControl
         return name;
     }
 
-    private static IImage? Icon(GuideTableRow row) =>
-        (IImage?)PlayerIcons.For(row.IconPath)
-        ?? (row.FallbackIcon is { } key && Application.Current?.TryFindResource(key, out var drawn) == true ? drawn as IImage : null);
+    // An image, a stroke geometry, or null for none.
+    private static object? Icon(GuideTableRow row) =>
+        (object?)PlayerIcons.For(row.IconPath)
+        ?? (row.FallbackIcon is { } key && Application.Current?.TryFindResource(key, out var drawn) == true ? drawn : null);
 
     private static SelectableTextBlock Text(string text, bool muted = false)
     {

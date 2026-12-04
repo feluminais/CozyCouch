@@ -156,7 +156,7 @@ public sealed class GuideViewModelTests : IDisposable
         var pages = guide.Groups.SelectMany(g => g.Entries).Select(e => e.Page).ToList();
         Assert.Equal(Enum.GetValues<GuidePage>().Order(), pages.Order());
         Assert.Null(guide.Groups[0].Name);
-        Assert.Equal(["Getting started", "Your library", "Matching", "Watching", "Sharing", "Settings"],
+        Assert.Equal(["Getting started", "Your library", "Matching", "Ratings", "Watching", "Sharing", "Settings"],
             guide.Groups.Skip(1).Select(g => g.Name));
     }
 
@@ -168,7 +168,7 @@ public sealed class GuideViewModelTests : IDisposable
 
         guide.ShowCommand.Execute(GuidePage.FixMatch);
 
-        Assert.Equal("Fix match", Assert.IsType<GuideArticle>(guide.Current).Title);
+        Assert.Equal("Fix a match", Assert.IsType<GuideArticle>(guide.Current).Title);
         Assert.Equal([GuidePage.FixMatch], guide.Groups.SelectMany(g => g.Entries).Where(e => e.IsSelected).Select(e => e.Page));
         Assert.False(guide.IsOpen);
     }
