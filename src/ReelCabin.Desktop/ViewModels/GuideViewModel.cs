@@ -49,6 +49,9 @@ public sealed partial class GuideViewModel : ObservableObject
 
     public SettingsViewModel Keys { get; }
 
+    /// <summary>The look for players that showing the Players page started; a finished task until then.</summary>
+    public Task PlayersLookup { get; private set; } = Task.CompletedTask;
+
     /// <summary>The sidebar, in order.</summary>
     public IReadOnlyList<GuideGroup> Groups { get; }
 
@@ -82,7 +85,7 @@ public sealed partial class GuideViewModel : ObservableObject
         if (page == GuidePage.Players && Keys.Players.Count == 0 && !_playersAsked)
         {
             _playersAsked = true;
-            _ = Keys.LoadPlayersAsync();
+            PlayersLookup = Keys.LoadPlayersAsync();
         }
     }
 

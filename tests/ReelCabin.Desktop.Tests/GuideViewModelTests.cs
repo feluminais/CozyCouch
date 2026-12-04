@@ -201,7 +201,7 @@ public sealed class GuideViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void AKeyRemoved_ReopensItAtTheKeys()
+    public async Task AKeyRemoved_ReopensItAtTheKeys()
     {
         SetKeys("abc", null);
         var guide = Create();
@@ -211,5 +211,6 @@ public sealed class GuideViewModelTests : IDisposable
 
         Assert.True(guide.IsOpen);
         Assert.IsType<GuideKeys>(guide.Current);
+        await guide.PlayersLookup; // the Players page looks for players in the background
     }
 }

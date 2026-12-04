@@ -82,7 +82,8 @@ public sealed record GuideLine(string Marker, string Text);
 
 /// <summary>A comparison: a header row, then one row per thing compared.</summary>
 /// <param name="Columns">The header, the first column's included.</param>
-public sealed record GuideTable(IReadOnlyList<string> Columns, IReadOnlyList<GuideTableRow> Rows);
+/// <param name="Widths">Each column's share of the width; null for the first column half again as wide as the others.</param>
+public sealed record GuideTable(IReadOnlyList<string> Columns, IReadOnlyList<GuideTableRow> Rows, IReadOnlyList<double>? Widths = null);
 
 /// <summary>One row of a <see cref="GuideTable"/>: its name, with an icon when it is a player, and a cell per other column.</summary>
 /// <param name="PlayerIds">The players the row is about: the icon is the first one found on this PC.</param>
@@ -138,15 +139,17 @@ public static class GuideTopics
     public static GuideTable PlayerTable { get; } = new(
         ["Player", "Position saved", "Opened yourself", "Joined library", "Watch together"],
         [
-            new("MPC-HC, MPC-BE", ["Yes", "Web interface on", "Yes", "Yes"], ["mpc-hc", "mpc-be"], "PlayerIconMpc"),
-            new("mpv, mpv.net", ["Yes", "Line in mpv.conf", "Yes", "Yes"], ["mpv", PlayerDetector.MpvNetId], "PlayerIconMpv"),
-            new("VLC", ["Yes", "Web interface, password", "Yes", "Yes"], ["vlc"], "PlayerIconVlc"),
+            new("MPC-HC, MPC-BE", ["Yes", "Yes (web interface on)", "Yes", "Yes"], ["mpc-hc", "mpc-be"], "PlayerIconMpc"),
+            new("mpv, mpv.net", ["Yes", "Yes (after editing mpv.conf)", "Yes", "Yes"], ["mpv", PlayerDetector.MpvNetId], "PlayerIconMpv"),
+            new("VLC", ["Yes", "Yes (web interface on, password set)", "Yes", "Yes"], ["vlc"], "PlayerIconVlc"),
             new("PotPlayer", ["Yes", "Yes", "Yes", "Yes"], [PlayerDetector.PotPlayerId], "PlayerIconPotPlayer"),
             new("Kodi", ["Yes", "Yes", "Yes", "Yes"], [PlayerDetector.KodiId], "PlayerIconKodi"),
             new("Media Player", ["Yes", "Yes", "No", "Sharing PC only"], [StoreApp.MediaPlayer.Id], "PlayerIconMediaPlayer"),
             new("Movies & TV", ["Yes", "Yes", "No", "Sharing PC only"], [StoreApp.MoviesAndTv.Id], "PlayerIconMoviesTv"),
             new("Other program", ["No", "No", "Yes", "No"]),
-        ]);
+        ],
+        // The setup in Opened yourself is the longest text, so that column gets the room.
+        [14, 8, 16, 8, 10]);
 
     public static IReadOnlyList<GuideArticle> Articles { get; } =
     [
@@ -269,7 +272,7 @@ public static class GuideTopics
                     "Library titles show at once, offline too.",
                     "Online results open the title's page.",
                     "A genre, actor, director or decade such as \"90s\" lists its titles.",
-                    "> lists commands, such as Rescan library.",
+                    "Type > (the greater-than sign) at the start to list commands, such as Rescan library. Words after it narrow the list.",
                     "An empty box lists your last 20 searches.",
                 ]),
             ],
@@ -285,8 +288,7 @@ public static class GuideTopics
                 ], Numbered: true),
                 new("Find the episodes",
                 [
-                    "On the show's page, a line above the graph, such as 2 IMDb ratings unavailable, lists the episodes. With more than three, click the count.",
-                    "Click an episode in the list to go to it.",
+                    "On the show's page, the episodes with no rating are listed above the graph.",
                     "Point at a blank cell in the graph to read why it has no rating.",
                 ]),
                 new("Find the score",

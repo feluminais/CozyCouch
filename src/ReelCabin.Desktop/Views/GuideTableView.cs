@@ -30,8 +30,8 @@ public sealed class GuideTableView : UserControl
     private static Grid Build(GuideTable table)
     {
         var grid = new Grid { Classes = { "guideTable" } };
-        grid.ColumnDefinitions.Add(new ColumnDefinition(15, GridUnitType.Star));
-        for (var c = 1; c < table.Columns.Count; c++) grid.ColumnDefinitions.Add(new ColumnDefinition(10, GridUnitType.Star));
+        for (var c = 0; c < table.Columns.Count; c++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition(table.Widths?[c] ?? (c == 0 ? 15 : 10), GridUnitType.Star));
 
         for (var r = 0; r <= table.Rows.Count; r++)
         {
