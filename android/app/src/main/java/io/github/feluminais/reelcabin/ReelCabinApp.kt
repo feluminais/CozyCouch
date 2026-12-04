@@ -14,8 +14,9 @@ public class ReelCabinApp : Application() {
         super.onCreate()
         val logs = LogFile(File(filesDir, LOG_FOLDER))
         Log.file = logs
-        Log.d("App", "Started: ${about()}")
-        container = AppContainer(this, logs, about())
+        val about = about()
+        Log.d("App", "Started: $about")
+        container = AppContainer(this, logs, about)
     }
 
     /** The app's version, Android's and the phone's model, for the top of a shared log. */

@@ -104,9 +104,9 @@ public class ConnectionMonitor(private val api: Api, private val time: TimeSourc
 
     /**
      * What a request found out. A refused token, a changed certificate or another version ends the connection and
-     * holds. A server where nothing listens is Unreachable at once: the events connection may be dead without having
-     * said so, and the next try shows whether the server is there. A request that timed out says nothing about the
-     * connection, which notices a slow or silent server by itself.
+     * holds. A server where nothing listens ends the connection, as a dropped one does: the events connection may be
+     * dead without having said so, and the next try shows whether the server is there. A request that timed out says
+     * nothing about the connection, which notices a slow or silent server by itself.
      *
      * Keep in step with ConnectionMonitor.Report in ConnectionMonitor.cs and the one call to it in ApiClient.cs.
      */

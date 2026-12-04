@@ -52,7 +52,10 @@ public sealed interface SettingsEvent {
     public data object GestureNotSaved : SettingsEvent
 }
 
-/** Settings: the player choice, the player's gestures, the server and account this phone is signed in to, and Sign out, which deletes downloads. */
+/**
+ * Settings: the player choice, the player's gestures, the server and account this phone is signed in to, and Sign out,
+ * which deletes downloads.
+ */
 public class SettingsViewModel(
     private val account: Account,
     private val preferences: Preferences,

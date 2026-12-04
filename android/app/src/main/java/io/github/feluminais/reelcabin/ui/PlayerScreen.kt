@@ -46,8 +46,8 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * The built-in player: the picture edge to edge with the system bars hidden, controls that come with a tap and go after
  * a few seconds of playing, and the [gestures]: a double tap on the left or right half to go back or forward, and swipes
- * for brightness and volume. The screen stays on while it plays. When the player closed, the page says why. [onOpenElsewhere] hands the file to another player, where
- * given. [partyBar], in a watch-together session, sits above the picture.
+ * for brightness and volume. The screen stays on while it plays. When the player closed, the page says why.
+ * [onOpenElsewhere] hands the file to another player, where given. [partyBar], in a watch-together session, sits above the picture.
  */
 @Composable
 public fun PlayerScreen(

@@ -228,11 +228,11 @@ private fun LevelPill(level: Level?, last: Level?, modifier: Modifier = Modifier
 }
 
 /** Seconds skipped by double taps in a row, forward when positive. */
-private data class Skipped(val seconds: Int, val count: Int)
+private data class Skipped(val seconds: Int)
 
 // Taps the same way add up while the last one still shows; the other way starts over.
 private fun Skipped?.adding(seconds: Int): Skipped =
-    if (this != null && (this.seconds > 0) == (seconds > 0)) Skipped(this.seconds + seconds, count + 1) else Skipped(seconds, 1)
+    if (this != null && (this.seconds > 0) == (seconds > 0)) Skipped(this.seconds + seconds) else Skipped(seconds)
 
 private enum class LevelKind { Brightness, Volume }
 
