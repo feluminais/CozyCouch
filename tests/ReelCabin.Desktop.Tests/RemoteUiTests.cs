@@ -1523,7 +1523,7 @@ public sealed class RemoteUiTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task Close_WhilePlaying_Remote_HidesToTray_NoPrompt()
+    public async Task Close_WhilePlaying_Remote_Quits_NoPrompt()
     {
         await using var world = new SharingWorld();
         await using var viewer = await Viewer.JoinAsync(world);
@@ -1532,6 +1532,22 @@ public sealed class RemoteUiTests : IDisposable
         await Ui.WaitUntil(() => rig.Tray.Icon.IsVisible);
 
         rig.Window.Close();
+        Ui.Flush();
+
+        Assert.True(rig.Closed);
+        Assert.Empty(rig.Asked);
+    }
+
+    [AvaloniaFact]
+    public async Task ToTray_WhilePlaying_Remote_KeepsTheStream()
+    {
+        await using var world = new SharingWorld();
+        await using var viewer = await Viewer.JoinAsync(world);
+        var rig = RemoteRig(viewer);
+        await PlayAsync(viewer);
+        await Ui.WaitUntil(() => rig.Tray.Icon.IsVisible);
+
+        rig.Tray.HideToTray();
         Ui.Flush();
 
         Assert.False(rig.Window.IsVisible);
@@ -1544,19 +1560,23 @@ public sealed class RemoteUiTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task PlayerCloses_ThenAppExits()
+    public async Task PlayerCloses_InTheTray_StaysThere()
     {
         await using var world = new SharingWorld();
         await using var viewer = await Viewer.JoinAsync(world);
         var rig = RemoteRig(viewer);
         await PlayAsync(viewer);
         await Ui.WaitUntil(() => rig.Tray.Icon.IsVisible);
-        rig.Window.Close();
+        rig.Tray.HideToTray();
         Ui.Flush();
 
         viewer.Player.Raise(new PlaybackEvent.Closed());
 
-        await Ui.WaitUntil(() => rig.Closed);
+        await Ui.WaitUntil(() => rig.Tray.Icon.ToolTipText == "ReelCabin");
+        Assert.False(rig.Closed);
+        Assert.False(rig.Window.IsVisible);
+        rig.Tray.ShowWindow();
+        rig.Window.Close();
     }
 
     [AvaloniaFact]
@@ -1598,7 +1618,7 @@ public sealed class RemoteUiTests : IDisposable
         var rig = RemoteRig(viewer);
         var file = await PlayAsync(viewer);
         await Ui.WaitUntil(() => rig.Tray.Icon.IsVisible);
-        rig.Window.Close();
+        rig.Tray.HideToTray();
         Ui.Flush();
 
         await rig.Tray.QuitAsync();
@@ -1622,7 +1642,7 @@ public sealed class RemoteUiTests : IDisposable
         var rig = RemoteRig(viewer);
         await PlayAsync(viewer);
         await Ui.WaitUntil(() => rig.Tray.Icon.IsVisible);
-        rig.Window.Close();
+        rig.Tray.HideToTray();
         Ui.Flush();
 
         await viewer.Playback.AbandonCurrentAsync("Anna stopped this stream");
@@ -1641,7 +1661,7 @@ public sealed class RemoteUiTests : IDisposable
         var rig = RemoteRig(viewer);
         await PlayAsync(viewer);
         await Ui.WaitUntil(() => rig.Tray.Icon.IsVisible);
-        rig.Window.Close();
+        rig.Tray.HideToTray();
         Ui.Flush();
 
         viewer.Player.Raise(new PlaybackEvent.Closed());
@@ -1693,26 +1713,27 @@ public sealed class RemoteUiTests : IDisposable
     [AvaloniaTheory]
     [InlineData(true, true)]
     [InlineData(false, false)]
-    public void Tray_TheReasonThatHeldLastDecides(bool playingEndsLast, bool exits)
+    public void Tray_TheReasonThatHeldLastDecides(bool newsEndsLast, bool shows)
     {
         var sharing = new FakeTrayReason();
-        var playing = new FakeTrayReason { ExitsWhenOver = true };
-        var rig = new CloseRig([sharing, playing], new FakePlayback(), null);
+        var news = new FakeTrayReason { ShowsWhenOver = true };
+        var rig = new CloseRig([sharing, news], new FakePlayback(), null);
         sharing.Set(true);
-        playing.Set(true);
+        news.Set(true);
         Ui.Flush();
-        rig.Window.Close();
+        rig.Tray.HideToTray();
         Ui.Flush();
 
-        (playingEndsLast ? sharing : playing).Set(false);
+        (newsEndsLast ? sharing : news).Set(false);
         Ui.Flush();
         Assert.False(rig.Window.IsVisible);
-        (playingEndsLast ? playing : sharing).Set(false);
+        (newsEndsLast ? news : sharing).Set(false);
         Ui.Flush();
 
-        Assert.Equal(exits, rig.Closed);
-        Assert.Equal(!exits, rig.Window.IsVisible);
-        if (!exits) rig.Window.Close();
+        Assert.False(rig.Closed);
+        Assert.Equal(shows, rig.Window.IsVisible);
+        rig.Tray.ShowWindow();
+        rig.Window.Close();
     }
 
     // ---- The account ----

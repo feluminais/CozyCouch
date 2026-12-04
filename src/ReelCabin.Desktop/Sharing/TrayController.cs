@@ -7,7 +7,7 @@ using ReelCabin.Core.Playback;
 
 namespace ReelCabin.Desktop.Sharing;
 
-/// <summary>Something that keeps the app running with its window closed.</summary>
+/// <summary>Something that shows the tray icon while it applies, and can ask before quitting.</summary>
 public interface ITrayReason
 {
     /// <summary>Raised on any thread when any of the rest changes.</summary>
@@ -22,13 +22,13 @@ public interface ITrayReason
     string? QuitQuestion { get; }
 
     /// <summary>
-    /// When this was the last reason and the window is hidden, the app has finished and exits. False brings the window
-    /// back. Read as the reason ends.
+    /// When this was the last reason and the window is in the tray, the window comes back: there is something to tell.
+    /// Read as the reason ends.
     /// </summary>
-    bool ExitsWhenOver { get; }
+    bool ShowsWhenOver { get; }
 }
 
-/// <summary>While sharing is on, closing the window must not stop the server.</summary>
+/// <summary>While sharing is on, the tray says so, and quitting asks while someone watches.</summary>
 public sealed class SharingTrayReason(SharingController sharing) : ITrayReason
 {
     public event Action? Changed
@@ -48,12 +48,12 @@ public sealed class SharingTrayReason(SharingController sharing) : ITrayReason
         var watching => string.Create(CultureInfo.InvariantCulture, $"Quit and stop {watching} streams?"),
     };
 
-    public bool ExitsWhenOver => false;
+    public bool ShowsWhenOver => false;
 }
 
 /// <summary>
-/// A viewer's stream runs through the app, so closing the window while a file plays must not stop it. Once the player
-/// closes the app has nothing left to do, unless the viewer still needs telling something, and the window is how.
+/// A viewer's stream runs through the app, so the tray says what plays. When the player goes while the window is in
+/// the tray and the viewer still needs telling something, the window is how.
 /// </summary>
 public sealed class PlaybackTrayReason : ITrayReason
 {
@@ -75,13 +75,13 @@ public sealed class PlaybackTrayReason : ITrayReason
 
     public string? QuitQuestion => null;
 
-    public bool ExitsWhenOver => !_playback.EndedWithNews;
+    public bool ShowsWhenOver => _playback.EndedWithNews;
 }
 
 /// <summary>
-/// The tray icon and the window's way there. The icon shows while a reason applies, and closing the window then hides
-/// it. When the last reason ends with the window hidden, the window comes back, since the app would otherwise run
-/// with nothing on screen to reach it by, or the app exits if that reason says so.
+/// The tray icon and the window's way there. Closing the window quits, asking first whatever the reasons need asked;
+/// <see cref="HideToTray"/> is the way into the tray. The icon shows while the window is in the tray or a reason
+/// applies. A start in the tray with no reason once settled brings the window up, since nothing would explain the icon.
 /// </summary>
 public sealed class TrayController
 {
@@ -90,12 +90,13 @@ public sealed class TrayController
     private readonly Func<string, Task<bool>> _confirmQuit;
     private IReadOnlyList<ITrayReason> _heldBy = [];
     private bool _settling;
+    private bool _inTray;
     private bool _quitting;
     private bool _asking;
     private bool _closed;
 
     /// <param name="window">The main window.</param>
-    /// <param name="reasons">What can keep the app in the tray.</param>
+    /// <param name="reasons">What keeps the tray icon up and can ask before quitting.</param>
     /// <param name="confirmQuit">Asks a reason's question; true to go ahead.</param>
     public TrayController(Window window, IEnumerable<ITrayReason> reasons, Func<string, Task<bool>> confirmQuit)
     {
@@ -132,18 +133,30 @@ public sealed class TrayController
         _settling = true;
         await settled;
         _settling = false;
+        _inTray = !_window.IsVisible && _reasons.Any(reason => reason.Applies);
         Sync();
     }
 
-    /// <summary>Call from the window's Closing, before anything else about closing.</summary>
-    /// <returns>True when the close became a hide.</returns>
-    public bool HideInstead(WindowClosingEventArgs e)
+    /// <summary>Hides the window, leaving the app running behind the tray icon.</summary>
+    public void HideToTray()
+    {
+        _inTray = true;
+        _window.Hide();
+        Sync();
+    }
+
+    /// <summary>
+    /// Call from the window's Closing, before anything else about closing. When a reason has a question, the close
+    /// waits for the answer, which <see cref="QuitAsync"/> asks.
+    /// </summary>
+    /// <returns>True when the close was put off for a question.</returns>
+    public bool AsksFirst(WindowClosingEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
-        if (_quitting || e.CloseReason != WindowCloseReason.WindowClosing || !_reasons.Any(reason => reason.Applies)) return false;
+        if (_quitting || e.CloseReason != WindowCloseReason.WindowClosing || !Questions().Any()) return false;
 
         e.Cancel = true;
-        _window.Hide();
+        Dispatcher.UIThread.Post(() => OnQuitClicked(null, EventArgs.Empty));
         return true;
     }
 
@@ -152,9 +165,11 @@ public sealed class TrayController
     {
         if (_closed) return;
 
+        _inTray = false;
         if (!_window.IsVisible) _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();
+        Sync();
     }
 
     /// <summary>Asks whatever the reasons need asked, then closes the window for real. Saying no changes nothing.</summary>
@@ -167,9 +182,9 @@ public sealed class TrayController
         _asking = true;
         try
         {
-            foreach (var question in _reasons.Where(reason => reason.Applies).Select(reason => reason.QuitQuestion).OfType<string>())
+            foreach (var question in Questions().ToList())
             {
-                ShowWindow(); // a dialog can't open over a hidden window
+                if (!_window.IsVisible) ShowWindow(); // a dialog can't open over a hidden window
                 if (!await _confirmQuit(question)) return;
             }
         }
@@ -182,6 +197,9 @@ public sealed class TrayController
         _window.Close();
     }
 
+    private IEnumerable<string> Questions() =>
+        _reasons.Where(reason => reason.Applies).Select(reason => reason.QuitQuestion).OfType<string>();
+
     private async void OnQuitClicked(object? sender, EventArgs e)
     {
         try
@@ -190,7 +208,7 @@ public sealed class TrayController
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Trace.TraceWarning($"Quit from the tray failed: {ex}");
+            System.Diagnostics.Trace.TraceWarning($"Quit failed: {ex}");
         }
     }
 
@@ -200,24 +218,18 @@ public sealed class TrayController
         if (_closed) return;
 
         var holding = _reasons.Where(reason => reason.Applies).ToList();
-        Icon.IsVisible = holding.Count > 0;
-        Icon.ToolTipText = string.Join('\n', holding.Select(reason => reason.Status));
+        Icon.IsVisible = holding.Count > 0 || _inTray;
+        Icon.ToolTipText = holding.Count > 0 ? string.Join('\n', holding.Select(reason => reason.Status)) : "ReelCabin";
         if (holding.Count > 0)
         {
             _heldBy = holding;
             return;
         }
 
+        var ended = _heldBy;
+        _heldBy = [];
         if (_settling || _window.IsVisible) return;
 
-        if (_heldBy.Count > 0 && _heldBy.All(reason => reason.ExitsWhenOver))
-        {
-            _quitting = true;
-            _window.Close();
-        }
-        else
-        {
-            ShowWindow();
-        }
+        if (!_inTray || ended.Any(reason => reason.ShowsWhenOver)) ShowWindow();
     }
 }

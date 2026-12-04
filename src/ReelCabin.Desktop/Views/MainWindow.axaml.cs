@@ -50,6 +50,11 @@ public partial class MainWindow : Window
         ToolTip.SetTip(MaximizeButton, maximized ? "Restore" : "Maximise");
     }
 
+    /// <summary>The tray button: hide the window and keep the app running behind the tray icon.</summary>
+    public event Action? ToTrayRequested;
+
+    private void OnToTray(object? sender, RoutedEventArgs e) => ToTrayRequested?.Invoke();
+
     private void OnMinimize(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
     private void OnMaximize(object? sender, RoutedEventArgs e) =>

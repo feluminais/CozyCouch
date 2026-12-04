@@ -794,7 +794,7 @@ public sealed class SharingControllerTests
         Assert.NotSame(kept, world.Searches.For(new Viewer(2, null)));
     }
 
-    // ---- Close to tray ----
+    // ---- Closing and the tray ----
 
     private static (Window Window, TrayController Tray, List<string> Log) Shell(ITrayReason reason, bool answer = true)
     {
@@ -806,12 +806,12 @@ public sealed class SharingControllerTests
             log.Add($"asked:{window.IsVisible}:{question}");
             return Task.FromResult(answer);
         });
-        window.Closing += (_, e) => tray.HideInstead(e);
+        window.Closing += (_, e) => tray.AsksFirst(e);
         return (window, tray, log);
     }
 
     [AvaloniaFact]
-    public void Close_WhileOn_HidesInsteadOfExiting()
+    public void Close_WhileOn_Quits()
     {
         var reason = new FakeTrayReason();
         var (window, _, log) = Shell(reason);
@@ -820,12 +820,63 @@ public sealed class SharingControllerTests
         Ui.Flush();
 
         window.Close();
+
+        Assert.Equal(["closed"], log);
+    }
+
+    [AvaloniaFact]
+    public void Close_WhileSomeoneWatches_AsksFirst()
+    {
+        var reason = new FakeTrayReason { QuitQuestion = "Quit?" };
+        var (window, _, log) = Shell(reason);
+        window.Show();
+        reason.Set(true);
+        Ui.Flush();
+
+        window.Close();
+        Ui.Flush();
+
+        Assert.Equal(["asked:True:Quit?", "closed"], log);
+    }
+
+    [AvaloniaFact]
+    public void Close_WhileSomeoneWatches_Refused_StaysOpen()
+    {
+        var reason = new FakeTrayReason { QuitQuestion = "Quit?" };
+        var (window, _, log) = Shell(reason, answer: false);
+        window.Show();
+        reason.Set(true);
+        Ui.Flush();
+
+        window.Close();
+        Ui.Flush();
+
+        Assert.Equal(["asked:True:Quit?"], log);
+        Assert.True(window.IsVisible);
+        reason.Set(false);
+        Ui.Flush();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void ToTray_HidesTheWindow_AndShowsTheIcon()
+    {
+        var (window, tray, log) = Shell(new FakeTrayReason());
+        window.Show();
+        Assert.False(tray.Icon.IsVisible);
+
+        tray.HideToTray();
         Ui.Flush();
 
         Assert.False(window.IsVisible);
+        Assert.True(tray.Icon.IsVisible);
+        Assert.Equal("ReelCabin", tray.Icon.ToolTipText);
         Assert.Empty(log);
-        reason.Set(false);
-        Ui.Flush();
+
+        tray.ShowWindow();
+
+        Assert.True(window.IsVisible);
+        Assert.False(tray.Icon.IsVisible);
         window.Close();
     }
 
@@ -887,20 +938,39 @@ public sealed class SharingControllerTests
     }
 
     [AvaloniaFact]
-    public void Tray_LastReasonEnds_WhileHidden_BringsTheWindowBack()
+    public void Tray_LastReasonEnds_InTheTray_StaysThere()
     {
         var reason = new FakeTrayReason();
-        var (window, _, _) = Shell(reason);
+        var (window, tray, _) = Shell(reason);
         window.Show();
         reason.Set(true);
         Ui.Flush();
-        window.Close();
-        Assert.False(window.IsVisible);
+        tray.HideToTray();
 
         reason.Set(false);
         Ui.Flush();
 
-        Assert.True(window.IsVisible); // nothing else would show that it's still running
+        Assert.False(window.IsVisible);
+        Assert.True(tray.Icon.IsVisible); // the icon is still the way back
+        tray.ShowWindow();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Tray_LastReasonEnds_WithNews_InTheTray_BringsTheWindowBack()
+    {
+        var reason = new FakeTrayReason { ShowsWhenOver = true };
+        var (window, tray, _) = Shell(reason);
+        window.Show();
+        reason.Set(true);
+        Ui.Flush();
+        tray.HideToTray();
+
+        reason.Set(false);
+        Ui.Flush();
+
+        Assert.True(window.IsVisible);
+        Assert.False(tray.Icon.IsVisible);
         window.Close();
     }
 
@@ -939,7 +1009,7 @@ public sealed class SharingControllerTests
         window.Show();
         reason.Set(true);
         Ui.Flush();
-        window.Close();
+        tray.HideToTray();
 
         tray.ShowWindow();
 
@@ -959,7 +1029,7 @@ public sealed class SharingControllerTests
         world.OpenStream();
         window.Show();
         Ui.Flush();
-        window.Close();
+        tray.HideToTray();
         Assert.False(window.IsVisible);
 
         await tray.QuitAsync();
@@ -1016,7 +1086,7 @@ public sealed class SharingControllerTests
         window.Show();
         reason.Set(true);
         Ui.Flush();
-        window.Close();
+        tray.HideToTray();
 
         await tray.QuitAsync();
 
