@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace ReelCabin.Core.Parsing;
@@ -16,11 +17,11 @@ public static class ReleaseNameParser
     // before matching on names without spaces, so "H.265" may also arrive as "H 265".
     private const string NoiseTokens =
         TokenStart + "(?:" +
-        @"\d{3,4}[pi]|[48]k" +                                          // resolution
+        @"[0-9]{3,4}[pi]|[48]k" +                                        // resolution
         @"|BD ?Rip|BDRemux|Remux|WEB[- ]?DL|WEB[- ]?Rip|SAT ?Rip|DVD ?Rip|HDTV ?Rip|HDTV|HDRip|Blu[- ]?Ray" + // source
         @"|H[. ]?26[45]|x26[45]|AVC|HEVC" +                              // codec
         @"|HDR(?:10\+?)?|SDR|Dolby[. ]?Vision" +                         // dynamic range
-        @"|(?:\d+x)?(?:Ukr|Eng)(?:[._ ]?(?:Ukr|Eng))*" +                 // language
+        @"|(?:[0-9]+x)?(?:Ukr|Eng)(?:[._ ]?(?:Ukr|Eng))*" +              // language
         @"|AMZN|ATVP|NF|DSNP|HMAX|HULU|PCOK" +                           // streaming service
         ")" + TokenEnd;
 
@@ -30,31 +31,31 @@ public static class ReleaseNameParser
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex TmdbTag = new(
-        @"[\[{(]?tmdb(?:id)?[-=](?<id>\d+)[\]})]?", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        @"[\[{(]?tmdb(?:id)?[-=](?<id>[0-9]+)[\]})]?", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex ImdbTag = new(
-        @"[\[{(]?imdb(?:id)?[-=](?<id>tt\d+)[\]})]?", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        @"[\[{(]?imdb(?:id)?[-=](?<id>tt[0-9]+)[\]})]?", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex[] EpisodeMarkers =
     [
         // S01E01, S01E01-E02, S01E01E02, S01E01-02
-        new(TokenStart + @"S(?<s>\d{1,2})E(?<e>\d{1,3})(?:-?E?(?<e2>\d{1,3}))?" + TokenEnd,
+        new(TokenStart + @"S(?<s>[0-9]{1,2})E(?<e>[0-9]{1,3})(?:-?E?(?<e2>[0-9]{1,3}))?" + TokenEnd,
             RegexOptions.IgnoreCase | RegexOptions.Compiled),
         // 1x02, 6x23-24 and 6x23-6x24 for a double episode, 8x15a / 8x15b for the two halves of a split episode
-        new(TokenStart + @"(?<s>\d{1,2})x(?<e>\d{1,3})(?:[ab]|-(?:\d{1,2}x)?(?<e2>\d{1,3}))?" + TokenEnd,
+        new(TokenStart + @"(?<s>[0-9]{1,2})x(?<e>[0-9]{1,3})(?:[ab]|-(?:[0-9]{1,2}x)?(?<e2>[0-9]{1,3}))?" + TokenEnd,
             RegexOptions.IgnoreCase | RegexOptions.Compiled),
         // E02 at the start of the name
-        new(@"^E(?<e>\d{1,3})" + TokenEnd, RegexOptions.IgnoreCase | RegexOptions.Compiled),
+        new(@"^E(?<e>[0-9]{1,3})" + TokenEnd, RegexOptions.IgnoreCase | RegexOptions.Compiled),
     ];
 
     private static readonly Regex BracketedYear = new(
-        @"[(\[](?<y>(?:19|20)\d{2})[)\]]", RegexOptions.Compiled);
+        @"[(\[](?<y>(?:19|20)[0-9]{2})[)\]]", RegexOptions.Compiled);
 
     private static readonly Regex BareYear = new(
-        TokenStart + @"(?<y>(?:19|20)\d{2})" + TokenEnd, RegexOptions.Compiled);
+        TokenStart + @"(?<y>(?:19|20)[0-9]{2})" + TokenEnd, RegexOptions.Compiled);
 
-    private static readonly Regex LeadingNumberPrefix = new(@"^(?<n>\d{1,3})\.\s+", RegexOptions.Compiled);
-    private static readonly Regex TrailingNumber = new(@"^(?<rest>.*\S)\s+(?<n>\d{1,3})$", RegexOptions.Compiled);
+    private static readonly Regex LeadingNumberPrefix = new(@"^(?<n>[0-9]{1,3})\.\s+", RegexOptions.Compiled);
+    private static readonly Regex TrailingNumber = new(@"^(?<rest>.*\S)\s+(?<n>[0-9]{1,3})$", RegexOptions.Compiled);
     private static readonly Regex LeadingGroups = new(@"^\s*(?:\[[^\]]*\]\s*)+", RegexOptions.Compiled);
     private static readonly Regex Spaces = new(@" {2,}", RegexOptions.Compiled);
 
@@ -162,7 +163,8 @@ public static class ReleaseNameParser
     private static string ExtractTmdbId(string text, out int? id)
     {
         var match = TmdbTag.Match(text);
-        id = match.Success ? int.Parse(match.Groups["id"].Value) : null;
+        // Too long for an id: the tag is still taken out of the title, and no id is read from it.
+        id = match.Success && int.TryParse(match.Groups["id"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
         return match.Success ? text.Remove(match.Index, match.Length).Trim() : text;
     }
 

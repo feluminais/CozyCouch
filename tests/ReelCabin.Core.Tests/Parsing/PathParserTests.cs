@@ -154,4 +154,35 @@ public class PathParserTests
     {
         Assert.Null(PathParser.Parse(@"South Park (1997)\01. South Park Bigger, Longer & Uncut (1999).mkv", []).AirYear);
     }
+
+    // Digits other than 0-9 (full-width, Arabic-Indic) are part of the name: they are no episode, season or year.
+    [Theory]
+    [InlineData("葬送のフリーレン ０１.mkv")]
+    [InlineData(@"Anime\Season 1\葬送のフリーレン ０１.mkv")]
+    [InlineData("０１. Title.mkv")]
+    [InlineData("Show S０１E０２.mkv")]
+    [InlineData("Show ١x٠٢.mkv")]
+    [InlineData("Film (２０１９).mkv")]
+    public void Parse_DigitsOutsideAscii_AreNoNumbers(string path)
+    {
+        var parsed = PathParser.Parse(path, []);
+
+        Assert.Empty(parsed.Episodes);
+        Assert.Null(parsed.Year);
+    }
+
+    [Fact]
+    public void Parse_SeasonFolderWithDigitsOutsideAscii_TakesTheSeasonFromTheFileName()
+    {
+        var parsed = PathParser.Parse(@"Show\Season ０２\Show S01E03.mkv", []);
+
+        Assert.Equal(1, parsed.Season);
+        Assert.Equal([3], parsed.Episodes);
+    }
+
+    [Fact]
+    public void Parse_TmdbTagTooLongForAnId_GivesNoId()
+    {
+        Assert.Null(PathParser.Parse("Film [tmdbid-99999999999].mkv", []).TmdbId);
+    }
 }
