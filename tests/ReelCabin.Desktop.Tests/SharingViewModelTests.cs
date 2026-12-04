@@ -85,7 +85,7 @@ public sealed class SharingViewModelTests
         return page;
     }
 
-    internal static SharingViewModel Build(SharingWorld world, OwnerAtDialogs? owner = null, TimeProvider? clock = null, ILibrary? library = null)
+    internal static SharingViewModel Build(SharingWorld world, OwnerAtDialogs? owner = null, TimeProvider? clock = null, IOwnerLibrary? library = null)
     {
         world.OpenDatabase();
         var services = world.Services;
@@ -99,7 +99,7 @@ public sealed class SharingViewModelTests
                 world.Streams,
                 services.GetRequiredService<SharingLog>(),
                 services.GetRequiredService<SignInGuard>(),
-                library ?? services.GetRequiredService<ILibrary>(),
+                library ?? services.GetRequiredService<IOwnerLibrary>(),
                 world.Settings,
                 services.GetRequiredService<StartWithWindows>(),
                 world.Hub,

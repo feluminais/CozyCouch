@@ -7,8 +7,8 @@ namespace ReelCabin.Core.Remote;
 /// <summary>
 /// The library of the server a viewer is signed in to, behind the interface the pages already use. Every read waits for
 /// the server on the caller's thread, which is why the pages run theirs on the thread pool. Failures are thrown
-/// (<see cref="ServerUnreachableException"/>, <see cref="ApiException"/>) for the page's query to show. Whatever edits the
-/// library on the owner's PC is not offered to a viewer and throws <see cref="NotSupportedException"/>.
+/// (<see cref="ServerUnreachableException"/>, <see cref="ApiException"/>) for the page's query to show.
+/// The edits of <see cref="IOwnerLibrary"/> stay on the owner's PC.
 /// </summary>
 public sealed class RemoteLibrary : ILibrary, IDisposable
 {
@@ -94,10 +94,6 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
     /// <summary>For what changes the server's answers without it saying so, such as this viewer's own progress reaching it.</summary>
     public void NotifyChanged() => Changed?.Invoke();
 
-    public void Rename(TargetKind kind, int id, string? displayName) => throw new NotSupportedException();
-
-    public void SetHidden(TargetKind kind, int id, bool hidden) => throw new NotSupportedException();
-
     public void SetWatched(int fileId, bool watched)
     {
         // No Changed: the page that edits refreshes itself afterwards.
@@ -114,24 +110,6 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
 
     public void SetShowEpisodesWatched(int titleId, bool watched) =>
         _client.Send(HttpMethod.Put, Route("titles/{0}/episodes-watched", titleId), new WatchedRequest(watched));
-
-    public Task FixMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => throw new NotSupportedException();
-
-    public Task FixFileMatchAsync(int fileId, int tmdbId, TitleKind kind, CancellationToken ct) => throw new NotSupportedException();
-
-    public void SetEpisode(int fileId, int episodeId, int? part) => throw new NotSupportedException();
-
-    public IReadOnlyList<int> ForgetMatch(int titleId) => throw new NotSupportedException();
-
-    public int? TitleOfFile(int fileId) => throw new NotSupportedException();
-
-    public IReadOnlyList<int> FileIdsOf(int titleId) => throw new NotSupportedException();
-
-    public void MarkNotMedia(int fileId) => throw new NotSupportedException();
-
-    public void RestoreNotMedia(int fileId) => throw new NotSupportedException();
-
-    public int RemoveMissing(TargetKind kind, int id) => throw new NotSupportedException();
 
     /// <summary>The server marks one title at a time: a show's own mark, or a movie with the files its title page lists.</summary>
     public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched)
@@ -155,44 +133,6 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
         foreach (var fileId in fileIds) SetWatched(fileId, watched);
         Changed?.Invoke();
     }
-
-    public void SetTitlesHidden(IReadOnlyCollection<int> titleIds, bool hidden) => throw new NotSupportedException();
-
-    public int CreateCollection(string name, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
-
-    public void RenameCollection(int collectionId, string name) => throw new NotSupportedException();
-
-    public void DeleteCollection(int collectionId) => throw new NotSupportedException();
-
-    public void SetCollectionImage(int collectionId, byte[]? png) => throw new NotSupportedException();
-
-    public void AddToCollection(int collectionId, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
-
-    public void RemoveFromCollection(int collectionId, IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
-
-    public void AddSavedToCollection(int collectionId, int tmdbId, TitleKind kind) => throw new NotSupportedException();
-
-    public void RemoveSavedFromCollection(int collectionId, int tmdbId, TitleKind kind) => throw new NotSupportedException();
-
-    public void ReorderCollections(IReadOnlyList<int> collectionIds) => throw new NotSupportedException();
-
-    public void ReorderCollection(int collectionId, IReadOnlyList<int> titleIds) => throw new NotSupportedException();
-
-    public void ReorderTitles(IReadOnlyList<int> titleIds) => throw new NotSupportedException();
-
-    public void ReorderSavedInCollection(int collectionId, IReadOnlyList<SavedRef> saved) => throw new NotSupportedException();
-
-    public PosterState? Poster(int titleId) => throw new NotSupportedException();
-
-    public void SetPoster(int titleId, string? posterPath) => throw new NotSupportedException();
-
-    public void SetPosterImage(int titleId, byte[] png) => throw new NotSupportedException();
-
-    public DeletePreview PreviewDelete(int titleId) => throw new NotSupportedException();
-
-    public DeletePreview PreviewDelete(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
-
-    public Task<DeleteResult> DeleteFromDiskAsync(DeletePreview preview) => throw new NotSupportedException();
 
     public void Dispose()
     {

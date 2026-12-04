@@ -17,7 +17,7 @@ public class GridViewModelTests
     private readonly List<int> _opened = [];
 
     private TitleGridViewModel Create(TitleKind kind = TitleKind.Movie) =>
-        new(kind, _library, _hub, Posters.None(), new PageActions(_opened.Add, _ => { }, _ => { }));
+        new(kind, _library, _hub, Posters.None(), new PageActions(_opened.Add, _ => { }, _ => { }), owner: _library);
 
     private async Task<TitleGridViewModel> Loaded(TitleKind kind = TitleKind.Movie)
     {

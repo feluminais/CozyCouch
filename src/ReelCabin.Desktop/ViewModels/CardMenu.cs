@@ -57,7 +57,7 @@ public sealed class CardMenu
         _playersQuery = new BackgroundQuery(services.Hub, "the players");
     }
 
-    private bool CanEdit => _s.Capabilities.CanEditLibrary;
+    private bool CanEdit => _s.Owner is not null;
 
     private CardDialogs Dialogs => _s.Dialogs;
 
@@ -288,7 +288,7 @@ public sealed class CardMenu
     public UndoNoticeViewModel Notice { get; } = new();
 
     /// <summary>The edit itself: library titles by their id, watchlist titles by their TMDB id.</summary>
-    public static void SetMembership(ILibrary library, int collectionId, IReadOnlyList<PosterCardViewModel> cards, bool member)
+    public static void SetMembership(IOwnerLibrary library, int collectionId, IReadOnlyList<PosterCardViewModel> cards, bool member)
     {
         var titles = cards.Where(c => SavedOf(c) is null).Select(c => c.TitleId).Distinct().ToList();
         if (titles.Count > 0)
@@ -364,7 +364,7 @@ public sealed class CardMenu
         int removed;
         try
         {
-            removed = await Task.Run(() => gone.Sum(c => _s.Library.RemoveMissing(TargetKind.Title, c.TitleId)));
+            removed = await Task.Run(() => gone.Sum(c => _s.Edits.RemoveMissing(TargetKind.Title, c.TitleId)));
         }
         catch (Exception e)
         {
@@ -382,7 +382,7 @@ public sealed class CardMenu
         try
         {
             var ids = IdsOf(cards);
-            preview = await Task.Run(() => _s.Library.PreviewDelete(ids));
+            preview = await Task.Run(() => _s.Edits.PreviewDelete(ids));
         }
         catch (Exception e)
         {
@@ -399,7 +399,7 @@ public sealed class CardMenu
         // Nothing is ever deleted without this answer.
         if (!await _s.ConfirmDelete(preview)) return;
 
-        var (lines, anyKept) = await DiskDelete.RunAsync(_s.Library, _s.Hub, preview);
+        var (lines, anyKept) = await DiskDelete.RunAsync(_s.Edits, _s.Hub, preview);
         await page.AfterEditAsync([.. cards]);
         if (anyKept) await Dialogs.Message(string.Join(Environment.NewLine, lines));
     }
@@ -451,18 +451,18 @@ public sealed class CardMenu
             if (await Task.Run(() => _s.Library.Title(card.TitleId)) is not { } title) return;
 
             // Every file of the title, the versions and missing files its page doesn't list included.
-            var files = await Task.Run(() => _s.Library.FileIdsOf(card.TitleId));
+            var files = await Task.Run(() => _s.Edits.FileIdsOf(card.TitleId));
             if (files.Count == 0 || await Dialogs.ChooseMatch(title.Name, title.Kind, title.PickedByHand) is not { } answer) return;
 
             int moved;
             string? problem;
             if (answer.Pick is { } choice)
             {
-                (moved, problem) = await MatchMover.MoveAsync(_s.Library, _s.Hub, files, choice);
+                (moved, problem) = await MatchMover.MoveAsync(_s.Edits, _s.Hub, files, choice);
             }
             else
             {
-                (var queued, problem) = await MatchMover.ForgetAsync(_s.Library, _s.Hub, card.TitleId);
+                (var queued, problem) = await MatchMover.ForgetAsync(_s.Edits, _s.Hub, card.TitleId);
                 moved = queued.Count;
             }
 
@@ -481,11 +481,11 @@ public sealed class CardMenu
     }
 
     // On the thread pool, then the page catches up. A failed edit is logged, the page stays as it is and the answer is false.
-    private async Task<bool> EditAsync(string what, Action<ILibrary> edit, IReadOnlyList<PosterItemViewModel> items, ICardPage page)
+    private async Task<bool> EditAsync(string what, Action<IOwnerLibrary> edit, IReadOnlyList<PosterItemViewModel> items, ICardPage page)
     {
         try
         {
-            await Task.Run(() => edit(_s.Library));
+            await Task.Run(() => edit(_s.Edits));
         }
         catch (Exception e)
         {

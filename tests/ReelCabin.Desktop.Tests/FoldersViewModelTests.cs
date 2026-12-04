@@ -321,7 +321,7 @@ public sealed class FoldersViewModelTests : IDisposable
         await AddAsync(vm, root);
         var files = _stack.Services.GetRequiredService<FileStore>();
         var bonus = files.ByFolder(Assert.Single(_stack.Library.Folders()).Id).Single(f => f.RelPath == @"Extras\bonus.mkv");
-        _stack.Library.MarkNotMedia(bonus.Id);
+        _stack.Services.GetRequiredService<IOwnerLibrary>().MarkNotMedia(bonus.Id);
         await Settle(vm);
 
         var item = Assert.Single(vm.Folders);

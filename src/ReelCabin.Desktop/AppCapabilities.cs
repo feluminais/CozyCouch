@@ -4,7 +4,7 @@ using ReelCabin.Desktop.ViewModels;
 namespace ReelCabin.Desktop;
 
 /// <summary>What this run of the app can do. The shell and its pages ask this instead of asking which mode they're in.</summary>
-/// <param name="CanEditLibrary">Rename, hide, fix a match, delete.</param>
+/// <param name="CanEditLibrary">Selecting cards, the custom sort, hidden titles and the watchlist. The edits themselves go through <see cref="ViewModels.TitleServices.Owner"/>.</param>
 /// <param name="ManagesFolders">This PC holds the folders, so it has Folders and Needs review.</param>
 /// <param name="Shares">This PC can share its library.</param>
 /// <param name="Connection">The link to the server, for a viewer.</param>

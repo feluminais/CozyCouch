@@ -121,16 +121,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _pages = new Dictionary<string, PageViewModel>
         {
             [HomePage] = _home,
-            [MoviesPage] = new TitleGridViewModel(TitleKind.Movie, library, hub, posters, _actions, _capabilities, _cards, titles.Ratings),
-            [ShowsPage] = new TitleGridViewModel(TitleKind.Show, library, hub, posters, _actions, _capabilities, _cards, titles.Ratings),
+            [MoviesPage] = new TitleGridViewModel(TitleKind.Movie, library, hub, posters, _actions, _capabilities, _cards, titles.Ratings, titles.Owner),
+            [ShowsPage] = new TitleGridViewModel(TitleKind.Show, library, hub, posters, _actions, _capabilities, _cards, titles.Ratings, titles.Owner),
             [SettingsPage] = settings,
         };
         var sidebar = new List<NavItem> { new(HomePage, "Home"), new(MoviesPage, "Movies"), new(ShowsPage, "Shows") };
         // Collections are the owner's, like the watchlist.
-        if (_capabilities.CanEditLibrary)
+        if (titles.Owner is { } owner)
         {
             _pages[CollectionsPage] = new CollectionsViewModel(
-                library, titles.Watchlist, hub, posters, OpenTitle, OpenOnlineTitle, _cards, titles.Ratings);
+                owner, titles.Watchlist, hub, posters, OpenTitle, OpenOnlineTitle, _cards, titles.Ratings);
             sidebar.Add(new NavItem(CollectionsPage, "Collections"));
         }
 

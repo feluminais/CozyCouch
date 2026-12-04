@@ -10,7 +10,7 @@ internal static class DiskDelete
 
     /// <summary>Sends the previewed files to the Recycle Bin and logs what happened.</summary>
     /// <returns>What to tell the viewer: a line for what went, a line for each file that stayed, and whether any did.</returns>
-    public static async Task<(IReadOnlyList<string> Lines, bool AnyKept)> RunAsync(ILibrary library, ActivityHub hub, DeletePreview preview)
+    public static async Task<(IReadOnlyList<string> Lines, bool AnyKept)> RunAsync(IOwnerLibrary library, ActivityHub hub, DeletePreview preview)
     {
         DeleteResult result;
         try

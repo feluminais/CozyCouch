@@ -78,7 +78,7 @@ public sealed class RemoteUiTests : IDisposable
         });
         var shell = new MainWindowViewModel(
             _library, new StatusBarViewModel(_hub), new ActivityPanelViewModel(_hub), _hub, null,
-            NewSettings(capabilities), Posters.None(), _titles.Services() with { Capabilities = capabilities },
+            NewSettings(capabilities), Posters.None(), _titles.Services() with { Capabilities = capabilities, Owner = null },
             capabilities: capabilities, connection: panel);
         return (shell, panel, monitor);
     }
@@ -133,7 +133,7 @@ public sealed class RemoteUiTests : IDisposable
         var capabilities = AppCapabilities.Remote(Monitor());
         _library.Details[1] = FakeLibrary.Show(1, "Slow Horses", FakeLibrary.Season(1, 1, FakeLibrary.Episode(10, 1, 1, "Failure's Contagious", fileId: 7)));
         _library.Next[1] = 7;
-        var page = new TitleViewModel(1, _titles.Services() with { Capabilities = capabilities }, _titles.Navigation());
+        var page = new TitleViewModel(1, _titles.Services() with { Capabilities = capabilities, Owner = null }, _titles.Navigation());
         await page.RefreshAsync();
 
         var window = Show(new TitleView { DataContext = page });
@@ -158,7 +158,7 @@ public sealed class RemoteUiTests : IDisposable
     public async Task Title_Remote_AMovieHasNoMenu()
     {
         _library.Details[1] = FakeLibrary.Movie(1, "Klaus", fileId: 10);
-        var page = new TitleViewModel(1, _titles.Services() with { Capabilities = AppCapabilities.Remote(Monitor()) }, _titles.Navigation());
+        var page = new TitleViewModel(1, _titles.Services() with { Capabilities = AppCapabilities.Remote(Monitor()), Owner = null }, _titles.Navigation());
         await page.RefreshAsync();
 
         var window = Show(new TitleView { DataContext = page });
@@ -176,7 +176,7 @@ public sealed class RemoteUiTests : IDisposable
         // The server's answer says the files are gone and could be removed; that is the owner's to do.
         _library.Details[1] = FakeLibrary.Show(1, "Slow Horses", FakeLibrary.Season(1, 1,
             FakeLibrary.Episode(10, 1, 1, "Failure's Contagious", fileId: 7, missing: true) with { CanRemove = true })) with { CanRemoveMissing = true };
-        var page = new TitleViewModel(1, _titles.Services() with { Capabilities = capabilities }, _titles.Navigation());
+        var page = new TitleViewModel(1, _titles.Services() with { Capabilities = capabilities, Owner = null }, _titles.Navigation());
         await page.RefreshAsync();
         var season = page.ListedSeason!;
         var episode = season.Episodes[0];
@@ -767,7 +767,7 @@ public sealed class RemoteUiTests : IDisposable
         var capabilities = AppCapabilities.Remote(monitor);
         var shell = new MainWindowViewModel(
             _library, new StatusBarViewModel(_hub), new ActivityPanelViewModel(_hub), _hub, null,
-            NewSettings(capabilities), Posters.None(), _titles.Services() with { Capabilities = capabilities },
+            NewSettings(capabilities), Posters.None(), _titles.Services() with { Capabilities = capabilities, Owner = null },
             capabilities: capabilities, connection: panel);
         using var stop = new CancellationTokenSource();
 
@@ -973,7 +973,7 @@ public sealed class RemoteUiTests : IDisposable
     {
         var capabilities = AppCapabilities.Remote(Monitor());
         _library.OnQuery = _ => throw new ApiException(ApiErrorCode.BadRequest);
-        var page = new TitleViewModel(1, _titles.Services() with { Capabilities = capabilities }, _titles.Navigation());
+        var page = new TitleViewModel(1, _titles.Services() with { Capabilities = capabilities, Owner = null }, _titles.Navigation());
         var list = new ListViewModel(ListKind.RecentlyAdded, _library, _hub, Posters.None(), new PageActions(_ => { }, _ => { }, _ => { }), capabilities);
 
         await page.RefreshAsync();

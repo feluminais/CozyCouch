@@ -10,7 +10,7 @@ namespace ReelCabin.Desktop;
 /// changes with the count and leaves at zero. Nothing is written while files wait for identification: the count would
 /// climb file by file.
 /// </summary>
-internal sealed class NoEpisodeReport(ILibrary library, ActivityHub hub)
+internal sealed class NoEpisodeReport(IOwnerLibrary library, ActivityHub hub)
 {
     public const string KeyPrefix = "no-episode:";
 

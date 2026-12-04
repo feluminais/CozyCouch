@@ -334,6 +334,7 @@ internal sealed class Titles
         Confirm = prompt => { Confirmations.Add(prompt); return Task.FromResult(ConfirmAnswer); },
         Party = Party,
         Dialogs = Dialogs,
+        Owner = Library,
     };
 
     public TitleNavigation Navigation() => new(() => WentBack++, () => SettingsOpened++, Replaced.Add);
