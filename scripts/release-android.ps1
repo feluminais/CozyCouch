@@ -19,7 +19,15 @@
 
     Signing needs RELEASE_KEYSTORE_PATH, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD, in
     android/local.properties or as environment variables of the same names. Without them assembleRelease fails.
+    When neither holds the passwords, the script takes the keystore password saved with -SavePassword from Windows
+    Credential Manager and uses it for both: a PKCS12 keystore has one password for the store and the key.
+
+.PARAMETER SavePassword
+    Asks for the keystore password, checks that it opens the keystore, and saves it in Windows Credential Manager
+    under "ReelCabin Android release keystore". Builds nothing. Run it once in a terminal, and again after changing
+    the password.
 #>
+param([switch]$SavePassword)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -28,6 +36,104 @@ $versionFile = Join-Path $android 'app/version.properties'
 $apks = Join-Path $android 'app/build/outputs/apk/release'
 $gradlew = if ($IsLinux -or $IsMacOS) { './gradlew' } else { '.\gradlew.bat' }
 $utf8 = New-Object System.Text.UTF8Encoding $false
+
+$credentialTarget = 'ReelCabin Android release keystore'
+
+# Generic credentials in Windows Credential Manager, through advapi32: PowerShell has no cmdlet that reads one back.
+function Initialize-CredentialStore {
+    if ('ReelCabinCredentials' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class ReelCabinCredentials
+{
+    private const int Generic = 1;
+    private const int PersistLocalMachine = 2;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct Credential
+    {
+        public int Flags;
+        public int Type;
+        public string TargetName;
+        public string Comment;
+        public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten;
+        public int CredentialBlobSize;
+        public IntPtr CredentialBlob;
+        public int Persist;
+        public int AttributeCount;
+        public IntPtr Attributes;
+        public string TargetAlias;
+        public string UserName;
+    }
+
+    [DllImport("advapi32.dll", EntryPoint = "CredReadW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CredRead(string target, int type, int flags, out IntPtr credential);
+
+    [DllImport("advapi32.dll", EntryPoint = "CredWriteW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CredWrite(ref Credential credential, int flags);
+
+    [DllImport("advapi32.dll")]
+    private static extern void CredFree(IntPtr buffer);
+
+    public static string Read(string target)
+    {
+        IntPtr buffer;
+        if (!CredRead(target, Generic, 0, out buffer)) return null;
+        try
+        {
+            var credential = (Credential)Marshal.PtrToStructure(buffer, typeof(Credential));
+            return Marshal.PtrToStringUni(credential.CredentialBlob, credential.CredentialBlobSize / 2);
+        }
+        finally
+        {
+            CredFree(buffer);
+        }
+    }
+
+    public static void Write(string target, string userName, string secret)
+    {
+        var bytes = Encoding.Unicode.GetBytes(secret);
+        var credential = new Credential
+        {
+            Type = Generic,
+            TargetName = target,
+            UserName = userName,
+            Persist = PersistLocalMachine,
+            CredentialBlobSize = bytes.Length,
+            CredentialBlob = Marshal.AllocHGlobal(bytes.Length),
+        };
+        try
+        {
+            Marshal.Copy(bytes, 0, credential.CredentialBlob, bytes.Length);
+            if (!CredWrite(ref credential, 0)) throw new Win32Exception();
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(credential.CredentialBlob);
+        }
+    }
+}
+'@
+}
+
+# RELEASE_KEYSTORE_PATH as Gradle reads it: the environment first, then local.properties, relative to android/.
+function Get-KeystorePath {
+    $path = $env:RELEASE_KEYSTORE_PATH
+    if (-not $path) {
+        $properties = Join-Path $android 'local.properties'
+        if (Test-Path -LiteralPath $properties) {
+            $line = Select-String -LiteralPath $properties -Pattern '^\s*RELEASE_KEYSTORE_PATH\s*[=:]\s*(.+?)\s*$' | Select-Object -First 1
+            if ($line) { $path = $line.Matches[0].Groups[1].Value }
+        }
+    }
+    if (-not $path) { throw 'RELEASE_KEYSTORE_PATH is set neither in android/local.properties nor in the environment.' }
+    if (-not [System.IO.Path]::IsPathRooted($path)) { $path = Join-Path $android $path }
+    $path
+}
 
 function Invoke-Gradle([string[]]$Tasks) {
     Push-Location -LiteralPath $android
@@ -52,6 +158,36 @@ function Step-Version([string]$Text) {
     $raised = [regex]::Replace($Text, '(?m)^versionCode=\d+(?=\r?$)', "versionCode=$newCode")
     $raised = [regex]::Replace($raised, '(?m)^versionName=[\d.]+(?=\r?$)', "versionName=$newName")
     [pscustomobject]@{ Text = $raised; Code = $newCode; Name = $newName }
+}
+
+if ($SavePassword) {
+    $keystore = Get-KeystorePath
+    $password = Read-Host -MaskInput "Password of $keystore"
+    try {
+        $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            $keystore, $password, [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+        $certificate.Dispose()
+    }
+    catch {
+        throw "That password does not open $keystore. Nothing was saved."
+    }
+    Initialize-CredentialStore
+    [ReelCabinCredentials]::Write($credentialTarget, 'reelcabin', $password)
+    Write-Host "Saved in Windows Credential Manager as '$credentialTarget'."
+    return
+}
+
+# Filled from Credential Manager for this run only, and cleared at the end.
+$filled = @()
+if ($IsWindows -and -not $env:RELEASE_STORE_PASSWORD -and -not $env:RELEASE_KEY_PASSWORD -and
+    -not (Select-String -LiteralPath (Join-Path $android 'local.properties') -Pattern '^\s*RELEASE_(STORE|KEY)_PASSWORD\s*[=:]' -Quiet -ErrorAction SilentlyContinue)) {
+    Initialize-CredentialStore
+    $saved = [ReelCabinCredentials]::Read($credentialTarget)
+    if ($saved) {
+        $env:RELEASE_STORE_PASSWORD = $saved
+        $env:RELEASE_KEY_PASSWORD = $saved
+        $filled = 'RELEASE_STORE_PASSWORD', 'RELEASE_KEY_PASSWORD'
+    }
 }
 
 Push-Location -LiteralPath $root
@@ -119,5 +255,6 @@ foreach ($file in $written) {
 
 }
 finally {
+    foreach ($name in $filled) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
     Pop-Location
 }
