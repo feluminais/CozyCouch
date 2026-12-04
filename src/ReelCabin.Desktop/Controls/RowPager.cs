@@ -15,7 +15,7 @@ public sealed class RowPager
 {
     private const double Edge = 1;
     // How far from a row's end the pointer brings up the arrow on that end.
-    private const double EdgeZone = 120;
+    private const double EdgeZone = 96;
     private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(220);
 
     private readonly ScrollViewer _row;

@@ -682,22 +682,13 @@
         <Style Selector="Button.icon:disabled Path.icon">
             <Setter Property="Opacity" Value="0.5" />
         </Style>
-        <!-- The arrow over a row's end: a small round chip that fades in while the pointer is near that end and takes no
-             clicks while hidden. -->
+        <!-- The arrow over a row's end: a strip as tall as the posters that fades the row into the page, with a bare
+             chevron at the edge. It fades in while the pointer is near that end and takes no clicks while hidden. -->
         <Style Selector="Button.rowEdge">
-            <Setter Property="Width" Value="28" />
-            <Setter Property="Height" Value="28" />
-            <Setter Property="MinWidth" Value="0" />
-            <Setter Property="MinHeight" Value="0" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Width" Value="56" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="6,0" />
             <Setter Property="Focusable" Value="False" />
-            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Opacity" Value="0" />
             <Setter Property="IsHitTestVisible" Value="False" />
             <Setter Property="Transitions">
@@ -705,22 +696,46 @@
                     <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
                 </Transitions>
             </Setter>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Panel>
+                        <Border x:Name="Fade" Background="{DynamicResource PageBrush}" />
+                        <ContentPresenter Content="{TemplateBinding Content}" Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                    </Panel>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Button.rowEdge.next">
+            <Setter Property="HorizontalContentAlignment" Value="Right" />
+        </Style>
+        <Style Selector="Button.rowEdge.previous">
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+        </Style>
+        <Style Selector="Button.rowEdge.next /template/ Border#Fade">
+            <Setter Property="OpacityMask">
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                    <GradientStop Offset="0" Color="#00000000" />
+                    <GradientStop Offset="0.6" Color="#EB000000" />
+                    <GradientStop Offset="1" Color="#EB000000" />
+                </LinearGradientBrush>
+            </Setter>
+        </Style>
+        <Style Selector="Button.rowEdge.previous /template/ Border#Fade">
+            <Setter Property="OpacityMask">
+                <LinearGradientBrush StartPoint="100%,0%" EndPoint="0%,0%">
+                    <GradientStop Offset="0" Color="#00000000" />
+                    <GradientStop Offset="0.6" Color="#EB000000" />
+                    <GradientStop Offset="1" Color="#EB000000" />
+                </LinearGradientBrush>
+            </Setter>
         </Style>
         <Style Selector="Button.rowEdge Path.icon">
-            <Setter Property="Width" Value="16" />
-            <Setter Property="Height" Value="16" />
-            <Setter Property="Stretch" Value="Uniform" />
+            <Setter Property="StrokeThickness" Value="2" />
         </Style>
         <Style Selector="Button.rowEdge.shown">
-            <Setter Property="Opacity" Value="0.9" />
-            <Setter Property="IsHitTestVisible" Value="True" />
-        </Style>
-        <Style Selector="Button.rowEdge:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.rowEdge:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-        </Style>
-        <Style Selector="Button.rowEdge:pointerover">
             <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
         </Style>
         <Style Selector="Button.rowEdge:pointerover Path.icon">
             <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
