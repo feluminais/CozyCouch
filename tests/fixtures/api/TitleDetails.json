@@ -38,5 +38,14 @@
     "runtimeMin": 170
   },
   "tmdbRating": 8.6,
-  "ratingFrom": "Imdb"
+  "ratingFrom": "Imdb",
+  "cast": [
+    {
+      "id": 1158,
+      "name": "Al Pacino",
+      "role": "Vincent Hanna",
+      "episodes": 62,
+      "profilePath": "/al.jpg"
+    }
+  ]
 }

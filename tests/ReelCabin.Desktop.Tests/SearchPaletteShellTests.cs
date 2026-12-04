@@ -231,8 +231,8 @@ public partial class MainWindowViewModelTests
     [AvaloniaFact]
     public async Task Palette_TypingArrowsAndEnter_WorkFromTheKeyboard()
     {
-        _library.Details[2] = FakeLibrary.Movie(2, "Dune");
-        _library.LocalSearch = _ => [FakeLibrary.Card(1, "Heat"), FakeLibrary.Card(2, "Dune")];
+        _library.Details[2] = FakeLibrary.Movie(2, "Dune: Part Two");
+        _library.LocalSearch = _ => [FakeLibrary.Card(1, "Dune"), FakeLibrary.Card(2, "Dune: Part Two")];
         var vm = Create();
         var window = new MainWindow { DataContext = vm };
         window.Show();
@@ -243,7 +243,7 @@ public partial class MainWindowViewModelTests
         await WaitUntil(() => vm.Search.Rows.Count == 3);
         Assert.Equal("du", vm.Search.Query);
         window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
-        Assert.Equal("Dune", vm.Search.Selected?.Text);
+        Assert.Equal("Dune: Part Two", vm.Search.Selected?.Text);
         window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
         Flush();
 
