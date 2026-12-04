@@ -18,7 +18,7 @@ public sealed class ViewerSearches(Func<Viewer, ISearchService> build)
 
         lock (_gate)
         {
-            if (_kept.TryGetValue(viewer.UserId, out var kept) && SameFolders(kept.Viewer, viewer)) return kept.Search;
+            if (_kept.TryGetValue(viewer.UserId, out var kept) && kept.Viewer == viewer) return kept.Search;
 
             var search = build(viewer);
             _kept[viewer.UserId] = (viewer, search);
@@ -36,9 +36,4 @@ public sealed class ViewerSearches(Func<Viewer, ISearchService> build)
     {
         lock (_gate) _kept.Clear();
     }
-
-    private static bool SameFolders(Viewer a, Viewer b) =>
-        a.AllowedFolderIds is null || b.AllowedFolderIds is null
-            ? a.AllowedFolderIds is null && b.AllowedFolderIds is null
-            : a.AllowedFolderIds.SetEquals(b.AllowedFolderIds);
 }
