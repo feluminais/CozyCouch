@@ -77,7 +77,7 @@ public interface DownloadDb {
     public suspend fun deleteAll()
 }
 
-@Database(entities = [Download::class], version = 1, exportSchema = false)
+@Database(entities = [Download::class], version = 1, exportSchema = true)
 public abstract class DownloadDatabase : RoomDatabase() {
     public abstract fun downloads(): DownloadDb
 

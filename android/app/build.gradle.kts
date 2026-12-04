@@ -14,6 +14,11 @@ kotlin {
     }
 }
 
+// Room writes each database version's schema here, in git, so a migration between two versions can be tested.
+ksp {
+    arg("room.schemaLocation", layout.projectDirectory.dir("schemas").asFile.path)
+}
+
 // The samples the desktop's tests write: tests/fixtures at the repository root.
 val fixtures: File = rootProject.projectDir.resolve("../tests/fixtures").canonicalFile
 val manifest: File = file("src/main/AndroidManifest.xml")
