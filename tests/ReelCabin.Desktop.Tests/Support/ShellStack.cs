@@ -1,3 +1,4 @@
+using ReelCabin.Desktop.Sharing;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
@@ -26,6 +27,7 @@ internal sealed class ShellStack : IDisposable
                 services.AddSingleton(_ => new HttpClient(new NoNetwork()));
                 services.AddSingleton(sp => new Connectivity(
                     _ => Task.FromResult(false), TimeProvider.System, sp.GetRequiredService<ActivityHub>()));
+                services.AddSingleton<IFirewall>(new FakeFirewall());
                 overrides?.Invoke(services);
             });
     }

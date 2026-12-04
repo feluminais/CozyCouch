@@ -186,7 +186,16 @@
                     <TextBlock Text="{Binding Warning}" IsVisible="{Binding HasWarning}" TextWrapping="Wrap"
                                Foreground="{DynamicResource WarningTextBrush}" />
                     <TextBlock x:Name="ListeningWarning" Text="{Binding ListeningWarning}" TextWrapping="Wrap"
-                               Foreground="{DynamicResource WarningTextBrush}" />
+                               IsVisible="{Binding HasListeningWarning}" Foreground="{DynamicResource WarningTextBrush}" />
+                    <DockPanel x:Name="FirewallProblem" IsVisible="{Binding HasFirewallProblem}">
+                        <Button x:Name="FirewallFix" DockPanel.Dock="Right" Classes="small" Margin="12,0,0,0" VerticalAlignment="Center"
+                                Content="{Binding FirewallFix}" Command="{Binding FixFirewallCommand}" />
+                        <TextBlock Text="{Binding FirewallProblem}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource WarningTextBrush}" />
+                    </DockPanel>
+                    <TextBlock Text="{Binding FirewallMessage}" TextWrapping="Wrap"
+                               IsVisible="{Binding FirewallMessage, Converter={x:Static ObjectConverters.IsNotNull}}"
+                               Foreground="{DynamicResource ErrorTextBrush}" />
                     <TextBlock Classes="muted" Text="{Binding LinksNote}" IsVisible="{Binding HasLinksNote}" TextWrapping="Wrap" />
                     <Button x:Name="SharingGuideLink" Classes="textLink" Command="{Binding ShowGuideCommand}" IsEnabled="{Binding IsLoaded}">
                         <TextBlock Text="Sharing security" TextDecorations="Underline" />
@@ -229,6 +238,9 @@
                         <CheckBox Content="Start with Windows" IsChecked="{Binding StartsWithWindows}" />
                         <CheckBox x:Name="PublicNetworksBox" Content="Allow connections on Public networks"
                                   IsChecked="{Binding AllowPublicNetworks}" />
+                        <Button x:Name="FirewallSettingsLink" Classes="textLink" Command="{Binding OpenFirewallSettingsCommand}">
+                            <TextBlock Text="Open firewall settings" TextDecorations="Underline" />
+                        </Button>
 
                         <StackPanel Spacing="4">
                             <TextBlock Classes="heading" Text="Router port forward" />

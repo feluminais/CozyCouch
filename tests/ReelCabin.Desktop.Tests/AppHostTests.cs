@@ -1,5 +1,6 @@
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using ReelCabin.Desktop.Sharing;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Playback;
@@ -50,6 +51,7 @@ public sealed class AppHostTests : IDisposable
             services.AddSingleton(_ => new HttpClient(new NoNetwork()));
             services.AddSingleton(sp => new Connectivity(
                 _ => Task.FromResult(false), TimeProvider.System, sp.GetRequiredService<ActivityHub>()));
+            services.AddSingleton<IFirewall>(new FakeFirewall());
         });
 
     [AvaloniaFact]

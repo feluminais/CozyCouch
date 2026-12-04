@@ -16,6 +16,20 @@ public partial class SharingView : UserControl
     {
         InitializeComponent();
         _ = new ScrollMemory(this, Scroller);
+        PeopleList.GotFocus += OnPeopleFocus;
+    }
+
+    // Tab reaches only rows that exist, and the list makes a row once it comes near sight. So the focused row is brought
+    // into sight with room for its neighbours, and Tab finds the next row there.
+    private const double NeighbourRoom = 48;
+
+    private void OnPeopleFocus(object? sender, FocusChangedEventArgs e)
+    {
+        var row = (e.Source as Visual)?.GetSelfAndVisualAncestors().FirstOrDefault(v => v.GetVisualParent() is VirtualizingStackPanel);
+        if (row is not Control container) return;
+
+        var size = container.Bounds.Size;
+        container.BringIntoView(new Rect(0, -NeighbourRoom, size.Width, size.Height + 2 * NeighbourRoom));
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

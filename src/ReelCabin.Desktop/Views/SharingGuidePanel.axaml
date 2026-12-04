@@ -74,7 +74,7 @@
             <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="Stay safe" />
             <Grid Classes="advice" ColumnDefinitions="20,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
                 <TextBlock Classes="muted" Text="•" />
-                <SelectableTextBlock IsTabStop="False" Grid.Column="1" Text="When Windows asks about the firewall, allow Private networks only." />
+                <SelectableTextBlock IsTabStop="False" Grid.Column="1" Text="Keep the firewall to Private networks. The Sharing page says when it lets ReelCabin in on Public ones." />
                 <TextBlock Grid.Row="1" Classes="muted" Text="•" />
                 <SelectableTextBlock IsTabStop="False" Grid.Row="1" Grid.Column="1" Text="Share only with people you know." />
                 <TextBlock Grid.Row="2" Classes="muted" Text="•" />

@@ -13,8 +13,10 @@ through ReelCabin on both sides.
 ## Set it up
 
 1. Turn sharing on. It listens on port `47880` over HTTPS, and on UDP `47880` for devices looking for it. It refuses
-   what arrives over a network Windows calls Public. The first time, Windows asks about the firewall: allow Private
-   networks only.
+   what arrives over a network Windows calls Public. The first time, Windows asks to let ReelCabin add a firewall rule
+   for Private networks; choose **Yes**. When the firewall blocks ReelCabin, or lets it in on Public networks too, the
+   Sharing page says so and offers **Allow** or **Private only**. **Open firewall settings**, under **Connection**,
+   opens Windows' list of allowed apps.
 2. Choose **Add person** and pick the folders they may see.
 3. They install ReelCabin from the [latest release](https://github.com/feluminais/ReelCabin/releases). Windows
    SmartScreen warns once, because the installer is unsigned.
@@ -184,7 +186,7 @@ their own, so a 36 GB remux of a 2 h 20 min film needs about 34 Mbit/s of upload
 
 ## Staying safe
 
-- When Windows asks about the firewall, allow Private networks only.
+- Keep the firewall to Private networks. The Sharing page says when it lets ReelCabin in on Public ones.
 - Share only with people you know.
 - Send each invite in a private chat, and cancel the ones nobody used.
 - Use long passwords that you use nowhere else.
