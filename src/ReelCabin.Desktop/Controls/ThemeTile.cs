@@ -29,41 +29,44 @@ public sealed class ThemeTile : Control
         var size = Math.Min(Bounds.Width, Bounds.Height);
         if (size <= 0) return;
 
+        // Square corners and bands inside the outline: at list-row size a rounded corner or an outline drawn over the
+        // bands would hide the narrow highlight band at the edge.
         var tile = new Rect(0, 0, size, size);
-        var corner = size * 0.2;
-        var shape = new RoundedRect(tile, corner);
+        var inside = tile.Deflate(1);
+        var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         var theme = Appearance.Resolve(ThemeId);
-        using (context.PushClip(shape))
+        if (theme == ThemeVariant.Default)
         {
-            if (theme == ThemeVariant.Default)
-            {
-                Draw(context, size, ThemeVariant.Light, 0, size / 2);
-                Draw(context, size, ThemeVariant.Dark, size / 2, size / 2);
-            }
-            else
-            {
-                Draw(context, size, theme, 0, size);
-            }
+            var middle = Snap(inside.Top + inside.Height / 2, scale);
+            Draw(context, inside, scale, ThemeVariant.Light, inside.Top, middle - inside.Top);
+            Draw(context, inside, scale, ThemeVariant.Dark, middle, inside.Bottom - middle);
+        }
+        else
+        {
+            Draw(context, inside, scale, theme, inside.Top, inside.Height);
         }
 
         // An edge in the colours of the theme that is on, so a black tile still shows on a dark list.
         if (Brush("ButtonBorderBrush", ActualThemeVariant) is { } edge)
-            context.DrawRectangle(null, new Pen(edge, 1), new RoundedRect(tile.Deflate(0.5), corner));
+            context.DrawRectangle(null, new Pen(edge, 1), tile.Deflate(0.5));
     }
 
     // Widths of the page, panel, accent and highlight bands, as parts of the tile.
-    private static readonly double[] Bands = [0.4, 0.25, 0.23, 0.12];
+    private static readonly double[] Bands = [0.34, 0.22, 0.24, 0.2];
 
     private static readonly string[] HighlightKeys = ["NavIndicatorBrush", "LinkTextBrush"];
 
-    private static void Draw(DrawingContext context, double size, ThemeVariant theme, double top, double height)
+    // Band edges fall on whole screen pixels, also at 125% or 150%, so no blended sliver shows between two colours.
+    private static void Draw(DrawingContext context, Rect area, double scale, ThemeVariant theme, double top, double height)
     {
-        var x = 0.0;
+        var left = area.Left;
+        var covered = 0.0;
         foreach (var (brush, part) in Colours(theme).Zip(Bands))
         {
-            var width = size * part;
-            if (brush is not null) context.FillRectangle(brush, new Rect(x, top, width + 0.5, height));
-            x += width;
+            covered += part;
+            var right = Snap(area.Left + area.Width * covered, scale);
+            if (brush is not null && right > left) context.FillRectangle(brush, new Rect(left, top, right - left, height));
+            left = right;
         }
     }
 
@@ -79,6 +82,8 @@ public sealed class ThemeTile : Control
 
     private static bool SameColour(IBrush? a, IBrush? b) =>
         a is ISolidColorBrush x && b is ISolidColorBrush y ? x.Color == y.Color : ReferenceEquals(a, b);
+
+    private static double Snap(double value, double scale) => Math.Round(value * scale) / scale;
 
     private static IBrush? Brush(string key, ThemeVariant theme) =>
         Application.Current?.TryGetResource(key, theme, out var found) == true ? found as IBrush : null;
