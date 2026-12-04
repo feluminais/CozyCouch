@@ -31,6 +31,7 @@ import kotlinx.coroutines.withContext
  */
 public data class SettingsState(
     val player: PlayerChoice = PlayerChoice.BuiltIn,
+    val gestures: Gestures = Gestures(),
     val anotherPlayer: String? = null,
     val picking: List<ExternalPlayer>? = null,
     val serverName: String = "",
@@ -46,9 +47,12 @@ public sealed interface SettingsEvent {
 
     /** The player choice couldn't be saved. */
     public data object NotSaved : SettingsEvent
+
+    /** A playback setting couldn't be saved. */
+    public data object GestureNotSaved : SettingsEvent
 }
 
-/** Settings: the player choice, the server and account this phone is signed in to, and Sign out, which deletes downloads. */
+/** Settings: the player choice, the player's gestures, the server and account this phone is signed in to, and Sign out, which deletes downloads. */
 public class SettingsViewModel(
     private val account: Account,
     private val preferences: Preferences,
@@ -68,11 +72,13 @@ public class SettingsViewModel(
         viewModelScope.launch {
             val player = (preferences.player() as? Outcome.Ok)?.value ?: PlayerChoice.BuiltIn
             val another = (preferences.anotherPlayer() as? Outcome.Ok)?.value
+            val gestures = (preferences.gestures() as? Outcome.Ok)?.value ?: Gestures()
             val saved = (account.saved() as? Outcome.Ok)?.value
             val label = another?.let { name -> installed().firstOrNull { it.packageName == name }?.label }
             _state.update {
                 it.copy(
                     player = player,
+                    gestures = gestures,
                     anotherPlayer = label,
                     serverName = saved?.endpoint?.serverName.orEmpty(),
                     address = saved?.endpoint?.addresses?.firstOrNull().orEmpty(),
@@ -101,6 +107,20 @@ public class SettingsViewModel(
         _state.update { it.copy(player = PlayerChoice.AnotherPlayer, anotherPlayer = player.label, picking = null) }
         viewModelScope.launch {
             if (preferences.setAnotherPlayer(player.packageName) is Outcome.Err) _events.tryEmit(SettingsEvent.NotSaved)
+        }
+    }
+
+    public fun onSkipChosen(seconds: Int) {
+        _state.update { it.copy(gestures = it.gestures.copy(skipSeconds = seconds)) }
+        viewModelScope.launch {
+            if (preferences.setSkipSeconds(seconds) is Outcome.Err) _events.tryEmit(SettingsEvent.GestureNotSaved)
+        }
+    }
+
+    public fun onSwipesChanged(on: Boolean) {
+        _state.update { it.copy(gestures = it.gestures.copy(swipes = on)) }
+        viewModelScope.launch {
+            if (preferences.setSwipes(on) is Outcome.Err) _events.tryEmit(SettingsEvent.GestureNotSaved)
         }
     }
 

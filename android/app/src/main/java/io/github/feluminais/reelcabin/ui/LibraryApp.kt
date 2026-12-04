@@ -1,6 +1,7 @@
 package io.github.feluminais.reelcabin.ui
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,6 +52,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import io.github.feluminais.reelcabin.R
+import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.downloads.DownloadProblem
 import io.github.feluminais.reelcabin.downloads.DownloadsEvent
 import io.github.feluminais.reelcabin.downloads.DownloadsViewModel
@@ -59,6 +62,7 @@ import io.github.feluminais.reelcabin.library.Banner
 import io.github.feluminais.reelcabin.library.ConnectionEvent
 import io.github.feluminais.reelcabin.library.ConnectionViewModel
 import io.github.feluminais.reelcabin.library.Frame
+import io.github.feluminais.reelcabin.library.Gestures
 import io.github.feluminais.reelcabin.library.GridViewModel
 import io.github.feluminais.reelcabin.library.HomeViewModel
 import io.github.feluminais.reelcabin.library.LibrarySession
@@ -78,6 +82,9 @@ import io.github.feluminais.reelcabin.ui.party.PartyBarView
 import io.github.feluminais.reelcabin.ui.party.PartyEvents
 import io.github.feluminais.reelcabin.ui.party.PartyInBackground
 import io.github.feluminais.reelcabin.ui.party.PartyOpens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
 
@@ -115,10 +122,17 @@ public class DownloadAccess(public val notifications: () -> Boolean, public val 
 
 /**
  * The library of the server this phone has joined. [onLeave] runs once the phone has signed out, from Settings or a
- * screen that covers the pages, or finds it has no saved connection; Connect comes next.
+ * screen that covers the pages, or finds it has no saved connection; Connect comes next. [shareLog] makes the share
+ * Settings starts for its log, off the main thread, or null when it couldn't be made.
  */
 @Composable
-public fun LibraryApp(sessions: Sessions, access: DownloadAccess, onLeave: () -> Unit, modifier: Modifier = Modifier) {
+public fun LibraryApp(
+    sessions: Sessions,
+    access: DownloadAccess,
+    onLeave: () -> Unit,
+    modifier: Modifier = Modifier,
+    shareLog: () -> Intent? = { null },
+) {
     val opened by produceState<Opened?>(null, sessions) { value = Opened(sessions.current()) }
     val session = opened?.session
     when {
@@ -130,7 +144,9 @@ public fun LibraryApp(sessions: Sessions, access: DownloadAccess, onLeave: () ->
         }
         // The session owns the view models, so they end with it rather than with this screen.
         else -> key(session) {
-            CompositionLocalProvider(LocalViewModelStoreOwner provides session) { SessionPages(session, access, onLeave, modifier) }
+            CompositionLocalProvider(LocalViewModelStoreOwner provides session) {
+                SessionPages(session, access, onLeave, shareLog, modifier)
+            }
         }
     }
 }
@@ -138,7 +154,13 @@ public fun LibraryApp(sessions: Sessions, access: DownloadAccess, onLeave: () ->
 private class Opened(val session: LibrarySession?)
 
 @Composable
-private fun SessionPages(session: LibrarySession, access: DownloadAccess, onLeave: () -> Unit, modifier: Modifier = Modifier) {
+private fun SessionPages(
+    session: LibrarySession,
+    access: DownloadAccess,
+    onLeave: () -> Unit,
+    shareLog: () -> Intent?,
+    modifier: Modifier = Modifier,
+) {
     val connection: ConnectionViewModel = viewModel(factory = ConnectionViewModel.factory(session.monitor, session.signOut))
     val frame by connection.frame.collectAsStateWithLifecycle()
     // Kept here, so a covered page that clears returns to where the viewer was.
@@ -154,10 +176,12 @@ private fun SessionPages(session: LibrarySession, access: DownloadAccess, onLeav
         }
     }
 
+    // Back in front: a server found out of reach while the phone was away is asked again now, not after its back-off.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { connection.onRetry() }
     PartyInBackground(session.party)
     when (val shown = frame) {
         is Frame.Covered -> CoveredScreen(shown, snackbars, connection::onRetry, connection::onSignOut, modifier)
-        is Frame.Pages -> Pages(navController, session, access, shown.banner, connection::onRetry, modifier)
+        is Frame.Pages -> Pages(navController, session, access, shown.banner, connection::onRetry, shareLog, modifier)
         Frame.Left -> {
             LaunchedEffect(shown) { leave() }
             PageLoading(modifier)
@@ -172,6 +196,7 @@ private fun Pages(
     access: DownloadAccess,
     banner: Banner?,
     onRetry: () -> Unit,
+    shareLog: () -> Intent?,
     modifier: Modifier = Modifier,
 ) {
     val entry by navController.currentBackStackEntryAsState()
@@ -233,7 +258,7 @@ private fun Pages(
                 .padding(padding)
                 .consumeWindowInsets(padding),
         ) {
-            tabs(navController, session, players, Shared(external, downloads, party))
+            tabs(navController, session, players, Shared(external, downloads, party), shareLog)
             composable<SearchRoute> {
                 val search: SearchViewModel = viewModel(factory = SearchViewModel.factory(session.library))
                 val query by search.query.collectAsStateWithLifecycle()
@@ -308,6 +333,9 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
     val state by player.state.collectAsStateWithLifecycle()
     val playback by player.playback.collectAsStateWithLifecycle()
     val bar by shared.party.bar.collectAsStateWithLifecycle()
+    val gestures by produceState(Gestures(), session.preferences) {
+        value = (session.preferences.gestures() as? Outcome.Ok)?.value ?: Gestures()
+    }
     // Locked, or another app in front: the film waits where it was. A turn of the phone also stops the activity, to
     // make it anew; the player lives on in its view model and only its surface is handed over, so it plays on.
     val activity = LocalActivity.current
@@ -335,6 +363,7 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
         },
         onBack = { navController.navigateUp() },
         partyBar = bar?.let { shown -> { PartyBarView(shown, shared.party) } },
+        gestures = gestures,
     )
 }
 
@@ -362,12 +391,20 @@ private fun DownloadEvents(downloads: DownloadsViewModel, snackbars: SnackbarHos
     }
 }
 
-private fun NavGraphBuilder.tabs(navController: NavHostController, session: LibrarySession, players: ExternalPlayers, shared: Shared) {
+private fun NavGraphBuilder.tabs(
+    navController: NavHostController,
+    session: LibrarySession,
+    players: ExternalPlayers,
+    shared: Shared,
+    shareLog: () -> Intent?,
+) {
     val open: (Int) -> Unit = { navController.navigate(TitleRoute(it)) }
     val search: () -> Unit = { navController.navigate(SearchRoute) }
     composable<HomeRoute> {
-        val home: HomeViewModel = viewModel(factory = HomeViewModel.factory(session.library))
+        val home: HomeViewModel = viewModel(factory = HomeViewModel.factory(session.library, session.progress.pending))
         val state by home.state.collectAsStateWithLifecycle()
+        // Back from the player or another tab: Continue watching reads where the film stopped.
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { home.onShown() }
         val rooms by shared.party.rooms.collectAsStateWithLifecycle()
         HomeScreen(
             state,
@@ -415,31 +452,48 @@ private fun NavGraphBuilder.tabs(navController: NavHostController, session: Libr
             onRemove = shared.downloads::onRemove,
         )
     }
-    composable<SettingsRoute> {
-        val settings: SettingsViewModel = viewModel(
-            factory = SettingsViewModel.factory(session.account, session.preferences, session.signOut, session.downloads.all, players),
-        )
-        val state by settings.state.collectAsStateWithLifecycle()
-        val snackbars = remember { SnackbarHostState() }
-        val signOutFailed = stringResource(R.string.connection_sign_out_failed)
-        val notSaved = stringResource(R.string.settings_player_not_saved)
-        LaunchedEffect(settings) {
-            settings.events.collect { event ->
-                when (event) {
-                    SettingsEvent.SignOutFailed -> snackbars.showSnackbar(signOutFailed)
-                    SettingsEvent.NotSaved -> snackbars.showSnackbar(notSaved)
-                }
+    composable<SettingsRoute> { SettingsPage(session, players, shareLog) }
+}
+
+/** Settings, with the events it shows as snackbars, and Share log started off the main thread. */
+@Composable
+private fun SettingsPage(session: LibrarySession, players: ExternalPlayers, shareLog: () -> Intent?) {
+    val settings: SettingsViewModel = viewModel(
+        factory = SettingsViewModel.factory(session.account, session.preferences, session.signOut, session.downloads.all, players),
+    )
+    val state by settings.state.collectAsStateWithLifecycle()
+    val snackbars = remember { SnackbarHostState() }
+    val signOutFailed = stringResource(R.string.connection_sign_out_failed)
+    val notSaved = stringResource(R.string.settings_player_not_saved)
+    val gestureNotSaved = stringResource(R.string.settings_playback_not_saved)
+    val logNotShared = stringResource(R.string.settings_log_not_shared)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(settings) {
+        settings.events.collect { event ->
+            when (event) {
+                SettingsEvent.SignOutFailed -> snackbars.showSnackbar(signOutFailed)
+                SettingsEvent.NotSaved -> snackbars.showSnackbar(notSaved)
+                SettingsEvent.GestureNotSaved -> snackbars.showSnackbar(gestureNotSaved)
             }
         }
-        SettingsScreen(
-            state,
-            snackbars,
-            onPlayerChange = settings::onPlayerChosen,
-            onAnotherPlayerPick = settings::onAnotherPlayerPicked,
-            onPickerDismiss = settings::onPickerDismissed,
-            onSignOut = settings::onSignOut,
-        )
     }
+    SettingsScreen(
+        state,
+        snackbars,
+        onPlayerChange = settings::onPlayerChosen,
+        onAnotherPlayerPick = settings::onAnotherPlayerPicked,
+        onPickerDismiss = settings::onPickerDismissed,
+        onSignOut = settings::onSignOut,
+        onSkipChange = settings::onSkipChosen,
+        onSwipesChange = settings::onSwipesChanged,
+        onShareLog = {
+            scope.launch {
+                val share = withContext(Dispatchers.IO) { shareLog() }
+                if (share == null) snackbars.showSnackbar(logNotShared) else context.startActivity(share)
+            }
+        },
+    )
 }
 
 @Composable

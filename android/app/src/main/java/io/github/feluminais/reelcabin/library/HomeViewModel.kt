@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.net.ContinueItem
 import io.github.feluminais.reelcabin.net.TitleCard
+import io.github.feluminais.reelcabin.player.PendingProgress
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,17 +29,38 @@ public data class HomeState(
         get() = !loading && !failed && continueWatching.isEmpty() && recent.isEmpty()
 }
 
-/** Home: Continue watching and Recently added, read again whenever the library changes. */
-public class HomeViewModel(private val library: LibraryRepository) : ViewModel() {
+/**
+ * Home: Continue watching and Recently added, read again whenever the library changes, the page comes back into view,
+ * or the server takes progress [waiting] to be sent, as when the player over the page closed.
+ */
+public class HomeViewModel(
+    private val library: LibraryRepository,
+    private val waiting: StateFlow<Map<Int, PendingProgress>> = MutableStateFlow(emptyMap()),
+) : ViewModel() {
     private val _state = MutableStateFlow(HomeState())
     public val state: StateFlow<HomeState> = _state.asStateFlow()
 
     private var loading: Job? = null
     private var read = false
+    private var shownBefore = false
 
     init {
         load()
         viewModelScope.launch { library.changed.collect { load() } }
+        viewModelScope.launch {
+            var before = waiting.value
+            waiting.collect { now ->
+                // The server has a file's progress now: its rows read it. The server says so too, but only seconds later.
+                if ((before.keys - now.keys).isNotEmpty()) load()
+                before = now
+            }
+        }
+    }
+
+    /** The page came into view, as when the player over it closed. The first time, it is already loading. */
+    public fun onShown() {
+        if (shownBefore) load()
+        shownBefore = true
     }
 
     public fun onRetry() {
@@ -64,8 +86,9 @@ public class HomeViewModel(private val library: LibraryRepository) : ViewModel()
     }
 
     public companion object {
-        public fun factory(library: LibraryRepository): ViewModelProvider.Factory = viewModelFactory {
-            initializer { HomeViewModel(library) }
-        }
+        public fun factory(library: LibraryRepository, waiting: StateFlow<Map<Int, PendingProgress>>): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { HomeViewModel(library, waiting) }
+            }
     }
 }

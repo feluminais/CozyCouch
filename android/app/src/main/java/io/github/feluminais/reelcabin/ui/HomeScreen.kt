@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -127,21 +126,15 @@ private fun Section(
 
 @Composable
 private fun ContinueCard(item: ContinueItem, images: ImageLoader, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.width(CARD_WIDTH), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        PosterCard(
-            name = item.titleName,
-            detail = item.episodeLabel,
-            posterPath = item.posterPath,
-            images = images,
-            onClick = onClick,
-        )
-        if (item.durationS > 0 && item.positionS > 0) {
-            LinearProgressIndicator(
-                progress = { (item.positionS / item.durationS).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+    PosterCard(
+        name = item.titleName,
+        detail = item.episodeLabel,
+        posterPath = item.posterPath,
+        images = images,
+        onClick = onClick,
+        modifier = modifier.width(CARD_WIDTH),
+        progress = if (item.durationS > 0 && item.positionS > 0) (item.positionS / item.durationS).toFloat() else null,
+    )
 }
 
 /** "Anna is watching Dune", with Join. */

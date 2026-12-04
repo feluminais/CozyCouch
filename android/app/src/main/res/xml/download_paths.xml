@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the downloads folder: its files are named by id, so a URI says nothing of the library's paths. -->
+<!-- The downloads folder: its files are named by id, so a URI says nothing of the library's paths. And the shared log,
+     which holds no path, token or fingerprint (core/Log.kt). -->
 <paths>
     <files-path name="downloads" path="downloads/" />
+    <files-path name="log" path="logs/export/" />
 </paths>

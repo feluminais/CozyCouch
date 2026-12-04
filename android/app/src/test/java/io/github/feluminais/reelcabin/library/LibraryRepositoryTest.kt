@@ -25,8 +25,6 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Test
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 
 class LibraryRepositoryTest {
@@ -128,24 +126,19 @@ class LibraryRepositoryTest {
         changed.await()
     }
 
-    // Whatever changed while the link was down went unheard.
+    // Whatever changed while the link was down went unheard, even when the drop was tried again at once.
     @Test
     fun ConnectionComesBack_RaisesChanged() = runTest {
-        val again = CountDownLatch(1)
         routes.on("ping") { ping() }
             .on("events") { openEvents().setBody("") }
-            .on("events") {
-                again.await(TIMEOUT_S, TimeUnit.SECONDS)
-                openEvents()
-            }
+            .on("events") { openEvents() }
         val (library, monitor) = connected()
-        backgroundScope.launch { monitor.run() }
-        monitor.state.first { it == ConnectionState.Unreachable }
         val changed = async(start = CoroutineStart.UNDISPATCHED) { library.changed.first() }
 
-        again.countDown()
+        backgroundScope.launch { monitor.run() }
 
         changed.await()
+        assertEquals(2, routes.count("events"))
     }
 
     @Test
@@ -189,8 +182,4 @@ class LibraryRepositoryTest {
     private fun ok(body: String) = MockResponse().setBody(body)
 
     private fun <T> Outcome<T>.value(): T = (this as Outcome.Ok).value
-
-    private companion object {
-        const val TIMEOUT_S = 10L
-    }
 }

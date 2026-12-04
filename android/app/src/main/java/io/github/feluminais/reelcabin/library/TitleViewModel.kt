@@ -23,12 +23,13 @@ import java.util.Locale
 import kotlin.math.floor
 
 /**
- * [season] is the number of the season listed. [gone]: the title is no longer shared. [failed]: nothing could be read
- * yet.
+ * [season] is the number of the season listed. [nextFileId]: the file the server says to play next, if any. [gone]:
+ * the title is no longer shared. [failed]: nothing could be read yet.
  */
 public data class TitleState(
     val title: TitleDetailsView? = null,
     val season: Int? = null,
+    val nextFileId: Int? = null,
     val loading: Boolean = true,
     val failed: Boolean = false,
     val gone: Boolean = false,
@@ -129,7 +130,7 @@ public class TitleViewModel(
                     // With no answer, the season falls back to the first with a file.
                     val next = (library.next(titleId) as? Outcome.Ok)?.value
                     loaded = title
-                    _state.value = TitleState(title, seasonToList(title.seasons, chosen, next), loading = false)
+                    _state.value = TitleState(title, seasonToList(title.seasons, chosen, next), next, loading = false)
                     show()
                 }
             }
@@ -236,3 +237,31 @@ public fun timeText(seconds: Double): String {
 private const val SECONDS_PER_MINUTE = 60L
 private const val SECONDS_PER_HOUR = 3600L
 private const val MAX_SECONDS = 10.0 * 24 * 60 * 60
+
+/**
+ * What the page's main button plays: [label] is "S01E07" for an episode, null for a film's file. [positionS] above 0
+ * means it resumes there.
+ */
+public data class PlayTarget(val fileId: Int, val label: String?, val positionS: Double)
+
+/**
+ * The file the main button plays: the one the server says is next, else the first started and unwatched, else the
+ * first with a file on disk. Null when nothing can play.
+ */
+public fun playTarget(title: TitleDetailsView, nextFileId: Int?): PlayTarget? {
+    val episodes = title.seasons.flatMap { it.episodes }.filter { it.fileId != null && !it.missing }
+    if (episodes.isNotEmpty()) {
+        val episode = episodes.firstOrNull { it.fileId == nextFileId }
+            ?: episodes.firstOrNull { it.positionS > 0 && !it.watched }
+            ?: episodes.firstOrNull { !it.watched }
+            ?: episodes.first()
+        val label = String.format(Locale.ROOT, "S%02dE%02d", episode.season, episode.number)
+        return PlayTarget(checkNotNull(episode.fileId), label, if (episode.watched) 0.0 else episode.positionS)
+    }
+    val files = title.files.filter { !it.missing }
+    val file = files.firstOrNull { it.fileId == nextFileId }
+        ?: files.firstOrNull { it.positionS > 0 && !it.watched }
+        ?: files.firstOrNull()
+        ?: return null
+    return PlayTarget(file.fileId, null, if (file.watched) 0.0 else file.positionS)
+}
