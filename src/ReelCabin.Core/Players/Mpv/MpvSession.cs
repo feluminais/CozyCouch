@@ -484,7 +484,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
 
         // mpv closes its end of the pipe on the way out. Let the read loop deliver what is still in it (the
         // end-file event comes just before the exit) before the final event shuts the session.
-        if (answered) await Task.WhenAny(run, Task.Delay(_exitDrain)).ConfigureAwait(false);
+        if (answered) await run.WaitAsync(_exitDrain).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await _stop.CancelAsync().ConfigureAwait(false);
 
         var exit = PlayerLaunch.ExitEvent(_player.Name, PlayerLaunch.ExitCodeOrZero(process), answered, _time.GetElapsedTime(_startStamp));

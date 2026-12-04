@@ -82,11 +82,11 @@ internal static class PlayerLaunch
             if (!process.HasExited)
             {
                 process.CloseMainWindow();
-                await Task.WhenAny(process.Exited, Task.Delay(timeout));
+                await process.Exited.WaitAsync(timeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 if (!process.HasExited)
                 {
                     process.Kill();
-                    await Task.WhenAny(process.Exited, Task.Delay(timeout));
+                    await process.Exited.WaitAsync(timeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 }
             }
         }
