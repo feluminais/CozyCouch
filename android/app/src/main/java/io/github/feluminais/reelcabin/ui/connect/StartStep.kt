@@ -4,11 +4,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,9 +90,15 @@ private fun ServerRow(server: FoundServer, enabled: Boolean, onPick: (FoundServe
     )
 }
 
-/** The pasted invite, which works wherever the server is. */
+/** The invite, pasted or scanned from the PC's screen, which works wherever the server is. */
 @Composable
-internal fun InviteSection(invite: String, enabled: Boolean, onInviteChange: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun InviteSection(
+    invite: String,
+    enabled: Boolean,
+    onInviteChange: (String) -> Unit,
+    onScan: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.connect_invite), style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
@@ -97,5 +110,10 @@ internal fun InviteSection(invite: String, enabled: Boolean, onInviteChange: (St
             maxLines = 4,
             modifier = Modifier.fillMaxWidth(),
         )
+        OutlinedButton(onClick = onScan, enabled = enabled) {
+            Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(stringResource(R.string.connect_scan_invite))
+        }
     }
 }

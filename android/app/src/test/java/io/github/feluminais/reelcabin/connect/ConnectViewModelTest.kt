@@ -88,6 +88,41 @@ class ConnectViewModelTest {
         assertEquals("Library", vm.serverName.value)
     }
 
+    // A scanned code holds the whole invite, so there is nothing to press after it.
+    @Test
+    fun ScannedInvite_GoesOnWithoutContinue() = runTest(main) {
+        val joiner = FakeJoiner(redeemed = Outcome.Err(AppError.Api(ApiErrorCode.PasswordTooShort)))
+        val vm = viewModel(joiner)
+        vm.onOpened()
+
+        vm.onInviteScanned(invite(listOf("media.example.net:47880")))
+
+        assertEquals(invite(listOf("media.example.net:47880")), vm.form.value.invite)
+        assertEquals(ConnectStep.NewPassword, vm.step.value)
+        assertEquals("Library", vm.serverName.value)
+    }
+
+    @Test
+    fun ScannedText_ThatIsNoInvite_SaysSo() = runTest(main) {
+        val vm = viewModel()
+        vm.onOpened()
+
+        vm.onInviteScanned("https://example.com")
+
+        assertEquals(ConnectStep.Start, vm.step.value)
+        assertEquals(ConnectMessage.NotAnInvite, vm.notice.value?.message)
+    }
+
+    @Test
+    fun ScannerThatWontOpen_PointsToPasting() = runTest(main) {
+        val vm = viewModel()
+        vm.onOpened()
+
+        vm.onScanFailed()
+
+        assertEquals(ConnectMessage.ScanFailed, vm.notice.value?.message)
+    }
+
     @Test
     fun InviteWithAPrivateAddress_AsksFirst_AndGoesOnWhenRefused() = runTest(main) {
         val joiner = FakeJoiner(redeemed = Outcome.Err(AppError.Api(ApiErrorCode.WrongPassword)))

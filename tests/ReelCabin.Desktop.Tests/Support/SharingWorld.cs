@@ -35,6 +35,7 @@ internal sealed class SharingWorld : IAsyncDisposable
             services.AddSingleton(sp => new Connectivity(
                 _ => Task.FromResult(false), TimeProvider.System, sp.GetRequiredService<ActivityHub>()));
             services.AddSingleton<IRunKey>(RunKey);
+            services.AddSingleton<IFirewall>(Firewall);
             services.AddSingleton(_ => new StreamRegistry(TimeProvider.System, new NoSleepBlock()));
             services.AddSingleton(sp => new SharingController(
                 sp.GetRequiredService<SettingsStore>(),
@@ -84,6 +85,8 @@ internal sealed class SharingWorld : IAsyncDisposable
     public Exception? ServerFailure { get; set; }
 
     public FakeRunKey RunKey { get; } = new();
+
+    public FakeFirewall Firewall { get; } = new();
 
     public ServiceProvider Services { get; }
 
@@ -246,6 +249,34 @@ internal sealed class SharingWorld : IAsyncDisposable
 }
 
 /// <summary>Stands in for the HKCU Run key, so no test writes to the registry.</summary>
+/// <summary>A firewall that keeps its state in memory: <see cref="AllowAsync"/> sets it as the netsh commands would.</summary>
+internal sealed class FakeFirewall : IFirewall
+{
+    public FirewallState? State { get; set; } = new(FirewallAccess.Allowed, FirewallAccess.NoRule);
+
+    /// <summary>What the owner answers to Windows' consent prompt.</summary>
+    public bool Consents { get; set; } = true;
+
+    public Exception? Failure { get; set; }
+
+    public List<bool> Allowed { get; } = [];
+
+    public int SettingsOpened { get; private set; }
+
+    public FirewallState? Read() => State;
+
+    public Task<bool> AllowAsync(bool publicToo)
+    {
+        Allowed.Add(publicToo);
+        if (Failure is { } failure) return Task.FromException<bool>(failure);
+        if (!Consents) return Task.FromResult(false);
+        State = new FirewallState(FirewallAccess.Allowed, publicToo ? FirewallAccess.Allowed : FirewallAccess.NoRule);
+        return Task.FromResult(true);
+    }
+
+    public void OpenSettings() => SettingsOpened++;
+}
+
 internal sealed class FakeRunKey : IRunKey
 {
     public string? Command { get; private set; }

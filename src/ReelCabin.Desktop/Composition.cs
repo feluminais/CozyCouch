@@ -320,7 +320,8 @@ public static class Composition
                     sp.GetRequiredService<StartWithWindows>(),
                     sp.GetRequiredService<ActivityHub>(),
                     sp.GetRequiredService<TimeProvider>(),
-                    sp.GetRequiredService<PairingCodes>()),
+                    sp.GetRequiredService<PairingCodes>(),
+                    sp.GetRequiredService<IFirewall>()),
                 new SharingDialogs((question, yes, danger) => dialogs.ConfirmAsync(question, yes, danger), dialogs.ShowSharingPanelAsync,
                     dialogs.CopyAsync,
                     port =>
@@ -650,6 +651,7 @@ public static class Composition
         });
 
         services.AddSingleton<IRunKey, RegistryRunKey>();
+        services.AddSingleton<IFirewall>(_ => new WindowsFirewall(Environment.ProcessPath ?? ""));
         services.AddSingleton(sp => new StartWithWindows(
             sp.GetRequiredService<SettingsStore>(),
             sp.GetRequiredService<IRunKey>(),

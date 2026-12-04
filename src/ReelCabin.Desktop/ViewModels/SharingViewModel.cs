@@ -31,6 +31,7 @@ namespace ReelCabin.Desktop.ViewModels;
 /// <param name="Hub">Where failures are logged.</param>
 /// <param name="Time">The clock, and the page's timers.</param>
 /// <param name="Pairing">The code a device on this network types to join.</param>
+/// <param name="Firewall">Windows Firewall's rules for this app.</param>
 public sealed record SharingServices(
     SharingController Controller,
     AccountService Accounts,
@@ -45,7 +46,8 @@ public sealed record SharingServices(
     StartWithWindows StartWithWindows,
     ActivityHub Hub,
     TimeProvider Time,
-    PairingCodes Pairing);
+    PairingCodes Pairing,
+    IFirewall Firewall);
 
 /// <summary>The page's seams to the windowing system, so a test needs no window.</summary>
 /// <param name="Confirm">Asks the question with the given yes button, marked as dangerous when the last argument is true; true when the owner agreed.</param>
@@ -117,17 +119,98 @@ public sealed partial class SharingViewModel : PageViewModel
 
     // ---- The switch ----
 
-    public string ListeningWarning => AllowPublicNetworks
-        ? "Anyone on an allowed network can try to sign in, Public networks included."
-        : "Anyone on an allowed network can try to sign in. In the firewall, allow Private networks only.";
+    public string? ListeningWarning => AllowPublicNetworks
+        ? "Anyone on a Public network can try to sign in."
+        : null;
+
+    public bool HasListeningWarning => ListeningWarning is not null;
 
     /// <summary>The saved choice to accept connections over networks Windows calls Public.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ListeningWarning))]
+    [NotifyPropertyChangedFor(nameof(ListeningWarning), nameof(HasListeningWarning), nameof(FirewallProblem), nameof(FirewallFix),
+        nameof(HasFirewallProblem))]
     public partial bool AllowPublicNetworks { get; set; }
+
+    // ---- The firewall ----
+
+    /// <summary>The firewall's rules for this app as last read, or null before the first read or when it can't be read.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FirewallProblem), nameof(FirewallFix), nameof(HasFirewallProblem))]
+    public partial FirewallState? Firewall { get; private set; }
+
+    /// <summary>What the firewall does that sharing doesn't want, or null when its rules fit.</summary>
+    public string? FirewallProblem => FirewallIssue()?.Problem;
+
+    /// <summary>The label of the button that changes the rules to fit.</summary>
+    public string? FirewallFix => FirewallIssue()?.Fix;
+
+    public bool HasFirewallProblem => FirewallIssue() is not null;
+
+    [ObservableProperty]
+    public partial string? FirewallMessage { get; private set; }
+
+    // A missing rule only matters while sharing listens: turning sharing on adds one.
+    private (string Problem, string Fix)? FirewallIssue()
+    {
+        if (Firewall is not { } state) return null;
+        if (Shuts(state.Private)) return ("The firewall blocks ReelCabin on Private networks.", "Allow");
+        if (AllowPublicNetworks && Shuts(state.Public)) return ("The firewall blocks ReelCabin on Public networks.", "Allow");
+        if (!AllowPublicNetworks && state.Public == FirewallAccess.Allowed)
+        {
+            return ("The firewall lets ReelCabin in on Public networks.", "Private only");
+        }
+
+        return null;
+
+        bool Shuts(FirewallAccess access) => access == FirewallAccess.Blocked || (access == FirewallAccess.NoRule && IsOn);
+    }
+
+    /// <summary>Reads the firewall's rules again, off the UI thread.</summary>
+    public async Task RefreshFirewallAsync()
+    {
+        var state = await Task.Run(_s.Firewall.Read);
+        Firewall = state;
+        if (!HasFirewallProblem) FirewallMessage = null; // fixed some other way, as in Windows' own settings
+    }
+
+    [RelayCommand]
+    private async Task FixFirewallAsync()
+    {
+        FirewallMessage = null;
+        await AllowThroughFirewallAsync();
+        await RefreshFirewallAsync();
+    }
+
+    // Asks Windows to let the app in on the networks sharing uses. Saying no to Windows' prompt leaves the rules as they were.
+    private async Task AllowThroughFirewallAsync()
+    {
+        try
+        {
+            await Task.Run(() => _s.Firewall.AllowAsync(AllowPublicNetworks));
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Report(e, "Couldn't change the firewall rules.");
+            FirewallMessage = ActionFailed;
+        }
+    }
+
+    [RelayCommand]
+    private void OpenFirewallSettings()
+    {
+        try
+        {
+            _s.Firewall.OpenSettings();
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Report(e, "Couldn't open the firewall settings.");
+        }
+    }
 
     /// <summary>Starts or stops sharing when the owner flips it. Follows the controller otherwise.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FirewallProblem), nameof(FirewallFix), nameof(HasFirewallProblem))]
     public partial bool IsOn { get; set; }
 
     [ObservableProperty]
@@ -261,6 +344,7 @@ public sealed partial class SharingViewModel : PageViewModel
         PeopleMessage = null;
         RefreshWatching();
         _ = RefreshAsync();
+        _ = RefreshFirewallAsync();
         ArmReload();
     }
 
@@ -391,6 +475,7 @@ public sealed partial class SharingViewModel : PageViewModel
         if (!_open) return;
 
         if (_s.Controller.Status == SharingStatus.On) _ = RefreshAsync();
+        _ = RefreshFirewallAsync();
         ArmReload();
     }
 
@@ -455,6 +540,8 @@ public sealed partial class SharingViewModel : PageViewModel
                 return;
             }
 
+            // With a rule in place before the server listens, Windows has nothing to ask.
+            if (on && await Task.Run(_s.Firewall.Read) is { Private: FirewallAccess.NoRule }) await AllowThroughFirewallAsync();
             await _s.Controller.SetOnAsync(on);
         }
         catch (Exception e)
@@ -463,6 +550,7 @@ public sealed partial class SharingViewModel : PageViewModel
         }
 
         ApplyStatus();
+        await RefreshFirewallAsync();
     }
 
     private static string OffQuestion(int watching) => watching == 1
@@ -1031,9 +1119,14 @@ public sealed partial class SharingViewModel : PageViewModel
         var life = "Works once, for 24 hours. Copy it now; it's shown only once.";
         if (SwitchedOnButNotRunning) life += " Sharing isn't running, so it won't work until sharing starts.";
         else if (_s.Controller.Status != SharingStatus.On) life += " Turn sharing on before it's used.";
+        Func<bool>? isLive = InviteString.TryDecode(invite, out var payload) ? () => _s.Invites.Peek(payload.Code) is not null : null;
         return isOwner
-            ? new InviteStep("Invite for your other PC", $"Paste this into ReelCabin on your other PC. {life}", invite, _dialogs.Copy, nearby)
-            : new InviteStep($"Invite for {name}", $"Send this to {name}. {life}", invite, _dialogs.Copy, nearby);
+            ? new InviteStep("Invite for your other device",
+                $"Paste this into ReelCabin on your other PC or scan the code in the phone app. {life}",
+                invite, _dialogs.Copy, nearby, isLive, _s.Time)
+            : new InviteStep($"Invite for {name}",
+                $"Send this to {name} or have them scan the code in the phone app. {life}",
+                invite, _dialogs.Copy, nearby, isLive, _s.Time);
     }
 
     // An invite can't be read back, so it goes when the panel does.

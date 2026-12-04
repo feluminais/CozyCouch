@@ -427,7 +427,7 @@ public static class GuideTopics
             [
                 new(null,
                 [
-                    "In Sharing, turn sharing on. If Windows asks about the firewall, allow Private networks only.",
+                    "In Sharing, turn sharing on. The first time, Windows asks to let ReelCabin add a firewall rule for Private networks: choose Yes.",
                     "Choose Add person and pick the folders they may see.",
                     "On your network: choose Add nearby device on their row and give them the 6-digit code. Anywhere else: choose New invite and send it.",
                 ], Numbered: true),

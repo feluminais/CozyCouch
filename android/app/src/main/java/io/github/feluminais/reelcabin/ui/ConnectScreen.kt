@@ -38,6 +38,9 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.connect.AndroidLocalNetwork
 import io.github.feluminais.reelcabin.connect.ConnectEvent
@@ -53,6 +56,11 @@ import io.github.feluminais.reelcabin.ui.connect.noticeText
 import kotlinx.coroutines.flow.onSubscription
 
 /** Joining a library: a nearby server and its code, or an invite; then a password. */
+// An invite is always a QR code, so the scanner looks for nothing else.
+private val ScanQrOnly = GmsBarcodeScannerOptions.Builder()
+    .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+    .build()
+
 @Composable
 public fun ConnectScreen(viewModel: ConnectViewModel, modifier: Modifier = Modifier) {
     val step by viewModel.step.collectAsStateWithLifecycle()
@@ -109,7 +117,17 @@ public fun ConnectScreen(viewModel: ConnectViewModel, modifier: Modifier = Modif
                                 )
                             },
                         )
-                        InviteSection(form.invite, enabled = !busy, onInviteChange = viewModel::onInviteChanged)
+                        InviteSection(
+                            form.invite,
+                            enabled = !busy,
+                            onInviteChange = viewModel::onInviteChanged,
+                            onScan = {
+                                GmsBarcodeScanning.getClient(context, ScanQrOnly)
+                                    .startScan()
+                                    .addOnSuccessListener { code -> code.rawValue?.let(viewModel::onInviteScanned) }
+                                    .addOnFailureListener { viewModel.onScanFailed() }
+                            },
+                        )
                     } else {
                         StepFields(
                             step = step,

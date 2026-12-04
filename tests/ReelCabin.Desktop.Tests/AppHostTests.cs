@@ -6,6 +6,7 @@ using ReelCabin.Core.Playback;
 using ReelCabin.Core.Settings;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Storage;
+using ReelCabin.Desktop.Sharing;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
 using Microsoft.Data.Sqlite;
@@ -50,6 +51,7 @@ public sealed class AppHostTests : IDisposable
             services.AddSingleton(_ => new HttpClient(new NoNetwork()));
             services.AddSingleton(sp => new Connectivity(
                 _ => Task.FromResult(false), TimeProvider.System, sp.GetRequiredService<ActivityHub>()));
+            services.AddSingleton<IFirewall>(new FakeFirewall());
         });
 
     [AvaloniaFact]
