@@ -347,10 +347,11 @@ public class CardGestureTests
             add.IsSubMenuOpen = true;
             foreach (var (variant, page, panel) in new[]
             {
-                (Avalonia.Styling.ThemeVariant.Dark, "#11151F", "#1E2433"),
+                (Avalonia.Styling.ThemeVariant.Dark, "#171A20", "#252A32"),
+                (Appearance.StarPlatinum, "#0D1024", "#191E3E"),
                 (Appearance.Haze, "#000000", "#0E0818"),
                 (Appearance.Gruvbox, "#1D2021", "#32302F"),
-                (Avalonia.Styling.ThemeVariant.Light, "#F5F7FC", "#FFFFFF"),
+                (Avalonia.Styling.ThemeVariant.Light, "#F7F8FA", "#FFFFFF"),
             })
             {
                 app.RequestedThemeVariant = variant;

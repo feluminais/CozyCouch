@@ -75,6 +75,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         Account = account;
         EditedRatings = editedRatings;
         _query = new BackgroundQuery(hub, "the players");
+        FollowWindowsMode();
         var saved = settings.Load();
         TmdbKey = saved.TmdbKey ?? "";
         OmdbKey = saved.OmdbKey ?? "";
@@ -666,10 +667,23 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public IReadOnlyList<ThemeOption> ThemeOptions { get; } =
     [
-        new("default", "Star Platinum"),
+        new(Appearance.DefaultId, ThemeOption.DefaultLabel(null)),
+        new(Appearance.LightId, "Light"),
+        new(Appearance.DarkId, "Dark"),
+        new(Appearance.StarPlatinumId, "Star Platinum"),
         new(Appearance.HazeId, "Purple Haze"),
         new(Appearance.GruvboxId, "Hierophant Green"),
     ];
+
+    // Default names the mode Windows is in now, and follows it when Windows switches.
+    private void FollowWindowsMode()
+    {
+        if (Avalonia.Application.Current?.PlatformSettings is not { } platform) return;
+
+        void Show() => ThemeOptions[0].Label = ThemeOption.DefaultLabel(platform.GetColorValues().ThemeVariant);
+        Show();
+        platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(Show);
+    }
 
     [ObservableProperty]
     public partial ThemeOption? SelectedTheme { get; set; }
@@ -857,7 +871,26 @@ public sealed record FollowChecks(
 
 public sealed record UiSizeOption(int Percent, string Label);
 
-public sealed record ThemeOption(string Id, string Label);
+public sealed partial class ThemeOption : ObservableObject
+{
+    public ThemeOption(string id, string label)
+    {
+        Id = id;
+        Label = label;
+    }
+
+    public string Id { get; }
+
+    [ObservableProperty]
+    public partial string Label { get; set; }
+
+    public static string DefaultLabel(Avalonia.Platform.PlatformThemeVariant? windows) => windows switch
+    {
+        Avalonia.Platform.PlatformThemeVariant.Light => "Default (Light)",
+        Avalonia.Platform.PlatformThemeVariant.Dark => "Default (Dark)",
+        _ => "Default",
+    };
+}
 
 public sealed record PosterSizeOption(PosterSize Size, string Label);
 

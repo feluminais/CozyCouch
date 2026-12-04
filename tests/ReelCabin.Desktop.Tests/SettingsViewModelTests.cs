@@ -362,12 +362,20 @@ public sealed class SettingsViewModelTests : IDisposable
         store.Save(new AppSettings { ThemeId = "unknown", UiSizePercent = 115 });
         var vm = Create(store);
         Assert.Equal("default", vm.SelectedTheme?.Id);
-        vm.SelectedTheme = vm.ThemeOptions.Single(o => o.Id == Appearance.HazeId);
-        Assert.Equal(Appearance.HazeId, Create(store).SelectedTheme?.Id);
-        vm.SelectedTheme = vm.ThemeOptions.Single(o => o.Id == Appearance.GruvboxId);
-        Assert.Equal(Appearance.GruvboxId, Create(store).SelectedTheme?.Id);
+        foreach (var option in vm.ThemeOptions.Skip(1))
+        {
+            vm.SelectedTheme = option;
+            Assert.Equal(option.Id, Create(store).SelectedTheme?.Id);
+        }
         Assert.Equal(115, store.Load().UiSizePercent);
     }
+
+    [Theory]
+    [InlineData(Avalonia.Platform.PlatformThemeVariant.Light, "Default (Light)")]
+    [InlineData(Avalonia.Platform.PlatformThemeVariant.Dark, "Default (Dark)")]
+    [InlineData(null, "Default")]
+    public void DefaultTheme_NamesTheModeWindowsIsIn(Avalonia.Platform.PlatformThemeVariant? windows, string label) =>
+        Assert.Equal(label, ThemeOption.DefaultLabel(windows));
 
     [Fact]
     public void EachDisplayChoiceAndToggle_IsSaved()

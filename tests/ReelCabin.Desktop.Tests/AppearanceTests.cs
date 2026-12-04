@@ -14,6 +14,9 @@ public class AppearanceTests
     public void Resolve_GivesEachNamedTheme_AndDefaultForAnythingElse()
     {
         foreach (var variant in Appearance.Named) Assert.Same(variant, Appearance.Resolve((string)variant.Key));
+        Assert.Same(ThemeVariant.Light, Appearance.Resolve(Appearance.LightId));
+        Assert.Same(ThemeVariant.Dark, Appearance.Resolve(Appearance.DarkId));
+        Assert.Equal(ThemeVariant.Default, Appearance.Resolve(Appearance.DefaultId));
         Assert.Equal(ThemeVariant.Default, Appearance.Resolve("unknown"));
         Assert.Equal(ThemeVariant.Default, Appearance.Resolve(null));
     }
