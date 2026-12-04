@@ -11,8 +11,9 @@
 - **Movies**, **Shows** and the **Watchlist** filter by name, and under **Filters** by genre, actor, director or
   creator, decade, rating, length and language. Movies and shows can be narrowed to unwatched ones.
 - A show's page has an episode graph: its seasons as a grid, coloured by TMDB rating or by how far you got.
-- Right-click a poster (or press the Menu key or `Shift+F10`) to play, mark watched or unwatched, rename, change the
-  poster, fix a wrong match, hide or delete a title without opening its page.
+- Right-click a poster (or press the Menu key or `Shift+F10`) to play, mark watched or unwatched, reset progress,
+  rename, change the poster, fix a wrong match, hide or delete a title without opening its page. A Recently added
+  poster can also be removed from that list.
 - A new poster can be another one from TMDB or a picture from your PC. The app keeps its own copy of the picture, and
   people watching your shared library see it too.
 - A name, episode or rating line too long for its card scrolls slowly, resting at each end. **Settings > Display >

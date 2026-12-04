@@ -167,6 +167,8 @@
                                                               IsVisible="{Binding CanMarkEpisodesWatched}" />
                                                     <MenuItem Header="Mark every episode unwatched" Command="{Binding MarkEpisodesUnwatchedCommand}"
                                                               IsVisible="{Binding CanMarkEpisodesUnwatched}" />
+                                                    <MenuItem Header="Reset progress" Command="{Binding ResetTitleProgressCommand}"
+                                                              IsVisible="{Binding CanResetProgress}" />
                                                     <Separator IsVisible="{Binding ShowEpisodeMarksSeparator}" />
                                                     <MenuItem Header="Open in File Explorer" Command="{Binding RevealFilesCommand}"
                                                               IsVisible="{Binding CanReveal}" />

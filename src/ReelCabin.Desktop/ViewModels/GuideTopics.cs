@@ -150,7 +150,8 @@ public static class GuideTopics
                 [
                     "Continue watching: titles you started, with the next episode of each show.",
                     "Recently added: titles most recently added to the library.",
-                    "Remove from list (right-click a card): takes the title off Continue watching. Its progress is kept.",
+                    "Reset episode progress, Reset show progress (right-click a show's Continue watching card): the episode or the whole show becomes unwatched.",
+                    "Remove from recently added (right-click a Recently added card): takes the title off the list until a new file of it is added.",
                 ]),
             ],
             new("Open Home", MainWindowViewModel.HomePage)),
@@ -379,6 +380,7 @@ public static class GuideTopics
                     "Play: resumes where you stopped, or starts the next episode.",
                     "A file counts as watched at 90% of its length.",
                     "Mark watched, Mark unwatched: set it by hand for an episode, a show or a selection.",
+                    "Reset progress (right-click a card or an episode, or More actions on a title's page): forgets that it was watched and where you stopped.",
                     "Progress is kept offline, when a file moves and when its drive is unplugged.",
                 ]),
             ],

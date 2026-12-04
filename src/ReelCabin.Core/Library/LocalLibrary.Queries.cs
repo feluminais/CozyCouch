@@ -37,8 +37,6 @@ public sealed partial class LocalLibrary
         {
             if (snapshot.IsTitleHidden(titleId)) continue;
             if (ResumePoint(snapshot, title, snapshot.FilesByTitle[titleId]) is not { } point) continue;
-            // Removed by the user; it returns when the title is played again.
-            if (snapshot.ContinueDismissed.TryGetValue(titleId, out var dismissedAt) && point.LastPlayed <= dismissedAt) continue;
             // A show marked watched is done with until something of it is played after the mark.
             if (snapshot.MarkedShows.TryGetValue(titleId, out var markedAt) && point.LastPlayed <= markedAt) continue;
             items.Add(ContinueItemOf(snapshot, title, point, unread));
@@ -47,24 +45,25 @@ public sealed partial class LocalLibrary
         return items.OrderByDescending(i => i.LastPlayed).ThenBy(i => i.TitleName, StringComparer.OrdinalIgnoreCase).Take(limit).ToList();
     }
 
-    public void DismissContinue(int titleId)
-    {
-        var snapshot = Snapshot();
-        if (!snapshot.Titles.TryGetValue(titleId, out var title)) return;
-        if (ResumePoint(snapshot, title, snapshot.FilesByTitle[titleId]) is not { } point) return;
-
-        _progress.DismissContinue(_viewer.UserId, titleId, point.LastPlayed);
-        NotifyProgressChanged();
-    }
-
     public IReadOnlyList<TitleCard> RecentlyAdded(int limit)
     {
         if (limit <= 0) return [];
 
         var snapshot = Snapshot();
         return Cards(snapshot, includeHidden: false)
+            // Removed by the user; it returns when a file of the title is added later.
+            .Where(c => !snapshot.RecentDismissed.TryGetValue(c.TitleId, out var dismissedAt) || c.DateAdded > dismissedAt)
             .OrderByDescending(c => c.DateAdded).ThenBy(c => SortKey(c.Name), StringComparer.Ordinal)
             .Take(limit).ToList();
+    }
+
+    public void DismissRecent(int titleId)
+    {
+        var snapshot = Snapshot();
+        if (Cards(snapshot, includeHidden: false).FirstOrDefault(c => c.TitleId == titleId) is not { } card) return;
+
+        _progress.DismissRecent(_viewer.UserId, titleId, card.DateAdded);
+        NotifyProgressChanged();
     }
 
     public IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden)

@@ -19,17 +19,17 @@ internal static class Library
         api.MapGet("continue", (HttpContext context) =>
             Limited(context, int.MaxValue, limit => ApiResults.Ok(ViewerLibrary(context, shared).ContinueWatching(limit))));
 
-        api.MapPost("continue/{titleId:int}/dismiss", (HttpContext context, int titleId) =>
+        api.MapGet("recent", (HttpContext context) =>
+            Limited(context, int.MaxValue, limit => ApiResults.Ok(ViewerLibrary(context, shared).RecentlyAdded(limit))));
+
+        api.MapPost("recent/{titleId:int}/dismiss", (HttpContext context, int titleId) =>
         {
             var viewer = DeviceAuth.Viewer(context).Viewer;
             if (!shared.Access.CanReachTitle(viewer, titleId)) return ApiResults.Error(ApiErrorCode.NotFound);
 
-            shared.Owner.ForViewer(viewer).DismissContinue(titleId);
+            shared.Owner.ForViewer(viewer).DismissRecent(titleId);
             return Results.NoContent();
         });
-
-        api.MapGet("recent", (HttpContext context) =>
-            Limited(context, int.MaxValue, limit => ApiResults.Ok(ViewerLibrary(context, shared).RecentlyAdded(limit))));
 
         // includeHidden is not read: hidden titles never leave this PC, owner or not.
         api.MapGet("titles", (HttpContext context) =>

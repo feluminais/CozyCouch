@@ -1144,7 +1144,7 @@ public class CardGestureTests
 
         var bar = view.GetVisualDescendants().OfType<SelectionBar>().Single();
         var buttons = BarButtons(bar);
-        Assert.Equal(7, buttons.Length);
+        Assert.Equal(8, buttons.Length);
         Assert.All(buttons, b =>
         {
             var left = b.TranslatePoint(new Point(0, 0), bar)!.Value.X;
@@ -1317,18 +1317,18 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
-    public async Task RemoveFromList_OnHome_MovesTheFocusToTheNextCard()
+    public async Task RemoveFromRecentlyAdded_OnHome_MovesTheFocusToTheNextCard()
     {
-        for (var i = 1; i <= 3; i++) _world.Library.Continue.Add(FakeLibrary.Resume(i, $"Film {i}")); // newest first: 3, 2, 1
+        for (var i = 1; i <= 3; i++) _world.Library.Recent.Add(FakeLibrary.Card(i, $"Film {i}")); // newest first: 3, 2, 1
         var home = await _world.Home();
         var view = new HomeView { DataContext = home };
         var window = Show(view);
         Poster(view, "Film 2").Focus();
 
-        await home.ContinueWatching.Single(c => c.Name == "Film 2").MenuEntries().Choose("Remove from list");
+        await home.RecentlyAdded.Single(c => c.Name == "Film 2").MenuEntries().Choose("Remove from recently added");
         Settle(window);
 
-        Assert.Equal(["Film 3", "Film 1"], home.ContinueWatching.Select(c => c.Name));
+        Assert.Equal(["Film 3", "Film 1"], home.RecentlyAdded.Select(c => c.Name));
         Assert.Contains("dismiss:2", _world.Library.Edits);
         Assert.Same(Poster(view, "Film 1"), Focused(window));
         window.Close();

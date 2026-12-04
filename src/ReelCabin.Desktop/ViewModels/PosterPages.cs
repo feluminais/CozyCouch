@@ -123,11 +123,11 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
         return _kind == ListKind.ContinueWatching
             ? PosterCards.Build(_library.ContinueWatching(int.MaxValue), known,
                 item => WithMenu(PosterCardViewModel.For(item, _posters, card => _actions.PlayFile(card.FileId!.Value),
-                        card => PosterCards.Dismiss(_library, _hub, card.TitleId), card => _actions.OpenTitle(card.TitleId))
+                        card => _actions.OpenTitle(card.TitleId))
                     .Limit(visible, RatingPlace.ContinueWatching)))
             : PosterCards.Build(_library.RecentlyAdded(int.MaxValue), known,
                 card => WithMenu(PosterCardViewModel.For(card, _posters, c => _actions.OpenTitle(c.TitleId), withDate: true,
-                        waiting: _hub.Current.IdentificationPause)
+                        waiting: _hub.Current.IdentificationPause, remove: c => PosterCards.Dismiss(_library, _hub, c.TitleId))
                     .Limit(visible, RatingPlace.RecentlyAdded)));
     }
 

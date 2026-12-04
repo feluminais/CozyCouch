@@ -261,11 +261,11 @@ public class GridViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task List_ContinueWatching_Remove_Failure_IsLogged()
+    public async Task List_RecentlyAdded_Remove_Failure_IsLogged()
     {
-        _library.Continue.Add(FakeLibrary.Resume(1, "Klaus"));
+        _library.Recent.Add(FakeLibrary.Card(1, "Klaus"));
         _library.DismissFailure = new InvalidOperationException("The server can't be reached.");
-        var list = new ListViewModel(ListKind.ContinueWatching, _library, _hub, Posters.None(), new PageActions(_ => { }, _ => { }, _ => { }));
+        var list = new ListViewModel(ListKind.RecentlyAdded, _library, _hub, Posters.None(), new PageActions(_ => { }, _ => { }, _ => { }));
         await list.RefreshAsync();
 
         list.Items.Single().RemoveCommand.Execute(null);
