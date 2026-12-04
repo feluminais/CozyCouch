@@ -104,7 +104,8 @@ public sealed class SharingViewModelTests
                 services.GetRequiredService<StartWithWindows>(),
                 world.Hub,
                 clock ?? TimeProvider.System,
-                services.GetRequiredService<PairingCodes>()),
+                services.GetRequiredService<PairingCodes>(),
+                world.Firewall),
             (owner ?? new OwnerAtDialogs()).Dialogs);
     }
 
@@ -250,12 +251,130 @@ public sealed class SharingViewModelTests
         await using var world = new SharingWorld();
         var page = await OpenLoaded(world);
         Assert.False(page.AllowPublicNetworks);
-        Assert.Contains("Private networks only", page.ListeningWarning, StringComparison.Ordinal);
+        Assert.False(page.HasListeningWarning);
 
         page.AllowPublicNetworks = true;
 
         await Ui.WaitUntil(() => world.Settings.Load().Sharing.AllowPublicNetworks);
-        Assert.Contains("Public networks included", page.ListeningWarning, StringComparison.Ordinal);
+        Assert.Equal("Anyone on a Public network can try to sign in.", page.ListeningWarning);
+    }
+
+    [AvaloniaFact]
+    public async Task Firewall_LettingPublicIn_OffersPrivateOnly_WhichFixesIt()
+    {
+        await using var world = new SharingWorld();
+        world.Firewall.State = new FirewallState(FirewallAccess.Allowed, FirewallAccess.Allowed);
+        var page = await OpenLoaded(world);
+        await Ui.WaitUntil(() => page.HasFirewallProblem);
+
+        Assert.Equal("The firewall lets ReelCabin in on Public networks.", page.FirewallProblem);
+        Assert.Equal("Private only", page.FirewallFix);
+
+        await page.FixFirewallCommand.ExecuteAsync(null);
+
+        Assert.Equal([false], world.Firewall.Allowed);
+        Assert.False(page.HasFirewallProblem);
+    }
+
+    [AvaloniaFact]
+    public async Task Firewall_PublicAllowed_IsNoProblem_WhenThePageAllowsPublicNetworks()
+    {
+        await using var world = new SharingWorld();
+        world.Firewall.State = new FirewallState(FirewallAccess.Allowed, FirewallAccess.Allowed);
+        world.Settings.Update(s => s with { Sharing = s.Sharing with { AllowPublicNetworks = true } });
+        var page = await OpenLoaded(world);
+        await Ui.WaitUntil(() => page.Firewall is not null);
+
+        Assert.False(page.HasFirewallProblem);
+    }
+
+    [AvaloniaFact]
+    public async Task Firewall_BlockingPrivate_OffersAllow()
+    {
+        await using var world = new SharingWorld();
+        world.Firewall.State = new FirewallState(FirewallAccess.Blocked, FirewallAccess.Blocked);
+        var page = await OpenLoaded(world);
+        await Ui.WaitUntil(() => page.HasFirewallProblem);
+
+        Assert.Equal("The firewall blocks ReelCabin on Private networks.", page.FirewallProblem);
+        Assert.Equal("Allow", page.FirewallFix);
+    }
+
+    [AvaloniaFact]
+    public async Task Firewall_NoRule_IsAProblemOnlyWhileSharingIsOn()
+    {
+        await using var world = new SharingWorld();
+        world.Firewall.State = new FirewallState(FirewallAccess.NoRule, FirewallAccess.NoRule);
+        world.Firewall.Consents = false;
+        var page = await OpenLoaded(world);
+        await Ui.WaitUntil(() => page.Firewall is not null);
+        Assert.False(page.HasFirewallProblem);
+
+        page.IsOn = true;
+        await Ui.WaitUntil(() => world.Sharing.Status == SharingStatus.On);
+
+        await Ui.WaitUntil(() => page.HasFirewallProblem);
+        Assert.Equal("The firewall blocks ReelCabin on Private networks.", page.FirewallProblem);
+    }
+
+    [AvaloniaFact]
+    public async Task TurningOn_WithNoRule_AddsAPrivateRuleFirst()
+    {
+        await using var world = new SharingWorld();
+        world.Firewall.State = new FirewallState(FirewallAccess.NoRule, FirewallAccess.NoRule);
+        var page = await OpenLoaded(world);
+
+        page.IsOn = true;
+        await Ui.WaitUntil(() => world.Sharing.Status == SharingStatus.On);
+
+        Assert.Equal([false], world.Firewall.Allowed);
+        await Ui.WaitUntil(() => page.Firewall?.Private == FirewallAccess.Allowed);
+        Assert.False(page.HasFirewallProblem);
+    }
+
+    [AvaloniaFact]
+    public async Task TurningOn_WithARule_LeavesTheFirewallAlone()
+    {
+        await using var world = new SharingWorld();
+        world.Firewall.State = new FirewallState(FirewallAccess.Allowed, FirewallAccess.Blocked);
+        var page = await OpenLoaded(world);
+
+        page.IsOn = true;
+        await Ui.WaitUntil(() => world.Sharing.Status == SharingStatus.On);
+
+        Assert.Empty(world.Firewall.Allowed);
+    }
+
+    [AvaloniaFact]
+    public async Task Firewall_ChangeFails_SaysSoAndLogs()
+    {
+        await using var world = new SharingWorld();
+        world.Firewall.State = new FirewallState(FirewallAccess.Blocked, FirewallAccess.NoRule);
+        world.Firewall.Failure = new InvalidOperationException("netsh failed with exit code 1.");
+        var page = await OpenLoaded(world);
+        await Ui.WaitUntil(() => page.HasFirewallProblem);
+
+        await page.FixFirewallCommand.ExecuteAsync(null);
+
+        Assert.Equal("That didn't work. See the status panel.", page.FirewallMessage);
+        Assert.Contains(world.Hub.Recent, e => e.Message == "Couldn't change the firewall rules.");
+        Assert.True(page.HasFirewallProblem);
+
+        world.Firewall.State = new FirewallState(FirewallAccess.Allowed, FirewallAccess.NoRule); // fixed in Windows' settings
+        await page.RefreshFirewallAsync();
+
+        Assert.Null(page.FirewallMessage);
+    }
+
+    [AvaloniaFact]
+    public async Task OpenFirewallSettings_OpensThem()
+    {
+        await using var world = new SharingWorld();
+        var page = await OpenLoaded(world);
+
+        page.OpenFirewallSettingsCommand.Execute(null);
+
+        Assert.Equal(1, world.Firewall.SettingsOpened);
     }
 
     [AvaloniaFact]
@@ -1118,6 +1237,69 @@ public sealed class SharingViewModelTests
         await ((InviteStep)copied.Step).CopyCommand.ExecuteAsync(null);
 
         Assert.True(copied.MayClose());
+    }
+
+    [AvaloniaFact]
+    public void Invite_OnceUsed_HidesItsCode_AndClosesWithoutWarning()
+    {
+        var clock = new ManualClock();
+        var live = true;
+        var step = new InviteStep("Invite for Anna", "Send this.", "mb1-x", _ => Task.CompletedTask, null, () => live, clock);
+        var panel = new SharingPanel { Step = step };
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(step.IsShown);
+
+        live = false;
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Assert.True(step.IsUsed);
+        Assert.False(step.IsShown);
+        Assert.Equal(0, clock.PendingTimers);
+        Assert.True(panel.MayClose());
+    }
+
+    [AvaloniaFact]
+    public void Invite_ReplacedByAnotherStep_StopsChecking()
+    {
+        var clock = new ManualClock();
+        var panel = new SharingPanel { Step = new InviteStep("Invite for Anna", "Send this.", "mb1-x", _ => Task.CompletedTask, null, () => true, clock) };
+        Assert.Equal(1, clock.PendingTimers);
+
+        panel.Step = null;
+
+        Assert.Equal(0, clock.PendingTimers);
+    }
+
+    [AvaloniaFact]
+    public async Task Invite_UsedByADevice_IsUsedUp_AndItsStepSaysSo()
+    {
+        await using var world = new SharingWorld();
+        world.LocalAddresses = ["192.168.1.20"];
+        await world.Sharing.SetOnAsync(true);
+        var owner = new OwnerAtDialogs();
+        InviteStep? shown = null;
+        owner.InPanel = async panel =>
+        {
+            var step = (AddPersonStep)panel.Step!;
+            step.Name = "Anna";
+            await step.CreateCommand.ExecuteAsync(null);
+            shown = (InviteStep)panel.Step!;
+            Assert.True(InviteString.TryDecode(shown.Invite, out var payload));
+
+            Assert.NotNull(Invites(world).Consume(payload.Code));
+            Assert.Null(Invites(world).Consume(payload.Code)); // a second device gets nowhere
+
+            await Ui.WaitUntil(() => shown.IsUsed);
+        };
+        var page = await OpenLoaded(world, owner);
+
+        await page.AddPersonCommand.ExecuteAsync(null);
+
+        Assert.NotNull(shown);
+        Assert.True(shown.IsUsed);
     }
 
     [AvaloniaFact]

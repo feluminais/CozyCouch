@@ -162,7 +162,10 @@
                                         <StackPanel Spacing="10">
                                             <SelectableTextBlock IsTabStop="False" Classes="rowTitle" Text="{Binding Heading}"
                                                        IsVisible="{Binding Heading, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                            <views:GuideTableView Table="{Binding Table}"
+                                            <!-- A table or picture ends with more space than lies between lines, so the text under it reads as its own. -->
+                                            <views:GuidePictureView Picture="{Binding Picture}" Margin="0,0,0,10"
+                                                                    IsVisible="{Binding Picture, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                            <views:GuideTableView Table="{Binding Table}" Margin="0,0,0,10"
                                                                   IsVisible="{Binding Table, Converter={x:Static ObjectConverters.IsNotNull}}" />
                                             <ItemsControl ItemsSource="{Binding Items}" IsVisible="{Binding HasLines}">
                                                 <ItemsControl.ItemsPanel>

@@ -36,6 +36,8 @@
             <StreamGeometry x:Key="IconHide">M2.5 10 Q10 2.5 17.5 10 Q10 17.5 2.5 10 Z M10 7.75 A2.25 2.25 0 1 0 10 12.25 A2.25 2.25 0 1 0 10 7.75 Z M4 4 L16 16</StreamGeometry>
             <StreamGeometry x:Key="IconRemoveFromLibrary">M4 4 H16 V16 H4 Z M7.5 7.5 L12.5 12.5 M12.5 7.5 L7.5 12.5</StreamGeometry>
             <StreamGeometry x:Key="IconRemoveFromList">M3.5 6 H16.5 M3.5 10 H10.5 M3.5 14 H8.5 M12.5 11.5 L16.5 15.5 M16.5 11.5 L12.5 15.5</StreamGeometry>
+            <StreamGeometry x:Key="IconTiles">M4 4 H9 V9 H4 Z M11 4 H16 V9 H11 Z M4 11 H9 V16 H4 Z M11 11 H16 V16 H11 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconList">M3.5 5.5 H4.5 M3.5 10 H4.5 M3.5 14.5 H4.5 M7.5 5.5 H16.5 M7.5 10 H16.5 M7.5 14.5 H16.5</StreamGeometry>
             <StreamGeometry x:Key="IconClose">M5.5 5.5 L14.5 14.5 M14.5 5.5 L5.5 14.5</StreamGeometry>
             <StreamGeometry x:Key="IconUpload">M10 12.5 V3.5 M6.5 7 L10 3.5 L13.5 7 M3.5 11.5 V15 Q3.5 16.5 5 16.5 H15 Q16.5 16.5 16.5 15 V11.5</StreamGeometry>
             <!-- Player icons in colour, on a 20 by 20 canvas, for a player that is not on this PC to give its own. -->
@@ -661,6 +663,13 @@
         <Style Selector="Button.icon:pointerover Path.icon, Button.icon:focus-visible Path.icon">
             <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
         </Style>
+        <!-- The chosen one of a pair of icon buttons (Tiles, List): filled and in the accent colour. -->
+        <Style Selector="Button.icon.current /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+        </Style>
+        <Style Selector="Button.icon.current Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
         <Style Selector="Button.icon.danger Path.icon">
             <Setter Property="Stroke" Value="{DynamicResource ErrorTextBrush}" />
         </Style>
@@ -672,6 +681,64 @@
         </Style>
         <Style Selector="Button.icon:disabled Path.icon">
             <Setter Property="Opacity" Value="0.5" />
+        </Style>
+        <!-- The arrow over a row's end: a strip as tall as the posters that fades the row into the page, with a bare
+             chevron at the edge. It fades in while the pointer is near that end and takes no clicks while hidden. -->
+        <Style Selector="Button.rowEdge">
+            <Setter Property="Width" Value="56" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+                </Transitions>
+            </Setter>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Panel>
+                        <Border x:Name="Fade" Background="{DynamicResource PageBrush}" />
+                        <ContentPresenter Content="{TemplateBinding Content}" Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                    </Panel>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Button.rowEdge.next">
+            <Setter Property="HorizontalContentAlignment" Value="Right" />
+        </Style>
+        <Style Selector="Button.rowEdge.previous">
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+        </Style>
+        <Style Selector="Button.rowEdge.next /template/ Border#Fade">
+            <Setter Property="OpacityMask">
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                    <GradientStop Offset="0" Color="#00000000" />
+                    <GradientStop Offset="0.6" Color="#EB000000" />
+                    <GradientStop Offset="1" Color="#EB000000" />
+                </LinearGradientBrush>
+            </Setter>
+        </Style>
+        <Style Selector="Button.rowEdge.previous /template/ Border#Fade">
+            <Setter Property="OpacityMask">
+                <LinearGradientBrush StartPoint="100%,0%" EndPoint="0%,0%">
+                    <GradientStop Offset="0" Color="#00000000" />
+                    <GradientStop Offset="0.6" Color="#EB000000" />
+                    <GradientStop Offset="1" Color="#EB000000" />
+                </LinearGradientBrush>
+            </Setter>
+        </Style>
+        <Style Selector="Button.rowEdge Path.icon">
+            <Setter Property="StrokeThickness" Value="2" />
+        </Style>
+        <Style Selector="Button.rowEdge.shown">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+        </Style>
+        <Style Selector="Button.rowEdge:pointerover Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
         </Style>
         <!-- A page's tools beside its heading (Filters, Sort): icon and label with no box, tinted under the pointer, so
              they read as one set beside the boxed text field. -->

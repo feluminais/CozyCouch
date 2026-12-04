@@ -13,8 +13,8 @@ public partial class HomeView : UserControl
     public HomeView()
     {
         InitializeComponent();
-        _ = new RowPager(ContinueRow, ContinueItems, ContinuePrevious, ContinueNext);
-        _ = new RowPager(RecentRow, RecentItems, RecentPrevious, RecentNext);
+        _ = new RowPager(ContinueRow, ContinueItems, ContinuePrevious, ContinueNext, ContinueEdges, ContinueEdgePrevious, ContinueEdgeNext);
+        _ = new RowPager(RecentRow, RecentItems, RecentPrevious, RecentNext, RecentEdges, RecentEdgePrevious, RecentEdgeNext);
         _ = new CardGestures(this, Locate);
         AttachedToVisualTree += (_, _) => WatchRooms(DataContext as HomeViewModel);
         DetachedFromVisualTree += (_, _) => WatchRooms(null);

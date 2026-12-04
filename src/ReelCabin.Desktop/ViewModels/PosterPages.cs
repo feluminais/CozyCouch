@@ -26,12 +26,13 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
     private readonly ActivityHub _hub;
     private readonly CardMenu? _menu;
     private readonly RatingSwitches? _ratings;
+    private readonly ListLooks _looks;
     private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
     private StatusFeed? _feed;
 
     public ListViewModel(
         ListKind kind, ILibrary library, ActivityHub hub, PosterLoader posters, PageActions actions,
-        AppCapabilities? capabilities = null, CardMenu? menu = null, RatingSwitches? ratings = null)
+        AppCapabilities? capabilities = null, CardMenu? menu = null, RatingSwitches? ratings = null, ListLooks? looks = null)
         : base(kind == ListKind.ContinueWatching ? "Continue watching" : "Recently added")
     {
         _kind = kind;
@@ -41,12 +42,31 @@ public sealed partial class ListViewModel : PageViewModel, IServerPage, ICardPag
         _hub = hub;
         _menu = menu;
         _ratings = ratings;
+        _looks = looks ?? new ListLooks();
+        Look = _looks.For(kind);
         _query = new BackgroundQuery(hub, Title, NoteLoadFailed, capabilities);
         Selection = new CardSelection(
             () => Items, (capabilities ?? AppCapabilities.Local).CanEditLibrary, cards => _menu?.ForSelection(cards, this) ?? []);
     }
 
     public ListKind Kind => _kind;
+
+    /// <summary>Poster tiles or rows; the choice is kept for this list's next visit.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTiles), nameof(ShowRows))]
+    public partial ListLook Look { get; set; }
+
+    public bool ShowTiles => Look == ListLook.Tiles;
+
+    public bool ShowRows => Look == ListLook.List;
+
+    [RelayCommand]
+    private void ShowAsTiles() => Look = ListLook.Tiles;
+
+    [RelayCommand]
+    private void ShowAsList() => Look = ListLook.List;
+
+    partial void OnLookChanged(ListLook value) => _looks.Save(_kind, value);
 
     public CardSelection Selection { get; }
 
@@ -167,9 +187,10 @@ public sealed record DropTarget(int? Id, string Name, bool Removes = false, bool
 public sealed record SortOption(TitleSort Sort, string Label);
 
 /// <summary>
-/// The Movies or Shows page: a poster grid of every title of its kind, with a sort, a text filter and a "Show hidden"
-/// switch. The library sorts and hides; the text filter runs in memory on the loaded titles, so typing never queries
-/// the database. In the custom sort, dragging a title moves it, and the library stores the order.
+/// The Movies or Shows page: a poster grid of every title of its kind, with a sort, a text filter and the Filters panel,
+/// whose "Show hidden" box makes the page load hidden titles too. The library sorts and hides; the text filter runs in
+/// memory on the loaded titles, so typing never queries the database. In the custom sort, dragging a title moves it,
+/// and the library stores the order.
 /// </summary>
 public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICardPage, ISelectionPage
 {
@@ -210,7 +231,15 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         _capabilities = capabilities ?? AppCapabilities.Local;
         _menu = menu;
         _ratings = ratings;
+        Filter = new FilterBarViewModel(showSeen: true, showHiddenSwitch: CanShowHidden);
         Filter.Changed += ApplyFilter;
+        Filter.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(FilterBarViewModel.ShowHidden)) return;
+
+            OnPropertyChanged(nameof(ShowHidden));
+            _ = RefreshAsync();
+        };
         Selection = new CardSelection(
             () => Items.OfType<PosterCardViewModel>(), _capabilities.CanEditLibrary, cards => _menu?.ForSelection(cards, this) ?? []);
         _query = new BackgroundQuery(hub, Title, NoteLoadFailed, _capabilities);
@@ -298,7 +327,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
     public partial SortOption SelectedSort { get; set; } = Sorts[0];
 
     /// <summary>The filter box and the Filters panel.</summary>
-    public FilterBarViewModel Filter { get; } = new(showSeen: true);
+    public FilterBarViewModel Filter { get; }
 
     /// <summary>What the filter box holds.</summary>
     public string FilterText
@@ -307,9 +336,12 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         set => Filter.Text = value;
     }
 
-    /// <summary>Also list the titles the user hid; they are drawn faded.</summary>
-    [ObservableProperty]
-    public partial bool ShowHidden { get; set; }
+    /// <summary>Also list the titles the user hid; they are drawn faded. The Filters panel holds the switch.</summary>
+    public bool ShowHidden
+    {
+        get => Filter.ShowHidden;
+        set => Filter.ShowHidden = value;
+    }
 
     /// <summary>
     /// The title cards that match the filter. A refresh that adds or removes a few changes the list item by item, so
@@ -382,8 +414,6 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         OnPropertyChanged(nameof(CanReorder));
         _ = RefreshAsync();
     }
-
-    partial void OnShowHiddenChanged(bool value) => _ = RefreshAsync();
 
     // Thread pool.
     private List<PosterCardViewModel> Load(

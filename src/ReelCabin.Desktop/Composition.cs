@@ -323,7 +323,8 @@ public static class Composition
                     sp.GetRequiredService<StartWithWindows>(),
                     sp.GetRequiredService<ActivityHub>(),
                     sp.GetRequiredService<TimeProvider>(),
-                    sp.GetRequiredService<PairingCodes>()),
+                    sp.GetRequiredService<PairingCodes>(),
+                    sp.GetRequiredService<IFirewall>()),
                 new SharingDialogs((question, yes, danger) => dialogs.ConfirmAsync(question, yes, danger), dialogs.ShowSharingPanelAsync,
                     dialogs.CopyAsync,
                     port =>
@@ -495,6 +496,7 @@ public static class Composition
                     return detector.Installed(current).Select(p => new PlayerChoice(p.Id, p.Name, p.Id == chosen, p.ExePath)).ToList();
                 },
                 Ratings = ratings,
+                Looks = new ListLooks(settings),
                 EpisodeRatings = sp.GetService<EpisodeRatingStore>(),
                 LeadRating = () => ratings.Lead,
                 Owner = sp.GetService<IOwnerLibrary>(), // only this PC's own library takes edits
@@ -656,6 +658,7 @@ public static class Composition
         });
 
         services.AddSingleton<IRunKey, RegistryRunKey>();
+        services.AddSingleton<IFirewall>(_ => new WindowsFirewall(Environment.ProcessPath ?? ""));
         services.AddSingleton(sp => new StartWithWindows(
             sp.GetRequiredService<SettingsStore>(),
             sp.GetRequiredService<IRunKey>(),

@@ -41,6 +41,7 @@ public sealed interface Nearby {
 /** What Connect tells the viewer. The screen picks the words. */
 public enum class ConnectMessage {
     NotAnInvite,
+    ScanFailed,
     EnterCode,
     WrongCode,
     DeadCode,
@@ -227,6 +228,18 @@ public class ConnectViewModel(
     public fun onInviteChanged(text: String) {
         _form.update { it.copy(invite = text) }
         typed()
+    }
+
+    /** A scanned code holds the whole invite, so the viewer goes on at once. */
+    public fun onInviteScanned(text: String) {
+        if (_busy.value) return
+        onInviteChanged(text)
+        onContinue()
+    }
+
+    /** The scanner couldn't open, for instance on a device without Google Play services. */
+    public fun onScanFailed() {
+        if (!_busy.value) say(ConnectMessage.ScanFailed)
     }
 
     public fun onCodeChanged(text: String) {

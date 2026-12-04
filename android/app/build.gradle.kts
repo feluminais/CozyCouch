@@ -206,6 +206,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.play.services.code.scanner)
     implementation(libs.bouncycastle.prov)
     implementation(libs.libmpv)
     implementation(libs.room.runtime)

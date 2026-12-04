@@ -9,6 +9,7 @@
     <string name="connect_search_again">Search again</string>
     <string name="connect_invite">Invite</string>
     <string name="connect_invite_field">Paste the invite</string>
+    <string name="connect_scan_invite">Scan QR code</string>
     <string name="connect_code_title">Enter the code</string>
     <string name="connect_code_note">Shown on %1$s.</string>
     <string name="connect_code_field">Code</string>
@@ -35,6 +36,8 @@
     <string name="connect_refused_step">Allow local network access.</string>
 
     <!-- Connect: messages. Title, then steps, then why. -->
+    <string name="connect_scan_failed">Couldn\'t open the scanner</string>
+    <string name="connect_scan_failed_step">Paste the invite instead.</string>
     <string name="connect_not_an_invite">That isn\'t an invite</string>
     <string name="connect_not_an_invite_step">Copy all of it, starting with %1$s.</string>
     <string name="connect_enter_code">Enter the 6-digit code.</string>

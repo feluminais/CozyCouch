@@ -16,15 +16,15 @@ public enum GuidePage
     Watchlist,
     Search,
     Matching,
-    Review,
     FixMatch,
+    Ratings,
     EpisodeRatings,
-    NotMedia,
     Players,
-    Progress,
     Share,
     SharingSafety,
     Join,
+    WatchTogether,
+    Android,
     Settings,
 }
 
@@ -70,7 +70,9 @@ public sealed record GuideGroup(string? Name, IReadOnlyList<GuideEntry> Entries)
 /// <param name="Heading">Null for a section right under the intro.</param>
 /// <param name="Numbered">Steps to follow in order; otherwise points.</param>
 /// <param name="Table">A table under the heading, in place of lines or above them.</param>
-public sealed record GuideSection(string? Heading, IReadOnlyList<string> Lines, bool Numbered = false, GuideTable? Table = null)
+/// <param name="Picture">A picture under the heading, above the lines: a <see cref="GuidePicture"/>.</param>
+public sealed record GuideSection(
+    string? Heading, IReadOnlyList<string> Lines, bool Numbered = false, GuideTable? Table = null, GuidePicture? Picture = null)
 {
     public bool HasLines => Lines.Count > 0;
 
@@ -87,10 +89,18 @@ public sealed record GuideTable(IReadOnlyList<string> Columns, IReadOnlyList<Gui
 
 /// <summary>One row of a <see cref="GuideTable"/>: its name, with an icon when it is a player, and a cell per other column.</summary>
 /// <param name="PlayerIds">The players the row is about: the icon is the first one found on this PC.</param>
-/// <param name="FallbackIcon">The key of the drawn icon for when none of them is on this PC; null for no icon.</param>
+/// <param name="FallbackIcon">The key of a drawn icon (an image) or a stroke icon (a geometry), used when no player of
+/// <paramref name="PlayerIds"/> is on this PC; null for no icon.</param>
 /// <param name="IconPath">The program of the player found, filled in when the page is shown.</param>
 public sealed record GuideTableRow(
     string Name, IReadOnlyList<string> Cells, IReadOnlyList<string>? PlayerIds = null, string? FallbackIcon = null, string? IconPath = null);
+
+/// <summary>A small drawing on a page, made from the app's own parts.</summary>
+public enum GuidePicture
+{
+    /// <summary>A few cells of an episode graph: rated ones, one blank, one with a score you entered.</summary>
+    EpisodeGraph,
+}
 
 /// <param name="Target">A page key of <see cref="MainWindowViewModel"/>, or <see cref="GuideTopics.SearchTarget"/>.</param>
 public sealed record GuideLink(string Label, string Target);
@@ -126,13 +136,6 @@ public static class GuideTopics
             new(GuidePage.Keys, "API keys", "Add a TMDB or OMDb API key."),
             new(GuidePage.Folders, "Add folders", "Choose the folders that hold your media."),
         ]),
-        new("More features",
-        [
-            new(GuidePage.Players, "Players", "Choose the video player."),
-            new(GuidePage.FixMatch, "Fix match", "Correct a wrongly identified title."),
-            new(GuidePage.Search, "Search", "Search your library and TMDB."),
-            new(GuidePage.Share, "Sharing", "Watch your library from another PC."),
-        ]),
     ]);
 
     /// <summary>What each player does, as docs/players.md tells it.</summary>
@@ -151,6 +154,18 @@ public static class GuideTopics
         // The setup in Opened yourself is the longest text, so that column gets the room.
         [14, 8, 16, 8, 10]);
 
+    /// <summary>What to do when a rating doesn't show, by what is missing.</summary>
+    public static GuideTable MissingRatingsTable { get; } = new(
+        ["Not showing", "Fix"],
+        [
+            new("IMDb ratings", ["Add an OMDb key, or a TMDB key and the IMDb pack."]),
+            new("TMDB ratings", ["Add a TMDB key."]),
+            new("IMDb or TMDB, with both set up", ["In Settings > Rating sources, turn on IMDb ratings or TMDB ratings."]),
+            new("Ratings on Home, Movies or Shows", ["In Settings > Rating sources, under Show ratings in, turn on Continue watching, Recently added, Movies or Shows."]),
+            new("An episode's rating", ["See Fix episode ratings."]),
+        ],
+        [12, 20]);
+
     public static IReadOnlyList<GuideArticle> Articles { get; } =
     [
         new(GuidePage.Folders, "Getting started", "Add folders",
@@ -158,20 +173,23 @@ public static class GuideTopics
             [
                 new(null,
                 [
-                    "In Folders, choose Add folder.",
+                    "In Folders, click Add folder (the folder icon at the top right).",
                     "Pick a folder with films or shows. Subfolders are included.",
                     "Wait for the scan in the status bar to finish.",
                 ], Numbered: true),
-                new("A folder's buttons",
-                [
-                    "Locate…: points the folder to where it was moved or copied.",
-                    "Disable: takes the folder's titles out of the library. Their progress and edits are kept. Enable brings them back.",
-                    "Remove (bin icon): takes the folder's titles out of the library. Their progress and fixed matches are deleted.",
-                ]),
+                new("A folder's buttons", [], Table: new(
+                    ["Button", "What it does", "Progress and edits"],
+                    [
+                        new("Locate…", ["Points the folder to where it was moved or copied.", "Kept"]),
+                        new("Disable", ["Takes the folder's titles out of the library. Enable brings them back.", "Kept"]),
+                        new("Remove", ["Takes the folder's titles out of the library.", "Deleted"], FallbackIcon: "IconDelete"),
+                    ],
+                    [8, 18, 8])),
                 new("Notes",
                 [
                     "Files are rescanned at every start and while the app is open.",
                     "Titles on an unplugged drive keep their progress and edits.",
+                    "How files are named decides how they are matched: see Matching rules.",
                 ]),
             ],
             new("Open Folders", MainWindowViewModel.FoldersPage)),
@@ -183,6 +201,7 @@ public static class GuideTopics
                 [
                     "Continue watching: titles you started, with the next episode of each show.",
                     "Recently added: titles most recently added to the library.",
+                    "Tiles, List (beside the heading of a full Continue watching or Recently added list): shows the list as posters or as rows. Each list keeps its choice.",
                     "Reset episode progress, Reset show progress (right-click a show's Continue watching card): the episode or the whole show becomes unwatched.",
                     "Remove from recently added (right-click a Recently added card): takes the title off the list until a new file of it is added.",
                 ]),
@@ -190,40 +209,43 @@ public static class GuideTopics
             new("Open Home", MainWindowViewModel.HomePage)),
 
         new(GuidePage.Browse, "Your library", "Movies and shows",
-            "Press a poster to open the title's page.",
+            null,
             [
                 new("Find a title",
                 [
                     "Search title: narrows the page by name.",
                     "Filters: genre, actor, director or creator, decade, rating, length, language, unwatched.",
-                    "Sort menu: name, year or date added.",
-                    "Show hidden: lists the titles you hid.",
+                    "Show hidden (in Filters): adds the titles you hid to the page.",
+                    "Sort menu: name, year, date added or Custom. In Custom, drag a poster to a new place.",
                 ]),
-                new("Change titles",
-                [
-                    "Right-click a poster for its menu. On the keyboard, press the Menu key or Shift+F10.",
-                    "Ctrl+click a poster, or hold the mouse button on it, to select several.",
-                    "Shift+click selects a range. Ctrl+A selects every title shown. Escape ends the selection.",
-                    "Rename and Hide leave the files as they are.",
-                    "Delete from disk: lists the files, asks, then moves them to the Recycle Bin.",
-                ]),
+                new("Change titles", ["Rename and Hide leave the files as they are.", "Delete from disk: lists the files, asks, then moves them to the Recycle Bin."],
+                    Table: new(
+                        ["Action", "Mouse", "Keyboard"],
+                        [
+                            new("Open a title's menu", ["Right-click its poster", "Menu key or Shift+F10"]),
+                            new("Select several", ["Ctrl+click, or press and hold a poster", "—"]),
+                            new("Select a range", ["Shift+click", "—"]),
+                            new("Select every title shown", ["—", "Ctrl+A"]),
+                            new("End the selection", ["—", "Escape"]),
+                            new("Go back", ["Back, or the mouse's back button", "Escape or Backspace"]),
+                        ],
+                        [12, 14, 12])),
                 new("A title's page",
                 [
-                    "Play: resumes where you stopped, or starts the next episode.",
+                    "Click a poster to open its title's page.",
                     "Episode graph: a show's seasons as a grid, coloured by rating or progress.",
                     "Refresh: fetches the title again from TMDB or OMDb.",
                     "Genres and cast (under the description): click a name to list its titles. Show all lists the whole cast.",
                     "Point at an actor's name to see their photo.",
                     "Change picture (right-click an actor's name): uses a picture from this PC for that person on every title. Only this PC shows it. Reset picture removes it.",
-                    "Escape or Backspace: goes back. Escape also closes this Guide.",
                 ]),
             ],
             new("Open Movies", MainWindowViewModel.MoviesPage)),
 
         new(GuidePage.Collections, "Your library", "Collections",
-            "A collection groups related titles, such as a film series.",
+            null,
             [
-                new(null,
+                new("From a title",
                 [
                     "Right-click a title, or a selection, and choose Add to collection.",
                     "Pick a collection, or choose New collection and name it.",
@@ -237,8 +259,7 @@ public static class GuideTopics
                 new("By dragging",
                 [
                     "On Movies or Shows, drag a title onto a collection's name in the strip that appears. Selected titles go together.",
-                    "In a collection, drag a title to a new place. On the Collections page, drag a collection the same way.",
-                    "Sort by Name lists them by name. Sort by Custom shows your order again.",
+                    "In the Custom sort, drag a poster to a new place.",
                 ]),
                 new("Notes",
                 [
@@ -251,7 +272,7 @@ public static class GuideTopics
             new("Open Collections", MainWindowViewModel.CollectionsPage)),
 
         new(GuidePage.Watchlist, "Your library", "Watchlist",
-            "Films and shows to get or watch later.",
+            null,
             [
                 new(null,
                 [
@@ -268,7 +289,7 @@ public static class GuideTopics
             new("Open Watchlist", MainWindowViewModel.WatchlistPage)),
 
         new(GuidePage.Search, "Your library", "Search",
-            "Ctrl+F searches your library and TMDB.",
+            "Ctrl+F searches your library and online.",
             [
                 new(null,
                 [
@@ -282,43 +303,12 @@ public static class GuideTopics
                     "Search movies, Search shows, Search people (commands): keep the results to one section until you press Escape, or Backspace in an empty box.",
                     "An empty box lists your last 20 searches.",
                 ]),
-            ],
-            new("Open search", SearchTarget)),
-
-        new(GuidePage.EpisodeRatings, "Your library", "Fix episode ratings",
-            null,
-            [
-                new("Download IMDb's ratings",
-                [
-                    "In Settings, click Download under IMDb pack.",
-                    "Click Update for newer ratings.",
-                ], Numbered: true),
-                new("Find the episodes",
-                [
-                    "On the show's page, the episodes with no rating are listed above the graph.",
-                    "Point at a blank cell in the graph to read why it has no rating.",
-                ]),
-                new("Find the score",
-                [
-                    "In Status, find the show's entry.",
-                    "Click IMDb episode list or TMDB episode list. The season's page opens in your browser.",
-                    "Note the episode's rating out of 10.",
-                ], Numbered: true),
-                new("Enter the score",
-                [
-                    "Right-click the episode in a graph or the episode list and choose Edit rating. If the menu lists IMDb and TMDB, pick the one you looked up.",
-                    "Type a score from 1 to 10 and click Save.",
-                ], Numbered: true),
                 new("Notes",
                 [
-                    "A pencil marks a score you entered.",
-                    "The episode is no longer listed under unavailable ratings on the show's page or counted in the show's Status entry.",
-                    "Reset rating, in the episode's menu: brings back the provider's score.",
-                    "Settings > Edited ratings lists every score you entered.",
-                    "Check providers: asks IMDb and TMDB again.",
-                    "Use provider rating: removes your edit.",
+                    "Online results need a TMDB or OMDb key.",
                 ]),
-            ]),
+            ],
+            new("Open search", SearchTarget)),
 
         new(GuidePage.Matching, "Matching", "Matching rules",
             "Each video file is matched by the first of these it has:",
@@ -329,12 +319,18 @@ public static class GuideTopics
                     "An nfo file with a TMDB or IMDb id: the video's own .nfo, or movie.nfo or tvshow.nfo in its folder or up to two folders above.",
                     "The title and year in the name, searched online. A result that clearly beats the others is matched; otherwise the file waits in Needs review.",
                 ], Numbered: true),
-                new("Episodes",
-                [
-                    "S01E02 or 1x02 in the name gives the season and episode.",
-                    "E02 at the start of the name takes its season from a folder such as Season 2, or season 1 without one.",
-                    "S01E01-E02 marks a double episode.",
-                ]),
+                new("Examples", [], Table: new(
+                    ["File", "Matched as"],
+                    [
+                        new("Dune (2021).mkv", ["Dune, the 2021 film"]),
+                        new("Dune [tmdbid-438631].mkv", ["The film with TMDB id 438631"]),
+                        new("Lost.S01E05.720p.mkv", ["Lost, season 1, episode 5"]),
+                        new("Lost 1x05.mkv", ["Lost, season 1, episode 5"]),
+                        new("Lost\\Season 2\\E03.mkv", ["Lost, season 2, episode 3"]),
+                        new("Lost\\E03.mkv", ["Lost, season 1, episode 3"]),
+                        new("Lost.S01E01-E02.mkv", ["Lost, season 1, episodes 1 and 2"]),
+                    ],
+                    [14, 14])),
                 new("Notes",
                 [
                     "With no TMDB or OMDb key, files wait until one is added.",
@@ -342,58 +338,74 @@ public static class GuideTopics
                 ]),
             ]),
 
-        new(GuidePage.Review, "Matching", "Needs review",
-            "Files that can't be identified for sure wait in Needs review, at the bottom of the sidebar.",
+        new(GuidePage.FixMatch, "Matching", "Fix a match",
+            null,
             [
-                new(null,
+                new("Needs review",
                 [
-                    "Open Needs review.",
-                    "Pick a candidate, or search TMDB for the title.",
-                    "For a file that is neither a film nor a show, choose Not a movie or show.",
+                    "Open Needs review, at the bottom of the sidebar. It shows while files wait.",
+                    "Pick a candidate with Use this, or search for the right title first.",
                 ], Numbered: true),
-                new("Notes",
+                new("A wrong match",
                 [
-                    "Your pick applies to the other episodes in the same show folder.",
-                ]),
-            ],
-            new("Open Needs review", MainWindowViewModel.ReviewPage)),
-
-        new(GuidePage.FixMatch, "Matching", "Fix match",
-            "Fix match moves a title's files to the right TMDB title.",
-            [
-                new(null,
-                [
-                    "On the title's page, choose Fix match from the ⋯ menu. Or right-click its poster.",
+                    "On the title's page, open More actions (⋯) and choose Fix match. Or right-click its poster.",
                     "Search for the right title and choose Use this.",
                 ], Numbered: true),
-                new("Match automatically",
+                new("Not a movie or show",
                 [
-                    "Offered after a pick of your own. It drops your pick and identifies the files again.",
-                    "A file that can't be identified for sure goes to Needs review.",
+                    "For a sample, a clip or another stray file: choose Not a movie or show in More actions (⋯), or on its row in Needs review.",
+                    "The file isn't identified again. Restore, under its folder in Folders, brings it back.",
                 ]),
                 new("Notes",
                 [
                     "A pick applies to the other episodes of that show folder, including ones added later.",
-                    "Fix match needs the internet and a key.",
+                    "Match automatically, in the Fix match window: drops your pick and identifies the files again.",
+                    "Fixing a match needs the internet and a TMDB or OMDb key.",
                 ]),
-            ]),
+            ],
+            new("Open Needs review", MainWindowViewModel.ReviewPage)),
 
-        new(GuidePage.NotMedia, "Matching", "Not a movie or show",
-            "Takes a sample, a clip or another stray file out of the library.",
+        new(GuidePage.Ratings, "Ratings", "Rating sources",
+            null,
             [
-                new(null,
+                new("Missing ratings", [], Table: MissingRatingsTable),
+                new("In Settings",
                 [
-                    "On the title's page, open the ⋯ menu and choose Not a movie or show. In Needs review, use the button on the file's row.",
-                    "Confirm.",
+                    "Show IMDb ratings first (shows while both ratings are on): sets the order on cards.",
+                    "Episode graph ratings: choose a source. Auto follows the order on cards and fills gaps from the other source.",
+                    "IMDb pack: Download gets IMDb's ratings, Update gets newer ones. Removing the pack keeps ratings saved in the library.",
+                ]),
+            ],
+            new("Open Settings", MainWindowViewModel.SettingsPage)),
+
+        new(GuidePage.EpisodeRatings, "Ratings", "Fix episode ratings",
+            "In Settings > IMDb pack, click Download first.",
+            [
+                new("Find the episodes",
+                [
+                    "On the show's page, the episodes with no rating are listed above the graph.",
+                    "Point at a blank cell to read why it has no rating. A pencil marks a score you entered.",
+                ], Picture: GuidePicture.EpisodeGraph),
+                new("Find the score",
+                [
+                    "In Status (click the status bar), find the show's entry.",
+                    "Click IMDb episode list or TMDB episode list. The season's page opens in your browser.",
+                    "Note the episode's rating out of 10.",
+                ], Numbered: true),
+                new("Enter the score",
+                [
+                    "Right-click the episode in a graph or the episode list and choose Edit rating. If the menu lists IMDb and TMDB, pick the one you looked up.",
+                    "Type a score from 1 to 10 and click Save.",
                 ], Numbered: true),
                 new("Notes",
                 [
-                    "The file stays on disk and isn't identified again.",
-                    "Restore, on the Folders page: brings it back.",
+                    "The episode is no longer counted as missing, on the show's page or in Status.",
+                    "Reset rating, in the episode's menu: brings back the provider's score.",
+                    "Settings > Edited ratings lists every score you entered. Reset to puts back the provider's score; Check providers asks IMDb and TMDB again.",
                 ]),
             ]),
 
-        new(GuidePage.Players, "Watching", "Players",
+        new(GuidePage.Players, "Watching", "Players and progress",
             null,
             [
                 new(null,
@@ -407,13 +419,7 @@ public static class GuideTopics
                     "Opened yourself: needs Follow players you start yourself, under Settings > Other players, which also shows each player's setup.",
                     "Other program: ReelCabin asks whether you finished when it closes.",
                 ]),
-            ],
-            new("Open Settings", MainWindowViewModel.SettingsPage)),
-
-        new(GuidePage.Progress, "Watching", "Resume and watched",
-            null,
-            [
-                new(null,
+                new("Progress",
                 [
                     "Play: resumes where you stopped, or starts the next episode.",
                     "A file counts as watched at 90% of its length.",
@@ -422,21 +428,21 @@ public static class GuideTopics
                     "Progress is kept offline, when a file moves and when its drive is unplugged.",
                 ]),
             ],
-            new("Open Home", MainWindowViewModel.HomePage)),
+            new("Open Settings", MainWindowViewModel.SettingsPage)),
 
         new(GuidePage.Share, "Sharing", "Share your library",
-            "Others watch your library from their own PCs. ReelCabin has to stay running on yours, in the tray at least.",
+            "ReelCabin has to stay running on your PC while others watch. Close to tray, in the title bar, keeps it running.",
             [
                 new(null,
                 [
-                    "In Sharing, turn sharing on. If Windows asks about the firewall, allow Private networks only.",
+                    "In Sharing, turn sharing on. The first time, Windows asks to let ReelCabin add a firewall rule for Private networks: choose Yes.",
                     "Choose Add person and pick the folders they may see.",
                     "On your network: choose Add nearby device on their row and give them the 6-digit code. Anywhere else: choose New invite and send it.",
                 ], Numbered: true),
                 new("Notes",
                 [
                     "An invite works once and lasts 24 hours. A code lasts 10 minutes.",
-                    "For an invite used outside your home, enter your public address under Connection and forward the port on your router.",
+                    "For an invite used outside your home, enter your public address in Sharing > Connection and forward the port on your router.",
                     "Each person has their own progress and uses your keys.",
                 ]),
             ],
@@ -460,23 +466,80 @@ public static class GuideTopics
                 new("Notes",
                 [
                     "You need no key of your own.",
+                    "Settings > Account: change your password or sign out.",
                     "Use this PC's library, in Settings: returns to your own library.",
                 ]),
             ],
             new("Open Settings", MainWindowViewModel.SettingsPage)),
+
+        new(GuidePage.WatchTogether, "Sharing", "Watch together",
+            "Everyone connected to a shared library can watch one file at once, each in their own player.",
+            [
+                new(null,
+                [
+                    "On a title's page, choose Watch together beside Play. For an episode, right-click it and choose Watch together.",
+                    "The others press Join on Home.",
+                    "When the bar at the top shows everyone Ready, the host presses Start.",
+                ], Numbered: true),
+                new("The bar", [], Table: new(
+                    ["Button", "Who has it", "What it does"],
+                    [
+                        new("Anyone, Host only", ["Host", "Sets who can play, pause and seek for everyone."]),
+                        new("Continue", ["Host", "Plays on without someone whose player stalled."]),
+                        new("Next episode", ["Host", "Opens the next episode for everyone, paused at its start."]),
+                        new("Leave", ["Everyone", "Leaves the session. The player stays open."]),
+                    ],
+                    [8, 6, 18])),
+                new("Notes",
+                [
+                    "Supported players: the Watch together column on Players and progress. A phone uses its built-in player.",
+                    "Someone who joins later opens the file where the others are.",
+                    "If the host leaves, the person in the session longest becomes host.",
+                    "Turning sharing off ends every session.",
+                ]),
+            ],
+            new("Open Home", MainWindowViewModel.HomePage)),
+
+        new(GuidePage.Android, "Sharing", "Android app",
+            "Phones and tablets with Android 10 or newer join a shared library with the ReelCabin app.",
+            [
+                new("Install",
+                [
+                    "On the phone, open github.com/feluminais/ReelCabin/releases and pick the newest release whose tag starts with android-v.",
+                    "Download reelcabin-<version>.apk. If Android refuses to install it, use the armeabi-v7a one.",
+                    "Open the file, allow the browser to install apps, then choose Install.",
+                ], Numbered: true),
+                new("Pair",
+                [
+                    "On the PC, in Sharing, choose Add person, then Add nearby device on their row.",
+                    "On the phone, tap your library under Nearby, type the code and choose a password.",
+                ], Numbered: true),
+                new("Players on the phone", ["Settings > Player, on the phone: Built-in, Third-party player or Ask each time."], Table: new(
+                    ["Player", "Where you stopped"],
+                    [
+                        new("Built-in", ["Saved. Needed for Watch together."]),
+                        new("VLC, mpv-android, MX Player, Just Player, Next Player", ["Saved"]),
+                        new("Another player", ["The app asks whether you finished."]),
+                    ],
+                    [16, 14])),
+                new("Notes",
+                [
+                    "Away from your network, send an invite instead. The phone takes it under Paste the invite.",
+                    "Download (on a film or episode): keeps a copy on the phone while the person's Can download switch, in Sharing, is on. Play it offline from Downloads.",
+                ]),
+            ],
+            new("Open Sharing", MainWindowViewModel.SharingPage)),
 
         new(GuidePage.Settings, "Settings", "Settings and updates",
             null,
             [
                 new(null,
                 [
-                    "TMDB key, OMDb key: paste a key and press Save. Show reveals a saved key.",
-                    "IMDb pack: download or update IMDb ratings. Removing the pack keeps ratings saved in the library.",
-                    "Show IMDb ratings first: sets the order on cards.",
-                    "Episode graph ratings: choose a source. Auto follows the order on cards and fills gaps from the other source.",
-                    "UI size, Poster size: scale text and posters.",
+                    "Theme, UI size, Poster size: set the look.",
+                    "Low-spec mode: turn it on to pick No animations or shadows, Use less memory for posters, or both.",
+                    "Close to tray (title bar): keeps the app running without a window, so sharing continues.",
                     "Check for new versions: asks GitHub once a day. The status bar announces a newer version, and you install it yourself.",
-                    "Library, settings and keys are kept in %LOCALAPPDATA%\\ReelCabin.",
+                    "Library, settings and keys are kept in %LOCALAPPDATA%\\ReelCabin, or CozyCouch on older installs.",
                 ]),
             ],
             new("Open Settings", MainWindowViewModel.SettingsPage)),

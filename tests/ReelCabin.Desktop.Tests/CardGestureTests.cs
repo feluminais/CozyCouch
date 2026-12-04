@@ -1323,6 +1323,47 @@ public class CardGestureTests
     }
 
     [AvaloniaFact]
+    public async Task AListAsTiles_Selects_AndKeepsTheFocusAfterAnEdit()
+    {
+        for (var i = 1; i <= 30; i++) _world.Library.Recent.Add(FakeLibrary.Card(i, $"Film {i:000}", added: new DateTime(2026, 5, 1).AddMinutes(-i)));
+        var list = await _world.List(ListKind.RecentlyAdded);
+        list.ShowAsTilesCommand.Execute(null);
+        var view = new ListView { DataContext = list };
+        var window = Show(view);
+
+        Assert.IsType<PosterCard>(Host<PosterHost>(view, "Film 002"));
+        Click(window, Poster(view, "Film 002"), RawInputModifiers.Control);
+        Click(window, Poster(view, "Film 004"), RawInputModifiers.Shift);
+        Assert.Equal(3, list.Selection.Count);
+
+        await list.Selection.Actions.Choose("Hide");
+        Settle(window);
+
+        Assert.Contains("titleshidden:2,3,4:True", _world.Library.Edits);
+        Assert.IsType<PosterCardViewModel>(Assert.IsAssignableFrom<Control>(Focused(window)).DataContext);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AList_SwitchedToTiles_ShowsPosterCards_AndBackToRows()
+    {
+        _world.Library.Recent.Add(FakeLibrary.Card(1, "Klaus"));
+        var list = await _world.List(ListKind.RecentlyAdded);
+        var view = new ListView { DataContext = list };
+        var window = Show(view);
+        Assert.IsType<PosterRow>(Host<PosterHost>(view, "Klaus"));
+
+        Click(window, view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TilesButton"));
+        Settle(window);
+        Assert.IsType<PosterCard>(Host<PosterHost>(view, "Klaus"));
+
+        Click(window, view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ListButton"));
+        Settle(window);
+        Assert.IsType<PosterRow>(Host<PosterHost>(view, "Klaus"));
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task OnTheContinueWatchingList_CtrlClickSelects_AndPlaysNothing()
     {
         _world.Library.Continue.Add(FakeLibrary.Resume(1, "Klaus"));

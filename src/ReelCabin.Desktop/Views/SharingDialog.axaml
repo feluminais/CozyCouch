@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:ReelCabin.Desktop.ViewModels"
+        xmlns:controls="using:ReelCabin.Desktop.Controls"
         x:Class="ReelCabin.Desktop.Views.SharingDialog"
         x:DataType="vm:SharingPanel"
         Title="Sharing"
@@ -72,14 +73,18 @@
             <StackPanel Spacing="12">
                 <TextBlock Text="{Binding Heading}" FontSize="{DynamicResource DialogTitleFontSize}" FontWeight="SemiBold"
                            TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Note}" TextWrapping="Wrap" />
-                <Border Classes="well">
+                <TextBlock Text="{Binding Note}" TextWrapping="Wrap" IsVisible="{Binding IsShown}" />
+                <TextBlock Text="A device used this invite." TextWrapping="Wrap" IsVisible="{Binding IsUsed}" />
+                <Border Classes="well" IsVisible="{Binding IsShown}">
                     <SelectableTextBlock Text="{Binding Invite}" FontFamily="Consolas" TextWrapping="Wrap" IsTabStop="False" />
                 </Border>
+                <controls:QrCode x:Name="InviteQr" Text="{Binding Invite}" ModuleSize="3" HorizontalAlignment="Center" IsVisible="{Binding IsShown}"
+                                 AutomationProperties.Name="Invite as a QR code" />
                 <TextBlock Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
                            Foreground="{DynamicResource ErrorTextBrush}" />
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
-                    <Button Content="{Binding CopyLabel}" MinWidth="88" HorizontalContentAlignment="Center" Classes="accent" Command="{Binding CopyCommand}" />
+                    <Button Content="{Binding CopyLabel}" MinWidth="88" HorizontalContentAlignment="Center" Classes="accent" Command="{Binding CopyCommand}"
+                            IsVisible="{Binding IsShown}" />
                     <Button Content="Add nearby device" IsVisible="{Binding HasNearby}" Command="{Binding NearbyCommand}" />
                     <Button Content="{Binding DoneLabel}" MinWidth="88" HorizontalContentAlignment="Center" IsCancel="True"
                             Command="{Binding $parent[Window].((vm:SharingPanel)DataContext).CloseCommand}" />

@@ -44,6 +44,10 @@ internal fun noticeText(message: ConnectMessage, serverName: String?): NoticeTex
         stringResource(R.string.connect_not_an_invite),
         listOf(stringResource(R.string.connect_not_an_invite_step, Invite.PREFIX)),
     )
+    ConnectMessage.ScanFailed -> NoticeText(
+        stringResource(R.string.connect_scan_failed),
+        listOf(stringResource(R.string.connect_scan_failed_step)),
+    )
     ConnectMessage.EnterCode -> NoticeText(stringResource(R.string.connect_enter_code))
     ConnectMessage.WrongCode -> NoticeText(
         stringResource(R.string.connect_wrong_code),

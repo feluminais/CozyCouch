@@ -361,7 +361,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     // A Home row's arrow. The list reads the library once it is open and again whenever the library changes.
     private void OpenList(ListKind kind)
     {
-        var list = new ListViewModel(kind, _library, _hub, _posters, _actions, _capabilities, _cards, _titles.Ratings);
+        var list = new ListViewModel(kind, _library, _hub, _posters, _actions, _capabilities, _cards, _titles.Ratings, _titles.Looks);
         Leave(list);
         CurrentPage = list;
         _ = list.RefreshAsync();

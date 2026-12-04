@@ -12,6 +12,7 @@ using ReelCabin.Core.Library;
 using ReelCabin.Core.Players;
 using ReelCabin.Core.Settings;
 using ReelCabin.Core.Storage;
+using ReelCabin.Desktop.Sharing;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
 using ReelCabin.Desktop.Views;
@@ -94,23 +95,25 @@ public sealed class SharingViewTests
     }
 
     [AvaloniaFact]
-    public async Task ListeningWarning_ShowsWithSharingOffAndOn()
+    public async Task FirewallProblem_ShowsItsFixButton_AndGoesOnceFixed()
     {
         await using var world = new SharingWorld();
+        world.Firewall.State = new FirewallState(FirewallAccess.Allowed, FirewallAccess.Allowed);
         var page = SharingViewModelTests.Build(world);
         page.Opened();
         var window = await Show(page);
-
-        var warning = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ListeningWarning");
-        Assert.Contains("allowed network", warning.Text, StringComparison.Ordinal);
-        Assert.Contains("Private networks only", warning.Text, StringComparison.Ordinal);
-        Assert.True(warning.IsEffectivelyVisible);
-
-        await world.Sharing.SetOnAsync(true);
-        await Ui.WaitUntil(() => page.StatusLine.StartsWith("Sharing on", StringComparison.Ordinal));
+        await Ui.WaitUntil(() => page.HasFirewallProblem);
         Settle(window);
 
-        Assert.True(warning.IsEffectivelyVisible);
+        Assert.False(window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ListeningWarning").IsEffectivelyVisible);
+        var fix = Buttons(window).Single(b => b.Name == "FirewallFix");
+        Assert.Equal("Private only", fix.Content);
+
+        fix.Command!.Execute(null);
+        await Ui.WaitUntil(() => !page.HasFirewallProblem);
+        Settle(window);
+
+        Assert.DoesNotContain(Buttons(window), b => b.Name == "FirewallFix");
     }
 
     [AvaloniaFact]
