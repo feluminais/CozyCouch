@@ -24,6 +24,7 @@ class ApiModelsTest {
     private val records: Map<String, Record<*>> = listOf(
         Record("ApiErrorBody", ApiErrorBody.serializer()),
         Record("CardState", CardState.serializer()),
+        Record("CastMember", CastMember.serializer()),
         Record("ChangePasswordRequest", ChangePasswordRequest.serializer()),
         Record("ContinueItem", ContinueItem.serializer()),
         Record("CreatePartyRequest", CreatePartyRequest.serializer()),

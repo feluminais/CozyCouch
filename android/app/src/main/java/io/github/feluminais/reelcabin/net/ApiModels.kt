@@ -394,6 +394,16 @@ public data class CardState(
 @Serializable
 public data class PersonRef(public val id: Int, public val name: String)
 
+/** An actor of a title: [role] is the character, [episodes] how many episodes of a show they are in. */
+@Serializable
+public data class CastMember(
+    public val id: Int,
+    public val name: String,
+    public val role: String? = null,
+    public val episodes: Int? = null,
+    public val profilePath: String? = null,
+)
+
 @Serializable
 public data class TitleFacts(
     public val genres: List<String>,
@@ -513,6 +523,9 @@ public data class TitleDetailsView(
     public val showMarkedWatched: Boolean = false,
     public val canRemoveMissing: Boolean = false,
     public val watched: Boolean = false,
+    /** A movie's length in minutes: what the source lists, else its file's length once played; null for a show. */
+    public val runtimeMin: Int? = null,
+    public val facts: TitleFacts? = null,
 )
 
 // Search and metadata.
@@ -532,6 +545,8 @@ public data class SearchCandidate(
     public val imdbRating: Double? = null,
     public val tmdbRating: Double? = null,
     public val ratingFrom: RatingSource? = null,
+    /** The character a searched person plays in this title; null outside a person search. */
+    public val role: String? = null,
 )
 
 @Serializable
@@ -569,6 +584,7 @@ public data class TitleDetails(
     public val facts: TitleFacts? = null,
     public val tmdbRating: Double? = null,
     public val ratingFrom: RatingSource? = null,
+    public val cast: List<CastMember>? = null,
 )
 
 @Serializable
