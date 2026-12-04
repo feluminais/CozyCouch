@@ -10,8 +10,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -100,9 +104,9 @@ internal fun PlayerGestures(
         modifier
             .fillMaxSize()
             .pointerInput(gestures.skipSeconds, locked) {
-                detectTapGestures(
+                tapsAtOnce(
                     onTap = { tap() },
-                    onDoubleTap = if (locked) {
+                    onSideTap = if (locked) {
                         null
                     } else {
                         { at ->
@@ -111,6 +115,7 @@ internal fun PlayerGestures(
                             skipped = skipped.adding(seconds)
                         }
                     },
+                    skipping = { skipped != null },
                 )
             }
             .then(
@@ -123,6 +128,31 @@ internal fun PlayerGestures(
     ) {
         SkipText(skipped, Modifier.align(Alignment.Center).offset(y = -SKIP_ABOVE_CENTER))
         LevelBar(level)
+    }
+}
+
+/**
+ * Taps with no wait for a second one: a tap is [onTap] at once, so the controls come as the finger lifts. A second tap
+ * soon after is a double tap: it takes the first one back with another [onTap] and goes to [onSideTap]. While
+ * [skipping] holds, as while the time skipped shows, every tap goes to [onSideTap], so taps in a row keep skipping.
+ * With [onSideTap] null, every tap is [onTap].
+ */
+private suspend fun PointerInputScope.tapsAtOnce(onTap: () -> Unit, onSideTap: ((Offset) -> Unit)?, skipping: () -> Boolean) {
+    awaitEachGesture {
+        awaitFirstDown()
+        val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+        up.consume()
+        if (onSideTap != null && skipping()) {
+            onSideTap(up.position)
+            return@awaitEachGesture
+        }
+        onTap()
+        if (onSideTap == null) return@awaitEachGesture
+        withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() } ?: return@awaitEachGesture
+        val second = waitForUpOrCancellation() ?: return@awaitEachGesture
+        second.consume()
+        onTap()
+        onSideTap(second.position)
     }
 }
 
