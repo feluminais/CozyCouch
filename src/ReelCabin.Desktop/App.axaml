@@ -121,8 +121,8 @@
             <x:Double x:Key="GuideSidebarWidth">190</x:Double>
             <x:Double x:Key="SearchPillHeight">28</x:Double>
             <Thickness x:Key="PageMargin">32,12,32,0</Thickness>
-            <Thickness x:Key="PageScrollerMargin">0,0,-32,0</Thickness>
-            <Thickness x:Key="PageScrollerPadding">0,0,32,0</Thickness>
+            <Thickness x:Key="PageScrollerMargin">-6,0,-32,0</Thickness>
+            <Thickness x:Key="PageScrollerPadding">6,0,32,0</Thickness>
 
             <ResourceDictionary.ThemeDictionaries>
                 <!-- Default in light mode. -->
