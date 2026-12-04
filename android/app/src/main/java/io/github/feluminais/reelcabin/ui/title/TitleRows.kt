@@ -1,37 +1,73 @@
 package io.github.feluminais.reelcabin.ui.title
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
+import coil3.compose.AsyncImage
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.downloads.Download
 import io.github.feluminais.reelcabin.library.FileStatus
+import io.github.feluminais.reelcabin.library.PlayTarget
+import io.github.feluminais.reelcabin.library.Poster
+import io.github.feluminais.reelcabin.library.timeText
 import io.github.feluminais.reelcabin.net.SeasonView
 import io.github.feluminais.reelcabin.net.TitleDetailsView
 import io.github.feluminais.reelcabin.ui.downloads.DownloadButton
@@ -39,103 +75,350 @@ import io.github.feluminais.reelcabin.ui.downloads.downloadText
 import io.github.feluminais.reelcabin.ui.library.PosterImage
 import io.github.feluminais.reelcabin.ui.library.statusText
 import io.github.feluminais.reelcabin.ui.library.yearsText
+import java.util.Locale
 
-/** The poster beside the years and the overview. */
+/**
+ * The top of the page: the poster blurred behind the poster itself, the name, years, seasons and ratings beside it. It
+ * reaches up under the status bar.
+ */
 @Composable
-internal fun TitleHeader(title: TitleDetailsView, images: ImageLoader, modifier: Modifier = Modifier) {
-    Row(modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        PosterImage(title.posterPath, images, Modifier.width(112.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title.name, style = MaterialTheme.typography.titleLarge)
-            yearsText(title.year, title.endYear)?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            title.overview?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = OVERVIEW_LINES, overflow = TextOverflow.Ellipsis)
+internal fun TitleHero(title: TitleDetailsView, images: ImageLoader, modifier: Modifier = Modifier) {
+    val surface = MaterialTheme.colorScheme.surface
+    Box(modifier.fillMaxWidth()) {
+        val poster = remember(title.posterPath) { Poster.of(title.posterPath) }
+        AsyncImage(
+            model = poster,
+            contentDescription = null,
+            imageLoader = images,
+            contentScale = ContentScale.Crop,
+            alpha = BACKDROP_ALPHA,
+            modifier = Modifier
+                .matchParentSize()
+                .blur(BACKDROP_BLUR),
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(Brush.verticalGradient(listOf(surface.copy(alpha = TOP_SHADE), surface))),
+        )
+        Row(
+            Modifier
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(start = 16.dp, end = 16.dp, top = BELOW_BACK_BUTTON, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            PosterImage(title.posterPath, images, Modifier.width(HERO_POSTER))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                metaText(title)?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Ratings(title)
             }
         }
     }
 }
 
-/** One chip per season; [picked] is the season listed. */
+/** "2015–2022 · 6 seasons". */
 @Composable
-internal fun SeasonChips(seasons: List<SeasonView>, picked: Int?, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
-    LazyRow(
-        modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(seasons, key = { it.number }, contentType = { SEASON }) { season ->
-            FilterChip(
-                selected = season.number == picked,
-                onClick = { onPick(season.number) },
-                label = { Text(season.name) },
-            )
+private fun metaText(title: TitleDetailsView): String? {
+    val seasons = title.seasons.count { it.number > 0 }
+    val parts = listOfNotNull(
+        yearsText(title.year, title.endYear),
+        seasons.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.title_seasons, it, it) },
+    )
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+@Composable
+private fun Ratings(title: TitleDetailsView, modifier: Modifier = Modifier) {
+    val scores = listOfNotNull(
+        title.imdbRating?.let { it to stringResource(R.string.title_imdb) },
+        title.tmdbRating?.let { it to stringResource(R.string.title_tmdb) },
+    )
+    if (scores.isEmpty()) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        scores.forEach { (score, source) ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.Star,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(String.format(Locale.ROOT, "%.1f", score), style = MaterialTheme.typography.labelLarge)
+                Text(source, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
 /**
- * An episode or a file: its name, what it says about the file, and its watched mark when there is a file to mark.
- * [onPlay] adds a play button, [onWatchTogether] a Watch together button, [onOpenElsewhere] an Open in another player
- * button and [onDownload] a download button that shows how [download] goes; null leaves it out.
+ * The page's actions: Play or Resume as the one boxed button, then plain buttons for the rest. Each is left out when
+ * its callback is null; with no [target], nothing can play and the row holds only what is left.
  */
 @Composable
-internal fun FileRow(
-    name: String,
-    status: FileStatus,
-    fileId: Int?,
-    watched: Boolean,
-    onWatchedChange: (fileId: Int, watched: Boolean) -> Unit,
+internal fun TitleActions(
+    target: PlayTarget?,
+    onPlay: ((fileId: Int) -> Unit)?,
+    onWatchTogether: ((fileId: Int) -> Unit)?,
+    onDownload: (() -> Unit)?,
+    downloadLabel: String,
+    onOpenElsewhere: ((fileId: Int) -> Unit)?,
     modifier: Modifier = Modifier,
-    onPlay: ((fileId: Int) -> Unit)? = null,
-    onOpenElsewhere: ((fileId: Int) -> Unit)? = null,
-    onWatchTogether: ((fileId: Int) -> Unit)? = null,
-    download: Download? = null,
-    onDownload: ((fileId: Int) -> Unit)? = null,
 ) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            statusText(status)?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            download?.let {
-                Text(downloadText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (target != null && onPlay != null) {
+            Button(onClick = { onPlay(target.fileId) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                Text(playText(target), modifier = Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (fileId != null) {
-            val label = stringResource(R.string.title_watched)
-            Checkbox(
-                checked = watched,
-                onCheckedChange = { onWatchedChange(fileId, it) },
-                modifier = Modifier.semantics { contentDescription = label },
-            )
-            if (onDownload != null && status != FileStatus.Missing) DownloadButton(download, onDownload = { onDownload(fileId) })
-            if (onOpenElsewhere != null && status != FileStatus.Missing) {
-                IconButton(onClick = { onOpenElsewhere(fileId) }) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.external_open))
-                }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            if (target != null && onWatchTogether != null) {
+                LabelledButton(
+                    Icons.Filled.Groups,
+                    stringResource(R.string.party_watch_together),
+                    onClick = { onWatchTogether(target.fileId) },
+                )
             }
-            if (onWatchTogether != null && status != FileStatus.Missing) {
-                IconButton(onClick = { onWatchTogether(fileId) }) {
-                    Icon(Icons.Filled.Groups, contentDescription = stringResource(R.string.party_watch_together))
-                }
-            }
-            if (onPlay != null && status != FileStatus.Missing) {
-                IconButton(onClick = { onPlay(fileId) }) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.title_play))
-                }
+            if (onDownload != null) LabelledButton(Icons.Filled.Download, downloadLabel, onClick = onDownload)
+            if (target != null && onOpenElsewhere != null) {
+                LabelledButton(
+                    Icons.AutoMirrored.Filled.OpenInNew,
+                    stringResource(R.string.title_other_player),
+                    onClick = { onOpenElsewhere(target.fileId) },
+                )
             }
         }
     }
 }
 
-private const val OVERVIEW_LINES = 8
+/** "Resume S01E07 · 23:10", "Play S01E01", "Resume · 1:02:10" or "Play". */
+@Composable
+private fun playText(target: PlayTarget): String {
+    val at = target.positionS.takeIf { it > 0 }?.let(::timeText)
+    val label = target.label
+    return when {
+        at != null && label != null -> stringResource(R.string.title_resume_episode, label, at)
+        at != null -> stringResource(R.string.title_resume_at, at)
+        label != null -> stringResource(R.string.title_play_episode, label)
+        else -> stringResource(R.string.title_play)
+    }
+}
+
+/** A plain button: an icon over a short label. */
+@Composable
+private fun LabelledButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onClick = onClick, modifier = modifier) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, contentDescription = null)
+            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
+        }
+    }
+}
+
+/** The overview, a few lines until tapped; then all of it. */
+@Composable
+internal fun Overview(text: String, modifier: Modifier = Modifier) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = if (open) Int.MAX_VALUE else OVERVIEW_LINES,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { open = !open }
+            .animateContentSize()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+/** The seasons as tabs; [picked], the season listed, is underlined in the accent. */
+@Composable
+internal fun SeasonTabs(seasons: List<SeasonView>, picked: Int?, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
+    LazyRow(modifier, contentPadding = PaddingValues(horizontal = 8.dp)) {
+        items(seasons, key = { it.number }, contentType = { SEASON }) { season ->
+            val selected = season.number == picked
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Tab) { onPick(season.number) }
+                    .semantics { this.selected = selected }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    season.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box(
+                    Modifier
+                        .width(UNDERLINE_WIDTH)
+                        .height(2.dp)
+                        .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(1.dp)),
+                )
+            }
+        }
+    }
+}
+
+/** What a row with a file offers besides playing it. Null leaves an action out. */
+internal class RowActions(
+    val onWatchedChange: (fileId: Int, watched: Boolean) -> Unit,
+    val onPlay: ((fileId: Int) -> Unit)?,
+    val onOpenElsewhere: ((fileId: Int) -> Unit)?,
+    val onWatchTogether: ((fileId: Int) -> Unit)?,
+    val onDownload: ((fileId: Int) -> Unit)?,
+)
+
+/**
+ * An episode or a file: a tile with its [number] that shows whether it was watched or how far it got, its name and what
+ * it says about the file. Tapping the row plays it; the rest is in the menu beside it. A download under way or done
+ * shows beside the menu.
+ */
+@Composable
+internal fun FileRow(
+    number: Int,
+    name: String,
+    status: FileStatus,
+    fileId: Int?,
+    watched: Boolean,
+    progress: Float,
+    actions: RowActions,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    download: Download? = null,
+) {
+    val playable = fileId != null && status != FileStatus.Missing
+    val play = actions.onPlay.takeIf { playable }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .then(if (play != null && fileId != null) Modifier.clickable { play(fileId) } else Modifier)
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NumberTile(number, status, progress)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val line = listOfNotNull(statusText(status), detail, download?.let { downloadText(it) }).joinToString(" · ")
+            if (line.isNotEmpty()) {
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (fileId != null) {
+            val onDownload = actions.onDownload
+            if (download != null && onDownload != null) DownloadButton(download, onDownload = { onDownload(fileId) })
+            RowMenu(fileId, watched, playable, download == null, actions)
+        }
+    }
+}
+
+/**
+ * The episode's number in a rounded tile: filled with the accent once watched, filled as far as the viewer got once
+ * started, outlined when there is no file to play.
+ */
+@Composable
+private fun NumberTile(number: Int, status: FileStatus, progress: Float, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(8.dp)
+    val empty = status == FileStatus.NoFile || status == FileStatus.Missing
+    Box(
+        modifier
+            .size(TILE)
+            .clip(shape)
+            .background(
+                when {
+                    status == FileStatus.Watched -> colors.primary
+                    empty -> Color.Transparent
+                    else -> colors.surfaceContainerHighest
+                },
+            )
+            .then(if (empty) Modifier.border(1.dp, colors.outlineVariant, shape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (status is FileStatus.StoppedAt) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .fillMaxWidth(progress.coerceIn(0f, 1f))
+                    .background(colors.primary.copy(alpha = STARTED_ALPHA)),
+            )
+        }
+        Text(
+            number.toString(),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = when {
+                status == FileStatus.Watched -> colors.onPrimary
+                empty -> colors.onSurfaceVariant
+                else -> colors.onSurface
+            },
+        )
+    }
+}
+
+/** The row's other actions: the watched mark, Download, Watch together, Open in another player. */
+@Composable
+private fun RowMenu(
+    fileId: Int,
+    watched: Boolean,
+    playable: Boolean,
+    canDownload: Boolean,
+    actions: RowActions,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.title_more))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val close = { open = false }
+            MenuItem(if (watched) R.string.title_mark_unwatched else R.string.title_mark_watched, close) {
+                actions.onWatchedChange(fileId, !watched)
+            }
+            if (playable) {
+                actions.onDownload?.takeIf { canDownload }?.let { MenuItem(R.string.downloads_download, close) { it(fileId) } }
+                actions.onWatchTogether?.let { MenuItem(R.string.party_watch_together, close) { it(fileId) } }
+                actions.onOpenElsewhere?.let { MenuItem(R.string.external_open, close) { it(fileId) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(text: Int, close: () -> Unit, action: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(text)) },
+        onClick = {
+            close()
+            action()
+        },
+    )
+}
+
+private const val OVERVIEW_LINES = 4
 private const val SEASON = "season"
+private const val BACKDROP_ALPHA = 0.55f
+private const val TOP_SHADE = 0.35f
+private const val STARTED_ALPHA = 0.45f
+private val BACKDROP_BLUR = 28.dp
+private val HERO_POSTER = 120.dp
+private val BELOW_BACK_BUTTON = 56.dp
+private val TILE = 44.dp
+private val UNDERLINE_WIDTH = 24.dp

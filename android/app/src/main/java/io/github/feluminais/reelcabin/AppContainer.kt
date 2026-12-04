@@ -1,6 +1,7 @@
 package io.github.feluminais.reelcabin
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.storage.StorageManager
 import androidx.core.content.FileProvider
@@ -13,6 +14,7 @@ import io.github.feluminais.reelcabin.connect.KeystoreTokenStore
 import io.github.feluminais.reelcabin.connect.ServerJoiner
 import io.github.feluminais.reelcabin.connect.UdpServerFinder
 import io.github.feluminais.reelcabin.core.Log
+import io.github.feluminais.reelcabin.core.LogFile
 import io.github.feluminais.reelcabin.downloads.DownloadDatabase
 import io.github.feluminais.reelcabin.downloads.DownloadWork
 import io.github.feluminais.reelcabin.downloads.DownloadsRepository
@@ -30,7 +32,7 @@ import java.io.File
 import java.io.IOException
 
 /** Builds what the app is made of, once, and hands each screen what it needs. */
-public class AppContainer(context: Context) {
+public class AppContainer(context: Context, private val logs: LogFile, private val about: String) {
     private val app = context.applicationContext
 
     // For work that outlives a screen, such as a network search several requests wait on.
@@ -82,6 +84,21 @@ public class AppContainer(context: Context) {
         LibrarySession(saved, account, preferences, finder, scope, outboxes = app.filesDir, downloads, playing) { api ->
             posterLoader(app, api, posters)
         }
+    }
+
+    /**
+     * A share of the log file, for the viewer to send to whoever looks into a problem, or null when it couldn't be
+     * written. Blocks while it is written.
+     */
+    public fun logShare(): Intent? {
+        val file = logs.export(about) ?: return null
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", file)
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .putExtra(Intent.EXTRA_SUBJECT, file.name)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return Intent.createChooser(send, null)
     }
 
     public fun connectViewModels(): ViewModelProvider.Factory =

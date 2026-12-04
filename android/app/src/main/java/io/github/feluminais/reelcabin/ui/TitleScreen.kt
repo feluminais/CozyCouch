@@ -1,45 +1,52 @@
 package io.github.feluminais.reelcabin.ui
 
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.downloads.Download
 import io.github.feluminais.reelcabin.library.TitleState
+import io.github.feluminais.reelcabin.library.playTarget
 import io.github.feluminais.reelcabin.library.statusOf
 import io.github.feluminais.reelcabin.net.TitleDetailsView
 import io.github.feluminais.reelcabin.ui.library.BackButton
 import io.github.feluminais.reelcabin.ui.library.PageLoading
 import io.github.feluminais.reelcabin.ui.library.PageMessage
 import io.github.feluminais.reelcabin.ui.title.FileRow
-import io.github.feluminais.reelcabin.ui.title.SeasonChips
-import io.github.feluminais.reelcabin.ui.title.TitleHeader
+import io.github.feluminais.reelcabin.ui.title.Overview
+import io.github.feluminais.reelcabin.ui.title.RowActions
+import io.github.feluminais.reelcabin.ui.title.SeasonTabs
+import io.github.feluminais.reelcabin.ui.title.TitleActions
+import io.github.feluminais.reelcabin.ui.title.TitleHero
 
 /**
- * One title: a show's seasons and the episodes of the one picked, or a movie's files, each with its watched mark.
- * [onPlay] adds a play button to each row that has a file, [onWatchTogether] a Watch together button, [onOpenElsewhere]
- * an Open in another player button and [onDownload] a download button, with Download season above a season's episodes;
- * null leaves it out. [downloads] are this phone's downloads by file id.
+ * One title: the poster and what it is at the top, Play or Resume for the file to watch next, then a show's seasons and
+ * the episodes of the one picked, or a movie's files. [onPlay] plays a file, [onWatchTogether] starts a session,
+ * [onOpenElsewhere] opens it in another player and [onDownload] downloads it, with Download season for a season; null
+ * leaves it out. [downloads] are this phone's downloads by file id.
  */
-@OptIn(ExperimentalMaterial3Api::class) // TopAppBar is still marked experimental in Material 3 1.4.
 @Composable
 public fun TitleScreen(
     state: TitleState,
@@ -56,83 +63,108 @@ public fun TitleScreen(
     onDownload: ((fileIds: List<Int>) -> Unit)? = null,
     onWatchTogether: ((fileId: Int) -> Unit)? = null,
 ) {
-    val actions = FileActions(onPlay, onOpenElsewhere, downloads, onDownload, onWatchTogether)
-    Scaffold(
-        modifier,
-        topBar = {
-            TopAppBar(
-                navigationIcon = { BackButton(onBack) },
-                title = { Text(state.title?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbars) },
-    ) { padding ->
-        val page = Modifier
-            .padding(padding)
-            .consumeWindowInsets(padding)
+    val actions = RowActions(
+        onWatchedChange,
+        onPlay,
+        onOpenElsewhere,
+        onWatchTogether,
+        onDownload?.let { download -> { fileId -> download(listOf(fileId)) } },
+    )
+    // The page reaches under the status bar; the back button keeps clear of it.
+    Scaffold(modifier, contentWindowInsets = WindowInsets(0), snackbarHost = { SnackbarHost(snackbars) }) { padding ->
         val title = state.title
-        when {
-            state.gone -> PageMessage(stringResource(R.string.title_gone), page)
-            state.failed -> PageMessage(stringResource(R.string.library_load_failed), page, onRetry)
-            title == null -> PageLoading(page)
-            else -> LazyColumn(
-                Modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(padding),
-                contentPadding = padding,
-            ) {
-                item(key = KEY_HEADER, contentType = TYPE_HEADER) { TitleHeader(title, images) }
-                if (title.seasons.isNotEmpty()) {
-                    episodes(title, state, onSeasonPick, onWatchedChange, actions)
-                } else {
-                    files(title, onWatchedChange, actions)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            val page = Modifier.windowInsetsPadding(WindowInsets.statusBars)
+            when {
+                state.gone -> PageMessage(stringResource(R.string.title_gone), page)
+                state.failed -> PageMessage(stringResource(R.string.library_load_failed), page, onRetry)
+                title == null -> PageLoading(page)
+                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+                    top(title, state, images, onPlay, onWatchTogether, onOpenElsewhere, onDownload)
+                    if (title.seasons.isNotEmpty()) {
+                        episodes(title, state, onSeasonPick, actions, downloads)
+                    } else {
+                        files(title, actions, downloads)
+                    }
                 }
             }
+            BackButton(
+                onBack,
+                Modifier
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(4.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = BACK_SHADE)),
+            )
         }
     }
+}
+
+/** The hero, the actions and the overview. */
+private fun LazyListScope.top(
+    title: TitleDetailsView,
+    state: TitleState,
+    images: ImageLoader,
+    onPlay: ((fileId: Int) -> Unit)?,
+    onWatchTogether: ((fileId: Int) -> Unit)?,
+    onOpenElsewhere: ((fileId: Int) -> Unit)?,
+    onDownload: ((fileIds: List<Int>) -> Unit)?,
+) {
+    item(key = KEY_HERO, contentType = KEY_HERO) { TitleHero(title, images) }
+    item(key = KEY_ACTIONS, contentType = KEY_ACTIONS) {
+        val target = playTarget(title, state.nextFileId)
+        // A show downloads the season listed, a movie its files.
+        val toDownload = if (title.seasons.isNotEmpty()) {
+            state.episodes.filter { !it.missing }.mapNotNull { it.fileId }
+        } else {
+            title.files.filter { !it.missing }.map { it.fileId }
+        }
+        TitleActions(
+            target = target,
+            onPlay = onPlay,
+            onWatchTogether = onWatchTogether,
+            onDownload = onDownload?.takeIf { toDownload.isNotEmpty() }?.let { download -> { download(toDownload) } },
+            downloadLabel = stringResource(if (title.seasons.isNotEmpty()) R.string.downloads_season else R.string.downloads_download),
+            onOpenElsewhere = onOpenElsewhere,
+        )
+    }
+    title.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+        item(key = KEY_OVERVIEW, contentType = KEY_OVERVIEW) { Overview(overview) }
+    }
+    item(key = KEY_RULE, contentType = KEY_RULE) { HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
 }
 
 private fun LazyListScope.episodes(
     title: TitleDetailsView,
     state: TitleState,
     onSeasonPick: (Int) -> Unit,
-    onWatchedChange: (fileId: Int, watched: Boolean) -> Unit,
-    actions: FileActions,
+    actions: RowActions,
+    downloads: Map<Int, Download>,
 ) {
-    item(key = KEY_SEASONS, contentType = TYPE_SEASONS) { SeasonChips(title.seasons, state.season, onSeasonPick) }
-    val download = actions.onDownload
-    val season = state.episodes.filter { !it.missing }.mapNotNull { it.fileId }
-    if (download != null && season.isNotEmpty()) {
-        item(key = KEY_DOWNLOAD_SEASON, contentType = TYPE_DOWNLOAD_SEASON) {
-            OutlinedButton(onClick = { download(season) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Text(stringResource(R.string.downloads_season))
-            }
-        }
-    }
+    item(key = KEY_SEASONS, contentType = KEY_SEASONS) { SeasonTabs(title.seasons, state.season, onSeasonPick) }
     itemsIndexed(state.episodes, key = { _, episode -> episode.episodeId }, contentType = { _, _ -> TYPE_ROW }) { index, episode ->
-        if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
+        if (index > 0) HorizontalDivider(Modifier.padding(start = ROW_TEXT_START))
         FileRow(
-            name = stringResource(R.string.title_episode, episode.number, episode.name),
+            number = episode.number,
+            name = episode.name,
             status = statusOf(episode.fileId, episode.missing, episode.watched, episode.positionS),
             fileId = episode.fileId,
             watched = episode.watched,
-            onWatchedChange = onWatchedChange,
-            onPlay = actions.onPlay,
-            onOpenElsewhere = actions.onOpenElsewhere,
-            onWatchTogether = actions.onWatchTogether,
-            download = episode.fileId?.let(actions.downloads::get),
-            onDownload = actions.onDownloadOne,
+            progress = progressOf(episode.positionS, episode.durationS),
+            actions = actions,
+            detail = episode.runtimeMin?.let { stringResource(R.string.title_minutes, it) },
+            download = episode.fileId?.let(downloads::get),
         )
     }
 }
 
-private fun LazyListScope.files(
-    title: TitleDetailsView,
-    onWatchedChange: (fileId: Int, watched: Boolean) -> Unit,
-    actions: FileActions,
-) {
+private fun LazyListScope.files(title: TitleDetailsView, actions: RowActions, downloads: Map<Int, Download>) {
     if (title.files.isEmpty()) return
-    item(key = KEY_FILES, contentType = TYPE_HEADING) {
+    item(key = KEY_FILES, contentType = KEY_FILES) {
         Text(
             stringResource(R.string.title_files),
             style = MaterialTheme.typography.titleMedium,
@@ -140,40 +172,31 @@ private fun LazyListScope.files(
         )
     }
     itemsIndexed(title.files, key = { _, file -> file.fileId }, contentType = { _, _ -> TYPE_ROW }) { index, file ->
-        if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
+        if (index > 0) HorizontalDivider(Modifier.padding(start = ROW_TEXT_START))
         FileRow(
+            number = index + 1,
             name = file.name,
             status = statusOf(file.fileId, file.missing, file.watched, file.positionS),
             fileId = file.fileId,
             watched = file.watched,
-            onWatchedChange = onWatchedChange,
-            onPlay = actions.onPlay,
-            onOpenElsewhere = actions.onOpenElsewhere,
-            onWatchTogether = actions.onWatchTogether,
-            download = actions.downloads[file.fileId],
-            onDownload = actions.onDownloadOne,
+            progress = progressOf(file.positionS, file.durationS),
+            actions = actions,
+            download = downloads[file.fileId],
         )
     }
 }
 
-/** What a row with a file offers besides its watched mark. */
-private class FileActions(
-    val onPlay: ((fileId: Int) -> Unit)?,
-    val onOpenElsewhere: ((fileId: Int) -> Unit)?,
-    val downloads: Map<Int, Download>,
-    val onDownload: ((fileIds: List<Int>) -> Unit)?,
-    val onWatchTogether: ((fileId: Int) -> Unit)?,
-) {
-    val onDownloadOne: ((fileId: Int) -> Unit)? = onDownload?.let { download -> { fileId -> download(listOf(fileId)) } }
-}
+private fun progressOf(positionS: Double, durationS: Double): Float = if (durationS > 0) (positionS / durationS).toFloat() else 0f
 
 // Keys of the items that aren't rows; a row's key is its episode's or file's id, so the two can't meet.
-private const val KEY_HEADER = "header"
+private const val KEY_HERO = "hero"
+private const val KEY_ACTIONS = "actions"
+private const val KEY_OVERVIEW = "overview"
+private const val KEY_RULE = "rule"
 private const val KEY_SEASONS = "seasons"
 private const val KEY_FILES = "files"
-private const val KEY_DOWNLOAD_SEASON = "download-season"
-private const val TYPE_HEADER = "header"
-private const val TYPE_SEASONS = "seasons"
-private const val TYPE_HEADING = "heading"
-private const val TYPE_DOWNLOAD_SEASON = "download-season"
 private const val TYPE_ROW = "row"
+private const val BACK_SHADE = 0.6f
+
+// Where a row's text starts, past the number tile: the rule between rows starts there.
+private val ROW_TEXT_START = 76.dp

@@ -9,6 +9,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.feluminais.reelcabin.connect.ConnectStep
 import io.github.feluminais.reelcabin.connect.ConnectViewModel
+import io.github.feluminais.reelcabin.core.Log
 import io.github.feluminais.reelcabin.ui.ConnectScreen
 import io.github.feluminais.reelcabin.ui.DownloadAccess
 import io.github.feluminais.reelcabin.ui.LibraryApp
@@ -29,6 +30,7 @@ public class MainActivity : ComponentActivity() {
                     LibraryApp(
                         container.sessions,
                         DownloadAccess(container.notifications, container::contentUri),
+                        shareLog = container::logShare,
                         onLeave = {
                             container.sessions.close()
                             connect.onLeft()
@@ -39,5 +41,20 @@ public class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    // In the log, so a connection lost while the phone was locked lines up with when it was.
+    override fun onStart() {
+        super.onStart()
+        Log.d(TAG, "In front")
+    }
+
+    override fun onStop() {
+        Log.d(TAG, "Behind")
+        super.onStop()
+    }
+
+    private companion object {
+        const val TAG = "App"
     }
 }

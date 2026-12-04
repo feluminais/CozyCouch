@@ -14,16 +14,25 @@ public object Log {
     @Volatile
     internal var sink: (Level, String, String) -> Unit = ::toLogcat
 
+    /** Where lines are also kept, for Share log in Settings; the app sets it as it starts. */
+    @Volatile
+    public var file: LogFile? = null
+
     public fun d(tag: String, message: String) {
-        sink(Level.Debug, PREFIX + tag, message)
+        line(Level.Debug, tag, message)
     }
 
     public fun w(tag: String, message: String) {
-        sink(Level.Warn, PREFIX + tag, message)
+        line(Level.Warn, tag, message)
     }
 
     public fun e(tag: String, message: String) {
-        sink(Level.Error, PREFIX + tag, message)
+        line(Level.Error, tag, message)
+    }
+
+    private fun line(level: Level, tag: String, message: String) {
+        sink(level, PREFIX + tag, message)
+        file?.append(level, tag, message)
     }
 
     /** The class names down [throwable]'s causes, as "ServerUnreachableException < JsonDecodingException". */

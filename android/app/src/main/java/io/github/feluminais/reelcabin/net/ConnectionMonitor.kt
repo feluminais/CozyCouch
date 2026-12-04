@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 public enum class ConnectionState {
@@ -37,8 +38,13 @@ public enum class ConnectionState {
  * Holds the one events connection and says what state the link to the server is in. A sign-out, a new certificate or
  * a version mismatch waits for [retry]; anything else retries by itself, waiting twice as long each time up to 30 s.
  *
+ * A connection that was up and drops goes back to Connecting and tries again at once, without a wait: a phone that
+ * slept, or switched networks, loses its connection without the server being gone, and the next try is usually
+ * answered. Only when that try fails is the server Unreachable. One quiet try per [QUIET_RETRY_GAP], so a server that
+ * keeps dropping the connection is asked no harder than the back-off allows.
+ *
  * Keep in step with ConnectionMonitor.cs: which states are final, the waits between tries and what clears them decide
- * how soon a viewer is back and how hard a dead server is asked.
+ * how soon a viewer is back and how hard a dead server is asked. The quiet try is this app's alone so far.
  *
  * @param time the clock that decides whether a connection lasted; a test passes its scheduler's.
  */
@@ -62,6 +68,10 @@ public class ConnectionMonitor(private val api: Api, private val time: TimeSourc
     private val retries = Channel<Unit>(Channel.CONFLATED)
     private var holding: Job? = null
 
+    // Set under the gate when a connection that was up drops, for the loop to try again without waiting.
+    private var retryNow = false
+    private var lastQuietRetry: TimeMark? = null
+
     /** Watches the connection until the caller's scope ends. */
     public suspend fun run() {
         var wait = FIRST_WAIT
@@ -72,6 +82,11 @@ public class ConnectionMonitor(private val api: Api, private val time: TimeSourc
             // Only a connection that lasted clears the back-off: two connections ending each other connect every time.
             if (started.elapsedNow() >= LONGEST_WAIT) wait = FIRST_WAIT
 
+            val quiet = synchronized(gate) { retryNow.also { retryNow = false } }
+            if (quiet) {
+                Log.d(TAG, "Dropped; trying again at once")
+                continue
+            }
             val retried = waitForRetry(if (_state.value.isFinal) Duration.INFINITE else wait)
             wait = if (retried) FIRST_WAIT else minOf(wait * 2, LONGEST_WAIT)
         }
@@ -89,9 +104,9 @@ public class ConnectionMonitor(private val api: Api, private val time: TimeSourc
 
     /**
      * What a request found out. A refused token, a changed certificate or another version ends the connection and
-     * holds. A server where nothing listens is Unreachable at once: the events connection may be dead without having
-     * said so, and the next try shows whether the server is there. A request that timed out says nothing about the
-     * connection, which notices a slow or silent server by itself.
+     * holds. A server where nothing listens ends the connection, as a dropped one does: the events connection may be
+     * dead without having said so, and the next try shows whether the server is there. A request that timed out says
+     * nothing about the connection, which notices a slow or silent server by itself.
      *
      * Keep in step with ConnectionMonitor.Report in ConnectionMonitor.cs and the one call to it in ApiClient.cs.
      */
@@ -148,6 +163,8 @@ public class ConnectionMonitor(private val api: Api, private val time: TimeSourc
         }
         // The stream ended on its own, or failed. A final state reached meanwhile stays: move leaves it alone.
         val ended = if (listened is Outcome.Err) stateFor(listened.error) else ConnectionState.Unreachable
+        val why = if (listened is Outcome.Err) listened.error::class.simpleName else "closed by the server or gone quiet"
+        Log.d(TAG, "Events ended: $why")
         move(ended)
     }
 
@@ -164,11 +181,24 @@ public class ConnectionMonitor(private val api: Api, private val time: TimeSourc
         synchronized(gate) {
             val now = _state.value
             if (now == next || now.isFinal) return
-            _state.value = next
-            Log.d(TAG, "Now $next")
+            _state.value = if (now == ConnectionState.Connected && next == ConnectionState.Unreachable && quietRetryAllowed()) {
+                retryNow = true
+                ConnectionState.Connecting
+            } else {
+                next
+            }
+            Log.d(TAG, "Now ${_state.value}")
             // Ends a connection that may be dead without having said so; the next try shows whether the server is there.
             if (next != ConnectionState.Connected) holding?.cancel()
         }
+    }
+
+    // Under the gate.
+    private fun quietRetryAllowed(): Boolean {
+        val last = lastQuietRetry
+        if (last != null && last.elapsedNow() < QUIET_RETRY_GAP) return false
+        lastQuietRetry = time.markNow()
+        return true
     }
 
     private fun stateFor(error: AppError): ConnectionState = when (error) {
@@ -188,5 +218,6 @@ public class ConnectionMonitor(private val api: Api, private val time: TimeSourc
         private const val EVENT_BUFFER = 64
         private val FIRST_WAIT = 1.seconds
         private val LONGEST_WAIT = 30.seconds
+        private val QUIET_RETRY_GAP = 30.seconds
     }
 }

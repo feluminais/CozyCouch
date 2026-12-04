@@ -101,13 +101,25 @@
     <!-- Library: a title -->
     <string name="title_gone">This title isn\'t in the library anymore.</string>
     <string name="title_years">%1$d–%2$d</string>
-    <string name="title_episode">%1$d. %2$s</string>
     <string name="title_files">Files</string>
-    <string name="title_watched">Watched</string>
     <string name="title_play">Play</string>
     <string name="title_stopped_at">Stopped at %1$s</string>
     <string name="title_file_missing">File missing</string>
     <string name="title_no_file">No file</string>
+    <string name="title_resume_episode">Resume %1$s · %2$s</string>
+    <string name="title_resume_at">Resume · %1$s</string>
+    <string name="title_play_episode">Play %1$s</string>
+    <string name="title_other_player">Other player</string>
+    <string name="title_more">More</string>
+    <string name="title_mark_watched">Mark watched</string>
+    <string name="title_mark_unwatched">Mark unwatched</string>
+    <string name="title_minutes">%1$d min</string>
+    <string name="title_imdb">IMDb</string>
+    <string name="title_tmdb">TMDB</string>
+    <plurals name="title_seasons">
+        <item quantity="one">%1$d season</item>
+        <item quantity="other">%1$d seasons</item>
+    </plurals>
     <string name="title_mark_not_saved">Couldn\'t save the change</string>
 
     <!-- Library: the connection. Title, then steps. -->
@@ -128,6 +140,10 @@
     <string name="player_track">Track %1$d</string>
     <string name="player_done">Done</string>
     <string name="player_next">Next episode</string>
+    <string name="player_skipped_forward">+%1$d s</string>
+    <string name="player_skipped_back">−%1$d s</string>
+    <string name="player_brightness">Brightness</string>
+    <string name="player_volume">Volume</string>
 
     <!-- Player: why it closed. Title, then a step. -->
     <string name="player_stopped">The owner stopped this stream</string>
@@ -218,4 +234,14 @@
     <string name="settings_sign_out_downloads_question">Delete downloads and sign out?</string>
     <string name="settings_sign_out_downloads">Delete downloads and sign out</string>
     <string name="settings_cancel">Cancel</string>
+    <string name="settings_playback">Playback</string>
+    <string name="settings_skip">Double-tap skip</string>
+    <string name="settings_skip_seconds">%1$d s</string>
+    <string name="settings_swipes">Swipe controls</string>
+    <string name="settings_swipes_detail">Left half: brightness. Right half: volume.</string>
+    <string name="settings_playback_not_saved">Couldn\'t save the setting</string>
+    <string name="settings_log">Log</string>
+    <string name="settings_share_log">Share log</string>
+    <string name="settings_share_log_detail">Connection and playback events on this phone</string>
+    <string name="settings_log_not_shared">Couldn\'t share the log</string>
 </resources>

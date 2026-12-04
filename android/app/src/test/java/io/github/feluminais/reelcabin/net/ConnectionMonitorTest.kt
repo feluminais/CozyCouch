@@ -9,6 +9,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Test
@@ -27,15 +29,36 @@ class ConnectionMonitorTest {
         servers.forEach(MockWebServer::shutdown)
     }
 
+    // A phone that slept or switched networks loses the connection with the server still there: no banner for that.
     @Test
-    fun EventsStreamEnds_IsUnreachable_ThenRetries() = runTest {
-        val again = CountDownLatch(1)
+    fun EventsStreamEnds_TriesAgainAtOnce_WithoutUnreachable() = runTest {
         routes.on("ping") { ping() }
             .on("events") { openEvents().setBody("event: hello\n\n") }
-            .on("events") {
+            .on("events") { openEvents() }
+        val monitor = running()
+        val seen = mutableListOf<ConnectionState>()
+        backgroundScope.launch { monitor.state.toList(seen) }
+
+        withContext(Dispatchers.Default) {
+            withTimeout(TIMEOUT_S * MS_PER_S) { while (routes.count("events") < 2) delay(POLL_MS) }
+        }
+        monitor.state.first { it == ConnectionState.Connected }
+
+        assertEquals(2, routes.count("events"))
+        assertFalse(ConnectionState.Unreachable in seen)
+    }
+
+    @Test
+    fun EventsStreamEnds_AndTheQuietTryFails_IsUnreachable_ThenRetries() = runTest {
+        val again = CountDownLatch(1)
+        routes.on("ping") { ping() }
+            .on("ping") { MockResponse().setResponseCode(500) }
+            .on("ping") {
                 again.await(TIMEOUT_S, TimeUnit.SECONDS)
-                openEvents()
+                ping()
             }
+            .on("events") { openEvents().setBody("event: hello\n\n") }
+            .on("events") { openEvents() }
         val monitor = running()
 
         monitor.state.first { it == ConnectionState.Unreachable }
@@ -43,7 +66,7 @@ class ConnectionMonitorTest {
 
         monitor.state.first { it == ConnectionState.Connected }
         assertEquals(2, routes.count("events"))
-        assertEquals(2, routes.count("ping"))
+        assertEquals(3, routes.count("ping"))
     }
 
     @Test
@@ -107,18 +130,25 @@ class ConnectionMonitorTest {
         assertEquals(1, routes.count("events"))
     }
 
-    // The events may not have noticed yet; the next try shows whether the server is back.
+    // The events may not have noticed yet; the next try, made at once, shows whether the server is back. A second
+    // drop soon after shows as Unreachable: a server that keeps dropping is asked no faster than the back-off.
     @Test
-    fun RequestFindingNothingListening_IsUnreachable_ThenRetries() = runTest {
+    fun RequestFindingNothingListening_TriesAgainAtOnce_ThenIsUnreachable() = runTest {
         routes.on("ping") { ping() }.on("events") { openEvents() }
         val monitor = running()
         monitor.state.first { it == ConnectionState.Connected }
 
         monitor.report(AppError.Unreachable(nothingListens = true))
 
-        assertEquals(ConnectionState.Unreachable, monitor.state.value)
+        assertEquals(ConnectionState.Connecting, monitor.state.value)
         monitor.state.first { it == ConnectionState.Connected }
         assertEquals(2, routes.count("events"))
+
+        monitor.report(AppError.Unreachable(nothingListens = true))
+
+        assertEquals(ConnectionState.Unreachable, monitor.state.value)
+        monitor.state.first { it == ConnectionState.Connected }
+        assertEquals(3, routes.count("events"))
     }
 
     @Test
@@ -161,5 +191,7 @@ class ConnectionMonitorTest {
     private companion object {
         const val TIMEOUT_S = 10L
         const val REAL_WAIT_MS = 300L
+        const val MS_PER_S = 1000L
+        const val POLL_MS = 20L
     }
 }

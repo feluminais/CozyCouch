@@ -1,6 +1,7 @@
 package io.github.feluminais.reelcabin.library
 
 import io.github.feluminais.reelcabin.net.EpisodeRow
+import io.github.feluminais.reelcabin.net.FileView
 import io.github.feluminais.reelcabin.net.NextReply
 import io.github.feluminais.reelcabin.net.SeasonView
 import io.github.feluminais.reelcabin.net.TitleDetailsView
@@ -23,6 +24,7 @@ import org.junit.rules.TemporaryFolder
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // setMain and UnconfinedTestDispatcher are the test library's way to run viewModelScope; both are still marked experimental.
@@ -145,6 +147,38 @@ class TitleViewModelTest {
         assertEquals("23:10", timeText(1390.9))
         assertEquals("1:02:10", timeText(3730.0))
         assertEquals("240:00:00", timeText(1e12))
+    }
+
+    @Test
+    fun PlayTarget_IsTheNextEpisode_ThenTheStarted_ThenTheFirstUnwatched() {
+        val started = episode(1, 2, fileId = 12).copy(positionS = 600.0)
+        val title = show(season(1, episode(1, 1, fileId = 11).copy(watched = true), started, episode(1, 3, fileId = 13)))
+
+        assertEquals(PlayTarget(13, "S01E03", 0.0), playTarget(title, nextFileId = 13))
+        assertEquals(PlayTarget(12, "S01E02", 600.0), playTarget(title, nextFileId = null))
+        assertEquals(PlayTarget(13, "S01E03", 0.0), playTarget(title.copy(seasons = listOf(season(1, episode(1, 3, fileId = 13)))), null))
+    }
+
+    @Test
+    fun PlayTarget_OfAMovie_HasNoLabel_AndNothingToPlayIsNull() {
+        val movie = show().copy(
+            kind = TitleKind.Movie,
+            files = listOf(
+                FileView(
+                    fileId = 21,
+                    name = "Heat.mkv",
+                    relPath = "Heat.mkv",
+                    hidden = false,
+                    watched = false,
+                    positionS = 90.0,
+                    durationS = 9000.0,
+                    missing = false,
+                ),
+            ),
+        )
+
+        assertEquals(PlayTarget(21, null, 90.0), playTarget(movie, nextFileId = null))
+        assertNull(playTarget(show(season(1, episode(1, 1, fileId = null))), nextFileId = null))
     }
 
     private fun show(vararg seasons: SeasonView) = TitleDetailsView(
