@@ -14,21 +14,37 @@ public class DialogFrame : ContentControl
     public static readonly StyledProperty<string?> TitleProperty =
         AvaloniaProperty.Register<DialogFrame, string?>(nameof(Title));
 
+    public static readonly StyledProperty<object?> CaptionButtonsProperty =
+        AvaloniaProperty.Register<DialogFrame, object?>(nameof(CaptionButtons));
+
     public string? Title
     {
         get => GetValue(TitleProperty);
         set => SetValue(TitleProperty, value);
     }
 
+    /// <summary>More buttons in the title strip, left of Close.</summary>
+    public object? CaptionButtons
+    {
+        get => GetValue(CaptionButtonsProperty);
+        set => SetValue(CaptionButtonsProperty, value);
+    }
+
     /// <summary>Puts <paramref name="window"/> into the app's dialog chrome, around the content it already has.</summary>
     public static void Apply(Window window, string title)
+    {
+        Decorate(window);
+        var content = window.Content;
+        window.Content = null;
+        window.Content = new DialogFrame { Title = title, Content = content };
+    }
+
+    /// <summary>Takes the system's title bar off <paramref name="window"/>, whose content is a frame of its own.</summary>
+    public static void Decorate(Window window)
     {
         window.WindowDecorations = WindowDecorations.BorderOnly;
         window.ExtendClientAreaToDecorationsHint = true;
         window.ExtendClientAreaTitleBarHeightHint = 40;
-        var content = window.Content;
-        window.Content = null;
-        window.Content = new DialogFrame { Title = title, Content = content };
     }
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)

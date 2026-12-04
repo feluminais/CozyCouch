@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -161,7 +162,7 @@ public partial class MainWindowViewModelTests
     }
 
     [AvaloniaFact]
-    public void Escape_InTheApp_ClosesTheGuideThatOpenedByItself_ButNotOneLeftBehindTheApp_OrBeforeThePageBack()
+    public void Escape_InTheApp_ClosesAPinnedGuide_ButNotOneThatIsNot_OrBeforeThePageBack()
     {
         var shell = WithGuide().Shell;
         var window = Shown(shell);
@@ -169,25 +170,57 @@ public partial class MainWindowViewModelTests
 
         window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         Flush();
-        Assert.Null(GuideOf(window));
-
-        shell.Guide!.OpenAt(GuidePage.Overview);
-        Flush();
-        GuideOf(window)!.Release(); // as after a link in the guide opened a page
-        window.Activate();
-        Named<Button>(window, "GuideButton").Focus();
-        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
-        Flush();
         Assert.NotNull(GuideOf(window));
 
-        GuideOf(window)!.Hold();
+        shell.Guide!.IsPinned = true;
         shell.OpenBrowse(new BrowseTarget("Drama", [new TitleFilter(Genre: "Drama")]));
         Flush();
         window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         Flush();
         Assert.IsNotType<BrowseViewModel>(shell.CurrentPage);
         Assert.NotNull(GuideOf(window));
+
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Flush();
+        Assert.Null(GuideOf(window));
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void GuidePin_IsOffAtFirst_AndEachClickTurnsItOnOrOff_ForTheGuideOpenedNext_Too()
+    {
+        var shell = WithGuide().Shell;
+        var window = Shown(shell);
+        var guide = GuideOf(window)!;
+        Assert.False(PinOf(guide).IsChecked);
+        Assert.Equal("Always on top of ReelCabin", ToolTip.GetTip(PinOf(guide)));
+
+        ClickPin(guide);
+        Assert.True(shell.Guide!.IsPinned);
+
+        guide.Close();
+        Flush();
+        shell.Guide.OpenCommand.Execute(null);
+        Flush();
+        var again = GuideOf(window)!;
+        Assert.NotSame(guide, again);
+        Assert.True(PinOf(again).IsChecked);
+
+        ClickPin(again);
+        Assert.False(shell.Guide.IsPinned);
+        window.Close();
+    }
+
+    private static ToggleButton PinOf(GuideWindow guide) =>
+        guide.GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Name == "GuidePin");
+
+    private static void ClickPin(GuideWindow guide)
+    {
+        var pin = PinOf(guide);
+        var middle = pin.TranslatePoint(new Point(pin.Bounds.Width / 2, pin.Bounds.Height / 2), guide)!.Value;
+        guide.MouseDown(middle, MouseButton.Left);
+        guide.MouseUp(middle, MouseButton.Left);
+        Flush();
     }
 
     [AvaloniaTheory]
