@@ -132,8 +132,7 @@ Both are in [docs/sharing.md](docs/sharing.md#android).
 
 Everything is under `%LOCALAPPDATA%\ReelCabin`, or `%LOCALAPPDATA%\CozyCouch` on a PC that ran CozyCouch before: the
 SQLite library (with the stored title data, your collections and your search history and watchlist), cached posters, the
-pictures you chose as posters and the settings file, which holds your TMDB and OMDb keys. The keys leave the PC only in
-requests to TMDB and OMDb.
+pictures you chose as posters and the settings file, which holds your TMDB and OMDb keys.
 
 Once a day ReelCabin asks GitHub for the latest release, and the status bar says when a newer one exists. You download
 and install it yourself. **Settings > About > Check for new versions** turns the check off.

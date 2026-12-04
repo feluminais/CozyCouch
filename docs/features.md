@@ -1,7 +1,5 @@
 # Features
 
-Browsing and search, the watchlist, collections, ratings and how the library stays up to date.
-
 ## Browse and search
 
 - Home shows what you started, the next episode of what you finished, and what was added recently.
