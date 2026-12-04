@@ -270,7 +270,7 @@ internal sealed class FakeTrayReason : ITrayReason
 
     public string? QuitQuestion { get; set; }
 
-    public bool ExitsWhenOver { get; set; }
+    public bool ShowsWhenOver { get; set; }
 
     public void Set(bool applies)
     {

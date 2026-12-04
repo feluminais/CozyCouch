@@ -101,8 +101,8 @@ public partial class App : Application
         else Present(desktop, window);
     }
 
-    // Nothing holds a viewer in the tray by itself, so a --tray start left from when this PC shared its library shows the
-    // window, as the tray does whenever no reason applies.
+    // Nothing holds a viewer in the tray at startup, so a --tray start left from when this PC shared its library shows the
+    // window.
     private void RunRemote(IClassicDesktopStyleApplicationLifetime desktop, DataPaths paths, StoredConnection connection)
     {
         var services = RemoteComposition.Build(paths, connection, restart: AppRestart.For(desktop));
@@ -131,6 +131,7 @@ public partial class App : Application
         var tray = new TrayController(window, services.GetServices<ITrayReason>(), question => dialogs.ConfirmAsync(question, "Quit"));
         _tray = tray;
         TrayIcon.SetIcons(this, [tray.Icon]);
+        window.ToTrayRequested += tray.HideToTray;
         window.Closing += new ShellClosing(tray, services.GetService<PlayerExitPrompt>(), services.GetRequiredService<Core.Playback.IPlaybackService>()).OnClosing;
         return (window, tray);
     }
