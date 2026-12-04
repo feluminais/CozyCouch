@@ -228,13 +228,21 @@ public sealed partial class LocalLibrary : ILibrary
         if (!snapshot.Titles.ContainsKey(titleId)) return 0;
 
         var named = fileIds.ToHashSet();
-        var changing = snapshot.FilesByTitle[titleId].Where(f => named.Contains(f.Id) && f.Watched != watched).Select(f => f.Id).ToList();
+        var files = snapshot.FilesByTitle[titleId].Where(f => named.Contains(f.Id)).ToList();
+        var changing = files.Where(f => f.Watched != watched).Select(f => f.Id)
+            .Concat(watched ? [] : MarkedMovieFile(snapshot, titleId, files))
+            .Distinct().ToList();
         if (changing.Count == 0) return 0;
 
         _progress.SetWatched(_viewer.UserId, changing, watched);
         NotifyProgressChanged();
         return changing.Count;
     }
+
+    // A movie watched on a copy that is gone keeps its mark with no watched file here. Unwatching one of its files is
+    // what takes the mark back, so one of the given files goes along.
+    private static IEnumerable<int> MarkedMovieFile(LibrarySnapshot snapshot, int titleId, IEnumerable<FileEntry> files) =>
+        snapshot.WatchedMovies.Contains(titleId) ? files.Take(1).Select(f => f.Id) : [];
 
     public void MarkNotMedia(int fileId)
     {
@@ -303,7 +311,9 @@ public sealed partial class LocalLibrary : ILibrary
         var shows = titles[TitleKind.Show].Where(id => snapshot.MarkedShows.ContainsKey(id) != watched).ToList();
         var named = titles[TitleKind.Movie].SelectMany(id => snapshot.FilesByTitle[id])
             .Concat(fileIds.Where(snapshot.FilesById.ContainsKey).Select(id => snapshot.FilesById[id]));
-        var changing = named.Where(f => f.Watched != watched).Select(f => f.Id).Distinct().ToList();
+        var changing = named.Where(f => f.Watched != watched).Select(f => f.Id)
+            .Concat(watched ? [] : titles[TitleKind.Movie].SelectMany(id => MarkedMovieFile(snapshot, id, snapshot.FilesByTitle[id])))
+            .Distinct().ToList();
         if (changing.Count == 0 && shows.Count == 0) return;
 
         _progress.SetWatched(_viewer.UserId, changing, watched, shows);

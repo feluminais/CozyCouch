@@ -177,6 +177,50 @@ public sealed class WatchHistoryQueryTests : IDisposable
     }
 
     [Fact]
+    public async Task AMovieWatchedOnARemovedCopy_ReadsWatched_OnItsPageAndInItsCardMenu()
+    {
+        var movie = Movie("Heat", 949);
+        var copyA = await Linked("Heat.720p.mkv", movie);
+        await Linked("Heat.1080p.mkv", movie);
+        _library.SetWatched(copyA, true);
+
+        Forget(copyA);
+
+        Assert.True(_library.Title(movie)!.Watched);
+        var state = Card(TitleKind.Movie).State!;
+        Assert.Equal((true, true), (state.AnyWatched, state.AllWatched));
+    }
+
+    [Fact]
+    public async Task AMovieWatchedOnARemovedCopy_MarkedUnwatchedFromItsPage_LosesItsMark()
+    {
+        var movie = Movie("Heat", 949);
+        var copyA = await Linked("Heat.720p.mkv", movie);
+        var copyB = await Linked("Heat.1080p.mkv", movie);
+        _library.SetWatched(copyA, true);
+        Forget(copyA);
+
+        _library.SetTitleWatched(movie, [copyB], false);
+
+        Assert.False(_library.Title(movie)!.Watched);
+        Assert.False(Card(TitleKind.Movie).Watched);
+    }
+
+    [Fact]
+    public async Task AMovieWatchedOnARemovedCopy_MarkedUnwatchedFromItsCard_LosesItsMark()
+    {
+        var movie = Movie("Heat", 949);
+        var copyA = await Linked("Heat.720p.mkv", movie);
+        await Linked("Heat.1080p.mkv", movie);
+        _library.SetWatched(copyA, true);
+        Forget(copyA);
+
+        _library.MarkWatched([movie], [], false);
+
+        Assert.False(Card(TitleKind.Movie).Watched);
+    }
+
+    [Fact]
     public async Task NextUp_PassesOverAnEpisodeWatchedOnAnotherCopy()
     {
         var show = Show("Dark", 70523, (1, 1, Aired), (1, 2, Aired), (1, 3, Aired));

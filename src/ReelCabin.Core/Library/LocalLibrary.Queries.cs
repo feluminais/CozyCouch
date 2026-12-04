@@ -187,7 +187,8 @@ public sealed partial class LocalLibrary
             title.Id, title.Kind, snapshot.TitleName(title), title.TmdbId, title.Year, title.EndYear, title.Overview,
             title.Rating, snapshot.PosterPath(title), title.TmdbId is null, snapshot.IsTitleHidden(titleId), files.All(f => f.Missing),
             seasons, loose, UpdatedOf(title), title.TmdbRating, title.ImdbRating, title.RatingFrom,
-            files.Any(f => f.PickedByHand), snapshot.MarkedShows.ContainsKey(titleId), CanRemove(files, unread));
+            files.Any(f => f.PickedByHand), snapshot.MarkedShows.ContainsKey(titleId), CanRemove(files, unread),
+            snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(snapshot, title, files));
     }
 
     // When the title's data last came from the source: the cache's time, else when the library row itself was written.
@@ -346,8 +347,10 @@ public sealed partial class LocalLibrary
     private static CardState StateOf(LibrarySnapshot snapshot, TitleRow title, FileEntry? next, bool resumes, HashSet<int> unread)
     {
         var files = snapshot.FilesByTitle[title.Id];
+        var movieWatched = title.Kind == TitleKind.Movie && snapshot.WatchedMovies.Contains(title.Id);
         return new CardState(
-            next is not null, resumes, files.Any(f => f.Watched), files.All(f => f.Watched), files.Any(f => !f.Missing),
+            next is not null, resumes, movieWatched || files.Any(f => f.Watched), movieWatched || files.All(f => f.Watched),
+            files.Any(f => !f.Missing),
             snapshot.IsHidden(TargetKind.Title, title.Id), snapshot.MarkedShows.ContainsKey(title.Id),
             files.Any(f => snapshot.IsHidden(TargetKind.File, f.Id)), CanRemove(files, unread));
     }
