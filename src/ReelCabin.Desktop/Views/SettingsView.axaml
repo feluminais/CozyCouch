@@ -131,7 +131,7 @@
                              PlaceholderText="Paste your key">
                         <TextBox.InnerRightContent>
                             <StackPanel Orientation="Horizontal">
-                                <ToggleButton Classes="inField" Content="Show" IsChecked="{Binding ShowKey}" />
+                                <ToggleButton Classes="inField" Content="{Binding ShowKeyText}" IsChecked="{Binding ShowKey}" />
                                 <Button Classes="inField" Content="Save" FontWeight="SemiBold" Command="{Binding SaveKeyCommand}" />
                             </StackPanel>
                         </TextBox.InnerRightContent>

@@ -30,7 +30,7 @@ public sealed class InFieldButtonTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void AShownKey_StaysShownAndCopyable_AfterTheFieldLosesAndRegainsFocus()
+    public void AShownKey_StaysShownAndCopyable_AfterTheFieldLosesAndRegainsFocus_AndItsToggleReadsHide()
     {
         var (settings, view, window) = Open();
         try
@@ -38,6 +38,7 @@ public sealed class InFieldButtonTests : IDisposable
             var box = view.FindControl<TextBox>("KeyBox")!;
             settings.TmdbKey = "not-a-real-key";
             var show = box.GetVisualDescendants().OfType<ToggleButton>().Single();
+            Assert.Equal("Show", show.Content);
             box.Focus();
             show.Focus(); // pressing Show takes focus from the field
             show.IsChecked = true;
@@ -48,6 +49,7 @@ public sealed class InFieldButtonTests : IDisposable
             Ui.Flush();
 
             Assert.True(settings.ShowKey);
+            Assert.Equal("Hide", show.Content);
             Assert.Equal(default, box.PasswordChar);
             box.SelectAll();
             Assert.True(box.CanCopy);

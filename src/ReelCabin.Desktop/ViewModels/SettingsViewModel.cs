@@ -165,8 +165,10 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     /// <summary>The key is shown as dots until this is on.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(KeyMask))]
+    [NotifyPropertyChangedFor(nameof(KeyMask), nameof(ShowKeyText))]
     public partial bool ShowKey { get; set; }
+
+    public string ShowKeyText => ShowKey ? "Hide" : "Show";
 
     /// <summary>
     /// The key box's PasswordChar. TextBox.RevealPassword is not used: the TextBox turns it off whenever it loses
