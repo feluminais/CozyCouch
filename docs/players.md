@@ -36,12 +36,12 @@ How ReelCabin talks to each player it starts:
 
 Players are found in the standard install folders, the registry's uninstall entries and `PATH`; Media Player, Movies
 & TV and Kodi from the Microsoft Store are found among the installed Microsoft Store apps. You install the player yourself. When none is found,
-**Settings** and the activity panel say so.
+**Settings** and the status panel say so.
 
 Position is saved every few seconds, on pause, at the end of the stream and when the player closes. A file counts as
 watched at 90% of its duration. A file stopped before that point stays in progress.
 
-A player that opens the file and never reports back has no position to save. When it closes, the activity panel says
+A player that opens the file and never reports back has no position to save. When it closes, the status panel says
 that it reported no progress, and ReelCabin asks whether you finished.
 
 ## What each player does differently

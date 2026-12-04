@@ -168,7 +168,7 @@ public sealed class FolderActions(
         catch (Exception e)
         {
             hub.Log(ActivityLevel.Error, $"Couldn't {what}: {e.Message}", "Restart ReelCabin to try again.");
-            return FolderOutcome.Refused($"Couldn't {what}. See the activity panel.");
+            return FolderOutcome.Refused($"Couldn't {what}. See the status panel.");
         }
     });
 

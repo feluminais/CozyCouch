@@ -702,7 +702,7 @@ public sealed class SettingsViewModelTests : IDisposable
             Assert.True(vm.CheckForUpdates);
             Assert.True(store.Load().CheckForUpdates);
             Assert.True(problem.IsVisible);
-            Assert.Equal("Couldn't save that change. See the activity panel.", problem.Text);
+            Assert.Equal("Couldn't save that change. See the status panel.", problem.Text);
             Assert.StartsWith("Couldn't save settings: ", _hub.Recent[^1].Message);
 
             toggle.IsChecked = false;

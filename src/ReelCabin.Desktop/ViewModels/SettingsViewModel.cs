@@ -38,7 +38,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly Action? _keySaved;
     private readonly Action? _openKeyGuide;
     private const string UnreadableMessage = "Settings weren't saved because they couldn't be read. Restart ReelCabin and try again.";
-    private const string NotSavedMessage = "Couldn't save that change. See the activity panel.";
+    private const string NotSavedMessage = "Couldn't save that change. See the status panel.";
 
     private bool _applying;
     private bool _readFailed;
@@ -206,7 +206,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private void OpenKeyGuide() => _openKeyGuide?.Invoke();
 
     private string KeyStatusAfter(string key, bool saved) => _readFailed ? UnreadableMessage
-        : !saved ? "Couldn't save the key. See the activity panel."
+        : !saved ? "Couldn't save the key. See the status panel."
         : key.Length == 0 ? "Key removed"
         : "Saved";
 
@@ -640,7 +640,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         return false;
     }
 
-    private string SaveStatus(bool saved) => _readFailed ? UnreadableMessage : saved ? "Saved" : "Couldn't save. See the activity panel.";
+    private string SaveStatus(bool saved) => _readFailed ? UnreadableMessage : saved ? "Saved" : "Couldn't save. See the status panel.";
 
     [RelayCommand]
     private async Task SaveVlcAsync()

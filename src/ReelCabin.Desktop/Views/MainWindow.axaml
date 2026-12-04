@@ -256,7 +256,7 @@
                             Background="{DynamicResource DividerBrush}"
                             IsVisible="{Binding CanRescan}" />
                     <Button Classes="strip" x:Name="StatusStrip" Command="{Binding ToggleActivityCommand}"
-                            ToolTip.Tip="Activity">
+                            ToolTip.Tip="Status">
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" MaxWidth="320" TextTrimming="CharacterEllipsis"
                                        Text="{Binding StatusBar.Connection}" />

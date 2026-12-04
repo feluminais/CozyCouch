@@ -356,11 +356,11 @@
                                 Command="{Binding ShowAllActivityCommand}">
                             <TextBlock Text="See all" TextDecorations="Underline" />
                         </Button>
-                        <TextBlock Classes="rowTitle" Text="Activity" />
+                        <TextBlock Classes="rowTitle" Text="Sharing log" />
                     </DockPanel>
                     <SelectableTextBlock Text="{Binding FailedSignInsText}" TextWrapping="Wrap" IsTabStop="False"
                                          IsVisible="{Binding HasFailedSignIns}" />
-                    <TextBlock Classes="muted" Text="No activity yet" IsVisible="{Binding HasNoActivity}" />
+                    <TextBlock Classes="muted" Text="Nothing yet" IsVisible="{Binding HasNoActivity}" />
                     <ItemsControl ItemsSource="{Binding Activity}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>

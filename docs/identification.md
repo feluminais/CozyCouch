@@ -34,10 +34,10 @@ stay as long as the scanner can tell that a file on disk is the one it already k
 - The pick remembered for a show folder is stored under that folder's name: the first folder below the library folder.
   When the folder is renamed, or its files move to another show folder, the pick moves with them once no file of the
   show is left in the old place.
-- A subfolder that can't be read (access denied) is skipped and named in one Activity warning. Its files keep the state
+- A subfolder that can't be read (access denied) is skipped and named in one Status warning. Its files keep the state
   they had.
 
-Activity gets one line per scan with the number of files found again, and one per identification run with the number
+Status gets one line per scan with the number of files found again, and one per identification run with the number
 of new copies that replaced missing files.
 
 ## Fixing things by hand

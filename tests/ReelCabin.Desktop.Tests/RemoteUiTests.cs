@@ -358,7 +358,7 @@ public sealed class RemoteUiTests : IDisposable
         string? said;
         using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.Delete)) said = change.UseThisPc();
 
-        Assert.Equal("Couldn't save this change. See the activity panel.", said);
+        Assert.Equal("Couldn't save this change. See the status panel.", said);
         Assert.Empty(restarts);
     }
 

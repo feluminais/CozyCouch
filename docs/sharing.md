@@ -146,7 +146,7 @@ stops following the others. If the host leaves, the person who has been in the s
 sharing off ends every session.
 
 Watch together works when the player picked in **Settings** is one [ReelCabin detects](players.md). With a program
-picked through **Other program…**, **Watch together** and **Join** open nothing and the activity panel says "Choose a
+picked through **Other program…**, **Watch together** and **Join** open nothing and the status panel says "Choose a
 player from the list in Settings to watch together." Media Player and Movies & TV play files on this PC only, so they
 work for the person whose PC shares the library.
 With sharing off it says "Turn sharing on to watch together."
@@ -177,7 +177,7 @@ their own, so a 36 GB remux of a 2 h 20 min film needs about 34 Mbit/s of upload
 
 | Risk | What it means |
 | --- | --- |
-| Someone else uses an invite first | For a new person, whoever opens the invite chooses the password. **Activity** shows who joined. |
+| Someone else uses an invite first | For a new person, whoever opens the invite chooses the password. The **Sharing log** shows who joined. |
 | A stranger gets in the way | Someone who can reach your PC can lock a name's sign-in, or use several addresses to fill every connection for a while. A locked name's signed-in devices keep working. |
 | An old version stays installed | A new version may fix a security problem. ReelCabin installs nothing by itself. |
 | A library you don't trust | A viewer's player opens the files the server sends. Connect only to someone you trust. |
@@ -189,6 +189,6 @@ their own, so a 36 GB remux of a 2 h 20 min film needs about 34 Mbit/s of upload
 - Send each invite in a private chat, and cancel the ones nobody used.
 - Use long passwords that you use nowhere else.
 - Forward TCP port `47880` only if someone outside your home needs it. Never forward anything else for ReelCabin.
-- Look through **Activity** and each person's devices now and then.
+- Look through the **Sharing log** and each person's devices now and then.
 - Install a new version when the status bar announces one.
 - Turn sharing off when nobody needs it.

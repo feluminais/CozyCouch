@@ -71,7 +71,7 @@ public sealed partial class SharingViewModel : PageViewModel
     private const int MostFailedAddresses = 5;
     private const int ActivityLimit = 50;
     private const string NoAddressPrompt = "Invites need an address. Join a network, or enter one here and save.";
-    private const string ActionFailed = "That didn't work. See the activity panel.";
+    private const string ActionFailed = "That didn't work. See the status panel.";
     private const string Checking = "Checking…";
 
     private static readonly TimeSpan WatchingRefresh = TimeSpan.FromSeconds(1);
@@ -99,7 +99,7 @@ public sealed partial class SharingViewModel : PageViewModel
     {
         _s = services;
         _dialogs = dialogs;
-        _query = new BackgroundQuery(services.Hub, "the sharing page", () => LoadProblem = IsLoaded ? null : "Couldn't load this page. See the activity panel.");
+        _query = new BackgroundQuery(services.Hub, "the sharing page", () => LoadProblem = IsLoaded ? null : "Couldn't load this page. See the status panel.");
         _watching = new UiThrottle(services.Time, WatchingRefresh, RefreshWatching);
         services.Controller.Changed += OnControllerChanged;
         services.Streams.Changed += OnStreamsChanged;
@@ -561,7 +561,7 @@ public sealed partial class SharingViewModel : PageViewModel
         _applying = true;
         StartsWithWindows = !on;
         _applying = false;
-        ConnectionMessage = "Couldn't change Start with Windows. See the activity panel.";
+        ConnectionMessage = "Couldn't change Start with Windows. See the status panel.";
     }
 
     [RelayCommand]

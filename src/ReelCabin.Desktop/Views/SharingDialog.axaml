@@ -116,7 +116,7 @@
 
         <DataTemplate DataType="vm:ActivityStep">
             <StackPanel Spacing="12">
-                <TextBlock Text="Activity" FontSize="{DynamicResource DialogTitleFontSize}" FontWeight="SemiBold" />
+                <TextBlock Text="Sharing log" FontSize="{DynamicResource DialogTitleFontSize}" FontWeight="SemiBold" />
                 <ScrollViewer Height="400" HorizontalScrollBarVisibility="Disabled">
                     <ItemsControl ItemsSource="{Binding Rows}">
                         <ItemsControl.ItemsPanel>

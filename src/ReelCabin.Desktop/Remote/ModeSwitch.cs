@@ -25,7 +25,7 @@ public sealed class ModeSwitch(
     string? deviceName = null,
     Func<string, Task<bool>>? confirm = null)
 {
-    private const string NotSaved = "Couldn't save this change. See the activity panel.";
+    private const string NotSaved = "Couldn't save this change. See the status panel.";
     private const string RestartToConnect = "Restart ReelCabin to connect.";
 
     /// <returns>What to tell the viewer, or null.</returns>

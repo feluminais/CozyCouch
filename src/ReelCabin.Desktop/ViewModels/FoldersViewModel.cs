@@ -313,7 +313,7 @@ public sealed partial class FoldersViewModel : PageViewModel
         catch (Exception e)
         {
             _hub.Log(ActivityLevel.Error, $"Folder action failed: {e.Message}", BackgroundQuery.FailureHint);
-            Message = "Something went wrong. See the activity panel.";
+            Message = "Something went wrong. See the status panel.";
         }
 
         await RefreshAsync();
