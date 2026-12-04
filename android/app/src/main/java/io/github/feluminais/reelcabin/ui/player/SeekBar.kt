@@ -138,7 +138,7 @@ private fun TimeBubble(time: String, fraction: Float) {
     )
 }
 
-private val TOUCH_HEIGHT = 32.dp
+private val TOUCH_HEIGHT = 48.dp
 private val TRACK_REST = 4.dp
 private val TRACK_ACTIVE = 8.dp
 private val KNOB_REST = 12.dp
