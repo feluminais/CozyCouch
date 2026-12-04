@@ -185,6 +185,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
 
     private readonly TitleKind _kind;
     private readonly ILibrary _library;
+    private readonly IOwnerLibrary? _owner;
     private readonly ActivityHub _hub;
     private readonly PosterLoader _posters;
     private readonly PageActions _actions;
@@ -197,11 +198,12 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
 
     public TitleGridViewModel(
         TitleKind kind, ILibrary library, ActivityHub hub, PosterLoader posters, PageActions actions,
-        AppCapabilities? capabilities = null, CardMenu? menu = null, RatingSwitches? ratings = null)
+        AppCapabilities? capabilities = null, CardMenu? menu = null, RatingSwitches? ratings = null, IOwnerLibrary? owner = null)
         : base(kind == TitleKind.Movie ? "Movies" : "Shows")
     {
         _kind = kind;
         _library = library;
+        _owner = owner;
         _hub = hub;
         _posters = posters;
         _actions = actions;
@@ -218,8 +220,8 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
 
     public IReadOnlyList<SortOption> SortOptions => _capabilities.CanEditLibrary ? OwnerSorts : Sorts;
 
-    /// <summary>Dragging a title moves it: in the custom sort, once the titles are loaded.</summary>
-    public bool CanReorder => IsLoaded && _capabilities.CanEditLibrary && SelectedSort.Sort == TitleSort.Custom;
+    /// <summary>Dragging a title moves it: in the custom sort of this PC's own library, once the titles are loaded.</summary>
+    public bool CanReorder => IsLoaded && _owner is not null && SelectedSort.Sort == TitleSort.Custom;
 
     /// <summary>
     /// What a drag that starts on this card carries to a collection or to another place: the card, or every selected
@@ -240,7 +242,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
     /// </summary>
     public void Move(IReadOnlyList<PosterItemViewModel> carried, int index)
     {
-        if (carried.Count == 0 || !CanReorder) return;
+        if (carried.Count == 0 || !CanReorder || _owner is not { } owner) return;
 
         var moving = carried.OfType<PosterCardViewModel>().ToHashSet();
         var shown = Items.OfType<PosterCardViewModel>().ToList();
@@ -258,7 +260,7 @@ public sealed partial class TitleGridViewModel : PageViewModel, IServerPage, ICa
         {
             try
             {
-                _library.ReorderTitles(titleIds);
+                owner.ReorderTitles(titleIds);
             }
             catch (Exception e)
             {

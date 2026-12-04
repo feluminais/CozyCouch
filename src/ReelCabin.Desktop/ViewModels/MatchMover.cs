@@ -14,7 +14,7 @@ internal static class MatchMover
     /// <param name="alone">The files move on their own: nothing is remembered for the other files of their show folder.</param>
     /// <returns>How many files moved, and why not all of them; a null problem means all did.</returns>
     public static async Task<(int Moved, string? Problem)> MoveAsync(
-        ILibrary library, ActivityHub hub, IReadOnlyList<int> fileIds, SearchCandidate choice, bool alone = false)
+        IOwnerLibrary library, ActivityHub hub, IReadOnlyList<int> fileIds, SearchCandidate choice, bool alone = false)
     {
         var moved = 0;
         string? problem = null;
@@ -49,7 +49,7 @@ internal static class MatchMover
     /// stays while the files would only wait.
     /// </summary>
     /// <returns>The files queued, and why none were; a null problem means nothing went wrong.</returns>
-    public static async Task<(IReadOnlyList<int> Files, string? Problem)> ForgetAsync(ILibrary library, ActivityHub hub, int titleId)
+    public static async Task<(IReadOnlyList<int> Files, string? Problem)> ForgetAsync(IOwnerLibrary library, ActivityHub hub, int titleId)
     {
         if (MatchProblems.OfAutomatic(hub.Current) is { } unreachable) return ([], unreachable);
 

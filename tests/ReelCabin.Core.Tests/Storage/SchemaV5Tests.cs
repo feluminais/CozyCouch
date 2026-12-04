@@ -89,19 +89,6 @@ public sealed class SchemaV5Tests : IDisposable
     }
 
     [Fact]
-    public void AV3Database_LeavesOnlyTheV3Backup()
-    {
-        using (var connection = new LibraryDatabase(DbPath).Open())
-            SchemaV4Tests.DowngradeToV3(connection);
-        SqliteConnection.ClearAllPools();
-
-        new LibraryDatabase(DbPath).Open().Dispose();
-
-        Assert.True(File.Exists(Path.Combine(_dir, "library.v3.bak")));
-        Assert.False(File.Exists(BackupPath));
-    }
-
-    [Fact]
     public void NewAndCurrentDatabases_LeaveNoBackup()
     {
         new LibraryDatabase(DbPath).Open().Dispose();

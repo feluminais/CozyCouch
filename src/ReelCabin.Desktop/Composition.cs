@@ -243,6 +243,7 @@ public static class Composition
             cache: sp.GetRequiredService<MetadataCacheStore>(),
             posters: sp.GetRequiredService<CustomPosters>()));
         services.AddSingleton<ILibrary>(sp => sp.GetRequiredService<LocalLibrary>());
+        services.AddSingleton<IOwnerLibrary>(sp => sp.GetRequiredService<LocalLibrary>());
         services.AddSingleton<IWatchlist>(sp =>
         {
             var images = sp.GetRequiredService<ImageCache>();
@@ -309,7 +310,7 @@ public static class Composition
                     sp.GetRequiredService<StreamRegistry>(),
                     sp.GetRequiredService<SharingLog>(),
                     sp.GetRequiredService<SignInGuard>(),
-                    sp.GetRequiredService<ILibrary>(),
+                    sp.GetRequiredService<IOwnerLibrary>(),
                     sp.GetRequiredService<SettingsStore>(),
                     sp.GetRequiredService<StartWithWindows>(),
                     sp.GetRequiredService<ActivityHub>(),
@@ -487,6 +488,7 @@ public static class Composition
                 Ratings = ratings,
                 EpisodeRatings = sp.GetService<EpisodeRatingStore>(),
                 LeadRating = () => ratings.Lead,
+                Owner = sp.GetService<IOwnerLibrary>(), // only this PC's own library takes edits
                 Watchlist = sp.GetService<IWatchlist>(), // only this PC's own library has one
                 PosterSource = sp.GetService<IPosterSource>(),
                 Party = sp.GetRequiredService<PartyBarViewModel>(),

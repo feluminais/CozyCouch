@@ -96,6 +96,7 @@ internal sealed class CardWorld
     public TitleServices Services() => Titles.Services() with
     {
         Capabilities = Capabilities,
+        Owner = Capabilities.CanEditLibrary ? Library : null, // as the app wires a viewer
         Dialogs = Dialogs,
         PosterSource = PosterSource,
     };
@@ -109,7 +110,8 @@ internal sealed class CardWorld
     public async Task<TitleGridViewModel> Grid(TitleKind kind = TitleKind.Movie)
     {
         await Menu.RefreshCollectionsAsync();
-        var grid = new TitleGridViewModel(kind, Library, Hub, Posters.None(), Actions, Capabilities, Menu);
+        var grid = new TitleGridViewModel(kind, Library, Hub, Posters.None(), Actions, Capabilities, Menu,
+            owner: Capabilities.CanEditLibrary ? Library : null);
         await grid.RefreshAsync();
         return grid;
     }

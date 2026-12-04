@@ -574,6 +574,7 @@ public class ReviewViewModelTests
         var services = _t.Services() with
         {
             Library = stack.Library,
+            Owner = stack.Services.GetRequiredService<IOwnerLibrary>(),
             Hub = stack.Hub,
             IdentifyPending = () => identification.RunPendingAsync(ct),
         };

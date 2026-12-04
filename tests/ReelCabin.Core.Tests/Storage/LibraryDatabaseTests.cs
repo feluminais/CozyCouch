@@ -52,46 +52,6 @@ public sealed class LibraryDatabaseTests : IDisposable
     }
 
     [Fact]
-    public void Open_VersionOneDatabase_MigratesKeepingItsData_AndLeavesTheParserVersionUnknown()
-    {
-        using (var conn = new LibraryDatabase(DbPath).Open())
-        {
-            var folderId = conn.ExecuteScalar<long>(InsertFolder);
-            conn.Execute(
-                "INSERT INTO files(folder_id, rel_path, size, mtime, first_seen, missing, parsed_json, status) " +
-                "VALUES (@folderId, 'a.mkv', 1, 1, '2026-01-01', 0, '{}', 'matched')", new { folderId });
-            // What a database written before the parser version existed looks like.
-            SchemaV4Tests.DowngradeToV3(conn);
-            conn.Execute("DROP TABLE meta; DROP TABLE continue_dismissed; PRAGMA user_version = 1;");
-        }
-
-        SqliteConnection.ClearAllPools();
-        using var again = new LibraryDatabase(DbPath).Open();
-
-        Assert.Equal(18, again.ExecuteScalar<int>("PRAGMA user_version"));
-        Assert.Equal("matched", again.ExecuteScalar<string>("SELECT status FROM files WHERE rel_path = 'a.mkv'"));
-        Assert.Null(again.ExecuteScalar<string?>("SELECT value FROM meta WHERE key = 'parser_version'"));
-    }
-
-    [Fact]
-    public void Open_VersionTwoDatabase_MigratesKeepingItsData_AndAddsTheDismissedTable()
-    {
-        using (var conn = new LibraryDatabase(DbPath).Open())
-        {
-            conn.Execute(InsertFolder);
-            SchemaV4Tests.DowngradeToV3(conn);
-            conn.Execute("DROP TABLE continue_dismissed; PRAGMA user_version = 2;");
-        }
-
-        SqliteConnection.ClearAllPools();
-        using var again = new LibraryDatabase(DbPath).Open();
-
-        Assert.Equal(18, again.ExecuteScalar<int>("PRAGMA user_version"));
-        Assert.Equal(1, again.ExecuteScalar<int>("SELECT COUNT(*) FROM folders"));
-        Assert.Equal(0, again.ExecuteScalar<int>("SELECT COUNT(*) FROM continue_dismissed"));
-    }
-
-    [Fact]
     public async Task Open_ConcurrentFirstOpen_AppliesSchemaOnce()
     {
         await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() =>

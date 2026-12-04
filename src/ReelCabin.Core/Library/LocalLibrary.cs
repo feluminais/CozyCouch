@@ -8,7 +8,7 @@ using ReelCabin.Core.Storage;
 namespace ReelCabin.Core.Library;
 
 /// <summary>
-/// <see cref="ILibrary"/> over the local database. This half holds the edits and the delete; the queries are in
+/// <see cref="IOwnerLibrary"/> over the local database. This half holds the edits and the delete; the queries are in
 /// LocalLibrary.Queries.cs.
 /// <para>
 /// Edits only write to the database, apart from the copy of a chosen poster in the app's data.
@@ -22,7 +22,7 @@ namespace ReelCabin.Core.Library;
 /// library's back (a scan, an identification run) the app calls <see cref="NotifyChanged"/>.
 /// </para>
 /// </summary>
-public sealed partial class LocalLibrary : ILibrary
+public sealed partial class LocalLibrary : IOwnerLibrary
 {
     private readonly LibraryDatabase _db;
     private readonly IMetadataProvider _provider;
