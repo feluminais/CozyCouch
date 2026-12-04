@@ -127,6 +127,8 @@
                                     </Border>
                                 </StackPanel>
 
+                                <TextBlock Text="{Binding LengthText}" Classes="muted" Margin="0,-6,0,0" IsVisible="{Binding HasLengthText}" />
+
                                 <!-- When the data last came from the source, and the button that fetches it again -->
                                 <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding ShowUpdated}">
                                     <TextBlock Text="{Binding UpdatedText}" Classes="muted" VerticalAlignment="Center"
@@ -151,10 +153,23 @@
                                 <StackPanel Spacing="12" IsVisible="{Binding ShowActions}">
                                     <!-- Play, watch together, the watched mark and a menu with the rest; a narrow page wraps them. -->
                                     <WrapPanel ItemSpacing="8" LineSpacing="8">
-                                        <Button Classes="accent" Content="{Binding PlayText}" Command="{Binding PlayCommand}" Padding="18,8" />
-                                        <Button Content="Watch together" Command="{Binding WatchTogetherCommand}"
+                                        <!-- Resume draws how far the file was watched under its text. -->
+                                        <Button Classes="accent" Command="{Binding PlayCommand}" Padding="18,8"
+                                                AutomationProperties.Name="{Binding PlayText}">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="{Binding PlayText}" HorizontalAlignment="Center" />
+                                                <Panel Height="3" Margin="0,0,0,-3" IsVisible="{Binding HasPlayProgress}">
+                                                    <Border Background="{DynamicResource AccentButtonForeground}" Opacity="0.35" CornerRadius="1.5" />
+                                                    <ProgressBar Height="3" MinHeight="0" MinWidth="0" Minimum="0" Maximum="1" CornerRadius="1.5"
+                                                                 Value="{Binding PlayProgress}" Background="Transparent"
+                                                                 Foreground="{DynamicResource AccentButtonForeground}" />
+                                                </Panel>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Content="Watch together" Command="{Binding WatchTogetherCommand}" VerticalAlignment="Stretch"
                                                 IsVisible="{Binding CanWatchTogether}" />
-                                        <Button Content="{Binding WatchedText}" Command="{Binding ToggleWatchedCommand}"
+                                        <Button Content="{Binding WatchedText}" Command="{Binding ToggleWatchedCommand}" VerticalAlignment="Stretch"
+                                                VerticalContentAlignment="Center"
                                                 IsEnabled="{Binding CanMarkWatched}" />
                                         <Button x:Name="MoreButton" Width="44" Padding="0" HorizontalContentAlignment="Center"
                                                 VerticalContentAlignment="Center" VerticalAlignment="Stretch" IsVisible="{Binding ShowMore}"
