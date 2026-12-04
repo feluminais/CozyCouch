@@ -181,7 +181,9 @@ internal sealed class LibrarySnapshot
         IsHidden(TargetKind.Title, titleId) || FilesByTitle[titleId].All(f => f.Hidden);
 
     /// <param name="shared">The base kept for the sharing server, or null to read it fresh.</param>
-    public static LibrarySnapshot Load(LibraryDatabase db, Viewer viewer, SharedLibraryBase? shared = null, LibraryBase? known = null)
+    /// <param name="today">The day an episode has aired by, in UTC: today by the system clock when left out.</param>
+    public static LibrarySnapshot Load(
+        LibraryDatabase db, Viewer viewer, SharedLibraryBase? shared = null, LibraryBase? known = null, DateOnly? today = null)
     {
         var library = known ?? shared?.Get() ?? LibraryBase.Read(db);
         var allFolders = library.Folders;
@@ -238,7 +240,8 @@ internal sealed class LibrarySnapshot
 
         var airedEpisodes = new Dictionary<int, List<(int Id, int Season)>>();
         foreach (var (titleId, episodeId, season) in connection.Query<(int, int, int)>(
-                     "SELECT title_id, id, season FROM episodes WHERE season > 0 AND air_date IS NOT NULL AND air_date <= date('now')"))
+                     "SELECT title_id, id, season FROM episodes WHERE season > 0 AND air_date IS NOT NULL AND air_date <= @today",
+                     new { today = (today ?? DateOnly.FromDateTime(DateTime.UtcNow)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }))
         {
             if (!airedEpisodes.TryGetValue(titleId, out var list)) airedEpisodes[titleId] = list = [];
             list.Add((episodeId, season));

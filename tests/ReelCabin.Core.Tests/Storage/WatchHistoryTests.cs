@@ -24,7 +24,7 @@ public sealed class WatchHistoryTests : IDisposable
     {
         _db = new LibraryDatabase(Path.Combine(_dir, "library.db"));
         _store = new ProgressStore(_db, _clock);
-        _matches = new MatchStore(_db);
+        _matches = new MatchStore(_db, _clock);
         using var connection = _db.Open();
         connection.Execute("INSERT INTO folders(path, enabled, added_at) VALUES ('X:\\Media', 1, '2026-01-01')");
         _show = connection.ExecuteScalar<int>("INSERT INTO titles(tmdb_id, kind, name) VALUES (70523, 'show', 'Dark') RETURNING id");
@@ -288,6 +288,22 @@ public sealed class WatchHistoryTests : IDisposable
 
         Assert.Equal([_e1, _e2], _store.WatchedEpisodeIds(Owner));
         Assert.Equal(copyB, EpisodeMarks().Single(m => m.EpisodeId == _e1).ViaFileId);
+    }
+
+    [Fact]
+    public void AFileWatchedWithNoPlayTime_IsMarkedAtTheLibrarysTime_WhenItsMatchChanges()
+    {
+        var file = AddFile("Dark.S01E01.mkv", _show);
+        using (var connection = _db.Open())
+        {
+            connection.Execute(
+                "INSERT INTO progress(user_id, file_id, position_s, duration_s, watched, last_played) VALUES (@Owner, @file, 0, 0, 1, NULL)",
+                new { Owner, file });
+        }
+
+        _matches.SetUserMatch(file, _show, [_e1], null);
+
+        Assert.Equal(Now, EpisodeMarks().Single().WatchedAt);
     }
 
     [Fact]

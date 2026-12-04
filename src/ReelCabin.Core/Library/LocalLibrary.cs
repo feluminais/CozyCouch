@@ -43,6 +43,7 @@ public sealed partial class LocalLibrary : ILibrary
     private readonly CurrentLibraryBase _current;
     private readonly Viewer _viewer;
     private readonly bool _usesSharedBase;
+    private readonly TimeProvider _time;
 
     public LocalLibrary(
         LibraryDatabase db,
@@ -65,7 +66,7 @@ public sealed partial class LocalLibrary : ILibrary
         _files = new FileStore(db);
         _folders = new FolderStore(db, timeProvider);
         _titles = new TitleStore(db, timeProvider);
-        _matches = new MatchStore(db);
+        _matches = new MatchStore(db, timeProvider);
         _progress = new ProgressStore(db, timeProvider);
         _overrides = new OverrideStore(db);
         _scans = new ConcurrentDictionary<int, ScanInfo>();
@@ -73,6 +74,7 @@ public sealed partial class LocalLibrary : ILibrary
         _viewer = Viewer.Owner;
         _usesSharedBase = false;
         _current = new CurrentLibraryBase(db);
+        _time = timeProvider ?? TimeProvider.System;
     }
 
     private LocalLibrary(LocalLibrary source, Viewer viewer)
@@ -96,6 +98,7 @@ public sealed partial class LocalLibrary : ILibrary
         _viewer = viewer;
         _usesSharedBase = true;
         _current = source._current;
+        _time = source._time;
     }
 
     /// <summary>
@@ -745,14 +748,16 @@ public sealed partial class LocalLibrary : ILibrary
     /// one edits and tests write around, so it reads the library part again after every write and keeps it until the next.
     /// </summary>
     internal LibrarySnapshot Snapshot() => _usesSharedBase
-        ? LibrarySnapshot.Load(_db, _viewer, _shared.Base)
-        : LibrarySnapshot.Load(_db, _viewer, known: _current.Get());
+        ? LibrarySnapshot.Load(_db, _viewer, _shared.Base, today: Today)
+        : LibrarySnapshot.Load(_db, _viewer, known: _current.Get(), today: Today);
+
+    private DateOnly Today => DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime);
 
     /// <inheritdoc />
     public int FilesBehindLinks()
     {
         // Links are read from the disk and a base remembers the answer, so the owner reads one for this question alone.
-        var snapshot = _usesSharedBase ? Snapshot() : LibrarySnapshot.Load(_db, _viewer);
+        var snapshot = _usesSharedBase ? Snapshot() : LibrarySnapshot.Load(_db, _viewer, today: Today);
         var behindLinks = snapshot.Library.BehindLinks(new FolderLinks());
         return snapshot.Files.Count(f => !f.Hidden && behindLinks.Contains(f.Id));
     }

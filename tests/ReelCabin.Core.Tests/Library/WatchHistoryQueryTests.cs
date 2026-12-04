@@ -139,6 +139,20 @@ public sealed class WatchHistoryQueryTests : IDisposable
     }
 
     [Fact]
+    public async Task AnEpisodeCountsAsAired_ByTheLibrarysClock()
+    {
+        var tomorrow = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime).AddDays(1);
+        var show = Show("Dark", 70523, (1, 1, Aired), (1, 2, tomorrow));
+        var e1 = await Linked("Dark.S01E01.mkv", show, (1, 1));
+        _library.SetWatched(e1, true);
+        Assert.True(Card(TitleKind.Show).Watched);
+
+        _clock.Advance(TimeSpan.FromDays(2));
+
+        Assert.False(Card(TitleKind.Show).Watched);
+    }
+
+    [Fact]
     public async Task AShow_WithAnAiredEpisodeNeitherWatchedNorHeld_IsNotWatched()
     {
         var show = Show("Dark", 70523, (1, 1, Aired), (1, 2, Aired));
