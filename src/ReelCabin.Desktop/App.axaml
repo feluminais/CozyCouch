@@ -700,6 +700,14 @@
             <Setter Property="Margin" Value="0,0,10,0" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+        <!-- In a menu it fills the icon column, which grows to its size so it is drawn pixel for pixel. -->
+        <Style Selector="MenuItem Image.playerIcon">
+            <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style Selector="MenuItem /template/ #PART_IconPresenter" x:SetterTargetType="Layoutable">
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="20" />
+        </Style>
 
         <!-- Every text box has a limit; a box that needs another one sets its own (the invite box takes 8192). -->
         <Style Selector="TextBox">

@@ -1,10 +1,13 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
+using ReelCabin.Desktop.Views;
 using SkiaSharp;
 
 namespace ReelCabin.Desktop.Tests;
@@ -401,6 +404,33 @@ public class CardMenuTests
 
         Assert.Equal(42, Assert.Single(_world.Titles.Playback.Played).FileId);
         Assert.Equal(["vlc"], _world.Titles.Playback.Players);
+    }
+
+    [AvaloniaFact]
+    public async Task PlayIn_DrawsEachPlayersIcon_FromItsProgram()
+    {
+        _world.Library.Next[1] = 42;
+        var (_, card) = await One(State());
+        var program = Path.Combine(Environment.SystemDirectory, "notepad.exe"); // a custom player is any exe
+        _world.Titles.Players.AddRange([new("mpc-hc", "MPC-HC", true), new("custom", "notepad", false, program), new("gone", "Gone", false)]);
+        await _world.Menu.RefreshPlayersAsync();
+
+        var players = card.MenuEntries().Entry("Play in").Submenu!();
+        Assert.Equal([program, null], players.Select(p => p.IconPath));
+
+        var items = MenuViews.Items(players).Cast<MenuItem>().ToList();
+        Assert.IsType<Image>(items[0].Icon);
+        Assert.Null(items[1].Icon); // no program, no icon
+
+        var menu = new ContextMenu { ItemsSource = items };
+        var host = new Border { ContextMenu = menu };
+        var window = new Window { Content = host };
+        window.Show();
+        menu.Open(host);
+        var slot = items[0].GetVisualDescendants().OfType<Control>().Single(c => c.Name == "PART_IconPresenter");
+        Assert.Equal((20d, 20d), (slot.Width, slot.Height)); // drawn at its own size, not shrunk to 16
+        menu.Close();
+        window.Close();
     }
 
     [AvaloniaFact]
