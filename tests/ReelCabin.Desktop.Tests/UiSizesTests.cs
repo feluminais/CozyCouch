@@ -7,10 +7,13 @@ namespace ReelCabin.Desktop.Tests;
 public class UiSizesTests
 {
     [Theory]
-    [InlineData(1599, 0)]
-    [InlineData(1600, 1)]
-    [InlineData(2560, 2)]
-    [InlineData(3840, 3)]
+    [InlineData(1200, 0)]
+    [InlineData(1399, 0)]
+    [InlineData(1400, 1)]
+    [InlineData(1707, 2)] // a maximised window on 2560 px at 150% scaling
+    [InlineData(1920, 2)]
+    [InlineData(2560, 3)]
+    [InlineData(3840, 4)]
     public void WiderWindows_StepUp(double width, int step) => Assert.Equal(step, UiSizes.StepFor(width, growWithWindow: true));
 
     [Fact]
@@ -35,7 +38,7 @@ public class UiSizesTests
     {
         var resources = new ResourceDictionary();
 
-        UiSizes.For(new AppSettings { PosterSize = PosterSize.Large }, 2560).Apply(resources, renderScaling: 1.5);
+        UiSizes.For(new AppSettings { PosterSize = PosterSize.Large }, 1920).Apply(resources, renderScaling: 1.5);
 
         // 260 px wide (160 x 1.25 x 1.3) at 150% is 390 pixels, rounded up to 400.
         Assert.Equal(400, resources["PosterDecodeWidth"]);

@@ -658,9 +658,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public string DisplayTitle => "Display";
 
-    public string GrowLabel => "Grow with window";
-
-    public string GrowHint => "Text and posters get bigger when the window is wide.";
+    public string GrowLabel => "Grow text and posters with window size";
 
     /// <summary>The size of text and controls. Saving it resizes the app at once (Sizing.UiSizeController).</summary>
     public IReadOnlyList<UiSizeOption> UiSizeOptions { get; } =
@@ -723,13 +721,9 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public string LowSpecLabel => "Low-spec mode";
 
-    public string StillMotionLabel => "No animations";
+    public string StillMotionLabel => "No animations or shadows";
 
-    public string StillMotionHint => "Long text is cut short and shadows are off.";
-
-    public string LightPostersLabel => "Lighter posters";
-
-    public string LightPostersHint => "Fewer posters stay in memory. On a scaled display, they load at a lower resolution.";
+    public string LightPostersLabel => "Use less memory for posters";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanScrollLongText))]

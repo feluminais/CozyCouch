@@ -54,7 +54,6 @@
                         </ComboBox>
                     </Grid>
                     <CheckBox Content="{Binding GrowLabel}" IsChecked="{Binding GrowWithWindow}" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding GrowHint}" />
                     <ToggleSwitch x:Name="ScrollTextSwitch" IsChecked="{Binding ScrollLongText}" OnContent="{Binding ScrollLabel}"
                                   OffContent="{Binding ScrollLabel}" AutomationProperties.Name="{Binding ScrollLabel}"
                                   IsEnabled="{Binding CanScrollLongText}" />
@@ -312,14 +311,8 @@
                     <ToggleSwitch x:Name="LowSpecSwitch" IsChecked="{Binding LowSpecOn}" OnContent="{Binding LowSpecLabel}"
                                   OffContent="{Binding LowSpecLabel}" AutomationProperties.Name="{Binding LowSpecLabel}" />
                     <StackPanel Spacing="10" Margin="24,0,0,0" IsVisible="{Binding LowSpecOn}">
-                        <StackPanel Spacing="2">
-                            <CheckBox Content="{Binding StillMotionLabel}" IsChecked="{Binding StillMotion}" />
-                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding StillMotionHint}" />
-                        </StackPanel>
-                        <StackPanel Spacing="2">
-                            <CheckBox Content="{Binding LightPostersLabel}" IsChecked="{Binding LightPosters}" />
-                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding LightPostersHint}" />
-                        </StackPanel>
+                        <CheckBox Content="{Binding StillMotionLabel}" IsChecked="{Binding StillMotion}" />
+                        <CheckBox Content="{Binding LightPostersLabel}" IsChecked="{Binding LightPosters}" />
                     </StackPanel>
                 </StackPanel>
 
