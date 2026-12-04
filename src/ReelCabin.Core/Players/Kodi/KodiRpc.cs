@@ -24,9 +24,14 @@ public static class KodiRpc
     public const string Seek = "Player.Seek";
     public const string Stop = "Player.Stop";
 
-    /// <summary>Notifications: a file started, and a file stopped (<c>end</c> says whether it played to its end).</summary>
+    /// <summary>
+    /// Notifications: a file started, a file stopped (<c>end</c> says whether it played to its end), and the file
+    /// paused or played on.
+    /// </summary>
     public const string OnPlay = "Player.OnPlay";
     public const string OnStop = "Player.OnStop";
+    public const string OnPause = "Player.OnPause";
+    public const string OnResume = "Player.OnResume";
 
     /// <summary>One request as Kodi reads it; <paramref name="parameters"/> is a JSON object or null for none.</summary>
     public static string Request(long id, string method, string? parameters) =>

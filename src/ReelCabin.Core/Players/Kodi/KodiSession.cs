@@ -26,7 +26,8 @@ namespace ReelCabin.Core.Players.Kodi;
 /// <para>
 /// When Kodi opens another file, the session raises <see cref="PlaybackEvent.FileChanged"/> and what follows belongs
 /// to that file; a file the viewer stops raises it with no path. <see cref="PlaybackEvent.Position"/> is raised at
-/// most once a second. Kodi has no way to open a file paused, so a paused start pauses it the moment it starts
+/// most once a second. <see cref="PlaybackEvent.Playing"/> and <see cref="PlaybackEvent.Paused"/> come as Kodi
+/// announces them, so a pause right after a play is raised too, however soon it follows. Kodi has no way to open a file paused, so a paused start pauses it the moment it starts
 /// playing; <see cref="PlaybackEvent.Loaded"/> comes once it is paused. A Kodi that was playing something else takes
 /// a moment to switch: what it played before is reported only if it is still there 3 s after the file was sent.
 /// </para>
@@ -66,6 +67,9 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
     private readonly bool _attached;
 
     private readonly Lock _gate = new();
+
+    // Orders Playing and Paused between the poll loop and Kodi's announcements.
+    private readonly Lock _playGate = new();
     private readonly EventPump _pump;
     private readonly CancellationTokenSource _stop = new();
 
@@ -83,6 +87,12 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
     private int _stopKind;
     private int _itemChanged;
 
+    // Counts the pauses and resumes Kodi announced: an answer asked for before the last one is older than it.
+    private int _heard;
+
+    // Under _playGate: whether the last Playing or Paused raised said it plays.
+    private bool? _lastPlaying;
+
     // Touched only by the poll loop.
     private bool _open;
     private bool _sawPlaying;
@@ -90,7 +100,6 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
     private bool _pauseAtStart;
     private bool _awaitsOwnFile;
     private long _openedStamp;
-    private bool? _lastPlaying;
     private TimeSpan _lastTotal;
     private long? _lastPositionStamp;
     private string? _currentFile;
@@ -326,6 +335,35 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
                 Volatile.Write(ref _stopKind, NotStopped);
                 Volatile.Write(ref _itemChanged, 1);
                 break;
+            case KodiRpc.OnPause:
+                Heard(playing: false);
+                break;
+            case KodiRpc.OnResume:
+                Heard(playing: true);
+                break;
+        }
+    }
+
+    // A play or pause between two looks shows only here. Before Loaded the poll loop alone tells the start apart.
+    private void Heard(bool playing)
+    {
+        Interlocked.Increment(ref _heard);
+        lock (_gate)
+        {
+            if (!_loadedRaised) return;
+        }
+
+        ShowPlaying(playing);
+    }
+
+    private bool ShowPlaying(bool playing)
+    {
+        lock (_playGate)
+        {
+            var changed = _lastPlaying != playing;
+            _lastPlaying = playing;
+            if (changed) _pump.Raise(playing ? new PlaybackEvent.Playing() : new PlaybackEvent.Paused());
+            return changed;
         }
     }
 
@@ -402,11 +440,12 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
         {
             if (await link.CallAsync(KodiRpc.ActivePlayers, null, stop).ConfigureAwait(false) is { } players)
             {
+                var heard = Volatile.Read(ref _heard);
                 if (KodiRpc.VideoPlayer(players) is { } id
                     && await link.CallAsync(KodiRpc.Properties, KodiRpc.PropertiesParams(id), stop).ConfigureAwait(false) is { } properties)
                 {
                     lock (_gate) _playerId = id;
-                    await ApplyAsync(link, id, properties, stop).ConfigureAwait(false);
+                    await ApplyAsync(link, id, properties, heard, stop).ConfigureAwait(false);
                 }
                 else if (NothingPlays())
                 {
@@ -432,7 +471,8 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
 
         if (_open)
         {
-            (_open, _lastPlaying) = (false, null);
+            _open = false;
+            lock (_playGate) _lastPlaying = null;
             if (kind != StoppedAtEnd)
             {
                 (_currentFile, _sawPlaying, _lastPositionStamp) = (null, false, null);
@@ -452,7 +492,8 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
         return true;
     }
 
-    private async Task ApplyAsync(IKodiLink link, int playerId, JsonElement properties, CancellationToken stop)
+    /// <param name="heard">The count of Kodi's pause and resume announcements when <paramref name="properties"/> were asked for.</param>
+    private async Task ApplyAsync(IKodiLink link, int playerId, JsonElement properties, int heard, CancellationToken stop)
     {
         if (KodiRpc.Time(properties, "totaltime") is not { } total || total <= TimeSpan.Zero
             || KodiRpc.Time(properties, "time") is not { } at
@@ -486,7 +527,8 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
             if (path is not null && !PlayerPaths.Same(path, _currentFile))
             {
                 _currentFile = path;
-                (_sawPlaying, _endedRaised, _lastPlaying, _lastPositionStamp) = (false, false, null, null);
+                (_sawPlaying, _endedRaised, _lastPositionStamp) = (false, false, null);
+                lock (_playGate) _lastPlaying = null;
                 lock (_gate) _loadedRaised = false;
                 _pump.Raise(new PlaybackEvent.FileChanged(path));
             }
@@ -510,9 +552,14 @@ public sealed class KodiSession : IPlayerSession, IAttachableSession, IControlla
         }
 
         (_sawPlaying, _endedRaised) = (true, false);
-        var changed = _lastPlaying != playing;
-        _lastPlaying = playing;
-        if (changed) _pump.Raise(playing ? new PlaybackEvent.Playing() : new PlaybackEvent.Paused());
+
+        // What Kodi announced since these properties were asked for is newer than they are.
+        if (Volatile.Read(ref _heard) != heard)
+        {
+            lock (_playGate) playing = _lastPlaying ?? playing;
+        }
+
+        var changed = ShowPlaying(playing);
 
         var now = _time.GetTimestamp();
         var due = _lastPositionStamp is not { } last || _time.GetElapsedTime(last, now) >= PositionInterval;
