@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ReelCabin.Core.Identification;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 
@@ -9,15 +10,24 @@ namespace ReelCabin.Desktop.ViewModels;
 /// <param name="HasNext">A dot follows it: it is not the last one. A wrapped line ends with the dot rather than starting with it.</param>
 /// <param name="Role">The actor's character; null for a genre, or when the source gives none.</param>
 /// <param name="Photo">The actor's photo, shown on hover and changed from the name's menu; null for a genre.</param>
-public sealed record FactLink(string Name, string? Role, bool HasNext, IRelayCommand Open, PersonPhoto? Photo = null)
+/// <param name="Episodes">How many episodes of a show the actor is in; null for a film or a genre.</param>
+public sealed record FactLink(string Name, string? Role, bool HasNext, IRelayCommand Open, PersonPhoto? Photo = null, int? Episodes = null)
 {
     public bool HasRole => Role is not null;
+
+    public string? EpisodesText => Episodes switch
+    {
+        null => null,
+        1 => "1 episode",
+        var n => $"{n} episodes",
+    };
 }
 
 /// <summary>
 /// The genres and cast under a title's description. The first-billed names come with the title; the whole cast, with
 /// roles, arrives when the source has answered, and replaces them. A page refresh that brings only the names again keeps
-/// the whole cast it already has for the same title.
+/// the whole cast it already has for the same title. A show's cast is ordered by episodes, so its regulars lead and
+/// one-episode parts trail. "Show all" lists the whole cast in a box of its own, filtered by actor or role.
 /// </summary>
 /// <param name="photos">Where actors' photos come from; null shows none.</param>
 public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, PersonPhotos? photos = null) : ObservableObject
@@ -43,8 +53,22 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
 
     public bool HasAny => HasGenres || HasCast;
 
+    /// <summary>The whole cast while expanded, narrowed by <see cref="CastFilter"/>; empty while collapsed.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ToggleText))]
+    [NotifyPropertyChangedFor(nameof(NoMatch))]
+    public partial IReadOnlyList<FactLink> FullCast { get; private set; } = [];
+
+    /// <summary>Part of an actor's name or of a role.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NoMatch))]
+    public partial string CastFilter { get; set; } = "";
+
+    public bool NoMatch => Expanded && FullCast.Count == 0 && CastFilter.Length > 0;
+
+    private IReadOnlyList<FactLink> _fullLinks = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ToggleText), nameof(NoMatch))]
     public partial bool Expanded { get; private set; }
 
     [ObservableProperty]
@@ -82,26 +106,45 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
         _key = key;
         _full = null;
         Expanded = false;
+        CastFilter = "";
     }
 
     private void Rebuild()
     {
-        var all = _full is { Count: > 0 } ? _full : _names;
+        // OrderByDescending is stable: actors with as many episodes keep the source's billing order.
+        IReadOnlyList<CastMember> all = _full is { Count: > 0 } ? _full : _names;
+        if (all.Any(m => m.Episodes is not null)) all = all.OrderByDescending(m => m.Episodes ?? 0).ToList();
         _count = all.Count;
         CanExpand = all.Count > Shown;
         if (!CanExpand) Expanded = false;
         OnPropertyChanged(nameof(ToggleText));
-        var shown = Expanded ? all : all.Take(Shown).ToList();
-        Cast = shown
-            .Select((m, i) => new FactLink(m.Name, m.Role, i < shown.Count - 1, new RelayCommand(() => OpenPerson(m)),
-                photos is null ? null : new PersonPhoto(m.Id, m.Name, m.ProfilePath, photos)))
-            .ToList();
+        var shown = all.Take(Shown).ToList();
+        Cast = shown.Select((m, i) => Link(m, i < shown.Count - 1)).ToList();
+        _fullLinks = Expanded ? all.Select(m => Link(m, false)).ToList() : [];
+        Filter();
+    }
+
+    private FactLink Link(CastMember m, bool hasNext) =>
+        new(m.Name, m.Role, hasNext, new RelayCommand(() => OpenPerson(m)),
+            photos is null ? null : new PersonPhoto(m.Id, m.Name, m.ProfilePath, photos), m.Episodes);
+
+    partial void OnCastFilterChanged(string value) => Filter();
+
+    private void Filter()
+    {
+        var typed = TitleNormalizer.Normalize(CastFilter);
+        FullCast = typed.Length == 0
+            ? _fullLinks
+            : _fullLinks.Where(l => Matches(l.Name) || (l.Role is { } role && Matches(role))).ToList();
+
+        bool Matches(string text) => TitleNormalizer.Normalize(text).Contains(typed, StringComparison.Ordinal);
     }
 
     [RelayCommand]
     private void Toggle()
     {
         Expanded = !Expanded;
+        if (!Expanded) CastFilter = "";
         Rebuild();
     }
 

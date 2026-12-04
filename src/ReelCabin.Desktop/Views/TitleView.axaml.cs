@@ -61,6 +61,18 @@ public partial class TitleView : UserControl
     }
 
     // An actor's photo is fetched when the pointer first rests on their name, before the tooltip opens.
+    // Escape empties the box first; with nothing typed it goes on to the page.
+    private void OnCastFilterKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || sender is not TextBox { Text.Length: > 0 } box) return;
+
+        box.Text = "";
+        e.Handled = true;
+    }
+
+    // Each search starts at the top of the list.
+    private void OnCastFilterChanged(object? sender, TextChangedEventArgs e) => CastBox.Offset = default;
+
     private void OnPersonPointerEntered(object? sender, PointerEventArgs e)
     {
         if ((sender as Control)?.DataContext is FactLink { Photo: { } photo }) _ = photo.Load(); // it never throws

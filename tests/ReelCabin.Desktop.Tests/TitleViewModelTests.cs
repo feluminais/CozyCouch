@@ -1605,6 +1605,48 @@ public class TitleViewModelTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task AHugeCast_ScrollsInABoxOfItsOwn_AndFindsAnActorOrARole()
+    {
+        _t.Search.Details = Online with
+        {
+            Kind = TitleKind.Show,
+            Cast = Enumerable.Range(1, 807).Select(i => new CastMember(i, $"Actor {i}", $"Role {i}", 808 - i)).ToList(),
+        };
+        _t.Posters = Posters.Local([]);
+        var page = _t.OnlinePage(1398, TitleKind.Show);
+        await page.RefreshAsync();
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1000, Height = 800, Content = view };
+        window.Show();
+        page.Facts.ToggleCommand.Execute(null);
+        Ui.Flush();
+        window.UpdateLayout();
+        var box = view.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Content is ItemsControl { ItemsSource: var items } && ReferenceEquals(items, page.Facts.FullCast));
+        var rows = box.GetVisualDescendants().OfType<Button>().Count(b => b.DataContext is FactLink);
+        Shot(window, "REELCABIN_SHOT");
+
+        Assert.True(box.Bounds.Height <= 280, $"box is {box.Bounds.Height} high");
+        Assert.InRange(rows, 8, 40); // virtualized: only the rows in view exist
+        Assert.Equal("807 episodes", page.Facts.FullCast[0].EpisodesText);
+
+        view.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "CastFilterBox").Text = "role 80";
+        Ui.Flush();
+        Shot(window, "REELCABIN_SHOT2");
+
+        Assert.Equal(["Actor 80", "Actor 800", "Actor 801", "Actor 802", "Actor 803", "Actor 804", "Actor 805", "Actor 806", "Actor 807"],
+            page.Facts.FullCast.Select(c => c.Name).Order(StringComparer.Ordinal));
+        window.Close();
+
+        static void Shot(Window window, string variable)
+        {
+            if (Environment.GetEnvironmentVariable(variable) is not { } path) return;
+
+            using var frame = Assert.IsAssignableFrom<Avalonia.Media.Imaging.Bitmap>(window.CaptureRenderedFrame());
+            frame.Save(path, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        }
+    }
+
     private static readonly TitleDetails Online = new(603, TitleKind.Movie, "The Matrix", 1999, null, "A hacker learns.", 8.2, "/m.jpg", 136, []);
 
     [AvaloniaFact]

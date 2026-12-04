@@ -29,21 +29,65 @@ public sealed class TitleFactsBlockTests
     }
 
     [Fact]
-    public void ALongCast_ShowsTheFirstEight_AndExpandsToAll()
+    public void ALongCast_ShowsTheFirstEight_AndListsAllInItsOwnBox()
     {
         _block.ShowFacts(949, TitleKind.Movie, Facts(3));
         _block.ShowCast(949, TitleKind.Movie, Cast(64));
 
         Assert.Equal(TitleFactsBlock.Shown, _block.Cast.Count);
         Assert.Equal("Role 1", _block.Cast[0].Role);
+        Assert.Empty(_block.FullCast);
         Assert.Equal("Show all 64", _block.ToggleText);
 
         _block.ToggleCommand.Execute(null);
-        Assert.Equal(64, _block.Cast.Count);
+        Assert.Equal(TitleFactsBlock.Shown, _block.Cast.Count);
+        Assert.Equal(64, _block.FullCast.Count);
         Assert.Equal("Show less", _block.ToggleText);
 
         _block.ToggleCommand.Execute(null);
-        Assert.Equal(TitleFactsBlock.Shown, _block.Cast.Count);
+        Assert.Empty(_block.FullCast);
+    }
+
+    [Fact]
+    public void AShowsCast_LeadsWithTheMostEpisodes_KeepingBillingOrderOnATie()
+    {
+        _block.ShowFacts(1398, TitleKind.Show, Facts(0));
+        _block.ShowCast(1398, TitleKind.Show,
+        [
+            new CastMember(1, "Guest", "Jockey", 1), new CastMember(2, "James Gandolfini", "Tony Soprano", 86),
+            new CastMember(3, "Edie Falco", "Carmela Soprano", 86), new CastMember(4, "Robert Iler", "A.J. Soprano", 73),
+        ]);
+
+        Assert.Equal(["James Gandolfini", "Edie Falco", "Robert Iler", "Guest"], _block.Cast.Select(c => c.Name));
+        Assert.Equal("86 episodes", _block.Cast[0].EpisodesText);
+        Assert.Equal("1 episode", _block.Cast[3].EpisodesText);
+    }
+
+    [Fact]
+    public void TheWholeCast_FiltersByActorOrRole_AndClearsWhenClosed()
+    {
+        _block.ShowFacts(1398, TitleKind.Show, Facts(0));
+        _block.ShowCast(1398, TitleKind.Show,
+        [
+            .. Cast(10), new CastMember(20, "Isaach de Bankolé", "Father Obosi"), new CastMember(21, "Edie Falco", "Carmela Soprano"),
+        ]);
+        _block.ToggleCommand.Execute(null);
+
+        _block.CastFilter = "bankole";
+        Assert.Equal(["Isaach de Bankolé"], _block.FullCast.Select(c => c.Name));
+
+        _block.CastFilter = "SOPRANO";
+        Assert.Equal(["Edie Falco"], _block.FullCast.Select(c => c.Name));
+
+        _block.CastFilter = "Nobody";
+        Assert.Empty(_block.FullCast);
+        Assert.True(_block.NoMatch);
+
+        _block.ToggleCommand.Execute(null);
+        Assert.Equal("", _block.CastFilter);
+        Assert.False(_block.NoMatch);
+        _block.ToggleCommand.Execute(null);
+        Assert.Equal(12, _block.FullCast.Count);
     }
 
     [Fact]
@@ -55,7 +99,7 @@ public sealed class TitleFactsBlockTests
 
         _block.ShowFacts(949, TitleKind.Movie, Facts(3));
 
-        Assert.Equal(20, _block.Cast.Count);
+        Assert.Equal(20, _block.FullCast.Count);
         Assert.True(_block.Expanded);
     }
 
