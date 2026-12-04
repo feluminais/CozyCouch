@@ -170,6 +170,30 @@ public class EpisodeGraphSourceTests
     }
 
     [AvaloniaFact]
+    public async Task Auto_NamesTheSourceItLeadsWith()
+    {
+        string AutoLabel(EpisodeGraphViewModel graph) => graph.SourceOptions.Single(o => o.Value == GridRatings.Auto).Label;
+
+        AddSeason(RatingSource.Imdb);
+        Assert.Equal("Auto (TMDB)", AutoLabel(Graph()));
+        Assert.Equal("Auto (IMDb pack)", AutoLabel(Graph(RatingSource.Imdb)));
+        Assert.Equal("Auto (IMDb)", AutoLabel(Graph(RatingSource.Imdb, new GridSources(Tmdb: true, Omdb: true, Pack: false))));
+        Assert.Equal("Auto", AutoLabel(Graph(RatingSource.Imdb, ratings: new RatingVisibility { Tmdb = false, Imdb = false })));
+
+        // What loaded decides: a show the pack rates leads with the pack even where OMDb filled gaps, and one only
+        // OMDb rated leads with OMDb whatever this PC has.
+        var graph = Graph(RatingSource.Imdb);
+        await graph.LoadAsync();
+        Assert.Equal("Auto (IMDb pack)", AutoLabel(graph));
+
+        var season = _t.Search.Seasons[(2190, 1)];
+        _t.Search.Seasons[(2190, 1)] = season with { Episodes = [.. season.Episodes.Where(e => e.ImdbFrom != ImdbOrigin.File)] };
+        graph = Graph(RatingSource.Imdb);
+        await graph.LoadAsync();
+        Assert.Equal("Auto (IMDb)", AutoLabel(graph));
+    }
+
+    [AvaloniaFact]
     public async Task TheHoverCard_SaysWhereEachScoreCameFrom()
     {
         AddSeason();
@@ -239,10 +263,10 @@ public class EpisodeGraphSourceTests
         var graph = new EpisodeGraphViewModel(-944947, [1], _t.Search, (_, _) => Task.FromResult<string?>(null), library: true, hub: _hub);
 
         var before = graph.SourceOptions.ToList();
-        Assert.Equal(["Auto", "IMDb", "IMDb pack"], before.Select(o => o.Label));
+        Assert.Equal(["Auto", "IMDb", "IMDb pack"], before.Select(o => GridSourceOption.LabelOf(o.Value)));
         await graph.LoadAsync();
 
-        Assert.Equal(offered, graph.SourceOptions.Select(o => o.Label));
+        Assert.Equal(offered, graph.SourceOptions.Select(o => GridSourceOption.LabelOf(o.Value)));
         Assert.All(before, option => Assert.Contains(option, graph.SourceOptions)); // the same objects: the picker keeps its focus
     }
 
@@ -255,7 +279,7 @@ public class EpisodeGraphSourceTests
     {
         var graph = Graph(ratings: new RatingVisibility { Tmdb = tmdb, Imdb = imdb });
 
-        Assert.Equal(["Auto", "IMDb", "TMDB", "IMDb pack"], graph.SourceOptions.Select(o => o.Label));
+        Assert.Equal(["Auto", "IMDb", "TMDB", "IMDb pack"], graph.SourceOptions.Select(o => GridSourceOption.LabelOf(o.Value)));
     }
 
     [AvaloniaFact]

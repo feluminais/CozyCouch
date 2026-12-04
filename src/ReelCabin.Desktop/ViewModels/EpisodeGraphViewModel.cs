@@ -247,6 +247,25 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
             GridRatings.Imdb or GridRatings.ImdbPack => _visible with { Imdb = true },
             _ => _visible,
         };
+        UpdateAutoLabel();
+    }
+
+    // Auto names the source it leads with. An IMDb lead is the pack's while any loaded episode has the pack's rating,
+    // OMDb's while only OMDb rated them, and before anything loaded, the pack's when this PC has it.
+    private void UpdateAutoLabel()
+    {
+        if (_sourceOptions.FirstOrDefault(o => o.Value == GridRatings.Auto) is not { } auto) return;
+
+        if (!_visible.ShowsAnySource)
+        {
+            auto.Leads = null;
+            return;
+        }
+
+        var imdb = _loaded.Values.SelectMany(s => s.Episodes).Where(e => e.ImdbRating is not null);
+        var pack = imdb.Any() ? imdb.Any(e => e.ImdbFromFile) : _sources.Pack;
+        auto.Leads = AutoLead == RatingSource.Tmdb ? GridSourceOption.LabelOf(GridRatings.Tmdb)
+            : GridSourceOption.LabelOf(pack ? GridRatings.ImdbPack : GridRatings.Imdb);
     }
 
     // The IMDb pack answers a season it rates, so OMDb's own scores come only when asked for: a request a season,
@@ -511,6 +530,7 @@ public sealed partial class EpisodeGraphViewModel : ObservableObject
         FallbackLegend = Seasons.Any(s => s.Episodes.Any(e => e.IsFallback))
             ? $"From {ProviderLinks.Name(AutoLead == RatingSource.Imdb ? RatingSource.Tmdb : RatingSource.Imdb)}"
             : null;
+        UpdateAutoLabel();
         UpdateMissingRatings();
         RevealIfReady();
     }
@@ -725,7 +745,12 @@ public sealed partial class GridSourceOption(GridRatings value) : ObservableObje
     [ObservableProperty]
     public partial bool IsSelected { get; internal set; }
 
-    public string Label => LabelOf(Value);
+    /// <summary>For Auto: the source its cells lead with ("IMDb pack"); null for the other options.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Label))]
+    public partial string? Leads { get; internal set; }
+
+    public string Label => Leads is { } leads ? $"{LabelOf(Value)} ({leads})" : LabelOf(Value);
 
     internal static string LabelOf(GridRatings value) => value switch
     {
