@@ -398,6 +398,23 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
+    public void AntiSpoiler_CastEpisodeCount_LoadsAndSaves()
+    {
+        var store = Store;
+        var vm = Create(store);
+        Assert.True(vm.ShowCastEpisodeCount);
+
+        vm.ShowCastEpisodeCount = false;
+        Assert.False(store.Load().ShowCastEpisodeCount);
+
+        var changes = 0;
+        store.Changed += _ => changes++;
+        var reloaded = Create(store);
+        Assert.False(reloaded.ShowCastEpisodeCount);
+        Assert.Equal(0, changes);
+    }
+
+    [Fact]
     public void SaveVlc_StoresThePortAndPassword()
     {
         var vm = Create();

@@ -499,6 +499,7 @@ public static class Composition
                 Looks = new ListLooks(settings),
                 EpisodeRatings = sp.GetService<EpisodeRatingStore>(),
                 LeadRating = () => ratings.Lead,
+                ShowCastEpisodeCount = () => settings.Load().ShowCastEpisodeCount,
                 Owner = sp.GetService<IOwnerLibrary>(), // only this PC's own library takes edits
                 Watchlist = sp.GetService<IWatchlist>(), // only this PC's own library has one
                 PosterSource = sp.GetService<IPosterSource>(),

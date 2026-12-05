@@ -73,7 +73,10 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         _players = new Lazy<IReadOnlyList<PlayerChoice>>(services.Players);
         Header = new EditableItem(null, TargetKind.Title, titleId, "", false);
         PlayText = "Play";
-        Facts = new TitleFactsBlock(navigation.OpenBrowse, services.People);
+        Facts = new TitleFactsBlock(navigation.OpenBrowse, services.People)
+        {
+            ShowEpisodes = services.ShowCastEpisodeCount(),
+        };
     }
 
     /// <summary>The genres and cast under the description.</summary>
@@ -847,6 +850,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     public override void Opened()
     {
         _closed = false;
+        Facts.ShowEpisodes = _s.ShowCastEpisodeCount();
         if (Graph is { } graph && (IsOnline || _graphCanLoad)) _ = graph.LoadAsync(); // the rest, and edits made meanwhile
 
         // Coming back to a page it left: "Updated 5 min ago" has to catch up and start counting again.

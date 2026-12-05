@@ -15,6 +15,8 @@ public sealed record FactLink(string Name, string? Role, bool HasNext, IRelayCom
 {
     public bool HasRole => Role is not null;
 
+    public bool HasEpisodes => Episodes is not null;
+
     public string? EpisodesText => Episodes switch
     {
         null => null,
@@ -56,6 +58,15 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
     public bool ShowsFirstNames => HasCast && !Expanded;
 
     public bool HasAny => HasGenres || HasCast;
+
+    /// <summary>Show how many episodes of a show each actor appears in.</summary>
+    [ObservableProperty]
+    public partial bool ShowEpisodes { get; set; } = true;
+
+    partial void OnShowEpisodesChanged(bool value)
+    {
+        if (_full is not null || _names.Count > 0) Rebuild();
+    }
 
     /// <summary>The whole cast while expanded, narrowed by <see cref="CastFilter"/>; empty while collapsed.</summary>
     [ObservableProperty]
@@ -130,7 +141,8 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
 
     private FactLink Link(CastMember m, bool hasNext) =>
         new(m.Name, m.Role, hasNext, new RelayCommand(() => OpenPerson(m)),
-            photos is null ? null : new PersonPhoto(m.Id, m.Name, m.ProfilePath, photos), m.Episodes);
+            photos is null ? null : new PersonPhoto(m.Id, m.Name, m.ProfilePath, photos),
+            ShowEpisodes ? m.Episodes : null);
 
     partial void OnCastFilterChanged(string value) => Filter();
 

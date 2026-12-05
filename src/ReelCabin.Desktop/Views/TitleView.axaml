@@ -89,7 +89,11 @@
          the loose files. Every row of the list is the same height, so a show with a thousand episodes builds only the rows
          in view and the scroll bar does not move as it scrolls. -->
     <ScrollViewer Classes="page">
-        <StackPanel MaxWidth="980" HorizontalAlignment="Left">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="980" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
                     <StackPanel Spacing="20" Margin="0,0,0,8">
                         <Button Classes="textLink" Command="{Binding BackCommand}" HorizontalAlignment="Left">
                             <StackPanel Orientation="Horizontal" Spacing="2">
@@ -174,7 +178,11 @@
                                            IsVisible="{Binding Overview, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
                                 <!-- Genres, then the cast with roles; each name opens its page in Browse. -->
-                                <StackPanel Spacing="6" MaxWidth="640" HorizontalAlignment="Left" IsVisible="{Binding Facts.HasAny}">
+                                <Grid IsVisible="{Binding Facts.HasAny}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" MaxWidth="640" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="6">
                                     <ItemsControl ItemsSource="{Binding Facts.Genres}" IsVisible="{Binding Facts.HasGenres}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -216,8 +224,8 @@
                                     </ItemsControl>
                                     <Button Classes="textLink" HorizontalAlignment="Left" Content="{Binding Facts.ToggleText}"
                                             Command="{Binding Facts.ToggleCommand}" IsVisible="{Binding Facts.CanExpand}" />
-                                    <!-- The whole cast, which can run to hundreds of names: rows of one height in a box of
-                                         its own, so the episodes stay close below it. -->
+                                    <!-- The whole cast, which can run to hundreds of names: fixed width up to 640px so
+                                         scrolling does not shift the table, with long names and roles wrapping to a new line. -->
                                     <StackPanel Spacing="2" IsVisible="{Binding Facts.Expanded}">
                                         <DockPanel>
                                             <Path Classes="icon" DockPanel.Dock="Left" Width="18" Height="18"
@@ -236,19 +244,21 @@
                                                 </ItemsControl.ItemsPanel>
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate x:DataType="vm:FactLink">
-                                                        <Grid ColumnDefinitions="200,*,Auto" Height="28" Margin="0,0,14,0">
-                                                            <Button Classes="fact" HorizontalAlignment="Left" Command="{Binding Open}"
-                                                                    ToolTip.Tip="{Binding Photo.Tip}" PointerEntered="OnPersonPointerEntered"
+                                                        <Grid ColumnDefinitions="200,*,Auto" MinHeight="24" Margin="0,2,14,2">
+                                                            <Button Classes="fact" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                                    Command="{Binding Open}" ToolTip.Tip="{Binding Photo.Tip}"
+                                                                    PointerEntered="OnPersonPointerEntered"
                                                                     ContextRequested="OnPersonContextRequested">
                                                                 <Button.ContextMenu>
                                                                     <ContextMenu />
                                                                 </Button.ContextMenu>
-                                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
                                                             </Button>
-                                                            <TextBlock Grid.Column="1" Text="{Binding Role}" Classes="muted" Margin="12,0"
-                                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock Grid.Column="2" Text="{Binding EpisodesText}" Classes="muted"
-                                                                       VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding Role}" Classes="muted" Margin="12,0,0,0"
+                                                                       VerticalAlignment="Center" TextWrapping="Wrap" />
+                                                            <TextBlock Grid.Column="2" Text="{Binding EpisodesText}" Classes="muted" Margin="12,0,0,0"
+                                                                       VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                                       IsVisible="{Binding HasEpisodes}" />
                                                         </Grid>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
@@ -256,7 +266,8 @@
                                         </ScrollViewer>
                                         <TextBlock Text="No matches" Classes="muted" IsVisible="{Binding Facts.NoMatch}" />
                                     </StackPanel>
-                                </StackPanel>
+                                    </StackPanel>
+                                </Grid>
 
                                 <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding ShowWatchlist}">
                                     <Button x:Name="WatchlistButton" Content="{Binding WatchlistText}"
@@ -486,6 +497,7 @@
                 </DataTemplate>
                 </ItemsControl.DataTemplates>
             </ItemsControl>
-        </StackPanel>
+            </StackPanel>
+        </Grid>
     </ScrollViewer>
 </UserControl>

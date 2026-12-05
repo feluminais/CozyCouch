@@ -64,6 +64,31 @@ public sealed class TitleFactsBlockTests
     }
 
     [Fact]
+    public void HidingEpisodeCounts_ClearsEpisodesText_WhileKeepingOrder()
+    {
+        _block.ShowEpisodes = false;
+        _block.ShowFacts(1398, TitleKind.Show, Facts(0));
+        _block.ShowCast(1398, TitleKind.Show,
+        [
+            new CastMember(1, "Guest", "Jockey", 1),
+            new CastMember(2, "James Gandolfini", "Tony Soprano", 86),
+            .. Cast(10),
+        ]);
+        _block.ToggleCommand.Execute(null);
+
+        Assert.Equal("James Gandolfini", _block.FullCast[0].Name);
+        Assert.All(_block.FullCast, c =>
+        {
+            Assert.False(c.HasEpisodes);
+            Assert.Null(c.EpisodesText);
+        });
+
+        _block.ShowEpisodes = true;
+        Assert.True(_block.FullCast[0].HasEpisodes);
+        Assert.Equal("86 episodes", _block.FullCast[0].EpisodesText);
+    }
+
+    [Fact]
     public void TheWholeCast_FiltersByActorOrRole_AndClearsWhenClosed()
     {
         _block.ShowFacts(1398, TitleKind.Show, Facts(0));

@@ -66,6 +66,16 @@
 
                 <Border Classes="rule" />
 
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="rowTitle" Text="{Binding AntiSpoilerTitle}" />
+                    <ToggleSwitch x:Name="CastEpisodeCountSwitch" IsChecked="{Binding ShowCastEpisodeCount}"
+                                  OnContent="{Binding ShowCastEpisodeCountLabel}"
+                                  OffContent="{Binding ShowCastEpisodeCountLabel}"
+                                  AutomationProperties.Name="{Binding ShowCastEpisodeCountLabel}" />
+                </StackPanel>
+
+                <Border Classes="rule" />
+
                 <StackPanel Spacing="10" IsVisible="{Binding ShowAccount}">
                     <TextBlock Classes="rowTitle" Text="Account" />
                     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="4">

@@ -104,6 +104,7 @@ public sealed partial class SettingsViewModel : PageViewModel
             SelectedPosterSize = PosterSizeOptions.First(o => o.Size == saved.PosterSize);
             GrowWithWindow = saved.GrowWithWindow;
             ScrollLongText = saved.ScrollLongText;
+            ShowCastEpisodeCount = saved.ShowCastEpisodeCount;
             LowSpecOn = saved.LowSpec.On;
             StillMotion = saved.LowSpec.StillMotion;
             DisableSmoothScrolling = saved.LowSpec.DisableSmoothScrolling;
@@ -740,6 +741,18 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     partial void OnGrowWithWindowChanged(bool value) =>
         SaveChoice(s => s with { GrowWithWindow = value }, v => GrowWithWindow = v, value, !value);
+
+    // ---- Anti-spoiler ----
+
+    public string AntiSpoilerTitle => "Anti-spoiler";
+
+    public string ShowCastEpisodeCountLabel => "Show episode count in cast";
+
+    [ObservableProperty]
+    public partial bool ShowCastEpisodeCount { get; set; }
+
+    partial void OnShowCastEpisodeCountChanged(bool value) =>
+        SaveChoice(s => s with { ShowCastEpisodeCount = value }, v => ShowCastEpisodeCount = v, value, !value);
 
     // ---- Performance ----
 

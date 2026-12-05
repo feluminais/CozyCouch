@@ -121,6 +121,9 @@ public sealed record AppSettings
     /// <summary>Text too long for its card scrolls; off, or with Windows animation effects off, it is cut short.</summary>
     public bool ScrollLongText { get; init; } = true;
 
+    /// <summary>Show how many episodes of a show each actor appears in. Off hides the count to avoid spoilers.</summary>
+    public bool ShowCastEpisodeCount { get; init; } = true;
+
     /// <summary>Draw less, for a slow PC.</summary>
     public LowSpecSettings LowSpec { get; init; } = new();
 
