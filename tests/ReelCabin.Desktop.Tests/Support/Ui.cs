@@ -1,3 +1,4 @@
+using Avalonia.Headless;
 using Avalonia.Threading;
 
 namespace ReelCabin.Desktop.Tests.Support;
@@ -6,6 +7,12 @@ namespace ReelCabin.Desktop.Tests.Support;
 internal static class Ui
 {
     public static void Flush() => Dispatcher.UIThread.RunJobs();
+
+    public static Task WaitForFramesUntil(Func<bool> done) => WaitUntil(() =>
+    {
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        return done();
+    });
 
     /// <summary>Pumps the UI thread until <paramref name="done"/> holds, so queued results get applied.</summary>
     public static async Task WaitUntil(Func<bool> done)

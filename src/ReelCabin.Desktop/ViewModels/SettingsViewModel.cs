@@ -106,6 +106,7 @@ public sealed partial class SettingsViewModel : PageViewModel
             ScrollLongText = saved.ScrollLongText;
             LowSpecOn = saved.LowSpec.On;
             StillMotion = saved.LowSpec.StillMotion;
+            DisableSmoothScrolling = saved.LowSpec.DisableSmoothScrolling;
             LightPosters = saved.LowSpec.LightPosters;
             CheckForUpdates = saved.CheckForUpdates;
         }
@@ -748,6 +749,8 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public string StillMotionLabel => "No animations or shadows";
 
+    public string DisableSmoothScrollingLabel => "Disable smooth scrolling";
+
     public string LightPostersLabel => "Use less memory for posters";
 
     [ObservableProperty]
@@ -757,6 +760,9 @@ public sealed partial class SettingsViewModel : PageViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanScrollLongText))]
     public partial bool StillMotion { get; set; }
+
+    [ObservableProperty]
+    public partial bool DisableSmoothScrolling { get; set; }
 
     [ObservableProperty]
     public partial bool LightPosters { get; set; }
@@ -769,6 +775,10 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     partial void OnStillMotionChanged(bool value) =>
         SaveChoice(s => s with { LowSpec = s.LowSpec with { StillMotion = value } }, v => StillMotion = v, value, !value);
+
+    partial void OnDisableSmoothScrollingChanged(bool value) =>
+        SaveChoice(s => s with { LowSpec = s.LowSpec with { DisableSmoothScrolling = value } },
+            v => DisableSmoothScrolling = v, value, !value);
 
     partial void OnLightPostersChanged(bool value) =>
         SaveChoice(s => s with { LowSpec = s.LowSpec with { LightPosters = value } }, v => LightPosters = v, value, !value);

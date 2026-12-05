@@ -317,6 +317,7 @@
                                   OffContent="{Binding LowSpecLabel}" AutomationProperties.Name="{Binding LowSpecLabel}" />
                     <StackPanel Spacing="10" Margin="24,0,0,0" IsVisible="{Binding LowSpecOn}">
                         <CheckBox Content="{Binding StillMotionLabel}" IsChecked="{Binding StillMotion}" />
+                        <CheckBox Content="{Binding DisableSmoothScrollingLabel}" IsChecked="{Binding DisableSmoothScrolling}" />
                         <CheckBox Content="{Binding LightPostersLabel}" IsChecked="{Binding LightPosters}" />
                     </StackPanel>
                 </StackPanel>

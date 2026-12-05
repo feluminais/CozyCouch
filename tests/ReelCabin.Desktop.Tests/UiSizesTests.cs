@@ -51,6 +51,7 @@ public class UiSizesTests
         var sizes = UiSizes.For(on, 1200);
         Assert.False(sizes.Motion);
         Assert.False(sizes.ScrollText);
+        Assert.False(sizes.SmoothScrolling);
         Assert.True(sizes.LightPosters);
 
         var resources = new ResourceDictionary();
@@ -64,12 +65,22 @@ public class UiSizesTests
         var off = UiSizes.For(new AppSettings { LowSpec = new LowSpecSettings { On = false } }, 1200);
         Assert.True(off.Motion);
         Assert.False(off.LightPosters);
+        Assert.True(off.SmoothScrolling);
 
-        var postersOnly = UiSizes.For(new AppSettings { LowSpec = new LowSpecSettings { On = true, StillMotion = false } }, 1200);
+        var postersOnly = UiSizes.For(new AppSettings
+        {
+            LowSpec = new LowSpecSettings { On = true, StillMotion = false, DisableSmoothScrolling = false },
+        }, 1200);
         Assert.True(postersOnly.Motion);
         Assert.True(postersOnly.LightPosters);
+        Assert.True(postersOnly.SmoothScrolling);
     }
 
     [Fact]
-    public void WindowsAnimationsOff_StopsMotion() => Assert.False(UiSizes.For(new AppSettings(), 1200, animations: false).Motion);
+    public void WindowsAnimationsOff_StopsMotion()
+    {
+        var sizes = UiSizes.For(new AppSettings(), 1200, animations: false);
+        Assert.False(sizes.Motion);
+        Assert.False(sizes.SmoothScrolling);
+    }
 }
