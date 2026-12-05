@@ -147,7 +147,7 @@
             <Setter Property="Data" Value="M10 6 Q7.5 4.3 3.5 4.5 V14.5 Q7.5 14.3 10 16 Q12.5 14.3 16.5 14.5 V4.5 Q12.5 4.3 10 6 Z M10 6 V16" />
         </Style>
         <!-- A page's scroller reaches past the page, across the right gutter, so neither the page nor its host may clip. -->
-        <Style Selector="ContentControl#PageHost > :is(UserControl)">
+        <Style Selector="ContentControl#PageHost > :is(UserControl), ContentControl#PageHost /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="ClipToBounds" Value="False" />
         </Style>
         <Style Selector="Path.icon.search">
@@ -387,6 +387,7 @@
                     <Grid ColumnDefinitions="*,Auto">
                         <Button x:Name="SearchButton" Classes="searchPill" MaxWidth="420" Margin="24,0"
                                 Command="{Binding OpenSearchCommand}"
+                                ToolTip.Tip="Search movies, shows, actors, directors, genres, decades, or > for commands (Ctrl+F)"
                                 chrome:WindowDecorationProperties.ElementRole="User">
                             <DockPanel>
                                 <Border DockPanel.Dock="Right" Classes="kbd" VerticalAlignment="Center">

@@ -28,7 +28,7 @@
         </StackPanel>
 
         <ScrollViewer x:Name="Page" Classes="page" IsVisible="{Binding ShowRows}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-            <StackPanel Spacing="32" Margin="0,0,0,16">
+            <StackPanel Spacing="20" Margin="0,0,0,16">
                 <!-- Rooms this device can join; with none the list takes no space. -->
                 <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding RoomsFailed}">
                     <TextBlock Text="Couldn't refresh rooms." VerticalAlignment="Center" />
@@ -69,8 +69,8 @@
                         <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"
                                 Command="{Binding OpenContinueAllCommand}">
                             <StackPanel Orientation="Horizontal" Spacing="2">
-                                <TextBlock Classes="rowTitle" Text="Continue watching" VerticalAlignment="Center" />
-                                <Viewbox Classes="headingChevron">
+                                <TextBlock Classes="pageTitle" Text="Continue watching" VerticalAlignment="Center" />
+                                <Viewbox Classes="headingChevron pageTitle">
                                     <Path Classes="headingChevron" />
                                 </Viewbox>
                             </StackPanel>
@@ -82,7 +82,7 @@
                             <ItemsControl x:Name="ContinueItems" ItemsSource="{Binding ContinueWatching}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource PosterGap}" Margin="0,0,0,12" />
+                                        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource PosterGap}" />
                                     </ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
                             </ItemsControl>
@@ -114,8 +114,8 @@
                         <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"
                                 Command="{Binding OpenRecentAllCommand}">
                             <StackPanel Orientation="Horizontal" Spacing="2">
-                                <TextBlock Classes="rowTitle" Text="Recently added" VerticalAlignment="Center" />
-                                <Viewbox Classes="headingChevron">
+                                <TextBlock Classes="pageTitle" Text="Recently added" VerticalAlignment="Center" />
+                                <Viewbox Classes="headingChevron pageTitle">
                                     <Path Classes="headingChevron" />
                                 </Viewbox>
                             </StackPanel>
@@ -131,7 +131,7 @@
                             <ItemsControl x:Name="RecentItems" ItemsSource="{Binding RecentlyAdded}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource PosterGap}" Margin="0,0,0,12" />
+                                        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource PosterGap}" />
                                     </ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
                             </ItemsControl>

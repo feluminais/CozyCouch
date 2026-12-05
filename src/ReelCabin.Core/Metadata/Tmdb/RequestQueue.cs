@@ -7,7 +7,7 @@ namespace ReelCabin.Core.Metadata.Tmdb;
 /// <summary>
 /// Sends requests one at a time, at most <see cref="MaxPerSecond"/> per second. On 429 it waits for
 /// Retry-After (2 s when absent) and sends the request again, up to <see cref="MaxRetries"/> times, then
-/// gives up with <see cref="UnavailableReason.ServerError"/>. The back-off holds the queue, so other
+/// gives up with <see cref="UnavailableReason.RateLimited"/>. The back-off holds the queue, so other
 /// callers wait too. Pacing and back-off both run on the injected <see cref="TimeProvider"/>.
 /// </summary>
 [SuppressMessage("Design", "CA1001", Justification = "A semaphore whose wait handle is never taken holds nothing to release.")]
@@ -46,8 +46,8 @@ internal sealed class RequestQueue(TimeProvider? timeProvider = null)
                 var delay = RetryDelay(response.Headers.RetryAfter);
                 response.Dispose();
                 if (attempt >= MaxRetries)
-                    throw new MetadataUnavailableException(UnavailableReason.ServerError,
-                        "TMDB is rate limiting requests.", service: ApiService.Tmdb);
+                    throw new MetadataUnavailableException(UnavailableReason.RateLimited,
+                        "TMDB is rate limiting requests.", _time.GetUtcNow() + delay, ApiService.Tmdb);
 
                 await Task.Delay(delay, _time, ct).ConfigureAwait(false);
             }

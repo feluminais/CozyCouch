@@ -31,8 +31,13 @@ internal sealed class ServiceLog(ActivityHub hub, ApiService service, TimeProvid
         if (!ApiBudget.IsBackground) hub.Resolve(Key("limit"));
     }
 
-    public void Unreachable(Exception e) =>
-        hub.Log(ActivityLevel.Warning, $"{_name} is unreachable ({e.GetType().Name}).", key: Key("unreachable"));
+    public void Unreachable(Exception e)
+    {
+        var (message, advice) = e is TaskCanceledException
+            ? ($"{_name} timed out.", "Check your connection and try again.")
+            : ($"Can't reach {_name}.", "Check your connection.");
+        hub.Log(ActivityLevel.Warning, message, advice, Key("unreachable"));
+    }
 
     /// <summary>The service sent an answer, whatever it says.</summary>
     public void Reached() => hub.Resolve(Key("unreachable"));
@@ -40,8 +45,8 @@ internal sealed class ServiceLog(ActivityHub hub, ApiService service, TimeProvid
     /// <summary>The service answered with an error or something unreadable.</summary>
     public void Failed(string message) => hub.Log(ActivityLevel.Warning, message, key: Key("error"));
 
-    public void KeyRejected() =>
-        hub.Log(ActivityLevel.Error, $"{_name} rejected the API key.", "Check it in Settings.", Key("key"));
+    public void KeyRejected(string? advice = null) =>
+        hub.Log(ActivityLevel.Error, $"{_name} rejected the API key.", advice ?? "Check it in Settings.", Key("key"));
 
     /// <summary>The service answered the request.</summary>
     public void Answered()

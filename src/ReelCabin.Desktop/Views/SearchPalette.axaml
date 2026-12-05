@@ -27,7 +27,8 @@
             KeyboardNavigation.TabNavigation="Contained">
         <StackPanel Spacing="8">
             <!-- The section a "Search people" command keeps to sits in the box; Backspace in an empty box drops it. -->
-            <TextBox x:Name="Input" Text="{Binding Query}" PlaceholderText="{Binding Placeholder}">
+            <TextBox x:Name="Input" Text="{Binding Query}" PlaceholderText="{Binding Placeholder}"
+                     ToolTip.Tip="Movies, shows, actors, directors, genres, decades, or > for commands">
                 <TextBox.InnerLeftContent>
                     <Border Classes="tag" Margin="6,0,0,0" VerticalAlignment="Center" IsVisible="{Binding HasScope}">
                         <TextBlock Text="{Binding ScopeText}" FontSize="{DynamicResource SmallFontSize}" />

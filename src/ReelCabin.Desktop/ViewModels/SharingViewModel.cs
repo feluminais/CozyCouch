@@ -1006,6 +1006,42 @@ public sealed partial class SharingViewModel : PageViewModel
     });
 
     [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task RenameAsync(PersonRow? row) => row is null ? Task.CompletedTask : ActAsync(row, async () =>
+    {
+        var panel = new SharingPanel();
+        panel.Step = new RenamePersonStep(row.Name, step => SaveRenameAsync(panel, row, step));
+        await ShowAsync(panel);
+    });
+
+    private async Task SaveRenameAsync(SharingPanel panel, PersonRow row, RenamePersonStep step)
+    {
+        var name = step.Name.Trim();
+        step.Message = null;
+        try
+        {
+            await InTurnAsync(() => _s.Accounts.Rename(row.Id, name));
+        }
+        catch (DuplicateNameException)
+        {
+            step.Message = $"{name} is already on the list.";
+            return;
+        }
+        catch (ArgumentException)
+        {
+            step.Message = "That name can't be used.";
+            return;
+        }
+        catch (Exception e)
+        {
+            Report(e, "Couldn't rename the account.");
+            step.Message = ActionFailed;
+            return;
+        }
+
+        panel.Finish();
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task SetPasswordAsync(PersonRow? row) => row is not { IsOwner: true } ? Task.CompletedTask : ActAsync(row, async () =>
     {
         var panel = new SharingPanel();
@@ -1200,6 +1236,9 @@ public sealed partial class SharingViewModel : PageViewModel
             SharingEvent.PasswordReset => $"{whose} password was reset",
             SharingEvent.Removed => $"{entry.Detail} was removed",
             SharingEvent.WrongPairingCode => $"Wrong pairing code from {entry.Detail}",
+            SharingEvent.Renamed => entry.Detail.Contains(" → ", StringComparison.Ordinal)
+                ? entry.Detail.Replace(" → ", " was renamed to ", StringComparison.Ordinal)
+                : $"{who} was renamed",
             _ => who,
         };
     }

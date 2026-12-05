@@ -35,6 +35,11 @@ public sealed class ChangePasswordRequest
     public string? Next { get; init; }
 }
 
+public sealed class RenameAccountRequest
+{
+    public string? Name { get; init; }
+}
+
 public sealed class SessionReply
 {
     public required string Token { get; init; }

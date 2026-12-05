@@ -96,6 +96,12 @@ public sealed class RemotePlaybackSource : IPlaybackSource
         return target;
     }
 
+    /// <summary>Keeps the cached owner name current after an owner rename.</summary>
+    public void SetOwnerName(string? ownerName)
+    {
+        if (!string.IsNullOrWhiteSpace(ownerName)) _ownerName = ownerName;
+    }
+
     public bool PlayerCanLoseItsStream => true;
 
     public string MissingFileHint => "Ask the library's owner to reconnect the drive or rescan the folder";

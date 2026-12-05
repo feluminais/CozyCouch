@@ -150,4 +150,24 @@ public sealed class ErrorReporterTests : IDisposable
         Assert.Equal(ActivityLevel.Error, entry.Level);
         Assert.Equal("Couldn't load Home: bad row", entry.Message);
     }
+
+    [Fact]
+    public void Report_UnwrapsAggregateException_AndMasksBearerAndOmdbKeys()
+    {
+        var reporter = new ErrorReporter(_hub, LogPath, () => "tmdbsecret", omdbKey: () => "omdbsecret");
+        var aggregate = new AggregateException(
+            "A Task's exception(s) were not observed either by Waiting on the Task or accessing its Exception property.",
+            new InvalidOperationException("Header failed with Bearer eyJhbGci.token and apikey=omdbsecret"));
+
+        reporter.Report(aggregate, "background task");
+
+        var message = Assert.Single(_hub.Recent).Message;
+        Assert.DoesNotContain("unobserved exception", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Header failed", message);
+        Assert.DoesNotContain("eyJhbGci.token", message);
+        Assert.DoesNotContain("omdbsecret", message);
+        var logText = File.ReadAllText(LogPath);
+        Assert.DoesNotContain("eyJhbGci.token", logText);
+        Assert.DoesNotContain("omdbsecret", logText);
+    }
 }

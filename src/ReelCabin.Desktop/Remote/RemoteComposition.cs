@@ -6,6 +6,7 @@ using ReelCabin.Core.Playback;
 using ReelCabin.Core.Players;
 using ReelCabin.Core.Remote;
 using ReelCabin.Core.Settings;
+using ReelCabin.Core.Updates;
 using ReelCabin.Desktop.Sharing;
 using ReelCabin.Desktop.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
@@ -73,7 +74,17 @@ public static class RemoteComposition
 
         services.AddSingleton(sp => AppCapabilities.Remote(sp.GetRequiredService<ConnectionMonitor>()));
         services.AddSingleton(new ShellParts(() => Task.CompletedTask, RescanAll: null, Folders: null, Sharing: null));
-        services.AddSingleton<RemoteHost>();
+        services.AddSingleton(sp => new RemoteHost(
+            sp.GetRequiredService<ActivityHub>(),
+            sp.GetRequiredService<ConnectionMonitor>(),
+            sp.GetRequiredService<RemoteLibrary>(),
+            sp.GetRequiredService<RemotePlaybackSource>(),
+            sp.GetRequiredService<PlaybackService>(),
+            sp.GetRequiredService<StreamProxy>(),
+            sp.GetRequiredService<ProgressOutbox>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetService<UpdateChecker>(),
+            sp.GetRequiredService<ViewerAccount>()));
         services.AddSingleton<ITrayReason>(sp => new PlaybackTrayReason(sp.GetRequiredService<ActivityHub>(), sp.GetRequiredService<PlaybackService>()));
 
         services.AddSingleton(sp => new ViewerAccount(
@@ -85,7 +96,10 @@ public static class RemoteComposition
             sp.GetRequiredService<IPlaybackService>(),
             sp.GetRequiredService<ProgressOutbox>(),
             sp.GetRequiredService<AppRestart>(),
-            sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<RemotePlaybackSource>(),
+            name => paths.Outbox(connection.Endpoint.Fingerprint, name),
+            sp.GetRequiredService<ActivityHub>()));
         services.AddSingleton(sp => new ModeSwitch(
             sp.GetRequiredService<SettingsStore>(), sp.GetRequiredService<AppRestart>(), sp.GetRequiredService<ActivityHub>()));
         services.AddSingleton(sp =>

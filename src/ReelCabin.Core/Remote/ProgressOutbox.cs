@@ -48,6 +48,7 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
     private readonly Channel<bool> _rounds = Channel.CreateBounded<bool>(new BoundedChannelOptions(2) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
     private readonly CancellationTokenSource _stop = new();
 
+    private string _path = path;
     private ITimer? _timer;
     private Task? _loop;
     private PendingProgress? _last;
@@ -121,6 +122,28 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
         _rounds.Writer.TryWrite(false);
     }
 
+    /// <summary>Moves queued progress to a new account outbox path without dropping pending entries.</summary>
+    public void MoveTo(string newPath)
+    {
+        lock (_gate)
+        {
+            if (string.Equals(_path, newPath, StringComparison.OrdinalIgnoreCase)) return;
+
+            ReadFile();
+            var oldPath = _path;
+            _path = newPath;
+            if (_waiting.Count > 0 || File.Exists(oldPath)) Write();
+            try
+            {
+                if (File.Exists(oldPath)) File.Delete(oldPath);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Left behind harmlessly; _path now points to newPath.
+            }
+        }
+    }
+
     /// <summary>What hasn't reached the server for this file, or null. A replay after a stop can run before the send.</summary>
     public PendingProgress? Waiting(int fileId)
     {
@@ -172,9 +195,9 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
 
         try
         {
-            if (File.Exists(path))
+            if (File.Exists(_path))
             {
-                using var file = File.OpenRead(path);
+                using var file = File.OpenRead(_path);
                 var stored = JsonSerializer.Deserialize<List<PendingProgress?>>(file, ApiJson.Options);
                 if (stored is null || stored.Contains(null)) throw new JsonException();
 
@@ -322,12 +345,12 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
         _lastWrite = time.GetTimestamp();
         try
         {
-            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+            var directory = Path.GetDirectoryName(Path.GetFullPath(_path));
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
-            var temp = path + ".tmp";
+            var temp = _path + ".tmp";
             File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(_waiting.Values, ApiJson.Options));
-            File.Move(temp, path, overwrite: true);
+            File.Move(temp, _path, overwrite: true);
             _unwritten = false;
             if (_writeFailed || _readFailed)
             {
@@ -349,6 +372,6 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
     private void LogUnwritten() => hub?.Log(
         ActivityLevel.Warning,
         "Couldn't save progress on this PC",
-        $"Keep ReelCabin open until the server can be reached. Check that you can write to {Path.GetDirectoryName(Path.GetFullPath(path))}.",
+        $"Keep ReelCabin open until the server can be reached. Check that you can write to {Path.GetDirectoryName(Path.GetFullPath(_path))}.",
         UnwrittenKey);
 }

@@ -1147,4 +1147,24 @@ public sealed class AccountServiceTests : IDisposable
 
         Assert.False(_accounts.Get(account.Id)!.HasPassword);
     }
+
+    [Fact]
+    public void Rename_LogsAndRaisesAccountRenamed_WhenNameChanges()
+    {
+        var account = Joined();
+        var renamed = new List<int>();
+        _service.AccountRenamed += renamed.Add;
+
+        var updated = _service.Rename(account.Id, "Samuel");
+
+        Assert.Equal("Samuel", updated.Name);
+        Assert.Equal([account.Id], renamed);
+        var entry = Assert.Single(Logged(SharingEvent.Renamed));
+        Assert.Equal(account.Id, entry.UserId);
+        Assert.Equal("Anna → Samuel", entry.Detail);
+
+        // No-op rename emits nothing extra.
+        _service.Rename(account.Id, "Samuel");
+        Assert.Single(renamed);
+    }
 }

@@ -39,6 +39,7 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
     public const int Shown = 8;
 
     private (int TmdbId, TitleKind Kind)? _key;
+    private TitleKind _kind;
     private IReadOnlyList<CastMember> _names = [];
     private IReadOnlyList<CastMember>? _full;
 
@@ -49,45 +50,56 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
     public bool HasGenres => Genres.Count > 0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasCast), nameof(HasAny), nameof(ShowsFirstNames))]
+    [NotifyPropertyChangedFor(nameof(HasCast), nameof(HasAny), nameof(ShowsFirstNames), nameof(ShowsFullCast))]
     public partial IReadOnlyList<FactLink> Cast { get; private set; } = [];
 
     public bool HasCast => Cast.Count > 0;
 
+    private bool AlwaysShowFullCast => _kind == TitleKind.Movie;
+
+    /// <summary>Movies always show the full scrollable actor box; shows open it via "Show all".</summary>
+    public bool ShowsFullCast => HasCast && (AlwaysShowFullCast || Expanded);
+
     /// <summary>The first-billed names show inline only while collapsed: expanded, the box lists them.</summary>
-    public bool ShowsFirstNames => HasCast && !Expanded;
+    public bool ShowsFirstNames => HasCast && !ShowsFullCast;
+
+    public bool ShowToggle => !AlwaysShowFullCast && CanExpand;
+
+    public bool ShowFilter => ShowsFullCast && (_count > Shown || CastFilter.Length > 0);
+
+    public bool ShowCastHeader => ShowToggle || ShowFilter;
 
     public bool HasAny => HasGenres || HasCast;
 
     /// <summary>Show how many episodes of a show each actor appears in.</summary>
     [ObservableProperty]
-    public partial bool ShowEpisodes { get; set; } = true;
+    public partial bool ShowEpisodes { get; set; }
 
     partial void OnShowEpisodesChanged(bool value)
     {
         if (_full is not null || _names.Count > 0) Rebuild();
     }
 
-    /// <summary>The whole cast while expanded, narrowed by <see cref="CastFilter"/>; empty while collapsed.</summary>
+    /// <summary>The whole cast while shown in the box, narrowed by <see cref="CastFilter"/>; empty while collapsed.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NoMatch))]
     public partial IReadOnlyList<FactLink> FullCast { get; private set; } = [];
 
     /// <summary>Part of an actor's name or of a role.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NoMatch))]
+    [NotifyPropertyChangedFor(nameof(NoMatch), nameof(ShowFilter), nameof(ShowCastHeader))]
     public partial string CastFilter { get; set; } = "";
 
-    public bool NoMatch => Expanded && FullCast.Count == 0 && CastFilter.Length > 0;
+    public bool NoMatch => ShowsFullCast && FullCast.Count == 0 && CastFilter.Length > 0;
 
     private IReadOnlyList<FactLink> _fullLinks = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ToggleText), nameof(NoMatch), nameof(ShowsFirstNames))]
+    [NotifyPropertyChangedFor(nameof(ToggleText), nameof(NoMatch), nameof(ShowsFirstNames), nameof(ShowsFullCast), nameof(ShowFilter), nameof(ShowCastHeader))]
     public partial bool Expanded { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ToggleText), nameof(ShowAllText))]
+    [NotifyPropertyChangedFor(nameof(ToggleText), nameof(ShowAllText), nameof(ShowToggle), nameof(ShowCastHeader))]
     public partial bool CanExpand { get; private set; }
 
     private int _count;
@@ -99,6 +111,7 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
     /// <summary>What the title itself carries: its genres and first-billed names. Null clears the block.</summary>
     public void ShowFacts(int? tmdbId, TitleKind kind, TitleFacts? facts)
     {
+        _kind = kind;
         Keep(tmdbId, kind);
         var genres = facts?.Genres ?? [];
         Genres = genres.Select((g, i) => new FactLink(g, null, i < genres.Count - 1, new RelayCommand(() => OpenGenre(g)))).ToList();
@@ -133,12 +146,17 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
         if (all.Any(m => m.Episodes is not null)) all = all.OrderByDescending(m => m.Episodes ?? 0).ToList();
         _count = all.Count;
         CanExpand = all.Count > Shown;
-        if (!CanExpand) Expanded = false;
-        OnPropertyChanged(nameof(ToggleText));
-        OnPropertyChanged(nameof(ShowAllText));
+        if (!CanExpand || AlwaysShowFullCast) Expanded = false;
         var shown = all.Take(Shown).ToList();
         Cast = shown.Select((m, i) => Link(m, i < shown.Count - 1)).ToList();
-        _fullLinks = Expanded ? all.Select(m => Link(m, false)).ToList() : [];
+        _fullLinks = ShowsFullCast ? all.Select(m => Link(m, false)).ToList() : [];
+        OnPropertyChanged(nameof(ToggleText));
+        OnPropertyChanged(nameof(ShowAllText));
+        OnPropertyChanged(nameof(ShowToggle));
+        OnPropertyChanged(nameof(ShowsFullCast));
+        OnPropertyChanged(nameof(ShowsFirstNames));
+        OnPropertyChanged(nameof(ShowFilter));
+        OnPropertyChanged(nameof(ShowCastHeader));
         Filter();
     }
 

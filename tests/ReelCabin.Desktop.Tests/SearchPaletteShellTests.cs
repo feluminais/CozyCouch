@@ -277,4 +277,35 @@ public partial class MainWindowViewModelTests
         Assert.False(vm.IsSearchOpen);
         window.Close();
     }
+
+    [AvaloniaFact]
+    public void SearchBox_AndPaletteInput_ExplainWhatIsSearchable()
+    {
+        var vm = Create();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            var button = window.FindControl<Button>("SearchButton")!;
+            var palette = window.FindControl<SearchPalette>("Palette")!;
+            var input = palette.FindControl<TextBox>("Input")!;
+
+            var buttonTip = ToolTip.GetTip(button) as string;
+            var inputTip = ToolTip.GetTip(input) as string;
+            Assert.NotNull(buttonTip);
+            Assert.NotNull(inputTip);
+            foreach (var term in new[] { "movies", "shows", "genres", "actors", "decades" })
+            {
+                Assert.Contains(term, buttonTip, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains(term, inputTip, StringComparison.OrdinalIgnoreCase);
+            }
+            Assert.Equal(SearchPaletteViewModel.DefaultPlaceholder, input.PlaceholderText);
+            Assert.Contains("genres", input.PlaceholderText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("people", input.PlaceholderText, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 }

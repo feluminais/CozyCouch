@@ -33,7 +33,7 @@
                 <controls:Marquee Tip="{Binding Name}">
                     <TextBlock Classes="cardTitle" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 </controls:Marquee>
-                <controls:Marquee IsVisible="{Binding HasSubtitle}">
+                <controls:Marquee Tip="{Binding Subtitle}" IsVisible="{Binding HasSubtitle}">
                     <TextBlock Classes="muted" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" />
                 </controls:Marquee>
                 <controls:Marquee IsVisible="{Binding HasRatings}">

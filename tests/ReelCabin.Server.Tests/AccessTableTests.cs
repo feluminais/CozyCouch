@@ -30,6 +30,7 @@ public sealed class AccessTableTests
         { "GET", "/api/v1/me" },
         { "POST", "/api/v1/sign-out" },
         { "PUT", "/api/v1/me/password" },
+        { "PUT", "/api/v1/me/name" },
         { "GET", "/api/v1/continue" },
         { "GET", "/api/v1/recent" },
         { "POST", "/api/v1/recent/{f}/dismiss" },
@@ -111,6 +112,8 @@ public sealed class AccessTableTests
     [InlineData("PUT", "/api/v1/titles/1/episodes-watched", "text/plain", "not json")]
     [InlineData("PUT", "/api/v1/me/password", "text/plain", "not json")]
     [InlineData("PUT", "/api/v1/me/password", "application/json", "{")]
+    [InlineData("PUT", "/api/v1/me/name", "text/plain", "not json")]
+    [InlineData("PUT", "/api/v1/me/name", "application/json", "{")]
     [InlineData("POST", "/api/v1/sign-out", "text/plain", "not json")]
     [InlineData("POST", "/api/v1/parties", "text/plain", "not json")]
     [InlineData("POST", "/api/v1/parties/1/command", "text/plain", "not json")]

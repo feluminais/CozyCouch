@@ -1955,6 +1955,43 @@ public sealed class SharingViewModelTests
         Assert.Equal(0, clock.PendingTimers);
     }
 
+    [AvaloniaFact]
+    public async Task Rename_RenamesOwnerAndViewers_RejectsDuplicates_AndLogs()
+    {
+        await using var world = new SharingWorld();
+        world.Accounts.AddPerson("Anna", null);
+        world.Accounts.AddPerson("Boris", null);
+        var owner = new OwnerAtDialogs();
+        var page = await OpenLoaded(world, owner);
+
+        // Owner renames self
+        owner.InPanel = async panel =>
+        {
+            var step = (RenamePersonStep)panel.Step!;
+            Assert.Equal(world.Services.GetRequiredService<AccountStore>().Get(LibraryDatabase.OwnerId)!.Name, step.Name);
+            step.Name = "AndriiHost";
+            await step.SaveCommand.ExecuteAsync(null);
+        };
+        await page.RenameCommand.ExecuteAsync(page.People.Single(p => p.IsOwner));
+        Assert.Equal("AndriiHost", page.People.Single(p => p.IsOwner).Name);
+
+        // Viewer rename rejects duplicate, then succeeds
+        var annaRow = page.People.Single(p => p.Name == "Anna");
+        owner.InPanel = async panel =>
+        {
+            var step = (RenamePersonStep)panel.Step!;
+            step.Name = "BORIS";
+            await step.SaveCommand.ExecuteAsync(null);
+            Assert.Contains("BORIS", step.Message);
+
+            step.Name = "Anastasia";
+            await step.SaveCommand.ExecuteAsync(null);
+        };
+        await page.RenameCommand.ExecuteAsync(annaRow);
+        Assert.Equal("Anastasia", page.People.Single(p => p.Id == annaRow.Id).Name);
+        Assert.Contains(page.Activity, row => row.Text.Contains("Anna was renamed to Anastasia", StringComparison.Ordinal));
+    }
+
     // Reading the certificate makes it if it isn't there yet.
     private static async Task<byte[]> ReadCertificate(SharingWorld world)
     {

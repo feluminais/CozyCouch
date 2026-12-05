@@ -54,6 +54,7 @@ public sealed class ApiFixturesTests
         new RedeemRequest { Code = "invite-code", Password = "correct horse battery", DeviceName = "Pixel 8" },
         new SignInRequest { Name = "Anna", Password = "correct horse battery", DeviceName = "Pixel 8" },
         new ChangePasswordRequest { Current = "correct horse battery", Next = "a different long one" },
+        new RenameAccountRequest { Name = "Anna" },
         new SessionReply { Token = "device-token", Name = "Anna" },
         new MeReply("Anna", "Owner", false),
         new PairRound1Request(new PairRound1("gx1", "gx2", ["v1", "r1"], ["v2", "r2"])),

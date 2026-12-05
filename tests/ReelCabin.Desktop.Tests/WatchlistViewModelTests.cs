@@ -181,16 +181,16 @@ public class WatchlistViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task Browse_MinimumVotesUsesTheSourceBehindTheScore_InBothSections()
+    public async Task Browse_MinimumVotesLetsYouChooseProvider_WhenBothHaveVotes()
     {
-        _library.Recent.Add(FakeLibrary.Card(1, "Owned") with { TmdbId = 101, Rating = 7 });
+        _library.Recent.Add(FakeLibrary.Card(1, "Owned") with { TmdbId = 101, Rating = 7, ImdbVotes = 500 });
         _watchlist.Listed.Add(FakeWatchlist.Entry(201, "Saved") with { Rating = 8 });
         _search.Credits = new PersonCredits(
             [Candidate(101, "Owned") with { Rating = 7, VoteCount = 100 },
              Candidate(201, "Saved") with { Rating = 8, VoteCount = 50 },
              Candidate(301, "Ten from two votes") with { Rating = 10, VoteCount = 2 },
              Candidate(302, "Broadly rated") with { Rating = 8, VoteCount = 500 },
-             Candidate(303, "Few IMDb votes") with
+             Candidate(303, "High TMDB low IMDb") with
              {
                  Rating = 10, RatingFrom = ReelCabin.Core.Settings.RatingSource.Imdb, ImdbVotes = 5, VoteCount = 900,
              }], []);
@@ -200,6 +200,9 @@ public class WatchlistViewModelTests
         await page.CreditsTask;
         page.SortIndex = 2;
         Assert.Contains(page.MoreItems, c => c.Name == "Ten from two votes");
+        Assert.True(page.ShowVoteSourcePicker);
+        Assert.Equal("Min. votes", page.VoteFilterLabel);
+        Assert.Equal(1, page.VoteSourceIndex); // LeadRating defaults to TMDB
 
         var view = new CardPageView { DataContext = page };
         var window = new Window { Content = view, Width = 900, Height = 720 };
@@ -207,9 +210,18 @@ public class WatchlistViewModelTests
         try
         {
             var slider = view.GetVisualDescendants().OfType<Slider>().Single(c => c.IsEffectivelyVisible);
+            var picker = view.FindControl<ComboBox>("VoteSourcePicker") ?? view.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "VoteSourcePicker");
+            Assert.True(picker.IsEffectivelyVisible);
+
             slider.SetCurrentValue(Slider.ValueProperty, 3d); // 100 votes
             Assert.Equal(["Owned"], page.Items.Select(c => c.Name));
-            Assert.Equal(["Broadly rated"], page.MoreItems.Select(c => c.Name));
+            Assert.Equal(["High TMDB low IMDb", "Broadly rated"], page.MoreItems.Select(c => c.Name));
+
+            // Switch to IMDb: only Owned (500 IMDb votes) meets 100 IMDb votes; High TMDB low IMDb (5 IMDb votes) is excluded.
+            picker.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+            Assert.Equal(["Owned"], page.Items.Select(c => c.Name));
+            Assert.Empty(page.MoreItems);
+
             slider.SetCurrentValue(Slider.ValueProperty, 0d);
             Assert.Equal(4, page.MoreItems.Count);
         }
@@ -217,6 +229,21 @@ public class WatchlistViewModelTests
         {
             window.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public async Task Browse_MinimumVotesNamesTheSoleProvider_AndHidesPicker_WhenOnlyOneHasVotes()
+    {
+        _library.Recent.Add(FakeLibrary.Card(1, "Owned") with { TmdbId = 101, Rating = 7 });
+        _search.Credits = new PersonCredits([Candidate(101, "Owned") with { Rating = 7, VoteCount = 150 }], []);
+        var page = Browse(BrowseTarget.Of(new Facet(FacetKind.Actor, "Ann", 1, 5)));
+
+        await page.RefreshAsync();
+        await page.CreditsTask;
+
+        Assert.True(page.ShowVoteFilter);
+        Assert.False(page.ShowVoteSourcePicker);
+        Assert.Equal("Min. TMDB votes", page.VoteFilterLabel);
     }
 
     [AvaloniaFact]

@@ -65,4 +65,14 @@ public sealed class TitleMergeTests
 
         Assert.Equal((8.1, 5), (filled.ImdbRating, filled.ImdbVotes));
     }
+
+    [Fact]
+    public void Fill_TakesMissingTmdbVotes_AndKeepsOwnTmdbVotes()
+    {
+        var filled = TitleMerge.Fill(Tmdb() with { TmdbVotes = 0 }, Tmdb() with { TmdbVotes = 2400 });
+        Assert.Equal(2400, filled.TmdbVotes);
+
+        var kept = TitleMerge.Fill(Tmdb() with { TmdbVotes = 510 }, Tmdb() with { TmdbVotes = 2400 });
+        Assert.Equal(510, kept.TmdbVotes);
+    }
 }

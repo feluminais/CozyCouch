@@ -25,6 +25,7 @@ public static class TitleMerge
             ImdbId = title.ImdbId ?? other.ImdbId,
             ImdbRating = ownImdbRating ? title.ImdbRating : other.ImdbRating,
             ImdbVotes = ownImdbRating ? title.ImdbVotes : other.ImdbVotes,
+            TmdbVotes = title.TmdbVotes > 0 ? title.TmdbVotes : other.TmdbVotes,
             Facts = Fill(title.Facts, other.Facts),
             Cast = title.Cast is { Count: > 0 } ? title.Cast : other.Cast ?? title.Cast,
             From = title.From | other.From,

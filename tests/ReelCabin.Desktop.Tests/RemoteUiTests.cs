@@ -1833,6 +1833,73 @@ public sealed class RemoteUiTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ChangeName_WorksOnline_AndQueuesWhileOfflineUntilReconnect_AlsoMigratesOutbox()
+    {
+        await using var world = new SharingWorld();
+        var file = await world.AddLongMovieAsync();
+        var (viewer, account) = await JoinWithPasswordAsync(world);
+        await using var _ = viewer;
+        viewer.Host.Start();
+        await viewer.ConnectedAsync();
+
+        // Offline rename queues locally without losing outbox progress
+        await world.Sharing.SetOnAsync(false);
+        var outbox = viewer.Services.GetRequiredService<ProgressOutbox>();
+        outbox.Save(file, 120, 600);
+        var samOutbox = viewer.Paths.Outbox(viewer.Connection.Endpoint.Fingerprint, "Sam");
+        Assert.True(File.Exists(samOutbox));
+
+        account.BeginChangeNameCommand.Execute(null);
+        account.NewName = "Samuel";
+        await account.SaveNameCommand.ExecuteAsync(null);
+
+        Assert.False(account.IsChangingName);
+        Assert.Equal("Sam", account.AccountName);
+        Assert.True(account.HasPendingName);
+        Assert.Equal("Samuel", viewer.Services.GetRequiredService<SettingsStore>().Load().Connection!.PendingAccountName);
+
+        // Server restarts: RemoteHost reconnect sync flushes queued rename, migrates outbox path, and syncs progress
+        await world.Sharing.SetOnAsync(true);
+        await Ui.WaitUntil(() => account.AccountName == "Samuel" && !account.HasPendingName);
+
+        var saved = viewer.Services.GetRequiredService<SettingsStore>().Load().Connection!;
+        Assert.Equal("Samuel", saved.AccountName);
+        Assert.Null(saved.PendingAccountName);
+        var accountRow = world.Services.GetRequiredService<AccountStore>().All().Single(a => a.Name == "Samuel");
+        Assert.False(File.Exists(samOutbox));
+        Assert.True(File.Exists(viewer.Paths.Outbox(viewer.Connection.Endpoint.Fingerprint, "Samuel")));
+        await Ui.WaitUntil(() => world.Services.GetRequiredService<ProgressStore>().Get(accountRow.Id, file)?.PositionS == 120);
+
+        // Owner renames viewer on server -> viewer hears account-changed SSE and updates automatically
+        world.Accounts.Rename(accountRow.Id, "Sammy");
+        await Ui.WaitUntil(() => account.AccountName == "Sammy");
+        Assert.True(File.Exists(viewer.Paths.Outbox(viewer.Connection.Endpoint.Fingerprint, "Sammy")));
+    }
+
+    [AvaloniaFact]
+    public async Task OfflineRename_WhenNameTakenOnReconnect_LogsWarningAndKeepsServerName()
+    {
+        await using var world = new SharingWorld();
+        world.Accounts.AddPerson("Taken", null);
+        var (viewer, account) = await JoinWithPasswordAsync(world);
+        await using var _ = viewer;
+        await world.Sharing.SetOnAsync(false);
+
+        account.BeginChangeNameCommand.Execute(null);
+        account.NewName = "Taken";
+        await account.SaveNameCommand.ExecuteAsync(null);
+        Assert.True(account.HasPendingName);
+
+        await world.Sharing.SetOnAsync(true);
+        viewer.Host.Start();
+        await viewer.ConnectedAsync();
+        await Ui.WaitUntil(() => !account.HasPendingName);
+
+        Assert.Equal("Sam", account.AccountName);
+        Assert.Contains(viewer.Hub.Recent, e => e.Level == ActivityLevel.Warning && e.Message.Contains("Taken", StringComparison.Ordinal));
+    }
+
+    [AvaloniaFact]
     public async Task RemoteComposition_HasTheRestart_AndCapabilities()
     {
         await using var world = new SharingWorld();

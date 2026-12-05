@@ -1,3 +1,4 @@
+using System.Data;
 using ReelCabin.Core.Accounts;
 using ReelCabin.Core.Remote;
 using ReelCabin.Core.Storage;
@@ -39,6 +40,29 @@ internal static class Session
             catch (PasswordRefusedException e)
             {
                 return ApiResults.Error(Public.CodeOf(e.Failure));
+            }
+        });
+
+        api.MapPut("me/name", async (HttpContext context) =>
+        {
+            var body = await ApiResults.ReadJson<RenameAccountRequest>(context);
+            var trimmed = body?.Name?.Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed.Length > AccountStore.MaxNameLength)
+                return ApiResults.Error(ApiErrorCode.BadRequest);
+
+            var who = DeviceAuth.Viewer(context);
+            try
+            {
+                var updated = service.Rename(who.Account.Id, trimmed);
+                return ApiResults.Ok(new MeReply(updated.Name, accounts.Get(LibraryDatabase.OwnerId)!.Name, updated.CanDownload));
+            }
+            catch (DuplicateNameException)
+            {
+                return ApiResults.Error(ApiErrorCode.NameTaken);
+            }
+            catch (ArgumentException)
+            {
+                return ApiResults.Error(ApiErrorCode.BadRequest);
             }
         });
     }

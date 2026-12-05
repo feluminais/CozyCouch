@@ -56,7 +56,8 @@ public class ScrollingTextTests
 
         line.Step(TimeSpan.FromSeconds(2 + line.Overflow / line.Speed + 1));
         Assert.Equal(line.Overflow, line.Offset, 3);
-        Assert.Null(ToolTip.GetTip(text));
+        Assert.Equal(Long, ToolTip.GetTip(text));
+        Assert.Equal(150, ToolTip.GetShowDelay(text));
         window.Close();
     }
 

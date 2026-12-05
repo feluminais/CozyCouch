@@ -126,6 +126,9 @@
                             ToolTip.Tip="Shows a code to type on a device on this network."
                             Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).NearbyDeviceCommand}"
                             CommandParameter="{Binding Row}" />
+                    <Button Classes="small plain" Content="Rename"
+                            Command="{Binding $parent[UserControl].((vm:SharingViewModel)DataContext).RenameCommand}"
+                            CommandParameter="{Binding Row}" />
                     <Button Classes="small plain more" Content="&#x22EF;" ToolTip.Tip="More actions" AutomationProperties.Name="More actions">
                         <Button.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedLeft">

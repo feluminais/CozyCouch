@@ -127,6 +127,37 @@ public sealed class AccountStore(LibraryDatabase db, TimeProvider? time = null)
         connection.Execute("UPDATE users SET can_download = @allowed WHERE id = @id", new { id, allowed = allowed ? 1 : 0 });
     }
 
+    /// <summary>Renames the owner or a viewer, checking duplicates across every script inside one write transaction.</summary>
+    /// <exception cref="DuplicateNameException">Another account already has the name, ignoring case.</exception>
+    /// <exception cref="ArgumentException">The name is empty or longer than <see cref="MaxNameLength"/>.</exception>
+    /// <exception cref="InvalidOperationException">No account with <paramref name="id"/> exists.</exception>
+    public Account Rename(int id, string name)
+    {
+        name = name.Trim();
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        if (name.Length > MaxNameLength) throw new ArgumentException($"A name is at most {MaxNameLength} characters.", nameof(name));
+
+        using var connection = db.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (connection.ExecuteScalar<long>("SELECT COUNT(*) FROM users WHERE id = @id", new { id }, transaction) == 0)
+            throw new InvalidOperationException("No account with that id exists.");
+
+        if (FindByName(connection, transaction, name) is { } existing && existing != id)
+            throw new DuplicateNameException($"There is already an account named \"{name}\".");
+
+        try
+        {
+            connection.Execute("UPDATE users SET name = @name WHERE id = @id", new { id, name }, transaction);
+        }
+        catch (SqliteException e) when (e.SqliteExtendedErrorCode == SqliteConstraintUnique)
+        {
+            throw new DuplicateNameException($"There is already an account named \"{name}\".", e);
+        }
+
+        transaction.Commit();
+        return GetOn(connection, id)!;
+    }
+
     /// <summary>
     /// Takes the caller's transaction, which must also revoke the devices. Internal so disabling can't skip that:
     /// outside callers go through <see cref="AccountService"/>.

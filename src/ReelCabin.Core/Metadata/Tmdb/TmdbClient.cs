@@ -212,12 +212,70 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             .ToList();
     }
 
+    /// <summary>Tests a key against TMDB without changing saved settings.</summary>
+    public async Task<KeyCheckResult> VerifyKeyAsync(string rawKey, CancellationToken ct)
+    {
+        var key = TmdbAuth.NormalizeKey(rawKey);
+        if (!TmdbAuth.IsValidFormat(key))
+            return new KeyCheckResult(KeyCheckStatus.InvalidFormat);
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await _queue.SendAsync(_http, () => TmdbAuth.CreateRequest(BaseUrl, "/3/authentication", key, []), ct)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (MetadataUnavailableException ex) when (ex.Reason == UnavailableReason.RateLimited)
+        {
+            return new KeyCheckResult(KeyCheckStatus.Error, "TMDB is rate limiting requests.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            return new KeyCheckResult(KeyCheckStatus.Offline);
+        }
+
+        using (response)
+        {
+            if (response.IsSuccessStatusCode)
+            {
+                _hub.SetOnline(true);
+                _hub.SetKeyState(KeyState.Ok);
+                _log.Reached();
+                _log.Answered();
+                return new KeyCheckResult(KeyCheckStatus.Valid);
+            }
+
+            var error = await ReadErrorAsync(response, ct).ConfigureAwait(false);
+            if (IsAuthFailure(response.StatusCode, error?.StatusCode))
+            {
+                _hub.SetKeyState(KeyState.Rejected);
+                return error?.StatusCode == 10
+                    ? new KeyCheckResult(KeyCheckStatus.Suspended)
+                    : new KeyCheckResult(KeyCheckStatus.Rejected);
+            }
+
+            return new KeyCheckResult(KeyCheckStatus.Error, $"TMDB answered {(int)response.StatusCode}.");
+        }
+    }
+
     private async Task<T> GetAsync<T>(string path, List<KeyValuePair<string, string>> query, CancellationToken ct)
         where T : class
     {
-        var key = _keyAccessor();
-        if (string.IsNullOrWhiteSpace(key))
+        var raw = _keyAccessor();
+        if (string.IsNullOrWhiteSpace(raw))
             throw new MetadataUnavailableException(UnavailableReason.NoKey, "No TMDB key is set.", service: ApiService.Tmdb);
+
+        var key = TmdbAuth.NormalizeKey(raw);
+        if (!TmdbAuth.IsValidFormat(key))
+        {
+            _hub.SetKeyState(KeyState.Rejected);
+            _log.KeyRejected("Paste the TMDB API key or read access token on its own in Settings.");
+            throw new MetadataUnavailableException(UnavailableReason.KeyRejected, "TMDB API key has an invalid format.", service: ApiService.Tmdb);
+        }
 
         if (_budget is not null && !_budget.TryTake(ApiService.Tmdb))
         {
@@ -228,7 +286,6 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
 
         _log.Allowed();
 
-        key = key.Trim();
         query.Add(new("language", "en-US"));
 
         HttpResponseMessage response;
@@ -244,11 +301,11 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             _log.Unreachable(ex);
             throw new MetadataUnavailableException(UnavailableReason.Offline, "TMDB is unreachable.", service: ApiService.Tmdb);
         }
-        catch (MetadataUnavailableException ex) when (ex.Reason == UnavailableReason.ServerError)
+        catch (MetadataUnavailableException ex) when (ex.Reason == UnavailableReason.RateLimited)
         {
             _hub.SetOnline(true); // rate limited: the server answered
             _log.Reached();
-            _log.Failed(ex.Message);
+            _log.Limited(ex.RetryAt);
             throw;
         }
 
@@ -257,16 +314,28 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             _hub.SetOnline(true);
             _log.Reached();
 
-            if (response.StatusCode == HttpStatusCode.Unauthorized)
-            {
-                _hub.SetKeyState(KeyState.Rejected);
-                _log.KeyRejected();
-                throw new MetadataUnavailableException(UnavailableReason.KeyRejected, "TMDB rejected the API key.", service: ApiService.Tmdb);
-            }
-
             if (!response.IsSuccessStatusCode)
             {
-                var message = $"TMDB answered {(int)response.StatusCode}.";
+                var error = await ReadErrorAsync(response, ct).ConfigureAwait(false);
+                if (IsAuthFailure(response.StatusCode, error?.StatusCode))
+                {
+                    _hub.SetKeyState(KeyState.Rejected);
+                    if (error?.StatusCode == 10)
+                    {
+                        _log.KeyRejected("TMDB suspended this key. Check your TMDB account.");
+                        throw new MetadataUnavailableException(UnavailableReason.KeyRejected, "TMDB suspended this API key.", service: ApiService.Tmdb);
+                    }
+
+                    _log.KeyRejected();
+                    throw new MetadataUnavailableException(UnavailableReason.KeyRejected, "TMDB rejected the API key.", service: ApiService.Tmdb);
+                }
+
+                if (response.StatusCode == HttpStatusCode.NotFound || error?.StatusCode == 34)
+                    throw new MetadataUnavailableException(UnavailableReason.ServerError, "TMDB had no entry for this request.", service: ApiService.Tmdb);
+
+                var message = (int)response.StatusCode >= 500
+                    ? "TMDB is temporarily unavailable."
+                    : $"TMDB answered {(int)response.StatusCode}.";
                 _log.Failed(message);
                 throw new MetadataUnavailableException(UnavailableReason.ServerError, message, service: ApiService.Tmdb);
             }
@@ -287,6 +356,27 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             }
         }
     }
+
+    private static bool IsAuthFailure(HttpStatusCode statusCode, int? tmdbStatusCode) =>
+        statusCode == HttpStatusCode.Unauthorized
+        || tmdbStatusCode is 3 or 7 or 10 or 14 or 17 or 30 or 31 or 32 or 33 or 35 or 36 or 38 or 39;
+
+    private static async Task<TmdbErrorBody?> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return string.IsNullOrWhiteSpace(body) ? null : JsonSerializer.Deserialize<TmdbErrorBody>(body, Json);
+        }
+        catch (Exception e) when (e is JsonException or HttpRequestException or IOException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record TmdbErrorBody(
+        [property: System.Text.Json.Serialization.JsonPropertyName("status_code")] int? StatusCode,
+        [property: System.Text.Json.Serialization.JsonPropertyName("status_message")] string? StatusMessage);
 
     private static SearchCandidate ToCandidate(TmdbSearchItem item, TitleKind kind)
     {

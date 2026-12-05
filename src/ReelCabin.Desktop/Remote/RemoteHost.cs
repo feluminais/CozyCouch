@@ -23,9 +23,11 @@ public sealed class RemoteHost(
     StreamProxy proxy,
     ProgressOutbox outbox,
     TimeProvider time,
-    UpdateChecker? updates = null)
+    UpdateChecker? updates = null,
+    ViewerAccount? account = null)
 {
     private const string StreamStoppedEvent = "stream-stopped";
+    private const string AccountChangedEvent = "account-changed";
 
     // A player can go on from its buffer through a short dropout, and the outbox catches up after, so a blip costs nothing.
     // A stream that breaks in that time is heard at once through StreamLost.
@@ -89,6 +91,7 @@ public sealed class RemoteHost(
     private void OnEvent(string name)
     {
         if (name == StreamStoppedEvent) _ = playback.AbandonCurrentAsync(source.ReasonFor(ApiErrorCode.StreamStopped));
+        else if (name == AccountChangedEvent) _ = Task.Run(SyncAccountAsync);
     }
 
     // Only the monitor's own state counts here. A slow request doesn't change it, so it can't cost a viewer the player.
@@ -104,6 +107,25 @@ public sealed class RemoteHost(
         {
             EndGrace();
             _ = Task.Run(SendProgressAsync);
+            _ = Task.Run(SyncAccountAsync);
+        }
+    }
+
+    private async Task SyncAccountAsync()
+    {
+        if (account is null) return;
+
+        try
+        {
+            await account.SyncAsync(_stopping.Token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
+        {
+            Debug.Assert(_stopping.IsCancellationRequested, "Only stopping cancels account sync.");
+        }
+        catch (Exception e)
+        {
+            Trace.TraceWarning($"Syncing account details failed: {e.GetType().Name}");
         }
     }
 

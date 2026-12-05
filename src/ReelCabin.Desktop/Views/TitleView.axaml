@@ -5,7 +5,8 @@
              xmlns:views="using:ReelCabin.Desktop.Views"
              xmlns:metadata="using:ReelCabin.Core.Metadata"
              x:Class="ReelCabin.Desktop.Views.TitleView"
-             x:DataType="vm:TitleViewModel">
+             x:DataType="vm:TitleViewModel"
+             ClipToBounds="False">
     <UserControl.DataTemplates>
         <!-- An actor's photo, in the tooltip of their name: the name on a plain block until the picture is there. -->
         <DataTemplate DataType="vm:PersonPhoto">
@@ -407,10 +408,10 @@
                                         <ColumnDefinition Width="*" MaxWidth="640" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Spacing="6">
-                                    <!-- The toggle sits above the cast so it stays under the pointer: names hide and the
-                                         table shows below it, and its width fits the longer of its two labels. -->
-                                    <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding Facts.CanExpand}">
+                                    <!-- For shows, the toggle sits above the cast so it stays under the pointer; movies always show the full list. -->
+                                    <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding Facts.ShowCastHeader}">
                                         <Button x:Name="CastToggle" Grid.Column="0" Classes="castToggle" VerticalAlignment="Center"
+                                                Margin="0,0,16,0" IsVisible="{Binding Facts.ShowToggle}"
                                                 Command="{Binding Facts.ToggleCommand}"
                                                 AutomationProperties.Name="{Binding Facts.ToggleText}">
                                             <StackPanel Orientation="Horizontal" Spacing="7">
@@ -427,9 +428,9 @@
                                                 </Panel>
                                             </StackPanel>
                                         </Button>
-                                        <!-- Kept in the layout while collapsed so the row's height never changes. -->
-                                        <DockPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center"
-                                                   Classes="castFind" Classes.off="{Binding !Facts.Expanded}">
+                                        <!-- Kept in the layout while collapsed so a show's toggle row never changes height. -->
+                                        <DockPanel Grid.Column="1" VerticalAlignment="Center"
+                                                   Classes="castFind" Classes.off="{Binding !Facts.ShowFilter}">
                                             <Path Classes="icon" DockPanel.Dock="Left" Width="18" Height="18"
                                                   Data="M9 3.8 A5.2 5.2 0 1 0 9 14.2 A5.2 5.2 0 1 0 9 3.8 Z M12.9 12.9 L16.3 16.3" />
                                             <TextBox x:Name="CastFilterBox" Classes="bare" Text="{Binding Facts.CastFilter}"
@@ -462,7 +463,7 @@
                                     </ItemsControl>
                                     <!-- The whole cast, which can run to hundreds of names: fixed width up to 640px so
                                          scrolling does not shift the table, with long names and roles wrapping to a new line. -->
-                                    <StackPanel Spacing="2" IsVisible="{Binding Facts.Expanded}">
+                                    <StackPanel Spacing="2" IsVisible="{Binding Facts.ShowsFullCast}">
                                         <ScrollViewer x:Name="CastBox" MaxHeight="280" HorizontalScrollBarVisibility="Disabled">
                                             <ItemsControl ItemsSource="{Binding Facts.FullCast}">
                                                 <ItemsControl.ItemsPanel>
@@ -517,7 +518,7 @@
                         </Grid>
                     </StackPanel>
 
-            <ContentControl Content="{Binding Graph}">
+            <ContentControl Content="{Binding Graph}" ClipToBounds="False">
                 <ContentControl.DataTemplates>
                     <DataTemplate DataType="vm:EpisodeGraphViewModel">
                         <views:EpisodeGraphView />

@@ -78,7 +78,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
     public const int MaxFacets = 20;
     public const string OnlineHeader = "Online";
     public const string LibraryTag = "Library";
-    public const string DefaultPlaceholder = "Search, or type > for commands";
+    public const string DefaultPlaceholder = "Search movies, shows, people, genres, decades, or > for commands";
 
     /// <summary>How many choices a section lists before its "Show more".</summary>
     public const int SectionSize = 4;

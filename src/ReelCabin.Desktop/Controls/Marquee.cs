@@ -115,8 +115,9 @@ public sealed class Marquee : Decorator
         child.RenderTransform = _shift;
         if (Overflow <= 0) Restart();
 
+        var tip = Tip ?? (child is TextBlock tb ? tb.Text : null);
         ToolTip.SetShowDelay(child, (int)TipDelay.TotalMilliseconds);
-        ToolTip.SetTip(child, cut && !IsScrolling ? Tip : null);
+        ToolTip.SetTip(child, cut ? tip : null);
 
         RequestFrame();
         return finalSize;

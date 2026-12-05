@@ -654,7 +654,7 @@ public class EpisodeGraphTests
             row.Background = Brushes.Lime;
             box.Background = Brushes.Magenta;
             var column = graph.Layout.Columns[^1];
-            var cell = graph.Layout.CellRect(column, column.Count - 1);
+            var cell = graph.CellRect(column, column.Count - 1);
             scroller.Offset = new Vector(0, graph.TranslatePoint(cell.Center, window)!.Value.Y - 300);
             Ui.Flush();
             window.MouseMove(graph.TranslatePoint(cell.Center, window)!.Value);
@@ -721,7 +721,7 @@ public class EpisodeGraphTests
 
             Assert.Equal(0, changes);
             Assert.True(plot.IsEffectivelyVisible, "the progress plot shows beside the ratings");
-            var cell = plot.Layout.CellRect(plot.Layout.Columns[0], 0);
+            var cell = plot.CellRect(plot.Layout.Columns[0], 0);
             window.MouseMove(plot.TranslatePoint(cell.Center, window)!.Value);
             Ui.Flush();
             Assert.True(graphView.FindControl<Border>("CardBox")!.IsVisible, "the hover card stays");
@@ -750,7 +750,7 @@ public class EpisodeGraphTests
         try
         {
             Ui.Flush();
-            var cell = graph.Layout.CellRect(graph.Layout.Columns[0], 0);
+            var cell = graph.CellRect(graph.Layout.Columns[0], 0);
             var at = graph.TranslatePoint(cell.Position, window)!.Value;
             graph.Hover((0, 0));
             Ui.Flush();
@@ -770,6 +770,57 @@ public class EpisodeGraphTests
         }
 
         static int Distance(SKColor a, SKColor b) => Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue);
+    }
+
+    // In a real TitleView inside MainWindow, the Progress graph's first cell is at the page's left edge and its hover ring
+    // stays inside ProgressPlot.Bounds so the compositor never clips the left edge even after a partial invalidation.
+    [AvaloniaFact]
+    public async Task HoverRing_InTitleViewInsideMainWindow_ShowsOnBothSides()
+    {
+        var library = new FakeLibrary();
+        var titles = new Titles(library, _hub);
+        var episodes = Enumerable.Range(1, 6).Select(i => FakeLibrary.Episode(i, 1, i, $"Episode {i}", i)).ToArray();
+        library.Details[2] = FakeLibrary.Show(2, "Brassic", FakeLibrary.Season(2, 1, episodes));
+        titles.Search.Seasons[(102, 1)] = Season(1, episodes.Length);
+        var page = titles.Page(2);
+        await page.RefreshAsync();
+        await Ui.WaitUntil(() => page.Graph!.IsComplete);
+        var window = new MainWindow
+        {
+            Width = 1100,
+            Height = 700,
+            Content = new ContentControl { Margin = new Thickness(32, 12, 32, 0), ClipToBounds = false, Content = new TitleView { DataContext = page } },
+        };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var graphView = window.GetVisualDescendants().OfType<EpisodeGraphView>().Single();
+            var plot = graphView.FindControl<EpisodeGraph>("ProgressPlot")!;
+            Assert.True(plot.IsEffectivelyVisible);
+
+            var cell = plot.CellRect(plot.Layout.Columns[0], 0);
+            Assert.True(cell.X >= EpisodeGraph.RingPad, $"Cell left {cell.X} leaves room for ring inside bounds");
+            var at = plot.TranslatePoint(cell.Position, window)!.Value;
+
+            using (Frame(window)) { } // prime frame before hover, then trigger hover
+            window.MouseMove(plot.TranslatePoint(cell.Center, window)!.Value);
+            Ui.Flush();
+
+            using var pixels = Frame(window);
+            var y = (int)(at.Y + cell.Height / 2);
+            var left = pixels.GetPixel((int)Math.Floor(at.X - 1.5), y);
+            var right = pixels.GetPixel((int)Math.Floor(at.X + cell.Width + 1.5), y);
+            var pageBg = pixels.GetPixel((int)(at.X + cell.Width + 8), y);
+
+            Assert.True(Math.Abs(right.Red - pageBg.Red) + Math.Abs(right.Green - pageBg.Green) + Math.Abs(right.Blue - pageBg.Blue) > 100);
+            Assert.True(Math.Abs(left.Red - right.Red) + Math.Abs(left.Green - right.Green) + Math.Abs(left.Blue - right.Blue) <= 30,
+                $"Left side {left}, right side {right}");
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaTheory]
@@ -797,7 +848,7 @@ public class EpisodeGraphTests
             Ui.Flush();
             var graph = view.FindControl<EpisodeGraph>("Graph")!;
             var column = graph.Layout.Columns[0];
-            var cell = graph.Layout.CellRect(column, 14);
+            var cell = graph.CellRect(column, 14);
             var origin = graph.TranslatePoint(cell.Position, scroller)!.Value;
             scroller.Offset = new Vector(0, origin.Y - (scroller.Viewport.Height - cell.Height) / 2);
             Ui.Flush();
@@ -849,7 +900,7 @@ public class EpisodeGraphTests
             {
                 foreach (var row in new[] { 0, column.Count / 2, column.Count - 1 })
                 {
-                    var cell = graph.Layout.CellRect(column, row);
+                    var cell = graph.CellRect(column, row);
                     var top = graph.TranslatePoint(cell.Position, view)!.Value.Y;
                     var room = scroller.Viewport.Height - cell.Height;
 
@@ -945,7 +996,7 @@ public class EpisodeGraphTests
                 Ui.Flush();
                 window.UpdateLayout();
 
-                var cell = graph.Layout.CellRect(graph.Layout.Columns[0], 0);
+                var cell = graph.CellRect(graph.Layout.Columns[0], 0);
                 var at = graph.TranslatePoint(cell.Position, window)!.Value;
                 using var pixels = Frame(window);
                 var y = (int)(at.Y + cell.Height / 2);
@@ -991,7 +1042,7 @@ public class EpisodeGraphTests
                 Assert.True(graph.TryFindResource("AccentBrush", graph.ActualThemeVariant, out var accent));
                 var accentColor = ((ISolidColorBrush)accent!).Color;
 
-                var cell = graph.Layout.CellRect(graph.Layout.Columns[0], 0);
+                var cell = graph.CellRect(graph.Layout.Columns[0], 0);
                 var at = graph.TranslatePoint(cell.Position, window)!.Value;
                 using var pixels = Frame(window);
                 var y = (int)(at.Y + cell.Height / 2);

@@ -42,7 +42,8 @@ public sealed class AppHost(
     TmdbLinkBackfill links,
     ImdbBackfill? imdb = null,
     UpdateChecker? updates = null,
-    ImdbDataUpdater? imdbData = null)
+    ImdbDataUpdater? imdbData = null,
+    VotesBackfill? votes = null)
 {
     // "Rescan library" scans every enabled folder again, and a scan that works clears the failure.
     private const string RescanHint = "Press Rescan library in the status bar to scan it again.";
@@ -378,6 +379,7 @@ public sealed class AppHost(
     private async Task BackfillAsync(CancellationToken ct)
     {
         await BackfillOneAsync(facts.RunAsync, "Couldn't fetch genres and cast", ct).ConfigureAwait(false);
+        if (votes is not null) await BackfillOneAsync(votes.RunAsync, "Couldn't fetch TMDB vote counts", ct).ConfigureAwait(false);
         await BackfillOneAsync(seasons.RunAsync, "Couldn't load show seasons", ct).ConfigureAwait(false);
     }
 

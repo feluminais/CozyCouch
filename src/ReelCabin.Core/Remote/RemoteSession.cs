@@ -8,7 +8,12 @@ namespace ReelCabin.Core.Remote;
 /// The device token as <see cref="RemoteSession.Protect"/> left it, or null on a signed-out device, which keeps the rest
 /// so its Connect screen can offer this server again.
 /// </param>
-public sealed record StoredConnection(ServerEndpoint Endpoint, string AccountName, string DeviceName, string? ProtectedToken)
+public sealed record StoredConnection(
+    ServerEndpoint Endpoint,
+    string AccountName,
+    string DeviceName,
+    string? ProtectedToken,
+    string? PendingAccountName = null)
 {
     // The generated ToString would print the token into any log that formats this record.
     private bool PrintMembers(StringBuilder builder)

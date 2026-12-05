@@ -51,6 +51,23 @@
             </StackPanel>
         </DataTemplate>
 
+        <DataTemplate DataType="vm:RenamePersonStep">
+            <StackPanel Spacing="12">
+                <TextBlock Text="Rename" FontSize="{DynamicResource DialogTitleFontSize}" FontWeight="SemiBold" />
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Name" />
+                    <TextBox Text="{Binding Name}" MaxLength="64" AutomationProperties.Name="Name" />
+                    <TextBlock Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource ErrorTextBrush}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
+                    <Button Content="Cancel" MinWidth="88" HorizontalContentAlignment="Center" IsCancel="True"
+                            Command="{Binding $parent[Window].((vm:SharingPanel)DataContext).CloseCommand}" />
+                    <Button Content="{Binding SaveLabel}" MinWidth="88" HorizontalContentAlignment="Center" Classes="accent" IsDefault="True" Command="{Binding SaveCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
         <DataTemplate DataType="vm:SetPasswordStep">
             <StackPanel Spacing="12">
                 <TextBlock Text="Set password" FontSize="{DynamicResource DialogTitleFontSize}" FontWeight="SemiBold" />
@@ -103,7 +120,7 @@
                         <TextBlock Text="3. Pick this library and enter the code." TextWrapping="Wrap" Margin="4,0,0,0" />
                     </StackPanel>
                     <Border Classes="well">
-                        <TextBlock Text="{Binding Code}" FontFamily="Consolas" FontSize="{DynamicResource PageTitleFontSize}"
+                        <TextBlock Text="{Binding Code}" FontFamily="Consolas" FontSize="28"
                                    HorizontalAlignment="Center" AutomationProperties.Name="Code" />
                     </Border>
                 </StackPanel>

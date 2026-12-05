@@ -98,7 +98,8 @@ public sealed class RemoteCompositionTests
                     sp.GetRequiredService<PlaybackService>(),
                     sp.GetRequiredService<StreamProxy>(),
                     sp.GetRequiredService<ProgressOutbox>(),
-                    Grace));
+                    Grace,
+                    account: sp.GetService<ViewerAccount>()));
 
                 // Dialogs have no window here, and would answer no.
                 services.AddSingleton(sp => new AccountViewModel(

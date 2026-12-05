@@ -16,6 +16,7 @@ internal sealed class EventHub(AccountService service, StreamRegistry streams, L
     private const string LibraryChanged = "event: library-changed\ndata: \n\n";
     private const string StreamStopped = "event: stream-stopped\ndata: \n\n";
     private const string SignedOut = "event: signed-out\ndata: \n\n";
+    private const string AccountChanged = "event: account-changed\ndata: \n\n";
 
     // Names no room: an id would tell everyone of rooms they may not reach.
     private const string PartyChanged = "event: party-changed\ndata: \n\n";
@@ -39,6 +40,7 @@ internal sealed class EventHub(AccountService service, StreamRegistry streams, L
         service.AccountClosed += OnAccountClosed;
         service.DeviceSignedOut += OnDeviceSignedOut;
         service.AccessChanged += OnAccountChanged;
+        service.AccountRenamed += OnAccountRenamed;
         streams.Stopped += OnStreamStopped;
         library.ContentChanged += OnLibraryChanged;
         library.ProgressChanged += OnAccountChanged;
@@ -51,6 +53,7 @@ internal sealed class EventHub(AccountService service, StreamRegistry streams, L
         service.AccountClosed -= OnAccountClosed;
         service.DeviceSignedOut -= OnDeviceSignedOut;
         service.AccessChanged -= OnAccountChanged;
+        service.AccountRenamed -= OnAccountRenamed;
         streams.Stopped -= OnStreamStopped;
         library.ContentChanged -= OnLibraryChanged;
         library.ProgressChanged -= OnAccountChanged;
@@ -88,6 +91,10 @@ internal sealed class EventHub(AccountService service, StreamRegistry streams, L
     private void OnAccountClosed(int userId) => SignOut(listener => listener.UserId == userId);
 
     private void OnDeviceSignedOut(int deviceId) => SignOut(listener => listener.DeviceId == deviceId);
+
+    // Owner rename affects ServerName/OwnerName shown to everyone; a viewer rename affects only that person's devices.
+    private void OnAccountRenamed(int userId) =>
+        Send(AccountChanged, userId == Core.Storage.LibraryDatabase.OwnerId ? null : listener => listener.UserId == userId);
 
     private void OnStreamStopped(int deviceId) => Send(StreamStopped, listener => listener.DeviceId == deviceId);
 

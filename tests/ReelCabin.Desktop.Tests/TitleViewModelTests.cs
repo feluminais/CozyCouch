@@ -1579,7 +1579,36 @@ public class TitleViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task AnOnlinePage_ListsTheCastItCameWith_AndFoldsALongOne()
+    public async Task AnOnlineShow_ListsTheCastItCameWith_AndFoldsALongOne()
+    {
+        _t.Search.Details = Online with
+        {
+            TmdbId = 1398,
+            Kind = TitleKind.Show,
+            Facts = new TitleFacts(["Drama"], [], []),
+            Cast = Enumerable.Range(1, 12).Select(i => new CastMember(i, $"Actor {i}", $"Role {i}")).ToList(),
+        };
+        _t.Posters = Posters.Local([]);
+        var page = _t.OnlinePage(1398, TitleKind.Show);
+        await page.RefreshAsync();
+
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1000, Height = 700, Content = view };
+        window.Show();
+        Ui.Flush();
+        var texts = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+
+        Assert.Contains("Drama", texts);
+        Assert.Contains("Actor 8", texts);
+        Assert.Contains("Role 8", texts);
+        Assert.DoesNotContain("Actor 9", texts);
+        Assert.Contains("Show all 12", texts);
+        Assert.Empty(_t.Search.CastRequests);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AnOnlineMovie_AlwaysShowsFullScrollableCast_WithNoToggle()
     {
         _t.Search.Details = Online with
         {
@@ -1594,14 +1623,15 @@ public class TitleViewModelTests
         var window = new Window { Width = 1000, Height = 700, Content = view };
         window.Show();
         Ui.Flush();
+        var toggle = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CastToggle");
+        var box = view.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "CastBox");
         var texts = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
 
+        Assert.False(toggle.IsEffectivelyVisible);
+        Assert.True(box.IsEffectivelyVisible);
+        Assert.Equal(12, page.Facts.FullCast.Count);
         Assert.Contains("Science Fiction", texts);
-        Assert.Contains("Actor 8", texts);
-        Assert.Contains("Role 8", texts);
-        Assert.DoesNotContain("Actor 9", texts);
-        Assert.Contains("Show all 12", texts);
-        Assert.Empty(_t.Search.CastRequests);
+        Assert.Contains("Actor 9", texts);
         window.Close();
     }
 
@@ -1615,6 +1645,7 @@ public class TitleViewModelTests
         };
         _t.Posters = Posters.Local([]);
         var page = _t.OnlinePage(1398, TitleKind.Show);
+        page.Facts.ShowEpisodes = true;
         await page.RefreshAsync();
         var view = new TitleView { DataContext = page };
         var window = new Window { Width = 1000, Height = 920, Content = view };
@@ -1853,14 +1884,14 @@ public class TitleViewModelTests
     {
         var cast = Enumerable.Range(1, 120).Select(i => new CastMember(i, $"Actor {i}", $"Role {i}")).ToList();
         var facts = new TitleFacts([], [], cast.Take(8).Select(c => new PersonRef(c.Id, c.Name)).ToList());
-        _library.Details[1] = FakeLibrary.Movie(1, "Bullet Train", fileId: 10) with
+        _library.Details[1] = FakeLibrary.Show(1, "Brassic") with
         {
             TmdbId = 1,
-            Overview = "Unlucky assassin Ladybug.",
+            Overview = "Unlucky crew.",
             Facts = facts,
         };
         var page = await Loaded(1);
-        page.Facts.ShowCast(1, TitleKind.Movie, cast);
+        page.Facts.ShowCast(1, TitleKind.Show, cast);
 
         var view = new TitleView { DataContext = page };
         var window = new Window { Width = 1100, Height = 900, Content = view };

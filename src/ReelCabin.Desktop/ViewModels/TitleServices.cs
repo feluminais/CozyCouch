@@ -48,7 +48,7 @@ public sealed record TitleServices(
     public Func<RatingSource> LeadRating { get; init; } = () => RatingSource.Tmdb;
 
     /// <summary>Whether the cast table shows how many episodes of a show each actor is in.</summary>
-    public Func<bool> ShowCastEpisodeCount { get; init; } = () => true;
+    public Func<bool> ShowCastEpisodeCount { get; init; } = () => false;
 
     /// <summary>The page's clock, for the "Updated 5 min ago" text.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;

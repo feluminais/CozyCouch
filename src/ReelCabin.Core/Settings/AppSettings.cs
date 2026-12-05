@@ -125,7 +125,10 @@ public sealed record AppSettings
     public bool ScrollLongText { get; init; } = true;
 
     /// <summary>Show how many episodes of a show each actor appears in. Off hides the count to avoid spoilers.</summary>
-    public bool ShowCastEpisodeCount { get; init; } = true;
+    public bool ShowCastEpisodeCount { get; init; }
+
+    /// <summary>Show the Movie/Series tag on Home poster cards.</summary>
+    public bool ShowHomeMediaTag { get; init; } = true;
 
     /// <summary>Draw less, for a slow PC.</summary>
     public LowSpecSettings LowSpec { get; init; } = new();

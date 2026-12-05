@@ -65,9 +65,25 @@ public sealed class AccountService(
     /// <summary>Raised with the id of an account whose folders changed.</summary>
     public event Action<int>? AccessChanged;
 
+    /// <summary>Raised with the id of an account whose name changed.</summary>
+    public event Action<int>? AccountRenamed;
+
     internal PasswordWork Work { get; init; } = PasswordWork.Real;
 
     public Account AddPerson(string name, IReadOnlyCollection<int>? folderIds) => accounts.Create(name, folderIds);
+
+    public Account Rename(int userId, string name)
+    {
+        var previous = accounts.Get(userId)?.Name;
+        var updated = accounts.Rename(userId, name);
+        if (previous is not null && !string.Equals(previous, updated.Name, StringComparison.Ordinal))
+        {
+            AccountRenamed?.Invoke(userId);
+            log.Add(SharingEvent.Renamed, userId, $"{previous} → {updated.Name}");
+        }
+
+        return updated;
+    }
 
     public void SetFolders(int userId, IReadOnlyCollection<int>? folderIds)
     {

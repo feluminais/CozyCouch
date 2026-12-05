@@ -36,6 +36,7 @@ public sealed class ApiException(ApiErrorCode code, MetadataProblem? problem = n
         ApiErrorCode.TooLarge => "That's too much to send.",
         ApiErrorCode.VersionMismatch => "Update ReelCabin.",
         ApiErrorCode.Unreachable => "The server can't be reached.",
+        ApiErrorCode.NameTaken => "That name is already taken.",
         _ => "The server turned this down.",
     };
 }

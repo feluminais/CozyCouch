@@ -7,15 +7,20 @@ namespace ReelCabin.Desktop;
 
 /// <summary>
 /// The last-chance handler: an exception nothing else caught (on the UI thread, on any thread, or in a task nobody
-/// awaited) is appended to error.log in the data folder and shown in the activity panel. The TMDB key never reaches
-/// either: the saved key and any api_key parameter are masked first.
+/// awaited) is appended to error.log in the data folder and shown in the activity panel. Saved API keys, URL key
+/// parameters and bearer tokens never reach either: they are masked first.
 /// <para>
 /// A handled error on the UI thread can come back on every frame, so the log is bounded three ways: an error seen in
 /// the last minute is counted instead of written, one entry holds at most <see cref="MaxEntryChars"/>, and a log of
 /// <see cref="MaxLogBytes"/> becomes error.log.old, replacing the one before it.
 /// </para>
 /// </summary>
-public sealed partial class ErrorReporter(ActivityHub hub, string logPath, Func<string?> tmdbKey, TimeProvider? time = null)
+public sealed partial class ErrorReporter(
+    ActivityHub hub,
+    string logPath,
+    Func<string?> tmdbKey,
+    TimeProvider? time = null,
+    Func<string?>? omdbKey = null)
 {
     public const long MaxLogBytes = 1024 * 1024;
     private const int MaxEntryChars = 64 * 1024;
@@ -98,7 +103,21 @@ public sealed partial class ErrorReporter(ActivityHub hub, string logPath, Func<
             }
         }
 
-        hub.Log(ActivityLevel.Error, $"Something went wrong: {Cut(Mask(exception.Message), MaxMessageChars)}", Hint);
+        hub.Log(ActivityLevel.Error, $"Something went wrong: {Cut(Mask(UserMessage(exception)), MaxMessageChars)}", Hint);
+    }
+
+    private static string UserMessage(Exception exception)
+    {
+        if (exception is AggregateException aggregate)
+        {
+            var inner = aggregate.Flatten().InnerExceptions.FirstOrDefault();
+            if (inner is not null && !string.IsNullOrWhiteSpace(inner.Message)) return inner.Message;
+            return "An unexpected background error occurred.";
+        }
+
+        return string.IsNullOrWhiteSpace(exception.Message)
+            ? "An unexpected error occurred."
+            : exception.Message;
     }
 
     private void StartANewLogWhenFull()
@@ -118,10 +137,19 @@ public sealed partial class ErrorReporter(ActivityHub hub, string logPath, Func<
     private string Mask(string text)
     {
         text = ApiKeyParameter().Replace(text, "api_key=***");
+        text = OmdbKeyParameter().Replace(text, "apikey=***");
+        text = BearerToken().Replace(text, "Bearer ***");
+        text = MaskSecret(text, tmdbKey);
+        if (omdbKey is not null) text = MaskSecret(text, omdbKey);
+        return text;
+    }
+
+    private static string MaskSecret(string text, Func<string?> readKey)
+    {
         string? key;
         try
         {
-            key = tmdbKey()?.Trim();
+            key = readKey()?.Trim();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -133,4 +161,10 @@ public sealed partial class ErrorReporter(ActivityHub hub, string logPath, Func<
 
     [GeneratedRegex("api_key=[^&\\s\"']+", RegexOptions.IgnoreCase)]
     private static partial Regex ApiKeyParameter();
+
+    [GeneratedRegex("apikey=[^&\\s\"']+", RegexOptions.IgnoreCase)]
+    private static partial Regex OmdbKeyParameter();
+
+    [GeneratedRegex("Bearer\\s+[A-Za-z0-9._\\-]+", RegexOptions.IgnoreCase)]
+    private static partial Regex BearerToken();
 }
