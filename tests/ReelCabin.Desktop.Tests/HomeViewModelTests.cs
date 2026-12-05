@@ -5,6 +5,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
@@ -338,7 +339,7 @@ public class HomeViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task Home_Cards_ShowMovieAndSeriesTags_WhenEnabled_AndHideWhenOff()
+    public async Task Home_Cards_HideMovieAndSeriesTags_ByDefault_AndShowTopLeftWhenEnabled()
     {
         _library.Continue.Add(FakeLibrary.Resume(1, "Heat"));
         _library.Continue.Add(FakeLibrary.Resume(2, "Arcane", episode: "S01E04") with { Kind = TitleKind.Show });
@@ -350,8 +351,18 @@ public class HomeViewModelTests : IDisposable
         window.Show();
         Ui.Flush();
 
+        Assert.DoesNotContain(view.GetVisualDescendants().OfType<Border>(), b => b.Name == "HomeMediaTag" && b.IsEffectivelyVisible);
+
+        window.Resources["ShowHomeMediaTag"] = true;
+        Ui.Flush();
+
         var tags = view.GetVisualDescendants().OfType<Border>().Where(b => b.Name == "HomeMediaTag" && b.IsEffectivelyVisible).ToList();
         Assert.Equal(3, tags.Count);
+        Assert.All(tags, tag =>
+        {
+            Assert.Equal(HorizontalAlignment.Left, tag.HorizontalAlignment);
+            Assert.Equal(VerticalAlignment.Top, tag.VerticalAlignment);
+        });
         var visibleLabels = tags.SelectMany(t => t.GetVisualDescendants().OfType<TextBlock>())
             .Where(t => t.IsEffectivelyVisible)
             .Select(t => t.Text!)

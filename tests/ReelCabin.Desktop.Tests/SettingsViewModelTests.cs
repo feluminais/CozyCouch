@@ -518,17 +518,17 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Display_HomeMediaTag_DefaultsOn_LoadsAndSaves()
+    public void Display_HomeMediaTag_DefaultsOff_LoadsAndSaves()
     {
         var store = Store;
         var vm = Create(store);
-        Assert.True(vm.ShowHomeMediaTag);
+        Assert.False(vm.ShowHomeMediaTag);
 
-        vm.ShowHomeMediaTag = false;
-        Assert.False(store.Load().ShowHomeMediaTag);
+        vm.ShowHomeMediaTag = true;
+        Assert.True(store.Load().ShowHomeMediaTag);
 
         var reloaded = Create(store);
-        Assert.False(reloaded.ShowHomeMediaTag);
+        Assert.True(reloaded.ShowHomeMediaTag);
     }
 
     [Fact]

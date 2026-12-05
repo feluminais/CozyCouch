@@ -128,7 +128,7 @@ public sealed record AppSettings
     public bool ShowCastEpisodeCount { get; init; }
 
     /// <summary>Show the Movie/Series tag on Home poster cards.</summary>
-    public bool ShowHomeMediaTag { get; init; } = true;
+    public bool ShowHomeMediaTag { get; init; }
 
     /// <summary>Draw less, for a slow PC.</summary>
     public LowSpecSettings LowSpec { get; init; } = new();

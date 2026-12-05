@@ -12,7 +12,7 @@ namespace ReelCabin.Desktop.Sizing;
 public sealed record UiSizes(
     double TextScale, double PosterWidth, double PosterGap, double SidebarWidth, double PageGutter, double TitlePosterWidth,
     bool ScrollText = true, bool Motion = true, bool LightPosters = false, bool SmoothScrolling = true, bool ShowVoteCounts = false,
-    bool ShowHomeMediaTag = true)
+    bool ShowHomeMediaTag = false)
 {
     /// <summary>Window widths, in device-independent pixels, at which the layout steps up once more.</summary>
     public static readonly IReadOnlyList<double> StepWidths = [1400, 1700, 2200, 3000];

@@ -29,6 +29,9 @@
         <Style Selector="views|PosterCard.homeCard Border.homeMediaTag">
             <Setter Property="IsVisible" Value="{DynamicResource ShowHomeMediaTag}" />
         </Style>
+        <Style Selector=".selecting views|PosterCard.homeCard Border.homeMediaTag, views|PosterCard.homeCard .selected Border.homeMediaTag">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
     </views:PosterHost.Styles>
     <!-- Top-aligned: cards in a row stretch to the tallest one, and a card without a subtitle would otherwise sit centred in that height.
          Two hit areas: the poster runs OpenCommand (plays on a Continue watching or Recently added card) and the text opens the title page. -->
@@ -44,22 +47,22 @@
                                      Value="{Binding Progress}" IsVisible="{Binding HasProgress}" />
                     </Panel>
                 </Border>
-                <!-- Reel-styled Movie/Series tag shown only on Home when enabled in Display settings. -->
-                <Border x:Name="HomeMediaTag" Classes="homeMediaTag" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6"
-                        Background="#CC14161B" BorderBrush="#40FFFFFF" BorderThickness="1" CornerRadius="5" Padding="5,2"
+                <!-- Subtle Movie/Series tag in the top-left corner, shown only on Home when enabled in Display settings. -->
+                <Border x:Name="HomeMediaTag" Classes="homeMediaTag" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5"
+                        Background="#88121418" BorderThickness="0" CornerRadius="4" Padding="4,1.5"
                         IsHitTestVisible="False">
                     <Panel>
-                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsMovie}">
-                            <Path Data="{StaticResource AppMarkReel}" Fill="#F5F6F8" Width="11" Height="11"
+                        <StackPanel Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsMovie}">
+                            <Path Data="{StaticResource AppMarkReel}" Fill="#B8F2F4F7" Width="9" Height="9"
                                   Stretch="Uniform" VerticalAlignment="Center" />
-                            <TextBlock Text="MOVIE" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.6"
-                                       Foreground="#F5F6F8" VerticalAlignment="Center" />
+                            <TextBlock Text="MOVIE" FontSize="8.5" FontWeight="Medium" LetterSpacing="0.5"
+                                       Foreground="#CCF2F4F7" VerticalAlignment="Center" />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsShow}">
+                        <StackPanel Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsShow}">
                             <Path Data="F0 M1,2 H13 Q14,2 14,3 V11 Q14,12 13,12 H1 Q0,12 0,11 V3 Q0,2 1,2 Z M2,3.5 V5 H3.5 V3.5 Z M2,9 V10.5 H3.5 V9 Z M10.5,3.5 V5 H12 V3.5 Z M10.5,9 V10.5 H12 V9 Z M5,3.5 V6.2 H9 V3.5 Z M5,7.8 V10.5 H9 V7.8 Z"
-                                  Fill="#F5F6F8" Width="12" Height="10" Stretch="Uniform" VerticalAlignment="Center" />
-                            <TextBlock Text="SERIES" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.6"
-                                       Foreground="#F5F6F8" VerticalAlignment="Center" />
+                                  Fill="#B8F2F4F7" Width="10" Height="8.5" Stretch="Uniform" VerticalAlignment="Center" />
+                            <TextBlock Text="SERIES" FontSize="8.5" FontWeight="Medium" LetterSpacing="0.5"
+                                       Foreground="#CCF2F4F7" VerticalAlignment="Center" />
                         </StackPanel>
                     </Panel>
                 </Border>
