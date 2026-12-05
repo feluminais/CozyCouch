@@ -11,9 +11,8 @@
     <StackPanel Spacing="6" VerticalAlignment="Top">
         <Button Classes="card" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Name}">
             <Panel Width="{DynamicResource PosterWidth}" Height="{DynamicResource PosterHeight}">
-                <Border Classes="folder" Width="64" Height="20" CornerRadius="8,8,0,0"
-                        HorizontalAlignment="Left" VerticalAlignment="Top" />
-                <Border Classes="folder" Margin="0,12,0,0" CornerRadius="0,8,8,8" Padding="6">
+                <controls:FolderShape Classes="folder" />
+                <Border Margin="0,12,0,0" Padding="6">
                     <Panel>
                         <Border Margin="3" CornerRadius="4" ClipToBounds="True" IsVisible="{Binding HasPhoto}">
                             <controls:PosterImage LocalPath="{Binding Photo.PosterLocalPath, FallbackValue={x:Null}}" Title="{Binding Name}"
@@ -35,7 +34,7 @@
                         </ItemsControl>
                     </Panel>
                 </Border>
-                <Border Classes="frame" CornerRadius="8" Margin="0,12,0,0" IsHitTestVisible="False" />
+                <controls:FolderShape Classes="frame" IsHitTestVisible="False" />
             </Panel>
         </Button>
         <Button Classes="card cardText" HorizontalAlignment="Stretch" Command="{Binding OpenCommand}" IsTabStop="False">

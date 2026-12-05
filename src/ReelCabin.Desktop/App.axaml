@@ -961,6 +961,21 @@
         <Style Selector="Button.card:focus-visible Border.frame">
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         </Style>
+        <Style Selector="Button.card controls|FolderShape.frame">
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.card:pointerover controls|FolderShape.frame">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="Button.card:focus-visible controls|FolderShape.frame">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
         <Style Selector="Button.card Border.playOverlay">
             <Setter Property="Opacity" Value="0" />
             <Setter Property="Transitions">
@@ -1043,7 +1058,7 @@
             <Setter Property="IsVisible" Value="False" />
         </Style>
 
-        <Style Selector="Border.folder">
+        <Style Selector="controls|FolderShape.folder">
             <Setter Property="Background" Value="{DynamicResource FolderBrush}" />
         </Style>
         <Style Selector="ContextMenu, MenuFlyoutPresenter, MenuItem">
