@@ -596,9 +596,16 @@ public class HomeViewModelTests : IDisposable
         var at = row.TranslatePoint(new Point(40, 40), window) ?? default;
         window.MouseWheel(at, new Vector(0, -1));
         window.MouseWheel(at, new Vector(0, 1));
-        Ui.Flush();
+        await Ui.WaitForFramesUntil(() => page.Offset.Y == bottom - 50);
         Assert.Equal(0, row.Offset.X);
-        Assert.True(page.Offset.Y < bottom);
+
+        window.UpdateLayout();
+        var overRow = row.TranslatePoint(new Point(40, 40), window) ?? default;
+        window.MouseWheel(overRow, new Vector(-1, 0));
+        await Ui.WaitForFramesUntil(() => row.Offset.X == 50);
+        Assert.Equal(bottom - 50, page.Offset.Y);
+        row.Offset = default;
+        Ui.Flush();
 
         Assert.True(next.IsVisible && next.IsEnabled);
         Assert.False(previous.IsEnabled);
@@ -607,11 +614,12 @@ public class HomeViewModelTests : IDisposable
         var cut = Enumerable.Range(0, items.ItemCount).Select(items.ContainerFromIndex)
             .First(c => c!.Bounds.Right > row.Viewport.Width)!;
         next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Ui.WaitUntil(() => Math.Abs(row.Offset.X - cut.Bounds.Left) < 1);
+        Assert.Equal(0, row.Offset.X);
+        await Ui.WaitForFramesUntil(() => row.Offset.X == cut.Bounds.Left);
         await Ui.WaitUntil(() => previous.IsEnabled);
 
         previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Ui.WaitUntil(() => row.Offset.X == 0 && !previous.IsEnabled);
+        await Ui.WaitForFramesUntil(() => row.Offset.X == 0 && !previous.IsEnabled);
 
         // Paging on to the end turns Next off.
         for (var i = 0; i < 20 && next.IsEnabled; i++)
@@ -620,7 +628,7 @@ public class HomeViewModelTests : IDisposable
             Ui.Flush();
         }
         Assert.False(next.IsEnabled);
-        await Ui.WaitUntil(() => Math.Abs(row.Extent.Width - row.Viewport.Width - row.Offset.X) < 0.5);
+        await Ui.WaitForFramesUntil(() => row.Extent.Width - row.Viewport.Width == row.Offset.X);
 
         // Arrows over the row's ends: shown only with the pointer near an end the row can move towards.
         for (var i = 0; i < 20 && previous.IsEnabled; i++)
@@ -628,7 +636,7 @@ public class HomeViewModelTests : IDisposable
             previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Ui.Flush();
         }
-        await Ui.WaitUntil(() => row.Offset.X == 0);
+        await Ui.WaitForFramesUntil(() => row.Offset.X == 0);
         var edges = view.GetVisualDescendants().OfType<Panel>().First(p => p.Name == "RecentEdges");
         var edgePrevious = view.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RecentEdgePrevious");
         var edgeNext = view.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RecentEdgeNext");
@@ -645,13 +653,16 @@ public class HomeViewModelTests : IDisposable
         Assert.DoesNotContain("shown", edgeNext.Classes);
         Assert.DoesNotContain("shown", edgePrevious.Classes); // at the start, nothing to go back to
 
+        window.Resources["SmoothScrolling"] = false;
+        Ui.Flush();
         edgeNext.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Ui.WaitUntil(() => Math.Abs(row.Offset.X - cut.Bounds.Left) < 1);
+        Assert.Equal(cut.Bounds.Left, row.Offset.X);
         window.MouseMove(Over(21));
         Ui.Flush();
         Assert.Contains("shown", edgePrevious.Classes);
         edgePrevious.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Ui.WaitUntil(() => row.Offset.X == 0 && !edgePrevious.Classes.Contains("shown"));
+        Assert.Equal(0, row.Offset.X);
+        Assert.DoesNotContain("shown", edgePrevious.Classes);
 
         // A wide window fits the row: no arrows.
         window.Width = 4000;

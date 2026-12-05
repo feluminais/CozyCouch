@@ -1,5 +1,39 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="using:ReelCabin.Desktop.Controls">
+    <!-- Keep the Fluent part names so ScrollViewer still owns the content, gestures and scrollbars. -->
+    <ControlTemplate x:Key="SmoothScrollTemplate" TargetType="ScrollViewer">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="*,Auto">
+            <controls:SmoothScrollPresenter x:Name="PART_ContentPresenter"
+                                            Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                            SmoothScrolling="{DynamicResource SmoothScrolling}"
+                                            ScrollViewer.IsScrollInertiaEnabled="{TemplateBinding IsScrollInertiaEnabled}"
+                                            HorizontalSnapPointsType="{TemplateBinding HorizontalSnapPointsType}"
+                                            VerticalSnapPointsType="{TemplateBinding VerticalSnapPointsType}"
+                                            HorizontalSnapPointsAlignment="{TemplateBinding HorizontalSnapPointsAlignment}"
+                                            VerticalSnapPointsAlignment="{TemplateBinding VerticalSnapPointsAlignment}">
+                <controls:SmoothScrollPresenter.GestureRecognizers>
+                    <ScrollGestureRecognizer CanHorizontallyScroll="{Binding #PART_ContentPresenter.CanHorizontallyScroll}"
+                                             CanVerticallyScroll="{Binding #PART_ContentPresenter.CanVerticallyScroll}"
+                                             Offset="{Binding #PART_ContentPresenter.Offset}"
+                                             Viewport="{Binding #PART_ContentPresenter.Viewport}"
+                                             Extent="{Binding #PART_ContentPresenter.Extent}"
+                                             IsScrollInertiaEnabled="{Binding (ScrollViewer.IsScrollInertiaEnabled), ElementName=PART_ContentPresenter}" />
+                </controls:SmoothScrollPresenter.GestureRecognizers>
+            </controls:SmoothScrollPresenter>
+            <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Orientation="Vertical" />
+            <ScrollBar x:Name="PART_HorizontalScrollBar" Grid.Row="1" Orientation="Horizontal" />
+            <Panel x:Name="PART_ScrollBarsSeparator" Grid.Row="1" Grid.Column="1" Opacity="0"
+                   Background="{DynamicResource ScrollViewerScrollBarsSeparatorBackground}">
+                <Panel.Transitions>
+                    <Transitions>
+                        <DoubleTransition Property="Opacity" Duration="0:0:0.1" />
+                    </Transitions>
+                </Panel.Transitions>
+            </Panel>
+        </Grid>
+    </ControlTemplate>
+
     <!-- Scroll bars: a rounded grip alone, with no track or arrows. It widens when the bar is pointed at and takes the
          accent while dragged. The bar is 12 px wide, so the thin grip stays easy to take hold of. -->
 

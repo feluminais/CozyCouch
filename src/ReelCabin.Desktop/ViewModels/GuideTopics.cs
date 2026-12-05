@@ -537,7 +537,7 @@ public static class GuideTopics
                 new(null,
                 [
                     "Theme, UI size, Poster size: set the look.",
-                    "Low-spec mode: turn it on to pick No animations or shadows, Use less memory for posters, or both.",
+                    "In Low-spec mode, choose No animations or shadows, Disable smooth scrolling, or Use less memory for posters. You can turn on more than one.",
                     "Close to tray (title bar): keeps the app running without a window, so sharing continues.",
                     "Check for new versions: asks GitHub once a day. The status bar announces a newer version, and you install it yourself.",
                     "Library, settings and keys are kept in %LOCALAPPDATA%\\ReelCabin.",

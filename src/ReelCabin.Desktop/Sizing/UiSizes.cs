@@ -11,7 +11,7 @@ namespace ReelCabin.Desktop.Sizing;
 /// </summary>
 public sealed record UiSizes(
     double TextScale, double PosterWidth, double PosterGap, double SidebarWidth, double PageGutter, double TitlePosterWidth,
-    bool ScrollText = true, bool Motion = true, bool LightPosters = false)
+    bool ScrollText = true, bool Motion = true, bool LightPosters = false, bool SmoothScrolling = true)
 {
     /// <summary>Window widths, in device-independent pixels, at which the layout steps up once more.</summary>
     public static readonly IReadOnlyList<double> StepWidths = [1400, 1700, 2200, 3000];
@@ -78,7 +78,8 @@ public sealed record UiSizes(
             TitlePosterWidth: Even(220 * (1 + PosterPerStep * step)),
             ScrollText: settings.ScrollLongText && motion,
             Motion: motion,
-            LightPosters: settings.LowSpec.Light);
+            LightPosters: settings.LowSpec.Light,
+            SmoothScrolling: animations && !settings.LowSpec.NoSmoothScrolling);
     }
 
     /// <summary>
@@ -100,6 +101,7 @@ public sealed record UiSizes(
         resources["PosterCellWidth"] = PosterWidth + PosterGap;
         resources["PosterCellHeight"] = PosterCellHeight;
         resources["ScrollLongText"] = ScrollText;
+        resources["SmoothScrolling"] = SmoothScrolling;
         resources["TitlePosterWidth"] = TitlePosterWidth;
         resources["TitlePosterHeight"] = TitlePosterHeight;
         resources["TitlePosterDecodeWidth"] = DecodeWidth(TitlePosterWidth, renderScaling);

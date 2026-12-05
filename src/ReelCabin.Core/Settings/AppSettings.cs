@@ -144,12 +144,17 @@ public sealed record LowSpecSettings
     /// <summary>Controls change at once, busy bars stand still, long text is cut short and surfaces cast no shadow.</summary>
     public bool StillMotion { get; init; } = true;
 
+    public bool DisableSmoothScrolling { get; init; } = true;
+
     /// <summary>Posters are decoded at their size before Windows' display scaling, and fewer stay in memory.</summary>
     public bool LightPosters { get; init; } = true;
 
     /// <summary><see cref="StillMotion"/> applies.</summary>
     [JsonIgnore]
     public bool NoMotion => On && StillMotion;
+
+    [JsonIgnore]
+    public bool NoSmoothScrolling => On && DisableSmoothScrolling;
 
     /// <summary><see cref="LightPosters"/> applies.</summary>
     [JsonIgnore]

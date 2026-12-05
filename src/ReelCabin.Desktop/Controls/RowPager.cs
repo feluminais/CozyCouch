@@ -1,7 +1,5 @@
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Threading;
 
 namespace ReelCabin.Desktop.Controls;
 
@@ -25,10 +23,6 @@ public sealed class RowPager
     private readonly Control _edges;
     private readonly Button _edgePrevious;
     private readonly Button _edgeNext;
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(15) };
-    private readonly Stopwatch _clock = new();
-    private double _from;
-    private double? _to;
     private double? _pointerX;
 
     public RowPager(ScrollViewer row, ItemsControl items, Button previous, Button next,
@@ -56,46 +50,34 @@ public sealed class RowPager
             Update();
         };
         row.ScrollChanged += (_, _) => Update();
-        _timer.Tick += (_, _) => Step();
         Update();
     }
 
     private double Max => Math.Max(0, _row.Extent.Width - _row.Viewport.Width);
 
+    private Vector TargetOffset => (_row.Presenter as SmoothScrollPresenter)?.TargetOffset ?? _row.Offset;
+
     private void Go(bool back)
     {
-        var at = _to ?? _row.Offset.X;
+        var offset = TargetOffset;
+        var at = offset.X;
         var cards = Cards();
         var target = back
             ? PreviousPage(cards, at, _row.Viewport.Width, Max)
             : NextPage(cards, at, _row.Viewport.Width, Max);
         if (Math.Abs(target - at) <= Edge) return;
 
-        _from = _row.Offset.X;
-        _to = target;
-        _clock.Restart();
-        _timer.Start();
-        Update();
-    }
-
-    private void Step()
-    {
-        if (_to is not { } to) return;
-        var t = Math.Min(1, _clock.Elapsed / Slide);
-        var eased = 1 - Math.Pow(1 - t, 3);
-        if (t >= 1)
-        {
-            _timer.Stop();
-            _to = null;
-        }
-        _row.Offset = _row.Offset.WithX(_from + (to - _from) * eased);
+        if (_row.Presenter is SmoothScrollPresenter presenter)
+            presenter.ScrollTo(offset.WithX(target), Slide);
+        else
+            _row.SetCurrentValue(ScrollViewer.OffsetProperty, offset.WithX(target));
         Update();
     }
 
     private void Update()
     {
         var max = Max;
-        var at = _to ?? _row.Offset.X;
+        var at = TargetOffset.X;
         var overflows = max > Edge;
         _previous.IsVisible = _next.IsVisible = overflows;
         var canBack = overflows && at > Edge;

@@ -81,6 +81,8 @@ the library, or download movies and episodes to watch offline. ReelCabin syncs y
 Resize text and posters, choose a theme, or pick which ratings appear. You can also change posters, group titles into
 collections and drag them into your own order. [Library and display features](docs/features.md)
 
+To turn off scroll animations, use **Disable smooth scrolling** under **Settings > Performance > Low-spec mode**.
+
 ## Your data
 
 Your library, settings, API keys and posters are stored on your PC in `%LOCALAPPDATA%\ReelCabin`.

@@ -133,17 +133,20 @@ public sealed class SettingsViewModelTests : IDisposable
         var vm = Create(store);
         Assert.False(vm.LowSpecOn);
         Assert.True(vm.StillMotion);
+        Assert.True(vm.DisableSmoothScrolling);
         Assert.True(vm.LightPosters);
         Assert.True(vm.CanScrollLongText);
 
         vm.LowSpecOn = true;
         Assert.False(vm.CanScrollLongText);
+        vm.DisableSmoothScrolling = false;
         vm.LightPosters = false;
 
-        Assert.Equal(new LowSpecSettings { On = true, LightPosters = false }, store.Load().LowSpec);
+        Assert.Equal(new LowSpecSettings { On = true, DisableSmoothScrolling = false, LightPosters = false }, store.Load().LowSpec);
         var again = Create(store);
         Assert.True(again.LowSpecOn);
         Assert.True(again.StillMotion);
+        Assert.False(again.DisableSmoothScrolling);
         Assert.False(again.LightPosters);
 
         again.StillMotion = false;
@@ -742,6 +745,7 @@ public sealed class SettingsViewModelTests : IDisposable
             vm.ScrollLongText = !vm.ScrollLongText;
             vm.LowSpecOn = !vm.LowSpecOn;
             vm.StillMotion = !vm.StillMotion;
+            vm.DisableSmoothScrolling = !vm.DisableSmoothScrolling;
             vm.LightPosters = !vm.LightPosters;
             vm.CheckForUpdates = !vm.CheckForUpdates;
             vm.SelectedUiSize = vm.UiSizeOptions.First(o => o != vm.SelectedUiSize);
@@ -758,7 +762,8 @@ public sealed class SettingsViewModelTests : IDisposable
         [
             vm.ImdbRatings, vm.TmdbRatingsOn, vm.ImdbRatingsOn, vm.ContinueWatchingRatings, vm.RecentlyAddedRatings, vm.MovieRatings,
             vm.ShowsRatings, vm.TmdbIconOn, vm.ImdbIconOn, vm.FollowOtherPlayers, vm.GrowWithWindow, vm.ScrollLongText,
-            vm.LowSpecOn, vm.StillMotion, vm.LightPosters, vm.CheckForUpdates, vm.SelectedUiSize!, vm.SelectedPosterSize!,
+            vm.LowSpecOn, vm.StillMotion, vm.DisableSmoothScrolling, vm.LightPosters, vm.CheckForUpdates,
+            vm.SelectedUiSize!, vm.SelectedPosterSize!,
         ];
     }
 
