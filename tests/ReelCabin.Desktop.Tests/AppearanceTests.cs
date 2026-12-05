@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
 
 namespace ReelCabin.Desktop.Tests;
 
@@ -69,6 +70,25 @@ public class AppearanceTests
             ((IPseudoClasses)button.Classes).Add(":pressed");
             window.UpdateLayout();
             Assert.Equal(Matrix.Identity, button.RenderTransform?.Value ?? Matrix.Identity);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void FocusedTextBox_KeepsOnePixelOutline()
+    {
+        var box = new TextBox { Width = 200, PlaceholderText = "Search title" };
+        var window = new Window { Width = 260, Height = 80, Content = box };
+        window.Show();
+        try
+        {
+            box.Focus();
+            window.UpdateLayout();
+            var border = box.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_BorderElement");
+            Assert.Equal(new Thickness(1), border.BorderThickness);
         }
         finally
         {

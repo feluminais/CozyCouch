@@ -145,6 +145,8 @@
             <CornerRadius x:Key="OverlayCornerRadius">12</CornerRadius>
             <CornerRadius x:Key="PanelRadius">10</CornerRadius>
             <CornerRadius x:Key="ChipRadius">6</CornerRadius>
+            <!-- Keep a focused text box at the same 1 px outline as at rest; only the colour shifts. -->
+            <Thickness x:Key="TextControlBorderThemeThicknessFocused">1</Thickness>
 
             <!-- Sizes: the defaults (100%, medium posters, a normal window). Sizing/UiSizes writes the live values over
                  these from the Display settings and the window's width; every view reads them as DynamicResource. -->
@@ -233,7 +235,7 @@
                     <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="TextControlBorderBrush" Color="#C1CBD7" />
                     <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#788697" />
-                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#165EB5" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#5B8EC9" />
                     <SolidColorBrush x:Key="ComboBoxBackground" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#F1F4F8" />
                     <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#DFE6EF" />
@@ -311,7 +313,7 @@
                     <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1B2027" />
                     <SolidColorBrush x:Key="TextControlBorderBrush" Color="#505D6E" />
                     <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#8291A5" />
-                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#91C6FF" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#548AC7" />
                     <SolidColorBrush x:Key="ComboBoxBackground" Color="#303741" />
                     <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#3B4552" />
                     <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#252C35" />
@@ -391,7 +393,7 @@
                     <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#0A0612" />
                     <SolidColorBrush x:Key="TextControlBorderBrush" Color="#3A2A58" />
                     <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#55408A" />
-                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#B05CFF" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#7A52B8" />
                     <SolidColorBrush x:Key="ComboBoxBackground" Color="#1A1028" />
                     <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#251638" />
                     <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#120A1E" />
@@ -470,7 +472,7 @@
                     <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1D2021" />
                     <SolidColorBrush x:Key="TextControlBorderBrush" Color="#665C54" />
                     <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#7C6F64" />
-                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#8EC07C" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#689D6A" />
                     <!-- Gruvbox's own selection colour: cream text stays readable on it, which it would not on the light aqua. -->
                     <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#665C54" />
                     <SolidColorBrush x:Key="ComboBoxBackground" Color="#3C3836" />
@@ -563,7 +565,7 @@
                     <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#10132B" />
                     <SolidColorBrush x:Key="TextControlBorderBrush" Color="#3A4380" />
                     <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#5663B0" />
-                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#A3B1FF" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#6A79D6" />
                     <SolidColorBrush x:Key="ComboBoxBackground" Color="#222850" />
                     <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#2C3466" />
                     <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#1A1F3E" />
