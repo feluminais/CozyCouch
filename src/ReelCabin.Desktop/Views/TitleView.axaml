@@ -126,6 +126,26 @@
             <Setter Property="Opacity" Value="0" />
             <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
+        <!-- Show all / Show less: a quiet outlined button that reads with the names, with no fill of its own. -->
+        <Style Selector="Button.castToggle">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="FontSize" Value="{DynamicResource SmallFontSize}" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+        </Style>
+        <Style Selector="Button.castToggle:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.castToggle:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+        </Style>
+        <Style Selector="Button.castToggle:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+        </Style>
         <Style Selector="DockPanel.castFind.off TextBox">
             <Setter Property="Focusable" Value="False" />
         </Style>
@@ -392,7 +412,7 @@
                                     <!-- The toggle sits above the cast so it stays under the pointer: names hide and the
                                          table shows below it, and its width fits the longer of its two labels. -->
                                     <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding Facts.CanExpand}">
-                                        <Button x:Name="CastToggle" Grid.Column="0" Padding="10,4" VerticalAlignment="Center"
+                                        <Button x:Name="CastToggle" Grid.Column="0" Classes="castToggle" VerticalAlignment="Center"
                                                 Command="{Binding Facts.ToggleCommand}"
                                                 AutomationProperties.Name="{Binding Facts.ToggleText}">
                                             <StackPanel Orientation="Horizontal" Spacing="7">
