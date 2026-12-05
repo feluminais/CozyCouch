@@ -55,12 +55,13 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
         using var connection = db.Open();
         connection.Execute(
             """
-            INSERT INTO progress(user_id, file_id, position_s, duration_s, watched, last_played)
-            VALUES (@userId, @fileId, @positionS, @durationS, 0, @now)
+            INSERT INTO progress(user_id, file_id, position_s, duration_s, watched, last_played, updated_at)
+            VALUES (@userId, @fileId, @positionS, @durationS, 0, @now, @now)
             ON CONFLICT(user_id, file_id) DO UPDATE SET
                 position_s = excluded.position_s,
                 duration_s = CASE WHEN excluded.duration_s > 0 THEN excluded.duration_s ELSE progress.duration_s END,
-                last_played = excluded.last_played
+                last_played = excluded.last_played,
+                updated_at = excluded.updated_at
             """,
             new { userId, fileId, positionS, durationS, now = Now() });
     }
@@ -79,13 +80,13 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
     {
         using var connection = db.Open();
         using var transaction = connection.BeginTransaction();
+        var now = Now();
         if (showIds is { Count: > 0 })
         {
             // A show already marked keeps the time of its mark.
             var sql = watched
                 ? "INSERT INTO title_watched(user_id, title_id, watched_at) VALUES (@userId, @titleId, @now) ON CONFLICT DO NOTHING"
                 : "DELETE FROM title_watched WHERE user_id = @userId AND title_id = @titleId";
-            var now = Now();
             connection.Execute(sql, showIds.Select(titleId => new { userId, titleId, now }), transaction);
         }
 
@@ -95,26 +96,26 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
             {
                 connection.Execute(
                     """
-                    INSERT INTO progress(user_id, file_id, position_s, duration_s, watched, last_played)
-                    VALUES (@userId, @fileId, 0, 0, 1, @now)
-                    ON CONFLICT(user_id, file_id) DO UPDATE SET watched = 1
+                    INSERT INTO progress(user_id, file_id, position_s, duration_s, watched, last_played, updated_at)
+                    VALUES (@userId, @fileId, 0, 0, 1, @now, @now)
+                    ON CONFLICT(user_id, file_id) DO UPDATE SET watched = 1, updated_at = @now
                     """,
-                    new { userId, fileId, now = Now() },
+                    new { userId, fileId, now },
                     transaction);
             }
             else
             {
                 connection.Execute(
                     $"""
-                    UPDATE progress SET watched = 0, position_s = {WatchHistory.UnwatchedPosition}
+                    UPDATE progress SET watched = 0, position_s = {WatchHistory.UnwatchedPosition}, updated_at = @now
                     WHERE user_id = @userId AND file_id = @fileId
                     """,
-                    new { userId, fileId },
+                    new { userId, fileId, now },
                     transaction);
             }
         }
 
-        if (watched) WatchHistory.Mark(connection, transaction, userId, fileIds, Now());
+        if (watched) WatchHistory.Mark(connection, transaction, userId, fileIds, now);
         else WatchHistory.Unmark(connection, transaction, userId, fileIds);
         transaction.Commit();
     }
@@ -134,7 +135,8 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
         using var connection = db.Open();
         using var transaction = connection.BeginTransaction();
         connection.Execute(
-            "UPDATE progress SET watched = 0, position_s = 0 WHERE user_id = @userId AND file_id = @fileId", new { userId, fileId }, transaction);
+            "UPDATE progress SET watched = 0, position_s = 0, updated_at = @now WHERE user_id = @userId AND file_id = @fileId",
+            new { userId, fileId, now = Now() }, transaction);
         WatchHistory.Unmark(connection, transaction, userId, [fileId]);
         transaction.Commit();
     }
@@ -158,14 +160,16 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
         {
             var stored = connection.Execute(
                 """
-                INSERT INTO progress(user_id, file_id, position_s, duration_s, watched, last_played)
-                VALUES (@userId, @fileId, @positionS, @durationS, COALESCE(@watched, 0), @at)
+                INSERT INTO progress(user_id, file_id, position_s, duration_s, watched, last_played, updated_at)
+                VALUES (@userId, @fileId, @positionS, @durationS, COALESCE(@watched, 0), @at, @at)
                 ON CONFLICT(user_id, file_id) DO UPDATE SET
                     position_s = excluded.position_s,
                     duration_s = CASE WHEN excluded.duration_s > 0 THEN excluded.duration_s ELSE progress.duration_s END,
                     watched = COALESCE(@watched, progress.watched),
-                    last_played = excluded.last_played
-                WHERE progress.last_played IS NULL OR excluded.last_played >= progress.last_played
+                    last_played = excluded.last_played,
+                    updated_at = excluded.updated_at
+                WHERE COALESCE(progress.updated_at, progress.last_played) IS NULL
+                   OR excluded.updated_at >= COALESCE(progress.updated_at, progress.last_played)
                 """,
                 new
                 {
@@ -182,6 +186,63 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
             {
                 if (watched) WatchHistory.Mark(connection, transaction, userId, [fileId], at);
                 else WatchHistory.Unmark(connection, transaction, userId, [fileId]);
+            }
+
+            transaction.Commit();
+            return stored;
+        }
+        catch (Exception e) when (IsUnknownFile(e))
+        {
+            throw new ArgumentException($"There is no file {fileId} for this user to save.", nameof(fileId), e);
+        }
+    }
+
+    /// <summary>
+    /// Marks the file watched or unwatched unless a newer progress change is already stored. Used for queued watched-only
+    /// reports from remote devices so a delayed mark cannot undo a later play, edit or reset.
+    /// </summary>
+    /// <returns>Whether the mark was applied.</returns>
+    /// <exception cref="ArgumentException">The file or the user doesn't exist.</exception>
+    public bool SetWatchedIfNewer(int userId, int fileId, bool watched, DateTimeOffset at)
+    {
+        var now = _time.GetUtcNow();
+        var stamped = FileStore.FormatTime(at < now ? at : now);
+        using var connection = db.Open();
+        using var transaction = connection.BeginTransaction();
+        try
+        {
+            bool stored;
+            if (watched)
+            {
+                stored = connection.Execute(
+                    """
+                    INSERT INTO progress(user_id, file_id, position_s, duration_s, watched, last_played, updated_at)
+                    VALUES (@userId, @fileId, 0, 0, 1, @at, @at)
+                    ON CONFLICT(user_id, file_id) DO UPDATE SET
+                        watched = 1,
+                        updated_at = @at
+                    WHERE COALESCE(progress.updated_at, progress.last_played) IS NULL
+                       OR @at >= COALESCE(progress.updated_at, progress.last_played)
+                    """,
+                    new { userId, fileId, at = stamped },
+                    transaction) > 0;
+                if (stored) WatchHistory.Mark(connection, transaction, userId, [fileId], stamped);
+            }
+            else
+            {
+                var updated = connection.Execute(
+                    $"""
+                    UPDATE progress SET watched = 0, position_s = {WatchHistory.UnwatchedPosition}, updated_at = @at
+                    WHERE user_id = @userId AND file_id = @fileId
+                      AND (COALESCE(updated_at, last_played) IS NULL OR @at >= COALESCE(updated_at, last_played))
+                    """,
+                    new { userId, fileId, at = stamped },
+                    transaction);
+                stored = updated > 0 || connection.ExecuteScalar<int>(
+                    "SELECT COUNT(*) FROM progress WHERE user_id = @userId AND file_id = @fileId",
+                    new { userId, fileId },
+                    transaction) == 0;
+                if (stored) WatchHistory.Unmark(connection, transaction, userId, [fileId]);
             }
 
             transaction.Commit();
@@ -224,12 +285,13 @@ public sealed class ProgressStore(LibraryDatabase db, TimeProvider? timeProvider
     {
         if (titleIds.Count == 0) return;
 
-        var rows = titleIds.Distinct().Select(titleId => new { userId, titleId }).ToList();
+        var now = Now();
+        var rows = titleIds.Distinct().Select(titleId => new { userId, titleId, now }).ToList();
         using var connection = db.Open();
         using var transaction = connection.BeginTransaction();
         connection.Execute(
             """
-            UPDATE progress SET watched = 0, position_s = 0
+            UPDATE progress SET watched = 0, position_s = 0, updated_at = @now
             WHERE user_id = @userId AND file_id IN (SELECT file_id FROM file_titles WHERE title_id = @titleId)
             """,
             rows, transaction);

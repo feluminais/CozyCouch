@@ -60,7 +60,7 @@ public sealed class ServerFixture : IAsyncDisposable
         _disposables.Add(http);
         ImagesDir = Path.Combine(_dir, "images");
         var posters = new CustomPosters(Path.Combine(_dir, "posters"));
-        Owner = new LocalLibrary(Db, Provider, shareSnapshots: shareSnapshots, posters: posters);
+        Owner = new LocalLibrary(Db, Provider, timeProvider: time, shareSnapshots: shareSnapshots, posters: posters);
         Access = new ViewerAccess(Db, Owner);
         var shared = new SharedLibrary(
             Owner,

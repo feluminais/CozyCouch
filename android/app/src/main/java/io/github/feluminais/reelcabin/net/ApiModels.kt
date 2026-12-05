@@ -332,7 +332,7 @@ public class PairConfirmReply(
 public data class NextReply(public val fileId: Int? = null)
 
 @Serializable
-public data class WatchedRequest(public val watched: Boolean? = null)
+public data class WatchedRequest(public val watched: Boolean? = null, public val at: String? = null)
 
 @Serializable
 public data class TitleWatchedRequest(public val watched: Boolean? = null, public val fileIds: List<Int>? = null)

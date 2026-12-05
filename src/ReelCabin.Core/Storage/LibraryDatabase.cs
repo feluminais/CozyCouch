@@ -48,7 +48,7 @@ public sealed class LibraryNewerException(long found, int supported)
 /// </summary>
 public sealed class LibraryDatabase
 {
-    private const int CurrentVersion = 19;
+    private const int CurrentVersion = 20;
 
     // Older files come from development builds and the 0.1 and 0.2 test releases (versions 4 and 7). They are set
     // aside and a new library is started (see SetAside).
@@ -222,6 +222,7 @@ public sealed class LibraryDatabase
             if (version < 17) MigrateToV17(connection);
             if (version < 18) MigrateToV18(connection);
             if (version < 19) MigrateToV19(connection);
+            if (version < 20) MigrateToV20(connection);
         }
 
         Execute(connection, $"PRAGMA user_version = {CurrentVersion}");
@@ -527,6 +528,14 @@ public sealed class LibraryDatabase
             PRIMARY KEY (user_id, title_id)
         );
         CREATE INDEX ix_recent_dismissed_title ON recent_dismissed(title_id);
+        """);
+
+    // To v20: track when a progress row last changed separately from when the file was last played, so a reset or
+    // watched edit beats an older delayed report without changing Continue watching order. Same text as Schema.sql.
+    private static void MigrateToV20(SqliteConnection connection) => Execute(connection,
+        """
+        ALTER TABLE progress ADD COLUMN updated_at TEXT;
+        UPDATE progress SET updated_at = last_played WHERE updated_at IS NULL;
         """);
 
     private static long ReadVersion(SqliteConnection connection)

@@ -124,7 +124,7 @@ class ProgressOutboxTest {
 
         assertEquals(0, test.routes.count(PROGRESS))
         val sent = test.routes.last("files/$FILE_ID/watched").body.readUtf8()
-        assertEquals(WatchedRequest(true), ApiJson.decodeFromString<WatchedRequest>(sent))
+        assertEquals(WatchedRequest(true, "2026-12-03T18:30:00Z"), ApiJson.decodeFromString<WatchedRequest>(sent))
     }
 
     // Wi-Fi drops with progress unsent: it goes out once the connection is back, and every save after it goes at once.

@@ -144,6 +144,7 @@ CREATE TABLE progress (
     duration_s  REAL    NOT NULL DEFAULT 0,
     watched     INTEGER NOT NULL DEFAULT 0,
     last_played TEXT,
+    updated_at  TEXT,
     PRIMARY KEY (user_id, file_id)
 );
 CREATE INDEX ix_progress_last_played ON progress(last_played);

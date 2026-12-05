@@ -256,6 +256,28 @@ public sealed class ProgressEndpointTests
     }
 
     [Fact]
+    public async Task Watched_WithOlderTimestampAfterReset_IsIgnoredAndLogsNothing()
+    {
+        await using var world = await World.StartAsync();
+        await world.PutProgressAsync(Entry(600, Start));
+
+        world.Clock.Advance(TimeSpan.FromHours(2));
+        var reset = await world.Fixture.Client.SendAsync(world.Fixture.Request("DELETE", $"/api/v1/files/{world.File}/progress", world.Phone.Token), Ct);
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+
+        var stale = await world.PutWatchedAsync(System.Text.Json.JsonSerializer.Serialize(new WatchedRequest(true, Start.AddHours(1)), ApiJson.Options));
+        Assert.Equal(HttpStatusCode.NoContent, stale.StatusCode);
+        Assert.False(world.Saved!.Watched);
+        Assert.Empty(Finished(world));
+
+        world.Clock.Advance(TimeSpan.FromMinutes(10));
+        var fresh = await world.PutWatchedAsync(System.Text.Json.JsonSerializer.Serialize(new WatchedRequest(true, world.Clock.GetUtcNow()), ApiJson.Options));
+        Assert.Equal(HttpStatusCode.NoContent, fresh.StatusCode);
+        Assert.True(world.Saved!.Watched);
+        Assert.Single(Finished(world));
+    }
+
+    [Fact]
     public async Task Progress_IsPerAccount()
     {
         await using var world = await World.StartAsync();
