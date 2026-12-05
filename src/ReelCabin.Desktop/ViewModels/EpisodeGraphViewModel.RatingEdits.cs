@@ -177,12 +177,11 @@ public sealed partial class EpisodeGraphViewModel
             await SaveRatingAsync(new EpisodeRatingKey(season, episode, source), value);
     }
 
-    // Read with the viewer's decimal separator, then with a point. Kept to one decimal, as ratings are shown.
+    // A comma or a point marks the decimals, whatever the viewer's culture: a rating from 1 to 10 has no thousands.
+    // Kept to one decimal, as ratings are shown.
     internal static double? ParseRating(string text) =>
-        (double.TryParse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
-                CultureInfo.CurrentCulture, out var value)
-            || double.TryParse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
-                CultureInfo.InvariantCulture, out value))
+        double.TryParse(text.Replace(',', '.'), NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
+                CultureInfo.InvariantCulture, out var value)
         && double.IsFinite(value) && value is >= 1 and <= 10
             ? Math.Round(value, 1, MidpointRounding.AwayFromZero)
             : null;
