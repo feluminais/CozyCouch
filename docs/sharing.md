@@ -112,8 +112,9 @@ code goes. The scanner comes from Google Play services; on a phone without them,
   the file to VLC, mpv-android or another video player on the phone.
   VLC, mpv-android, MX Player, Just Player and Next Player tell the app where you stopped. With any other player the
   app asks "Did you finish?".
-- **Download** on a film or episode, or **Download season** on a show, keeps a copy on the phone while the person's
-  **Can download** switch is on. **Downloads** plays those files with no connection, and the progress reaches this PC
+- **Download** on a film or episode, or **Download season** on a show, saves a copy on the phone when the person's
+  **Can download** switch is on. Turning **Can download** off blocks new downloads; copies already saved stay on the
+  phone. **Downloads** plays those files with no connection, and the progress reaches this PC
   the next time the phone connects. Signing out on the phone asks first, then deletes the downloads.
 - [Watch together](#watch-together) works in the built-in player: **Join** on Home, or **Watch together** on a file
   on a title's page. A session always opens the built-in player, whatever **Settings > Player** says.

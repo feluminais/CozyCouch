@@ -1,7 +1,8 @@
 # Players
 
-ReelCabin detects MPC-HC, MPC-BE, mpv, mpv.net, VLC, PotPlayer, Kodi, Media Player and Movies & TV, lets you pick a
-default or browse to any `.exe`, and resumes from where you stopped.
+ReelCabin detects MPC-HC, MPC-BE, mpv, mpv.net, VLC, PotPlayer, Kodi, Media Player and Movies & TV, and tracks
+progress and resumes in those supported players. You can also browse to any `.exe` to launch files without
+progress tracking.
 
 | Player | Play from ReelCabin | Resume | Progress saved while you watch | Followed when you open it yourself | Watch together | Tested with |
 | --- | --- | --- | --- | --- | --- | --- |

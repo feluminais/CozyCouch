@@ -102,5 +102,5 @@ says when requests are possible again.
 - If a drive is unplugged or a file moves, the title keeps its progress and edits and recovers when the file returns. A file
   with the same name and size that turns up elsewhere in a library folder is relinked automatically.
 - **Delete from disk** is a separate, explicit action, for one title or a selection. It names the files, asks first and
-  sends them to the Recycle Bin.
+  sends them to the Recycle Bin when Windows allows it (network, removable or oversized files may be deleted permanently).
 - The status bar shows what the app is doing, such as scanning, identifying, offline or key missing.

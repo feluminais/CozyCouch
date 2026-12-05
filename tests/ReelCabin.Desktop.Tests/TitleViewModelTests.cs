@@ -1313,7 +1313,7 @@ public class TitleViewModelTests
 
         Assert.Contains(@"D:\Movies\Klaus.mkv", texts);
         Assert.Contains(@"D:\Movies\Klaus (2).mkv", texts);
-        Assert.Contains("These files go to the Recycle Bin.", texts);
+        Assert.Contains("Moves files to the Recycle Bin when Windows allows it.", texts);
         Assert.Contains("Delete 2 files of Klaus?", texts);
         Assert.DoesNotContain("May be deleted permanently", texts);
         Assert.Contains("Delete", buttons);

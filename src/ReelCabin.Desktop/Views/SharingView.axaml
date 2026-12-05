@@ -87,6 +87,8 @@
                     </ItemsControl>
                     <ToggleSwitch IsChecked="{Binding CanDownload}" OnContent="Can download" OffContent="Can download"
                                   AutomationProperties.Name="Can download" Margin="0,4,0,0" />
+                    <TextBlock Classes="muted" FontSize="{DynamicResource SmallFontSize}" TextWrapping="Wrap"
+                               Text="Applies to new downloads; copies already saved stay on the device." />
                 </StackPanel>
 
                 <StackPanel Spacing="4" IsVisible="{Binding ShowsDevices}">

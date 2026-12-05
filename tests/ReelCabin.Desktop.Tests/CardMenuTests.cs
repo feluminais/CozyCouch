@@ -554,7 +554,10 @@ public class CardMenuTests
         Assert.Equal(2, several.Paths.Count(p => p.Note == "May be deleted permanently"));
 
         var one = new ConfirmDeleteViewModel(new DeletePreview(5, "Heat", [new DeleteFile(1, @"\\nas\a.mkv", 1, true)]));
-        Assert.Null(one.PermanentText); // the path says it
+        Assert.Equal("1 file may be deleted permanently", one.PermanentText);
+
+        var local = new ConfirmDeleteViewModel(new DeletePreview(5, "Heat", [new DeleteFile(1, @"D:\a.mkv", 1)]));
+        Assert.Null(local.PermanentText);
     }
 
     // ---- Change poster ----
