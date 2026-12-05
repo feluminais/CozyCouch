@@ -611,7 +611,7 @@ public class LibraryEpisodeMapTests
         Assert.Equal([false, false, true, false, false, true, true, true], episodes.SelectMany(e => e.RatingSlots.Select(s => s.IsBlank)));
 
         var view = new TitleView { DataContext = page };
-        var window = new Window { Width = width, Height = 1100, Content = view };
+        var window = new Window { Width = width, Height = 1200, Content = view };
         window.Show();
         try
         {

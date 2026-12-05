@@ -235,7 +235,7 @@ public static class GuideTopics
                     "Click a poster to open its title's page.",
                     "Episode graph: a show's seasons as a grid, coloured by rating or progress.",
                     "Refresh: fetches the title again from TMDB or OMDb.",
-                    "Genres and cast (under the description): click a name to list its titles.",
+                    "Genres and cast: click a name to list its titles.",
                     "Show all (under the cast): lists the whole cast. A show's cast starts with the actors in the most episodes.",
                     "Point at an actor's name to see their photo.",
                     "Change picture (right-click an actor's name): uses a picture from this PC for that person on every title. Only this PC shows it. Reset picture removes it.",

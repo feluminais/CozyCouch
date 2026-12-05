@@ -400,7 +400,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     /// <summary>A show's button sets or clears the show's own mark; a movie's marks its files, and its mark with them.</summary>
     public string WatchedText => IsWatched ? "Mark unwatched" : "Mark watched";
 
-    private bool IsWatched => _kind == TitleKind.Show ? _showMarked : _movieWatched;
+    public bool IsWatched => _kind == TitleKind.Show ? _showMarked : _movieWatched;
 
     public bool CanMarkWatched => _files.Count > 0;
 
@@ -593,6 +593,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
 
     private void RaiseWatchedChanged()
     {
+        OnPropertyChanged(nameof(IsWatched));
         OnPropertyChanged(nameof(WatchedText));
         OnPropertyChanged(nameof(CanMarkWatched));
         OnPropertyChanged(nameof(CanMarkEpisodesWatched));

@@ -137,22 +137,30 @@ public sealed class RemoteUiTests : IDisposable
         await page.RefreshAsync();
 
         var window = Show(new TitleView { DataContext = page });
-        var buttons = ButtonsShown((Control)window.Content!);
-        var text = TextShown((Control)window.Content!);
-        var rowPlay = ((Control)window.Content!).GetVisualDescendants().OfType<Button>()
+        var root = (Control)window.Content!;
+        var buttons = ButtonsShown(root);
+        var play = root.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PlayButton");
+        var watched = root.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "WatchedButton");
+        var rowPlay = root.GetVisualDescendants().OfType<Button>()
             .Count(b => b.IsEffectivelyVisible && ReferenceEquals(b.Command, page.Seasons[0].Episodes[0].PlayCommand));
-        var more = ((Control)window.Content!).GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
+        var more = root.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
         var menuShown = more.IsEffectivelyVisible;
         var menu = MoreMenu.Open(more).Select(i => i.Header as string).ToList();
+        var playTip = ToolTip.GetTip(play) as string;
+        var watchedTip = ToolTip.GetTip(watched) as string;
+        var playVisible = play.IsEffectivelyVisible;
+        var watchedVisible = watched.IsEffectivelyVisible;
         window.Close();
 
         // A viewer's own progress is theirs to change, so the menu is there for that and holds no edit.
         Assert.True(menuShown);
         Assert.Equal(["Mark every episode watched"], menu);
         foreach (var edit in new[] { "Rename", "Hide", "Show", "Fix match", "Not a movie or show", "Delete from disk", "Remove from library" }) Assert.DoesNotContain(edit, buttons);
-        Assert.Contains(page.PlayText, text);
+        Assert.True(playVisible);
+        Assert.Equal(page.PlayText, playTip);
         Assert.Equal(1, rowPlay);
-        Assert.Contains("Mark watched", buttons);
+        Assert.True(watchedVisible);
+        Assert.Equal("Mark watched", watchedTip);
     }
 
     [AvaloniaFact]

@@ -29,6 +29,95 @@
         <Style Selector="Button.fact:pointerover TextBlock">
             <Setter Property="TextDecorations" Value="Underline" />
         </Style>
+        <Style Selector="Button.fact.genre TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource LinkTextBrush}" />
+            <Setter Property="FontWeight" Value="Medium" />
+        </Style>
+        <Style Selector="Button.fact.genre:pointerover TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <!-- Filled 20x20 icons used in the poster control bar alongside stroke icons. -->
+        <Style Selector="Path.iconFill">
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="Stretch" Value="None" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="Fill" Value="{DynamicResource MutedTextBrush}" />
+        </Style>
+        <Style Selector="Button.icon:pointerover Path.iconFill, Button.icon:focus-visible Path.iconFill">
+            <Setter Property="Fill" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <Style Selector="Button.icon.current Path.iconFill">
+            <Setter Property="Fill" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <Style Selector="Button.icon:disabled Path.iconFill">
+            <Setter Property="Opacity" Value="0.5" />
+        </Style>
+        <Style Selector="Button.titlePlay">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+        </Style>
+        <Style Selector="Button.titlePlay /template/ ContentPresenter#PART_ContentPresenter, Button.titlePlay:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.titlePlay:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.titlePlay:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <!-- Soft tinted ghost wash + stroke-draw outline (ported from 07-stroke-draw-outline). -->
+        <Style Selector="Button.titlePlay Border.playWash">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Opacity" Value="0.11" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.22" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.titlePlay:pointerover Border.playWash, Button.titlePlay:focus-visible Border.playWash">
+            <Setter Property="Opacity" Value="0.18" />
+        </Style>
+        <Style Selector="Button.titlePlay:pressed Border.playWash">
+            <Setter Property="Opacity" Value="0.25" />
+        </Style>
+        <Style Selector="Button.titlePlay Rectangle.drawOutline">
+            <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="StrokeThickness" Value="1.5" />
+            <Setter Property="StrokeDashArray" Value="360,360" />
+            <Setter Property="StrokeDashOffset" Value="360" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="StrokeDashOffset" Duration="0:0:0.55" Easing="CubicEaseInOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.titlePlay:pointerover Rectangle.drawOutline, Button.titlePlay:focus-visible Rectangle.drawOutline">
+            <Setter Property="StrokeDashOffset" Value="0" />
+        </Style>
+        <Style Selector="Button.titlePlay Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource LinkTextBrush}" />
+        </Style>
+        <Style Selector="Button.titlePlay Path.iconFill">
+            <Setter Property="Fill" Value="{DynamicResource LinkTextBrush}" />
+        </Style>
+        <Style Selector="Button.titlePlay:pointerover Path.icon, Button.titlePlay:focus-visible Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <Style Selector="Button.titlePlay:pointerover Path.iconFill, Button.titlePlay:focus-visible Path.iconFill">
+            <Setter Property="Fill" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <Style Selector="Button.titlePlay:disabled">
+            <Setter Property="Opacity" Value="0.45" />
+        </Style>
+        <Style Selector="Button.titleAction">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+        </Style>
+        <Style Selector="Button.titleAction.current Path.bookmark">
+            <Setter Property="Fill" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
         <Style Selector="Path.castChevron.expanded">
             <Setter Property="RenderTransform" Value="rotate(180deg)" />
         </Style>
@@ -117,13 +206,99 @@
                         </StackPanel>
 
                         <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding ShowDetails}">
-                            <Border x:Name="Poster" Grid.Column="0" Width="{DynamicResource TitlePosterWidth}" Height="{DynamicResource TitlePosterHeight}" CornerRadius="10" ClipToBounds="True"
-                                    VerticalAlignment="Top" Margin="0,0,28,0" ContextRequested="OnPosterContextRequested">
-                                <Border.ContextMenu>
-                                    <ContextMenu />
-                                </Border.ContextMenu>
-                                <controls:PosterImage LocalPath="{Binding PosterLocalPath}" Title="{Binding Header.Name}" DecodeWidth="{DynamicResource TitlePosterDecodeWidth}" />
-                            </Border>
+                            <!-- Poster and the title's controls directly underneath, so expanding the cast never moves them. -->
+                            <StackPanel Grid.Column="0" Width="{DynamicResource TitlePosterWidth}" Spacing="10"
+                                        VerticalAlignment="Top" Margin="0,0,28,0">
+                                <Border x:Name="Poster" Width="{DynamicResource TitlePosterWidth}" Height="{DynamicResource TitlePosterHeight}"
+                                        CornerRadius="10" ClipToBounds="True" ContextRequested="OnPosterContextRequested">
+                                    <Border.ContextMenu>
+                                        <ContextMenu />
+                                    </Border.ContextMenu>
+                                    <controls:PosterImage LocalPath="{Binding PosterLocalPath}" Title="{Binding Header.Name}" DecodeWidth="{DynamicResource TitlePosterDecodeWidth}" />
+                                </Border>
+
+                                <!-- Play, watch together, watched mark and a menu with the rest: library titles only. -->
+                                <StackPanel Spacing="8" IsVisible="{Binding ShowActions}">
+                                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" Height="38">
+                                        <!-- Play/Resume: soft tinted ghost button whose accent border self-draws on hover; Resume shows progress along its bottom edge. -->
+                                        <Button x:Name="PlayButton" Grid.Column="0" Classes="titlePlay" Command="{Binding PlayCommand}"
+                                                Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                                ToolTip.Tip="{Binding PlayText}" AutomationProperties.Name="{Binding PlayText}">
+                                            <Border CornerRadius="6" ClipToBounds="True">
+                                                <Panel>
+                                                    <Border Classes="playWash" IsHitTestVisible="False" />
+                                                    <Rectangle Classes="drawOutline" Margin="0.75" RadiusX="5.25" RadiusY="5.25" IsHitTestVisible="False" />
+                                                    <Path Classes="iconFill" Data="{StaticResource IconTitlePlay}"
+                                                          IsVisible="{Binding !HasPlayProgress}" />
+                                                    <Panel Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           IsVisible="{Binding HasPlayProgress}">
+                                                        <Path Classes="icon" Data="{StaticResource IconTitleResumeArc}" StrokeThickness="1.6" />
+                                                        <Path Classes="iconFill" Data="{StaticResource IconTitleResumePlay}" />
+                                                    </Panel>
+                                                    <ProgressBar VerticalAlignment="Bottom" Height="3" MinWidth="0" MinHeight="0" Minimum="0" Maximum="1"
+                                                                 Value="{Binding PlayProgress}" IsVisible="{Binding HasPlayProgress}"
+                                                                 Background="Transparent" Foreground="{DynamicResource AccentBrush}" />
+                                                </Panel>
+                                            </Border>
+                                        </Button>
+                                        <Button x:Name="WatchTogetherButton" Grid.Column="1" Classes="icon titleAction" Margin="6,0,0,0"
+                                                Command="{Binding WatchTogetherCommand}" IsVisible="{Binding CanWatchTogether}"
+                                                ToolTip.Tip="Watch together" AutomationProperties.Name="Watch together">
+                                            <Path Classes="icon" Data="{StaticResource IconWatchTogether}" />
+                                        </Button>
+                                        <Button x:Name="WatchedButton" Grid.Column="2" Classes="icon titleAction" Classes.current="{Binding IsWatched}"
+                                                Margin="6,0,0,0" Command="{Binding ToggleWatchedCommand}" IsEnabled="{Binding CanMarkWatched}"
+                                                ToolTip.Tip="{Binding WatchedText}" AutomationProperties.Name="{Binding WatchedText}">
+                                            <Path Classes="icon" Data="{StaticResource IconMarkWatched}" />
+                                        </Button>
+                                        <Button x:Name="MoreButton" Grid.Column="3" Classes="icon titleAction" Margin="6,0,0,0"
+                                                IsVisible="{Binding ShowMore}" ToolTip.Tip="More actions" AutomationProperties.Name="More actions">
+                                            <Path Classes="iconFill" Data="{StaticResource IconMoreDots}" />
+                                            <Button.Flyout>
+                                                <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                                    <MenuItem Header="Audio and subtitles…" Command="{Binding ChooseTracksCommand}"
+                                                              IsVisible="{Binding CanChooseTracks}" />
+                                                    <!-- A show's episodes, all at once: the one place that does it. A viewer gets these two and no edit. -->
+                                                    <MenuItem Header="Mark every episode watched" Command="{Binding MarkEpisodesWatchedCommand}"
+                                                              IsVisible="{Binding CanMarkEpisodesWatched}" />
+                                                    <MenuItem Header="Mark every episode unwatched" Command="{Binding MarkEpisodesUnwatchedCommand}"
+                                                              IsVisible="{Binding CanMarkEpisodesUnwatched}" />
+                                                    <MenuItem Header="Reset progress" Command="{Binding ResetTitleProgressCommand}"
+                                                              IsVisible="{Binding CanResetProgress}" />
+                                                    <Separator IsVisible="{Binding ShowEpisodeMarksSeparator}" />
+                                                    <MenuItem Header="Open in File Explorer" Command="{Binding RevealFilesCommand}"
+                                                              IsVisible="{Binding CanReveal}" />
+                                                    <Separator IsVisible="{Binding ShowRevealSeparator}" />
+                                                    <MenuItem Header="Rename" Command="{Binding Header.BeginRenameCommand}" IsVisible="{Binding CanEdit}" />
+                                                    <MenuItem Header="Fix match" Command="{Binding FixMatchCommand}" IsVisible="{Binding CanEdit}" />
+                                                    <MenuItem Header="{Binding HideText}" Command="{Binding ToggleHiddenCommand}" IsVisible="{Binding CanEdit}" />
+                                                    <MenuItem Header="Not a movie or show" Command="{Binding NotMediaCommand}" IsVisible="{Binding CanEdit}" />
+                                                    <Separator IsVisible="{Binding CanEdit}" />
+                                                    <MenuItem Classes="danger" Header="Delete from disk" Command="{Binding DeleteCommand}"
+                                                              IsVisible="{Binding CanEdit}" />
+                                                    <MenuItem Classes="danger" Header="Remove from library" Command="{Binding RemoveMissingCommand}"
+                                                              IsVisible="{Binding ShowRemoveMissing}" />
+                                                </MenuFlyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                    </Grid>
+                                    <TextBlock Text="{Binding PlayReason}" Classes="muted" TextWrapping="Wrap"
+                                               IsVisible="{Binding HasPlayReason}" />
+                                    <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}"
+                                               IsVisible="{Binding HasNotice}" />
+                                </StackPanel>
+
+                                <StackPanel Spacing="6" IsVisible="{Binding ShowWatchlist}">
+                                    <Button x:Name="WatchlistButton" Classes="icon titleAction" Classes.current="{Binding IsOnWatchlist}"
+                                            HorizontalAlignment="Left" Command="{Binding ToggleWatchlistCommand}"
+                                            ToolTip.Tip="{Binding WatchlistText}" AutomationProperties.Name="{Binding WatchlistText}">
+                                        <Path Classes="icon bookmark" Data="{StaticResource IconWatchlist}" />
+                                    </Button>
+                                    <TextBlock Text="{Binding WatchlistNote}" Classes="muted" TextWrapping="Wrap"
+                                               IsVisible="{Binding HasWatchlistNote}" />
+                                </StackPanel>
+                            </StackPanel>
 
                             <StackPanel Grid.Column="1" Spacing="12">
                                 <!-- Name, renamed in place -->
@@ -168,6 +343,25 @@
 
                                 <TextBlock Text="{Binding LengthText}" Classes="muted" Margin="0,-6,0,0" IsVisible="{Binding HasLengthText}" />
 
+                                <!-- Genres up with the metadata, in bright link colour so they stand out and open Browse. -->
+                                <ItemsControl ItemsSource="{Binding Facts.Genres}" IsVisible="{Binding Facts.HasGenres}" Margin="0,-4,0,0">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel LineSpacing="4" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:FactLink">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Classes="fact genre" Command="{Binding Open}" ToolTip.Tip="Titles in this genre">
+                                                    <TextBlock Text="{Binding Name}" />
+                                                </Button>
+                                                <TextBlock Text="·" Classes="muted" Margin="7,0" IsVisible="{Binding HasNext}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
                                 <!-- When the data last came from the source, and the button that fetches it again -->
                                 <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding ShowUpdated}">
                                     <TextBlock Text="{Binding UpdatedText}" Classes="muted" VerticalAlignment="Center"
@@ -181,29 +375,12 @@
                                 <TextBlock Text="{Binding Overview}" TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left"
                                            IsVisible="{Binding Overview, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-                                <!-- Genres, then the cast with roles; each name opens its page in Browse. -->
-                                <Grid IsVisible="{Binding Facts.HasAny}">
+                                <!-- Cast with roles; each name opens its page in Browse. -->
+                                <Grid IsVisible="{Binding Facts.HasCast}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" MaxWidth="640" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Spacing="6">
-                                    <ItemsControl ItemsSource="{Binding Facts.Genres}" IsVisible="{Binding Facts.HasGenres}">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:FactLink">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <Button Classes="fact" Command="{Binding Open}" ToolTip.Tip="Titles in this genre">
-                                                        <TextBlock Text="{Binding Name}" Classes="muted" />
-                                                    </Button>
-                                                    <TextBlock Text="·" Classes="muted" Margin="7,0" IsVisible="{Binding HasNext}" />
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
                                     <ItemsControl ItemsSource="{Binding Facts.Cast}" IsVisible="{Binding Facts.ShowsFirstNames}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -283,90 +460,22 @@
                                     </StackPanel>
                                 </Grid>
 
-                                <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding ShowWatchlist}">
-                                    <Button x:Name="WatchlistButton" Content="{Binding WatchlistText}"
-                                            Command="{Binding ToggleWatchlistCommand}" />
-                                    <TextBlock Text="{Binding WatchlistNote}" Classes="muted" VerticalAlignment="Center"
-                                               IsVisible="{Binding HasWatchlistNote}" />
-                                </StackPanel>
+                                <DockPanel IsVisible="{Binding HasDeleteSummary}">
+                                    <Button DockPanel.Dock="Right" Content="Dismiss" Classes="small" VerticalAlignment="Top"
+                                            Command="{Binding DismissSummaryCommand}" />
+                                    <ItemsControl ItemsSource="{Binding DeleteSummary}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="x:String">
+                                                <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </DockPanel>
 
-                                <!-- Play and the edits: library titles only -->
-                                <StackPanel Spacing="12" IsVisible="{Binding ShowActions}">
-                                    <!-- Play, watch together, the watched mark and a menu with the rest; a narrow page wraps them. -->
-                                    <WrapPanel ItemSpacing="8" LineSpacing="8">
-                                        <!-- Resume draws how far the file was watched along its bottom edge, as a Home poster does,
-                                             clipped to the button's corners so the button is no taller than Play. -->
-                                        <Button Classes="accent" Command="{Binding PlayCommand}" Padding="0"
-                                                AutomationProperties.Name="{Binding PlayText}">
-                                            <Border CornerRadius="5" ClipToBounds="True">
-                                                <Panel>
-                                                    <TextBlock Text="{Binding PlayText}" Margin="18,8" HorizontalAlignment="Center" />
-                                                    <ProgressBar VerticalAlignment="Bottom" Height="4" MinWidth="0" MinHeight="0" Minimum="0" Maximum="1"
-                                                                 Value="{Binding PlayProgress}" IsVisible="{Binding HasPlayProgress}"
-                                                                 Foreground="{DynamicResource AccentButtonForeground}" />
-                                                </Panel>
-                                            </Border>
-                                        </Button>
-                                        <Button Content="Watch together" Command="{Binding WatchTogetherCommand}" VerticalAlignment="Stretch"
-                                                VerticalContentAlignment="Center"
-                                                IsVisible="{Binding CanWatchTogether}" />
-                                        <Button Content="{Binding WatchedText}" Command="{Binding ToggleWatchedCommand}" VerticalAlignment="Stretch"
-                                                VerticalContentAlignment="Center"
-                                                IsEnabled="{Binding CanMarkWatched}" />
-                                        <Button x:Name="MoreButton" Width="44" Padding="0" HorizontalContentAlignment="Center"
-                                                VerticalContentAlignment="Center" VerticalAlignment="Stretch" IsVisible="{Binding ShowMore}"
-                                                ToolTip.Tip="More actions" AutomationProperties.Name="More actions">
-                                            <TextBlock Text="&#x22EF;" FontSize="18" />
-                                            <Button.Flyout>
-                                                <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                                                    <MenuItem Header="Audio and subtitles…" Command="{Binding ChooseTracksCommand}"
-                                                              IsVisible="{Binding CanChooseTracks}" />
-                                                    <!-- A show's episodes, all at once: the one place that does it. A viewer gets these two and no edit. -->
-                                                    <MenuItem Header="Mark every episode watched" Command="{Binding MarkEpisodesWatchedCommand}"
-                                                              IsVisible="{Binding CanMarkEpisodesWatched}" />
-                                                    <MenuItem Header="Mark every episode unwatched" Command="{Binding MarkEpisodesUnwatchedCommand}"
-                                                              IsVisible="{Binding CanMarkEpisodesUnwatched}" />
-                                                    <MenuItem Header="Reset progress" Command="{Binding ResetTitleProgressCommand}"
-                                                              IsVisible="{Binding CanResetProgress}" />
-                                                    <Separator IsVisible="{Binding ShowEpisodeMarksSeparator}" />
-                                                    <MenuItem Header="Open in File Explorer" Command="{Binding RevealFilesCommand}"
-                                                              IsVisible="{Binding CanReveal}" />
-                                                    <Separator IsVisible="{Binding ShowRevealSeparator}" />
-                                                    <MenuItem Header="Rename" Command="{Binding Header.BeginRenameCommand}" IsVisible="{Binding CanEdit}" />
-                                                    <MenuItem Header="Fix match" Command="{Binding FixMatchCommand}" IsVisible="{Binding CanEdit}" />
-                                                    <MenuItem Header="{Binding HideText}" Command="{Binding ToggleHiddenCommand}" IsVisible="{Binding CanEdit}" />
-                                                    <MenuItem Header="Not a movie or show" Command="{Binding NotMediaCommand}" IsVisible="{Binding CanEdit}" />
-                                                    <Separator IsVisible="{Binding CanEdit}" />
-                                                    <MenuItem Classes="danger" Header="Delete from disk" Command="{Binding DeleteCommand}"
-                                                              IsVisible="{Binding CanEdit}" />
-                                                    <MenuItem Classes="danger" Header="Remove from library" Command="{Binding RemoveMissingCommand}"
-                                                              IsVisible="{Binding ShowRemoveMissing}" />
-                                                </MenuFlyout>
-                                            </Button.Flyout>
-                                        </Button>
-                                    </WrapPanel>
-                                    <TextBlock Text="{Binding PlayReason}" Classes="muted" TextWrapping="Wrap"
-                                               IsVisible="{Binding HasPlayReason}" />
-                                    <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}"
-                                               IsVisible="{Binding HasNotice}" />
-
-                                    <DockPanel IsVisible="{Binding HasDeleteSummary}">
-                                        <Button DockPanel.Dock="Right" Content="Dismiss" Classes="small" VerticalAlignment="Top"
-                                                Command="{Binding DismissSummaryCommand}" />
-                                        <ItemsControl ItemsSource="{Binding DeleteSummary}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate x:DataType="x:String">
-                                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" />
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </DockPanel>
-
-                                    <!-- Fix match -->
-                                    <Panel Margin="0,12,0,0" IsVisible="{Binding HasPicker}">
-                                        <views:FixMatchPickerView DataContext="{Binding Picker}" />
-                                    </Panel>
-                                </StackPanel>
+                                <!-- Fix match -->
+                                <Panel Margin="0,12,0,0" IsVisible="{Binding HasPicker}">
+                                    <views:FixMatchPickerView DataContext="{Binding Picker}" />
+                                </Panel>
                             </StackPanel>
                         </Grid>
                     </StackPanel>

@@ -81,7 +81,7 @@ public class TitleViewModelTests
         AddMovie();
         var page = await Loaded(1);
         var view = new TitleView { DataContext = page };
-        var window = new Window { Width = 1000, Height = 800, Content = view };
+        var window = new Window { Width = 1000, Height = 920, Content = view };
         window.Show();
         Ui.Flush();
         window.UpdateLayout();
@@ -1026,7 +1026,7 @@ public class TitleViewModelTests
         AddShow();
         var page = await Loaded(2);
         var view = new TitleView { DataContext = page };
-        var window = new Window { Width = 1000, Height = 800, Content = view };
+        var window = new Window { Width = 1000, Height = 920, Content = view };
         window.Show();
         Ui.Flush();
         List<string?> Texts() => view.GetVisualDescendants().OfType<RenameBox>().Where(b => b.IsEffectivelyVisible).Select(b => b.Text).ToList();
@@ -1556,7 +1556,7 @@ public class TitleViewModelTests
         var page = _t.OnlinePage(603, TitleKind.Movie);
         await page.RefreshAsync();
         var view = new TitleView { DataContext = page };
-        var window = new Window { Width = 1000, Height = 800, Content = view };
+        var window = new Window { Width = 1000, Height = 920, Content = view };
         window.Show();
         Ui.Flush();
         window.UpdateLayout();
@@ -1617,7 +1617,7 @@ public class TitleViewModelTests
         var page = _t.OnlinePage(1398, TitleKind.Show);
         await page.RefreshAsync();
         var view = new TitleView { DataContext = page };
-        var window = new Window { Width = 1000, Height = 800, Content = view };
+        var window = new Window { Width = 1000, Height = 920, Content = view };
         window.Show();
         page.Facts.ToggleCommand.Execute(null);
         Ui.Flush();
@@ -1772,25 +1772,79 @@ public class TitleViewModelTests
         _library.Next[2] = 24;
         var page = await Loaded(2);
         var view = new TitleView { DataContext = page };
-        var window = new Window { Width = 1000, Height = 800, Content = view };
+        var window = new Window { Width = 1000, Height = 920, Content = view };
         window.Show();
         Ui.Flush();
 
         var texts = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
-        var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content as string).ToList();
+        var play = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PlayButton");
+        var watched = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "WatchedButton");
 
         Assert.Contains("Dark", texts);
         Assert.Contains("About Dark", texts);
         Assert.Contains("Season 1", texts);
         Assert.Contains("Dark Matter", texts);
         Assert.Contains("Watched", texts);
-        Assert.Contains("Resume S01E04 from 00:23:10", texts);
-        Assert.Contains("Mark watched", buttons);
+        Assert.True(play.IsEffectivelyVisible);
+        Assert.Equal("Resume S01E04 from 00:23:10", ToolTip.GetTip(play));
+        Assert.True(watched.IsEffectivelyVisible);
+        Assert.Equal("Mark watched", ToolTip.GetTip(watched));
         Assert.DoesNotContain("Not in library", texts);
         var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
         Assert.Equal(
             ["Mark every episode watched", "Mark every episode unwatched", "Reset progress", "Open in File Explorer", "Rename", "Fix match", "Hide", "Not a movie or show", "Delete from disk"],
             MoreMenu.Open(more).Select(i => i.Header as string));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TitleView_ControlsStayUnderPoster_WhenCastExpands_AndGenresSitAboveOverview()
+    {
+        var cast = Enumerable.Range(1, 14).Select(i => new CastMember(i, $"Actor {i}", $"Role {i}")).ToList();
+        var facts = new TitleFacts(["Action", "Comedy", "Thriller"], [], cast.Take(8).Select(c => new PersonRef(c.Id, c.Name)).ToList());
+        _library.Details[1] = FakeLibrary.Movie(1, "Bullet Train", fileId: 10, position: 5988) with
+        {
+            TmdbId = 1,
+            Overview = "Unlucky assassin Ladybug.",
+            Facts = facts,
+        };
+        _library.Next[1] = 10;
+        var page = await Loaded(1);
+        page.Facts.ShowCast(1, TitleKind.Movie, cast);
+
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1100, Height = 900, Content = view };
+        window.Show();
+        Ui.Flush();
+        window.UpdateLayout();
+        Ui.Flush();
+
+        var poster = view.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Poster");
+        var play = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PlayButton");
+        var watched = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "WatchedButton");
+        var more = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoreButton");
+        var genre = view.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "Action");
+        var overview = view.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "Unlucky assassin Ladybug.");
+
+        var posterPos = poster.TranslatePoint(default, view)!.Value;
+        var playBefore = play.TranslatePoint(default, view)!.Value;
+        var genrePos = genre.TranslatePoint(default, view)!.Value;
+        var overviewPos = overview.TranslatePoint(default, view)!.Value;
+
+        Assert.Equal(posterPos.X, playBefore.X, precision: 1);
+        Assert.True(playBefore.Y >= posterPos.Y + poster.Bounds.Height);
+        Assert.True(genrePos.Y < overviewPos.Y);
+        Assert.Equal("Resume from 01:39:48", ToolTip.GetTip(play));
+        Assert.Equal("Mark watched", ToolTip.GetTip(watched));
+        Assert.Equal("More actions", ToolTip.GetTip(more));
+
+        page.Facts.ToggleCommand.Execute(null);
+        Ui.Flush();
+        window.UpdateLayout();
+        Ui.Flush();
+
+        var playAfter = play.TranslatePoint(default, view)!.Value;
+        Assert.Equal(playBefore.Y, playAfter.Y, precision: 1);
         window.Close();
     }
 

@@ -13,8 +13,8 @@ using ReelCabin.Desktop.Views;
 namespace ReelCabin.Desktop.Tests;
 
 /// <summary>
-/// The buttons under a title's overview share one line: Play, Watch together, the watched mark and the menu are the same
-/// height with their text on one baseline, and Resume's progress bar takes no height of its own.
+/// The icon buttons under a title's poster share one line: Play, Watch together, the watched mark and the menu are the
+/// same height with their icons centered on one horizontal line, and Resume's progress bar takes no height of its own.
 /// </summary>
 public class TitleActionsLayoutTests
 {
@@ -41,31 +41,38 @@ public class TitleActionsLayoutTests
         }
     }
 
-    private async Task<(WrapPanel Row, Window Window)> Shown(int? position)
+    private async Task<(Grid Row, Window Window)> Shown(int? position)
     {
-        _library.Details[1] = FakeLibrary.Movie(1, "Bridge of Spies", position: position ?? 0);
+        var cast = Enumerable.Range(1, 14).Select(i => new ReelCabin.Core.Metadata.CastMember(i, $"Actor {i}", $"Role {i}")).ToList();
+        _library.Details[1] = FakeLibrary.Movie(1, "Bridge of Spies", position: position ?? 0) with
+        {
+            TmdbId = 1,
+            Overview = "During the Cold War, an American lawyer is recruited to defend an arrested Soviet spy in court.",
+            Facts = new ReelCabin.Core.Metadata.TitleFacts(["Drama", "Thriller", "History"], [], cast.Take(8).Select(c => new ReelCabin.Core.Metadata.PersonRef(c.Id, c.Name)).ToList()),
+        };
         _library.Next[1] = 10;
         var page = _t.Page(1);
         await page.RefreshAsync();
+        page.Facts.ShowCast(1, ReelCabin.Core.Metadata.TitleKind.Movie, cast);
         var window = new Window { Width = 1100, Height = 700, Content = new TitleView { DataContext = page } };
         window.Show();
         Settle(window);
-        var row = window.GetVisualDescendants().OfType<WrapPanel>()
-            .First(p => p.Children.OfType<Button>().Any(b => b.Classes.Contains("accent")));
+        var row = window.GetVisualDescendants().OfType<Grid>()
+            .First(g => g.Children.OfType<Button>().Any(b => b.Name == "PlayButton"));
         return (row, window);
     }
 
-    private static double TextMiddle(Button button, Visual row)
+    private static double IconMiddle(Button button, Visual row)
     {
-        var text = button.GetVisualDescendants().OfType<TextBlock>().First(t => t.IsEffectivelyVisible);
-        var top = text.TranslatePoint(new Point(0, 0), row)!.Value.Y;
-        return top + text.Bounds.Height / 2;
+        var icon = button.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().First(p => p.IsEffectivelyVisible);
+        var top = icon.TranslatePoint(new Point(0, 0), row)!.Value.Y;
+        return top + icon.Bounds.Height / 2;
     }
 
     [AvaloniaTheory]
     [InlineData(null)]
     [InlineData(3730)]
-    public async Task ActionButtons_ShareOneHeight_AndOneTextLine(int? position)
+    public async Task ActionButtons_ShareOneHeight_AndOneIconLine(int? position)
     {
         var (row, window) = await Shown(position);
         try
@@ -76,7 +83,7 @@ public class TitleActionsLayoutTests
             foreach (var button in buttons.Skip(1))
             {
                 Assert.Equal(play.Bounds.Height, button.Bounds.Height, 0.5);
-                Assert.Equal(TextMiddle(play, row), TextMiddle(button, row), 0.5);
+                Assert.Equal(IconMiddle(play, row), IconMiddle(button, row), 0.5);
             }
         }
         finally
