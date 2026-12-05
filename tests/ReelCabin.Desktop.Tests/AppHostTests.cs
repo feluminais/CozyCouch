@@ -186,8 +186,14 @@ public sealed class AppHostTests : IDisposable
                 fileId = Convert.ToInt32(command.ExecuteScalar());
             }
 
+            // Saving raises Changed on this thread. The background work that follows startup (the folder watcher,
+            // identification) raises it on others, and on a slow machine some of that lands here too.
             var changes = 0;
-            services.GetRequiredService<ILibrary>().Changed += () => Interlocked.Increment(ref changes);
+            var thread = Environment.CurrentManagedThreadId;
+            services.GetRequiredService<ILibrary>().Changed += () =>
+            {
+                if (Environment.CurrentManagedThreadId == thread) Interlocked.Increment(ref changes);
+            };
 
             services.GetRequiredService<IPlaybackService>().AnswerFinished(fileId, finished: true);
 
