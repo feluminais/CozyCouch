@@ -223,6 +223,11 @@ public static class Composition
             sp.GetRequiredService<TitleStore>(),
             sp.GetRequiredService<ActivityHub>()));
 
+        services.AddSingleton(sp => new VotesBackfill(
+            sp.GetRequiredService<MetadataCache>(),
+            sp.GetRequiredService<TitleStore>(),
+            sp.GetRequiredService<ActivityHub>()));
+
         services.AddSingleton(sp => new SeasonsBackfill(
             sp.GetRequiredService<MetadataCache>(),
             sp.GetRequiredService<TitleStore>(),
@@ -392,7 +397,8 @@ public static class Composition
             return new ErrorReporter(
                 sp.GetRequiredService<ActivityHub>(),
                 paths.ErrorLog ?? Path.Combine(Path.GetDirectoryName(paths.Settings) ?? ".", "error.log"),
-                () => settings.Load().TmdbKey);
+                () => settings.Load().TmdbKey,
+                omdbKey: () => settings.Load().OmdbKey);
         });
         services.AddSingleton(sp => PlayerDetector.CreateDefault(sp.GetRequiredService<ActivityHub>()));
         // One client for TMDB, the connectivity probe, images and the release check. It is created by hand, not through
@@ -442,7 +448,9 @@ public static class Composition
                 capabilities.Connection is null ? FollowChecks.ThisPc : null,
                 sp.GetService<ImdbDataset>() is { } imdbData && sp.GetService<ImdbDataUpdater>() is { } imdbUpdater
                     ? new ImdbDataViewModel(imdbData, imdbUpdater, sp.GetRequiredService<ActivityHub>())
-                    : null);
+                    : null,
+                capabilities.Connection is null ? sp.GetRequiredService<TmdbClient>().VerifyKeyAsync : null,
+                capabilities.Connection is null ? sp.GetRequiredService<OmdbClient>().VerifyKeyAsync : null);
         });
         services.AddSingleton<GuideViewModel>();
         services.AddSingleton(sp =>

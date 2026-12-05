@@ -18,8 +18,8 @@ public sealed partial class SharingPanel : ObservableObject
     public event Action? CloseRequested;
 
     /// <summary>
-    /// An <see cref="AddPersonStep"/>, <see cref="SetPasswordStep"/>, <see cref="InviteStep"/>, <see cref="PairingStep"/>
-    /// or <see cref="ActivityStep"/>.
+    /// An <see cref="AddPersonStep"/>, <see cref="RenamePersonStep"/>, <see cref="SetPasswordStep"/>,
+    /// <see cref="InviteStep"/>, <see cref="PairingStep"/> or <see cref="ActivityStep"/>.
     /// </summary>
     [ObservableProperty]
     public partial object? Step { get; set; }
@@ -33,7 +33,7 @@ public sealed partial class SharingPanel : ObservableObject
     /// </summary>
     public bool MayClose() => _finished || Step switch
     {
-        AddPersonStep { IsBusy: true } or SetPasswordStep { IsBusy: true } => false,
+        AddPersonStep { IsBusy: true } or RenamePersonStep { IsBusy: true } or SetPasswordStep { IsBusy: true } => false,
         InviteStep invite => invite.MayClose(),
         _ => true,
     };
@@ -99,6 +99,46 @@ public sealed partial class AddPersonStep(IReadOnlyList<FolderChoice> folders, F
         try
         {
             await create(this);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+}
+
+/// <summary>Asks for a new name for an account (owner or viewer).</summary>
+public sealed partial class RenamePersonStep(string currentName, Func<RenamePersonStep, Task> save) : ObservableObject
+{
+    public string SaveLabel => IsBusy ? "Saving…" : "Save";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SaveLabel))]
+    public partial bool IsBusy { get; private set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    public partial string Name { get; set; } = currentName;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMessage))]
+    public partial string? Message { get; set; }
+
+    public bool HasMessage => Message is not null;
+
+    private bool CanSave => !string.IsNullOrWhiteSpace(Name);
+
+    partial void OnNameChanged(string value) => Message = null;
+
+    [RelayCommand(CanExecute = nameof(CanSave), AllowConcurrentExecutions = true)]
+    private async Task SaveAsync()
+    {
+        if (IsBusy) return;
+
+        IsBusy = true;
+        try
+        {
+            await save(this);
         }
         finally
         {

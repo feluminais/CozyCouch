@@ -501,20 +501,34 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
-    public void AntiSpoiler_CastEpisodeCount_LoadsAndSaves()
+    public void AntiSpoiler_CastEpisodeCount_DefaultsOff_LoadsAndSaves()
     {
         var store = Store;
         var vm = Create(store);
-        Assert.True(vm.ShowCastEpisodeCount);
+        Assert.False(vm.ShowCastEpisodeCount);
 
-        vm.ShowCastEpisodeCount = false;
-        Assert.False(store.Load().ShowCastEpisodeCount);
+        vm.ShowCastEpisodeCount = true;
+        Assert.True(store.Load().ShowCastEpisodeCount);
 
         var changes = 0;
         store.Changed += _ => changes++;
         var reloaded = Create(store);
-        Assert.False(reloaded.ShowCastEpisodeCount);
+        Assert.True(reloaded.ShowCastEpisodeCount);
         Assert.Equal(0, changes);
+    }
+
+    [Fact]
+    public void Display_HomeMediaTag_DefaultsOn_LoadsAndSaves()
+    {
+        var store = Store;
+        var vm = Create(store);
+        Assert.True(vm.ShowHomeMediaTag);
+
+        vm.ShowHomeMediaTag = false;
+        Assert.False(store.Load().ShowHomeMediaTag);
+
+        var reloaded = Create(store);
+        Assert.False(reloaded.ShowHomeMediaTag);
     }
 
     [Fact]
@@ -1014,5 +1028,42 @@ public sealed class SettingsViewModelTests : IDisposable
         await saving;
 
         Assert.Equal("", vm.FollowStatus);
+    }
+
+    [Fact]
+    public async Task SaveKey_RejectsInvalidFormat_NormalizesBearer_AndReportsAsyncCheck()
+    {
+        var store = Store;
+        var verifiedKeys = new List<string>();
+        KeyCheckResult nextResult = new(KeyCheckStatus.Valid);
+        var vm = new SettingsViewModel(
+            store, Detector, _hub, () => Task.FromResult(_browsed), _opened.Add,
+            verifyTmdbKey: (key, _) =>
+            {
+                verifiedKeys.Add(key);
+                return Task.FromResult(nextResult);
+            },
+            verifyOmdbKey: (key, _) => Task.FromResult(key == "bad" ? new KeyCheckResult(KeyCheckStatus.Rejected) : new KeyCheckResult(KeyCheckStatus.Valid)));
+
+        vm.TmdbKey = "bad key with spaces";
+        await vm.SaveKeyCommand.ExecuteAsync(null);
+        Assert.Null(store.Load().TmdbKey);
+        Assert.Equal("Paste the TMDB API key or read access token on its own.", vm.KeyStatus);
+        Assert.Empty(verifiedKeys);
+
+        vm.TmdbKey = "Bearer eyJtoken.part.sig";
+        await vm.SaveKeyCommand.ExecuteAsync(null);
+        Assert.Equal("eyJtoken.part.sig", store.Load().TmdbKey);
+        Assert.Equal(["eyJtoken.part.sig"], verifiedKeys);
+        Assert.Equal("Saved and verified", vm.KeyStatus);
+
+        nextResult = new KeyCheckResult(KeyCheckStatus.Suspended);
+        vm.TmdbKey = "0123456789abcdef";
+        await vm.SaveKeyCommand.ExecuteAsync(null);
+        Assert.Equal("Saved, but TMDB suspended this key.", vm.KeyStatus);
+
+        vm.OmdbKey = "bad";
+        await vm.SaveOmdbKeyCommand.ExecuteAsync(null);
+        Assert.Equal("Saved, but OMDb rejected this key.", vm.OmdbKeyStatus);
     }
 }

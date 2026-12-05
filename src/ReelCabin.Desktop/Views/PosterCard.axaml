@@ -20,8 +20,14 @@
         <Style Selector="views|PosterCard.homeCard controls|Marquee.cardRating">
             <Setter Property="Grid.Row" Value="1" />
         </Style>
-        <Style Selector="controls|Marquee.cardRating.withShowLabel, controls|Marquee.cardRating.withVoteCounts">
+        <Style Selector="controls|Marquee.cardRating.withVoteCounts">
             <Setter Property="IsScrolling" Value="False" />
+        </Style>
+        <Style Selector="Border.homeMediaTag">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="views|PosterCard.homeCard Border.homeMediaTag">
+            <Setter Property="IsVisible" Value="{DynamicResource ShowHomeMediaTag}" />
         </Style>
     </views:PosterHost.Styles>
     <!-- Top-aligned: cards in a row stretch to the tallest one, and a card without a subtitle would otherwise sit centred in that height.
@@ -36,6 +42,25 @@
                         <controls:PosterImage LocalPath="{Binding PosterLocalPath}" Title="{Binding Name}" DecodeWidth="{DynamicResource PosterDecodeWidth}" />
                         <ProgressBar VerticalAlignment="Bottom" Height="4" MinWidth="0" MinHeight="0" Minimum="0" Maximum="1"
                                      Value="{Binding Progress}" IsVisible="{Binding HasProgress}" />
+                    </Panel>
+                </Border>
+                <!-- Reel-styled Movie/Series tag shown only on Home when enabled in Display settings. -->
+                <Border x:Name="HomeMediaTag" Classes="homeMediaTag" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6"
+                        Background="#CC14161B" BorderBrush="#40FFFFFF" BorderThickness="1" CornerRadius="5" Padding="5,2"
+                        IsHitTestVisible="False">
+                    <Panel>
+                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsMovie}">
+                            <Path Data="{StaticResource AppMarkReel}" Fill="#F5F6F8" Width="11" Height="11"
+                                  Stretch="Uniform" VerticalAlignment="Center" />
+                            <TextBlock Text="MOVIE" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.6"
+                                       Foreground="#F5F6F8" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsShow}">
+                            <Path Data="F0 M1,2 H13 Q14,2 14,3 V11 Q14,12 13,12 H1 Q0,12 0,11 V3 Q0,2 1,2 Z M2,3.5 V5 H3.5 V3.5 Z M2,9 V10.5 H3.5 V9 Z M10.5,3.5 V5 H12 V3.5 Z M10.5,9 V10.5 H12 V9 Z M5,3.5 V6.2 H9 V3.5 Z M5,7.8 V10.5 H9 V7.8 Z"
+                                  Fill="#F5F6F8" Width="12" Height="10" Stretch="Uniform" VerticalAlignment="Center" />
+                            <TextBlock Text="SERIES" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.6"
+                                       Foreground="#F5F6F8" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Panel>
                 </Border>
                 <!-- Shown on hover or keyboard focus of a poster that plays, to say a click starts the file. -->
@@ -58,15 +83,14 @@
                 <controls:Marquee Tip="{Binding Name}">
                     <TextBlock Classes="cardTitle" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 </controls:Marquee>
-                <controls:Marquee Classes="cardSubtitle" Margin="0,6,0,0" IsVisible="{Binding HasSubtitle}">
+                <controls:Marquee Classes="cardSubtitle" Tip="{Binding Subtitle}" Margin="0,6,0,0" IsVisible="{Binding HasSubtitle}">
                     <TextBlock Classes="muted" Text="{Binding Subtitle}" FontSize="{DynamicResource SmallFontSize}"
                                TextTrimming="CharacterEllipsis" />
                 </controls:Marquee>
                 <controls:Marquee Classes="cardRating"
-                                  Classes.withShowLabel="{Binding HomeShowLabel, Converter={x:Static ObjectConverters.IsNotNull}}"
                                   Classes.withVoteCounts="{Binding HasVoteCounts}"
-                                  Margin="0,6,0,0" IsVisible="{Binding HasRatingLine}">
-                    <controls:RatingLine Ratings="{Binding Ratings}" TrailingText="{Binding HomeShowLabel}"
+                                  Margin="0,6,0,0" IsVisible="{Binding HasRatings}">
+                    <controls:RatingLine Ratings="{Binding Ratings}"
                                          TextElement.Foreground="{DynamicResource MutedTextBrush}"
                                          TextElement.FontSize="{DynamicResource SmallFontSize}" />
                 </controls:Marquee>

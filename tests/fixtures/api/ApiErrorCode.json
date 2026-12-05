@@ -17,5 +17,6 @@
   "WrongCode": "WrongCode",
   "Unreachable": "Unreachable",
   "PasswordTooEasy": "PasswordTooEasy",
-  "DownloadsOff": "DownloadsOff"
+  "DownloadsOff": "DownloadsOff",
+  "NameTaken": "NameTaken"
 }

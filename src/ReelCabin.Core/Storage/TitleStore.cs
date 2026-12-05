@@ -119,6 +119,23 @@ public sealed class TitleStore(LibraryDatabase db, TimeProvider? timeProvider = 
             .ToList();
     }
 
+    /// <summary>The library TMDB titles whose cached details are missing TMDB vote counts.</summary>
+    public IReadOnlyList<(int TmdbId, TitleKind Kind)> WithoutTmdbVotes()
+    {
+        using var connection = db.Open();
+        return connection.Query<(long TmdbId, string Kind)>(
+                """
+                SELECT t.tmdb_id, t.kind
+                FROM titles t
+                LEFT JOIN title_cache c ON c.scope = 'library' AND c.kind = t.kind AND c.tmdb_id = t.tmdb_id
+                WHERE t.tmdb_id > 0 AND t.tmdb_rating IS NOT NULL
+                  AND (c.json IS NULL OR NOT json_valid(c.json) OR COALESCE(json_extract(c.json, '$.tmdbVotes'), 0) <= 0)
+                ORDER BY t.id
+                """)
+            .Select(r => ((int)r.TmdbId, ParseKind(r.Kind)))
+            .ToList();
+    }
+
     /// <summary>The stored genres and people of a title; null when it has none or is not stored.</summary>
     public TitleFacts? Facts(int tmdbId, TitleKind kind)
     {

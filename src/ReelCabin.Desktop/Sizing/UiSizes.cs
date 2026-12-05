@@ -11,7 +11,8 @@ namespace ReelCabin.Desktop.Sizing;
 /// </summary>
 public sealed record UiSizes(
     double TextScale, double PosterWidth, double PosterGap, double SidebarWidth, double PageGutter, double TitlePosterWidth,
-    bool ScrollText = true, bool Motion = true, bool LightPosters = false, bool SmoothScrolling = true, bool ShowVoteCounts = false)
+    bool ScrollText = true, bool Motion = true, bool LightPosters = false, bool SmoothScrolling = true, bool ShowVoteCounts = false,
+    bool ShowHomeMediaTag = true)
 {
     /// <summary>Window widths, in device-independent pixels, at which the layout steps up once more.</summary>
     public static readonly IReadOnlyList<double> StepWidths = [1400, 1700, 2200, 3000];
@@ -39,7 +40,7 @@ public sealed record UiSizes(
         ("RowTitleFontSize", 17),
         ("DialogTitleFontSize", 18),
         ("EmptyTitleFontSize", 20),
-        ("PageTitleFontSize", 28),
+        ("PageTitleFontSize", 22),
     ];
 
     public double PosterHeight => PosterWidth * 1.5;
@@ -82,7 +83,8 @@ public sealed record UiSizes(
             Motion: motion,
             LightPosters: settings.LowSpec.Light,
             SmoothScrolling: animations && !settings.LowSpec.NoSmoothScrolling,
-            ShowVoteCounts: settings.Ratings.ShowVoteCounts);
+            ShowVoteCounts: settings.Ratings.ShowVoteCounts,
+            ShowHomeMediaTag: settings.ShowHomeMediaTag);
     }
 
     /// <summary>
@@ -105,6 +107,7 @@ public sealed record UiSizes(
         resources["PosterCellHeight"] = PosterCellHeight;
         resources["ScrollLongText"] = ScrollText;
         resources["SmoothScrolling"] = SmoothScrolling;
+        resources["ShowHomeMediaTag"] = ShowHomeMediaTag;
         resources["TitlePosterWidth"] = TitlePosterWidth;
         resources["TitlePosterHeight"] = TitlePosterHeight;
         resources["TitlePosterDecodeWidth"] = DecodeWidth(TitlePosterWidth, renderScaling);

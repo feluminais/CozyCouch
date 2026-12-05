@@ -663,7 +663,7 @@ public class LibraryEpisodeMapTests
 
         ContextMenu OpenMenu(EpisodeGraph graph)
         {
-            var cell = graph.Layout.CellRect(graph.Layout.Columns[0], 1);
+            var cell = graph.CellRect(graph.Layout.Columns[0], 1);
             var at = graph.TranslatePoint(cell.Center, window)!.Value;
             window.MouseDown(at, MouseButton.Right);
             window.MouseUp(at, MouseButton.Right);

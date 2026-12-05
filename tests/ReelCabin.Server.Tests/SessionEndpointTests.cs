@@ -235,4 +235,37 @@ public sealed class SessionEndpointTests
 
         Assert.Null(world.Fixture.Accounts.Get(world.Sam.Id)!.LastSeen);
     }
+
+    [Fact]
+    public async Task RenameMe_UpdatesName_RejectsDuplicate_AndValidatesLength()
+    {
+        await using var world = await World.StartAsync();
+        world.Fixture.NewPerson("Anna");
+
+        using (var okRequest = world.Fixture.Request("PUT", "/api/v1/me/name", world.Phone.Token))
+        {
+            okRequest.Content = new StringContent("""{"name":"  Samuel  "}""", Encoding.UTF8, "application/json");
+            var response = await world.Fixture.Client.SendAsync(okRequest, Ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var reply = await response.Content.ReadFromJsonAsync<MeReply>(ApiJson.Options, Ct);
+            Assert.Equal("Samuel", reply!.Name);
+            Assert.Equal("Samuel", world.Fixture.Accounts.Get(world.Sam.Id)!.Name);
+        }
+
+        using (var duplicateRequest = world.Fixture.Request("PUT", "/api/v1/me/name", world.Phone.Token))
+        {
+            duplicateRequest.Content = new StringContent("""{"name":"anna"}""", Encoding.UTF8, "application/json");
+            var dup = await world.Fixture.Client.SendAsync(duplicateRequest, Ct);
+            Assert.Equal(HttpStatusCode.Conflict, dup.StatusCode);
+            Assert.Equal(ApiErrorCode.NameTaken, await ServerFixture.CodeOf(dup));
+        }
+
+        using (var badRequest = world.Fixture.Request("PUT", "/api/v1/me/name", world.Phone.Token))
+        {
+            badRequest.Content = new StringContent("""{"name":"   "}""", Encoding.UTF8, "application/json");
+            var bad = await world.Fixture.Client.SendAsync(badRequest, Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+            Assert.Equal(ApiErrorCode.BadRequest, await ServerFixture.CodeOf(bad));
+        }
+    }
 }

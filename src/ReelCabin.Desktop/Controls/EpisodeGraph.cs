@@ -36,6 +36,9 @@ public sealed class EpisodeGraph : Control
     /// <summary>How strongly the outline of an episode with no file shows; the legend's swatch uses the same value.</summary>
     public const double NoFileOpacity = 0.7;
 
+    /// <summary>Room inside the control's bounds for the hover ring, which inflates 2.5 px past each cell.</summary>
+    public const double RingPad = 3;
+
     public static readonly StyledProperty<IReadOnlyList<GraphSeason>?> SeasonsProperty =
         AvaloniaProperty.Register<EpisodeGraph, IReadOnlyList<GraphSeason>?>(nameof(Seasons));
 
@@ -143,9 +146,12 @@ public sealed class EpisodeGraph : Control
 
     public GraphLayout Layout => _layout;
 
-    internal GraphEpisode? EpisodeAt(Point point) => _layout.HitTest(point) is { } cell && Seasons is { } seasons
-        ? seasons[cell.Season].Episodes[cell.Episode]
-        : null;
+    internal GraphEpisode? EpisodeAt(Point point) =>
+        _layout.HitTest(new Point(point.X - RingPad, point.Y - RingPad)) is { } cell && Seasons is { } seasons
+            ? seasons[cell.Season].Episodes[cell.Episode]
+            : null;
+
+    internal Rect CellRect(GraphLayout.Column column, int row) => Pad(_layout.CellRect(column, row));
 
     internal Rect? CellFor(int season, int episode)
     {
@@ -156,7 +162,7 @@ public sealed class EpisodeGraph : Control
             var series = seasons[column.Season];
             if (series.Number != season) continue;
             for (var row = 0; row < column.Count; row++)
-                if (series.Episodes[column.Start + row].Number == episode) return _layout.CellRect(column, row);
+                if (series.Episodes[column.Start + row].Number == episode) return Pad(_layout.CellRect(column, row));
         }
 
         return null;
@@ -164,14 +170,14 @@ public sealed class EpisodeGraph : Control
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        Relayout(availableSize.Width);
-        return _layout.Size;
+        Relayout(Math.Max(0, availableSize.Width - 2 * RingPad));
+        return _layout.Size == default ? default : new Size(_layout.Size.Width + 2 * RingPad, _layout.Size.Height + 2 * RingPad);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         // The page may give a different width than it measured with; wrap to the width the control really has.
-        if (Relayout(finalSize.Width)) InvalidateMeasure();
+        if (Relayout(Math.Max(0, finalSize.Width - 2 * RingPad))) InvalidateMeasure();
         return finalSize;
     }
 
@@ -214,6 +220,7 @@ public sealed class EpisodeGraph : Control
         var seasons = Seasons;
         if (seasons is null || _layout.Columns.Count == 0) return;
 
+        using var pad = context.PushTransform(Matrix.CreateTranslation(RingPad, RingPad));
         var progress = Mode == GraphMode.Progress;
         foreach (var column in _layout.Columns)
         {
@@ -388,7 +395,8 @@ public sealed class EpisodeGraph : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        var point = e.GetPosition(this);
+        var p = e.GetPosition(this);
+        var point = new Point(p.X - RingPad, p.Y - RingPad);
         var cell = _layout.HitTest(point);
         Hover(cell);
         Cursor = IsChoosable && (cell is not null || _layout.HitTestHeader(point) is not null) ? Hand : null;
@@ -399,7 +407,8 @@ public sealed class EpisodeGraph : Control
         base.OnPointerPressed(e);
         if (!IsChoosable || Seasons is not { } seasons || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
 
-        var point = e.GetPosition(this);
+        var p = e.GetPosition(this);
+        var point = new Point(p.X - RingPad, p.Y - RingPad);
         if (_layout.HitTest(point) is { } cell)
         {
             Chosen?.Invoke(this, new GraphChosenEventArgs(seasons[cell.Season].Number, seasons[cell.Season].Episodes[cell.Episode].Number));
@@ -433,6 +442,8 @@ public sealed class EpisodeGraph : Control
         }
 
         var column = ColumnOf(c);
-        HoverChanged?.Invoke(this, new GraphHoverEventArgs(Seasons[c.Season].Episodes[c.Episode], _layout.CellRect(column, c.Episode - column.Start)));
+        HoverChanged?.Invoke(this, new GraphHoverEventArgs(Seasons[c.Season].Episodes[c.Episode], Pad(_layout.CellRect(column, c.Episode - column.Start))));
     }
+
+    private static Rect Pad(Rect rect) => rect.Translate(new Vector(RingPad, RingPad));
 }

@@ -27,3 +27,8 @@ public sealed class MetadataUnavailableException(
 
     public MetadataProblem Problem => new(Reason, Service, RetryAt);
 }
+
+public enum KeyCheckStatus { Valid, InvalidFormat, Rejected, Suspended, Offline, Error }
+
+/// <summary>Outcome of testing an API key against its service.</summary>
+public sealed record KeyCheckResult(KeyCheckStatus Status, string? Message = null);

@@ -29,28 +29,58 @@ public sealed class TitleFactsBlockTests
     }
 
     [Fact]
-    public void ALongCast_ShowsTheFirstEight_AndListsAllInItsOwnBox()
+    public void AShow_ShowsTheFirstEight_AndListsAllWhenExpanded()
     {
-        _block.ShowFacts(949, TitleKind.Movie, Facts(3));
-        _block.ShowCast(949, TitleKind.Movie, Cast(64));
+        _block.ShowFacts(1398, TitleKind.Show, Facts(3));
+        _block.ShowCast(1398, TitleKind.Show, Cast(64));
 
         Assert.Equal(TitleFactsBlock.Shown, _block.Cast.Count);
         Assert.Equal("Role 1", _block.Cast[0].Role);
+        Assert.True(_block.ShowToggle);
+        Assert.True(_block.ShowsFirstNames);
+        Assert.False(_block.ShowsFullCast);
         Assert.Empty(_block.FullCast);
         Assert.Equal("Show all 64", _block.ToggleText);
 
         _block.ToggleCommand.Execute(null);
         Assert.Equal(TitleFactsBlock.Shown, _block.Cast.Count);
+        Assert.True(_block.ShowsFullCast);
+        Assert.True(_block.ShowFilter);
         Assert.Equal(64, _block.FullCast.Count);
         Assert.Equal("Show less", _block.ToggleText);
 
         _block.ToggleCommand.Execute(null);
+        Assert.False(_block.ShowsFullCast);
         Assert.Empty(_block.FullCast);
+    }
+
+    [Fact]
+    public void AMovie_AlwaysShowsFullScrollableCast_WithNoToggle()
+    {
+        _block.ShowFacts(949, TitleKind.Movie, Facts(5));
+        Assert.True(_block.ShowsFullCast);
+        Assert.False(_block.ShowsFirstNames);
+        Assert.False(_block.ShowToggle);
+        Assert.False(_block.ShowFilter);
+        Assert.False(_block.ShowCastHeader);
+        Assert.Equal(5, _block.FullCast.Count);
+
+        _block.ShowCast(949, TitleKind.Movie, Cast(64));
+        Assert.True(_block.ShowsFullCast);
+        Assert.False(_block.ShowsFirstNames);
+        Assert.False(_block.ShowToggle);
+        Assert.True(_block.ShowFilter);
+        Assert.True(_block.ShowCastHeader);
+        Assert.Equal(64, _block.FullCast.Count);
+
+        _block.CastFilter = "Role 12";
+        Assert.Equal(["Actor 12"], _block.FullCast.Select(c => c.Name));
     }
 
     [Fact]
     public void AShowsCast_LeadsWithTheMostEpisodes_KeepingBillingOrderOnATie()
     {
+        Assert.False(_block.ShowEpisodes);
         _block.ShowFacts(1398, TitleKind.Show, Facts(0));
         _block.ShowCast(1398, TitleKind.Show,
         [
@@ -59,6 +89,9 @@ public sealed class TitleFactsBlockTests
         ]);
 
         Assert.Equal(["James Gandolfini", "Edie Falco", "Robert Iler", "Guest"], _block.Cast.Select(c => c.Name));
+        Assert.All(_block.Cast, c => Assert.Null(c.EpisodesText));
+
+        _block.ShowEpisodes = true;
         Assert.Equal("86 episodes", _block.Cast[0].EpisodesText);
         Assert.Equal("1 episode", _block.Cast[3].EpisodesText);
     }
@@ -118,8 +151,8 @@ public sealed class TitleFactsBlockTests
     [Fact]
     public void ShowAll_SwapsTheInlineNamesForTheBox_SoEachNameShowsOnce()
     {
-        _block.ShowFacts(949, TitleKind.Movie, Facts(3));
-        _block.ShowCast(949, TitleKind.Movie, Cast(20));
+        _block.ShowFacts(1398, TitleKind.Show, Facts(3));
+        _block.ShowCast(1398, TitleKind.Show, Cast(20));
         Assert.True(_block.ShowsFirstNames);
         Assert.Empty(_block.FullCast);
 
@@ -135,11 +168,11 @@ public sealed class TitleFactsBlockTests
     [Fact]
     public void ARefreshOfTheSameTitle_KeepsTheWholeCast_AndItsExpansion()
     {
-        _block.ShowFacts(949, TitleKind.Movie, Facts(3));
-        _block.ShowCast(949, TitleKind.Movie, Cast(20));
+        _block.ShowFacts(1398, TitleKind.Show, Facts(3));
+        _block.ShowCast(1398, TitleKind.Show, Cast(20));
         _block.ToggleCommand.Execute(null);
 
-        _block.ShowFacts(949, TitleKind.Movie, Facts(3));
+        _block.ShowFacts(1398, TitleKind.Show, Facts(3));
 
         Assert.Equal(20, _block.FullCast.Count);
         Assert.True(_block.Expanded);

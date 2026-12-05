@@ -50,12 +50,39 @@ public sealed partial class BrowseViewModel : CardPageViewModel
     private IReadOnlyDictionary<string, PosterCardViewModel> _known = new Dictionary<string, PosterCardViewModel>();
     private Cards _cards = new([], []);
     private int _sortIndex;
+    private int _voteSourceIndex = 1;
+    private bool _voteSourceChosen;
 
     [ObservableProperty]
     public partial bool ShowRoleFilters { get; private set; }
 
     [ObservableProperty]
     public partial bool ShowVoteFilter { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VoteFilterLabel))]
+    public partial bool ShowVoteSourcePicker { get; private set; }
+
+    public IReadOnlyList<string> VoteSourceLabels { get; } = ["IMDb", "TMDB"];
+
+    public int VoteSourceIndex
+    {
+        get => _voteSourceIndex;
+        set
+        {
+            if (value is < 0 or > 1 || value == _voteSourceIndex) return;
+
+            _voteSourceIndex = value;
+            _voteSourceChosen = true;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(VoteFilterLabel));
+            ApplyControls();
+        }
+    }
+
+    private RatingSource ActiveVoteSource => _voteSourceIndex == 0 ? RatingSource.Imdb : RatingSource.Tmdb;
+
+    public string VoteFilterLabel => ShowVoteSourcePicker ? "Min. votes" : ActiveVoteSource == RatingSource.Imdb ? "Min. IMDb votes" : "Min. TMDB votes";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(MinimumVotesText))]
@@ -138,7 +165,24 @@ public sealed partial class BrowseViewModel : CardPageViewModel
             _known = PosterCards.Index([.. cards.Library, .. cards.Others]);
             _cards = cards;
             ShowRoleFilters = _target.Acting && credits?.Acting.Any(c => c.IsVoice || c.IsOnScreen) == true;
-            ShowVoteFilter = HasSort && (cards.Library.Any(c => Votes(c) > 0) || cards.Others.Any(c => Votes(c) > 0));
+            var visible = _s.VisibleRatings;
+            var hasImdb = visible.Imdb && (cards.Library.Any(c => VotesFor(c, RatingSource.Imdb) > 0) || cards.Others.Any(c => VotesFor(c, RatingSource.Imdb) > 0));
+            var hasTmdb = visible.Tmdb && (cards.Library.Any(c => VotesFor(c, RatingSource.Tmdb) > 0) || cards.Others.Any(c => VotesFor(c, RatingSource.Tmdb) > 0));
+            ShowVoteFilter = HasSort && (hasImdb || hasTmdb);
+            ShowVoteSourcePicker = ShowVoteFilter && hasImdb && hasTmdb;
+            var preferred = (hasImdb, hasTmdb) switch
+            {
+                (true, false) => 0,
+                (false, true) => 1,
+                (true, true) when !_voteSourceChosen => _s.LeadRating() == RatingSource.Imdb ? 0 : 1,
+                _ => _voteSourceIndex,
+            };
+            if (preferred != _voteSourceIndex)
+            {
+                _voteSourceIndex = preferred;
+                OnPropertyChanged(nameof(VoteSourceIndex));
+                OnPropertyChanged(nameof(VoteFilterLabel));
+            }
             IsLoaded = true;
             ApplyControls();
         });
@@ -196,7 +240,7 @@ public sealed partial class BrowseViewModel : CardPageViewModel
         IReadOnlyList<PosterCardViewModel> Display(List<PosterCardViewModel> cards)
         {
             var matches = VoiceOnly || OnScreenOnly ? cards.Where(MatchesRole) : cards;
-            if (MinimumVotes > 0) matches = matches.Where(c => Rating(c) is > 0 && Votes(c) >= MinimumVotes);
+            if (MinimumVotes > 0) matches = matches.Where(c => Rating(c) is > 0 && VotesFor(c, ActiveVoteSource) >= MinimumVotes);
             return SortIndex switch
             {
                 1 => matches.OrderBy(c => Year(c) ?? int.MaxValue).ToList(),
@@ -212,11 +256,11 @@ public sealed partial class BrowseViewModel : CardPageViewModel
 
     private static double? Rating(PosterCardViewModel card) => card.Source is SearchCandidate online ? online.Rating : card.Subject?.Rating;
 
-    private static int Votes(PosterCardViewModel card) => card.Source switch
+    private static int VotesFor(PosterCardViewModel card, RatingSource source) => card.Source switch
     {
-        TitleCard local => local.RatingFrom == RatingSource.Imdb ? local.ImdbVotes : local.TmdbVotes,
-        WatchlistEntry saved => saved.RatingFrom == RatingSource.Imdb ? saved.ImdbVotes : saved.TmdbVotes,
-        SearchCandidate online => online.RatingFrom == RatingSource.Imdb ? online.ImdbVotes : online.VoteCount,
+        TitleCard local => source == RatingSource.Imdb ? local.ImdbVotes : local.TmdbVotes,
+        WatchlistEntry saved => source == RatingSource.Imdb ? saved.ImdbVotes : saved.TmdbVotes,
+        SearchCandidate online => source == RatingSource.Imdb ? online.ImdbVotes : online.VoteCount,
         _ => 0,
     };
 

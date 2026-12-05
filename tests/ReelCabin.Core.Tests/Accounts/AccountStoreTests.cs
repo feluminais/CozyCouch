@@ -254,4 +254,22 @@ public sealed class AccountStoreTests : IDisposable
         Assert.Null(_store.ViewerOf(_store.Get(LibraryDatabase.OwnerId)!).AllowedFolderIds);
         Assert.True(_store.ViewerOf(_store.Get(LibraryDatabase.OwnerId)!).IsOwner);
     }
+
+    [Fact]
+    public void Rename_WorksForOwnerAndViewer_RejectsDuplicatesAcrossCase_AndAllowsOwnRecasing()
+    {
+        var anna = _store.Create("Анна", null);
+        _store.Create("Boris", null);
+
+        var ownerRenamed = _store.Rename(LibraryDatabase.OwnerId, "  Host  ");
+        Assert.Equal("Host", ownerRenamed.Name);
+
+        var viewerRenamed = _store.Rename(anna.Id, "АННА");
+        Assert.Equal("АННА", viewerRenamed.Name);
+
+        Assert.Throws<DuplicateNameException>(() => _store.Rename(anna.Id, "boris"));
+        Assert.Throws<DuplicateNameException>(() => _store.Rename(anna.Id, "host"));
+        Assert.Throws<ArgumentException>(() => _store.Rename(anna.Id, "   "));
+        Assert.Throws<ArgumentException>(() => _store.Rename(anna.Id, new string('x', AccountStore.MaxNameLength + 1)));
+    }
 }

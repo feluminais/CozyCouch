@@ -295,7 +295,7 @@ public sealed class OmdbClientTests : IDisposable
         }));
 
         for (var i = 0; i < 5; i++) await Unavailable(() => rig.Client.GetTitleAsync("tt1", Ct));
-        Assert.Equal("OMDb answered 500.", Assert.Single(rig.Hub.Recent).Message);
+        Assert.Equal("OMDb is temporarily unavailable.", Assert.Single(rig.Hub.Recent).Message);
 
         mode = "down";
         for (var i = 0; i < 5; i++) await Unavailable(() => rig.Client.GetTitleAsync("tt1", Ct));
@@ -304,5 +304,20 @@ public sealed class OmdbClientTests : IDisposable
         mode = "ok";
         await rig.Client.GetTitleAsync("tt1", Ct);
         Assert.Empty(rig.Hub.Recent);
+    }
+
+    [Fact]
+    public async Task MalformedKey_IsRejectedWithoutHttp_AndVerifyKeyAsyncChecksStatus()
+    {
+        var handler = StubHandler.Status(HttpStatusCode.OK);
+        var badRig = Build(handler, key: "bad key with spaces");
+        var ex = await Unavailable(() => badRig.Client.GetTitleAsync("tt1", Ct));
+        Assert.Equal(UnavailableReason.KeyRejected, ex.Reason);
+        Assert.Equal(0, handler.Calls);
+
+        Assert.Equal(KeyCheckStatus.InvalidFormat, (await Build(StubHandler.Status(HttpStatusCode.OK)).Client.VerifyKeyAsync("not valid", Ct)).Status);
+        Assert.Equal(KeyCheckStatus.Valid, (await Build(Answer("""{"Title":"The Matrix","Response":"True"}""")).Client.VerifyKeyAsync(Key, Ct)).Status);
+        Assert.Equal(KeyCheckStatus.Rejected, (await Build(StubHandler.Status(HttpStatusCode.Unauthorized)).Client.VerifyKeyAsync(Key, Ct)).Status);
+        Assert.Equal(KeyCheckStatus.Offline, (await Build(new StubHandler((_, _) => throw new HttpRequestException("down"))).Client.VerifyKeyAsync(Key, Ct)).Status);
     }
 }

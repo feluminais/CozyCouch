@@ -36,6 +36,9 @@ public enum ApiErrorCode
 
     /// <summary>The owner turned downloads off for this account. Streaming still works.</summary>
     DownloadsOff,
+
+    /// <summary>Another account already has that name.</summary>
+    NameTaken,
 }
 
 /// <param name="Code">Required, because an enum left out would read as its first member.</param>

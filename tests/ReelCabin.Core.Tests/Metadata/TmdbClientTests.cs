@@ -441,14 +441,15 @@ public class TmdbClientTests
     }
 
     [Fact]
-    public async Task Http429_GivesUpAfterThreeRetries_WithServerError()
+    public async Task Http429_GivesUpAfterThreeRetries_WithRateLimited()
     {
         var handler = StubHandler.Status(HttpStatusCode.TooManyRequests);
         var rig = Build(handler);
 
         var ex = await Unavailable(() => rig.Client.SearchAsync("Heat", null, TitleKind.Movie, Ct));
 
-        Assert.Equal(UnavailableReason.ServerError, ex.Reason);
+        Assert.Equal(UnavailableReason.RateLimited, ex.Reason);
+        Assert.NotNull(ex.RetryAt);
         Assert.Equal(4, handler.Calls); // first try plus three retries
         Assert.Equal(3, rig.Clock.Delays.Count);
     }
@@ -640,7 +641,7 @@ public class TmdbClientTests
         }));
 
         for (var i = 0; i < 5; i++) await Unavailable(() => rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
-        Assert.Equal("TMDB answered 500.", Assert.Single(rig.Hub.Recent).Message);
+        Assert.Equal("TMDB is temporarily unavailable.", Assert.Single(rig.Hub.Recent).Message);
 
         mode = "down";
         for (var i = 0; i < 5; i++) await Unavailable(() => rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
@@ -682,5 +683,60 @@ public class TmdbClientTests
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData("eyJ foo")]
+    [InlineData("https://api.themoviedb.org/3/movie/1")]
+    [InlineData("ключ")]
+    public async Task MalformedKey_IsKeyRejected_WithoutHttpOrFormatException(string badKey)
+    {
+        var handler = StubHandler.Status(HttpStatusCode.OK);
+        var rig = Build(handler, badKey);
+
+        var ex = await Unavailable(() => rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
+
+        Assert.Equal(UnavailableReason.KeyRejected, ex.Reason);
+        Assert.Equal(KeyState.Rejected, rig.Hub.Current.KeyState);
+        Assert.Equal(0, handler.Calls);
+    }
+
+    [Fact]
+    public async Task BearerPrefix_IsNormalized_AndSentOnce()
+    {
+        string? auth = null;
+        var rig = Build(new StubHandler((_, request) =>
+        {
+            auth = request.Headers.Authorization?.ToString();
+            return Json("""{"results":[]}""");
+        }), $"Bearer {BearerKey}");
+
+        await rig.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct);
+
+        Assert.Equal($"Bearer {BearerKey}", auth);
+    }
+
+    [Fact]
+    public async Task SuspendedStatusCode_And404_ClassifyCleanly()
+    {
+        var suspended = Build(new StubHandler((_, _) => Json("""{"success":false,"status_code":10,"status_message":"Account suspended."}""", HttpStatusCode.Unauthorized)));
+        var ex10 = await Unavailable(() => suspended.Client.SearchAsync("Dune", null, TitleKind.Movie, Ct));
+        Assert.Equal(UnavailableReason.KeyRejected, ex10.Reason);
+        Assert.Contains("suspended", ex10.Message, StringComparison.OrdinalIgnoreCase);
+
+        var missing = Build(new StubHandler((_, _) => Json("""{"success":false,"status_code":34,"status_message":"The resource you requested could not be found."}""", HttpStatusCode.NotFound)));
+        var ex404 = await Unavailable(() => missing.Client.GetTitleAsync(999, TitleKind.Movie, Ct));
+        Assert.Equal(UnavailableReason.ServerError, ex404.Reason);
+        Assert.Empty(missing.Hub.Recent); // a single missing resource must not add a global error banner
+    }
+
+    [Fact]
+    public async Task VerifyKeyAsync_MapsValidRejectedSuspendedOfflineAndBadFormat()
+    {
+        Assert.Equal(KeyCheckStatus.InvalidFormat, (await Build(StubHandler.Status(HttpStatusCode.OK)).Client.VerifyKeyAsync("not a key", Ct)).Status);
+        Assert.Equal(KeyCheckStatus.Valid, (await Build(new StubHandler((_, _) => Json("""{"success":true}"""))).Client.VerifyKeyAsync($"Bearer {BearerKey}", Ct)).Status);
+        Assert.Equal(KeyCheckStatus.Suspended, (await Build(new StubHandler((_, _) => Json("""{"status_code":10}""", HttpStatusCode.Unauthorized))).Client.VerifyKeyAsync(V3Key, Ct)).Status);
+        Assert.Equal(KeyCheckStatus.Rejected, (await Build(new StubHandler((_, _) => Json("""{"status_code":7}""", HttpStatusCode.Unauthorized))).Client.VerifyKeyAsync(V3Key, Ct)).Status);
+        Assert.Equal(KeyCheckStatus.Offline, (await Build(new StubHandler((_, _) => throw new HttpRequestException("offline"))).Client.VerifyKeyAsync(V3Key, Ct)).Status);
     }
 }

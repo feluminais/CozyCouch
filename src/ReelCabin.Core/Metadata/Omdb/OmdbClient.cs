@@ -128,6 +128,78 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider, ITitleSource
         return Text(episode?.Plot);
     }
 
+    public static string NormalizeKey(string? raw) => (raw ?? "").Trim();
+
+    public static bool IsValidFormat(string key) =>
+        key.Length > 0
+        && !key.Contains("://", StringComparison.Ordinal)
+        && key.All(c => c is >= '!' and <= '~');
+
+    /// <summary>Tests an OMDb key without changing saved settings.</summary>
+    public async Task<KeyCheckResult> VerifyKeyAsync(string rawKey, CancellationToken ct)
+    {
+        var key = NormalizeKey(rawKey);
+        if (!IsValidFormat(key))
+            return new KeyCheckResult(KeyCheckStatus.InvalidFormat);
+
+        var uri = new Uri($"{BaseUrl}?apikey={Uri.EscapeDataString(key)}&i=tt0133093");
+        HttpResponseMessage reply;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            reply = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            return new KeyCheckResult(KeyCheckStatus.Offline);
+        }
+
+        using (reply)
+        {
+            if (reply.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                _hub.SetRatingsKeyState(KeyState.Rejected);
+                return new KeyCheckResult(KeyCheckStatus.Rejected);
+            }
+
+            if (reply.StatusCode == HttpStatusCode.TooManyRequests)
+                return new KeyCheckResult(KeyCheckStatus.Error, "OMDb request limit reached.");
+
+            if (!reply.IsSuccessStatusCode)
+                return new KeyCheckResult(KeyCheckStatus.Error, $"OMDb answered {(int)reply.StatusCode}.");
+
+            try
+            {
+                var body = await reply.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var dto = JsonSerializer.Deserialize<OmdbTitle>(body, Json);
+                if (dto is null) return new KeyCheckResult(KeyCheckStatus.Error, "OMDb sent an unreadable response.");
+                if (string.Equals(dto.Response, "False", StringComparison.OrdinalIgnoreCase))
+                {
+                    var err = dto.Error ?? "";
+                    if (err.Contains("API key", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _hub.SetRatingsKeyState(KeyState.Rejected);
+                        return new KeyCheckResult(KeyCheckStatus.Rejected);
+                    }
+                    if (err.Contains("limit", StringComparison.OrdinalIgnoreCase))
+                        return new KeyCheckResult(KeyCheckStatus.Error, "OMDb request limit reached.");
+                }
+
+                _hub.SetRatingsKeyState(KeyState.Ok);
+                _log.Answered();
+                return new KeyCheckResult(KeyCheckStatus.Valid);
+            }
+            catch (JsonException)
+            {
+                return new KeyCheckResult(KeyCheckStatus.Error, "OMDb sent an unreadable response.");
+            }
+        }
+    }
+
     // ---- requests -------------------------------------------------------------------------------
 
     // Season 0 holds TMDB's specials; OMDb has none, and asking would only spend a request.
@@ -141,11 +213,19 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider, ITitleSource
         Func<T, string?> error, CancellationToken ct)
         where T : class
     {
-        var key = _keyAccessor();
-        if (string.IsNullOrWhiteSpace(key))
+        var raw = _keyAccessor();
+        if (string.IsNullOrWhiteSpace(raw))
         {
             _hub.SetRatingsKeyState(KeyState.Missing);
             throw new MetadataUnavailableException(UnavailableReason.NoKey, "No OMDb key is set.", service: ApiService.Omdb);
+        }
+
+        var key = NormalizeKey(raw);
+        if (!IsValidFormat(key))
+        {
+            _hub.SetRatingsKeyState(KeyState.Rejected);
+            _log.KeyRejected("Paste your OMDb API key on its own in Settings.");
+            throw new MetadataUnavailableException(UnavailableReason.KeyRejected, "OMDb API key has an invalid format.", service: ApiService.Omdb);
         }
 
         if (_budget is not null && !_budget.TryTake(ApiService.Omdb))
@@ -157,7 +237,7 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider, ITitleSource
 
         _log.Allowed();
 
-        var pairs = new List<string> { $"apikey={Uri.EscapeDataString(key.Trim())}" };
+        var pairs = new List<string> { $"apikey={Uri.EscapeDataString(key)}" };
         pairs.AddRange(query.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}"));
         var uri = new Uri($"{BaseUrl}?{string.Join('&', pairs)}");
 
@@ -179,9 +259,17 @@ public sealed class OmdbClient : IRatingLookup, IMetadataProvider, ITitleSource
             _log.Reached();
             if (reply.StatusCode == HttpStatusCode.Unauthorized) throw KeyRejected();
 
+            if (reply.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                _log.Failed("OMDb says its request limit is reached.");
+                throw new MetadataUnavailableException(UnavailableReason.RateLimited, "OMDb request limit reached.", service: ApiService.Omdb);
+            }
+
             if (!reply.IsSuccessStatusCode)
             {
-                var message = $"OMDb answered {(int)reply.StatusCode}.";
+                var message = (int)reply.StatusCode >= 500
+                    ? "OMDb is temporarily unavailable."
+                    : $"OMDb answered {(int)reply.StatusCode}.";
                 _log.Failed(message);
                 throw new MetadataUnavailableException(UnavailableReason.ServerError, message, service: ApiService.Omdb);
             }

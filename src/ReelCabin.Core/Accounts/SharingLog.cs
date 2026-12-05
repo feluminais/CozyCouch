@@ -4,7 +4,7 @@ using ReelCabin.Core.Storage;
 
 namespace ReelCabin.Core.Accounts;
 
-public enum SharingEvent { Joined, SignedIn, SignInLocked, StartedWatching, FinishedWatching, StreamStopped, SignedOut, Disabled, PasswordReset, Removed, NewAddress, WrongPairingCode }
+public enum SharingEvent { Joined, SignedIn, SignInLocked, StartedWatching, FinishedWatching, StreamStopped, SignedOut, Disabled, PasswordReset, Removed, NewAddress, WrongPairingCode, Renamed }
 
 /// <param name="UserId">Null once the account was removed.</param>
 /// <param name="At">In UTC.</param>

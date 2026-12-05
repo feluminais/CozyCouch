@@ -5,6 +5,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Metadata.Omdb;
+using ReelCabin.Core.Metadata.Tmdb;
 using ReelCabin.Core.Playback;
 using ReelCabin.Core.Players;
 using ReelCabin.Core.Players.MediaControls;
@@ -37,11 +39,15 @@ public sealed partial class SettingsViewModel : PageViewModel
     // Told of every save of a key field, also one that left the key as it was: a rejected key is then tried again.
     private readonly Action? _keySaved;
     private readonly Action? _openKeyGuide;
+    private readonly Func<string, CancellationToken, Task<KeyCheckResult>>? _verifyTmdbKey;
+    private readonly Func<string, CancellationToken, Task<KeyCheckResult>>? _verifyOmdbKey;
     private const string UnreadableMessage = "Settings weren't saved because they couldn't be read. Restart ReelCabin and try again.";
     private const string NotSavedMessage = "Couldn't save that change. See the status panel.";
 
     private bool _applying;
     private bool _readFailed;
+    private int _tmdbEdits;
+    private int _omdbEdits;
 
     public SettingsViewModel(
         SettingsStore settings,
@@ -56,7 +62,9 @@ public sealed partial class SettingsViewModel : PageViewModel
         EditedRatingsViewModel? editedRatings = null,
         Action? keySaved = null,
         FollowChecks? followChecks = null,
-        ImdbDataViewModel? imdbData = null)
+        ImdbDataViewModel? imdbData = null,
+        Func<string, CancellationToken, Task<KeyCheckResult>>? verifyTmdbKey = null,
+        Func<string, CancellationToken, Task<KeyCheckResult>>? verifyOmdbKey = null)
         : base("Settings")
     {
         ImdbData = imdbData;
@@ -65,6 +73,8 @@ public sealed partial class SettingsViewModel : PageViewModel
         _keySaved = keySaved;
         _followChecks = followChecks;
         _openKeyGuide = openKeyGuide;
+        _verifyTmdbKey = verifyTmdbKey;
+        _verifyOmdbKey = verifyOmdbKey;
         _settings = settings;
         _detector = detector;
         _hub = hub;
@@ -106,6 +116,7 @@ public sealed partial class SettingsViewModel : PageViewModel
             SelectedPosterSize = PosterSizeOptions.First(o => o.Size == saved.PosterSize);
             GrowWithWindow = saved.GrowWithWindow;
             ScrollLongText = saved.ScrollLongText;
+            ShowHomeMediaTag = saved.ShowHomeMediaTag;
             ShowCastEpisodeCount = saved.ShowCastEpisodeCount;
             LowSpecOn = saved.LowSpec.On;
             StillMotion = saved.LowSpec.StillMotion;
@@ -188,18 +199,58 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public string HelpLinkUrl => HelpUrl;
 
-    partial void OnTmdbKeyChanged(string value) => KeyStatus = "";
+    partial void OnTmdbKeyChanged(string value)
+    {
+        _tmdbEdits++;
+        KeyStatus = "";
+    }
 
     [RelayCommand]
-    private void SaveKey()
+    private async Task SaveKeyAsync()
     {
-        var key = TmdbKey.Trim();
+        var key = TmdbAuth.NormalizeKey(TmdbKey);
+        if (key.Length > 0 && !TmdbAuth.IsValidFormat(key))
+        {
+            KeyStatus = "Paste the TMDB API key or read access token on its own.";
+            return;
+        }
+
         var saved = Update(s => s with { TmdbKey = key.Length == 0 ? null : key });
 
         TmdbKey = key;
         KeyStatus = KeyStatusAfter(key, saved);
         ReadSavedKeys();
         if (saved) _keySaved?.Invoke();
+        if (saved && key.Length > 0 && _verifyTmdbKey is { } verify)
+            await VerifyTmdbKeyAsync(verify, key);
+    }
+
+    private async Task VerifyTmdbKeyAsync(Func<string, CancellationToken, Task<KeyCheckResult>> verify, string key)
+    {
+        var edits = _tmdbEdits;
+        KeyStatus = "Checking key…";
+        KeyCheckResult check;
+        try
+        {
+            check = await verify(key, CancellationToken.None);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Verifying the TMDB key failed: {e.GetType().Name}");
+            check = new KeyCheckResult(KeyCheckStatus.Error);
+        }
+
+        if (edits != _tmdbEdits) return;
+
+        KeyStatus = check.Status switch
+        {
+            KeyCheckStatus.Valid => "Saved and verified",
+            KeyCheckStatus.Rejected => "Saved, but TMDB rejected this key.",
+            KeyCheckStatus.Suspended => "Saved, but TMDB suspended this key.",
+            KeyCheckStatus.Offline => "Saved (couldn't reach TMDB to check it).",
+            KeyCheckStatus.InvalidFormat => "Paste the TMDB API key or read access token on its own.",
+            _ => check.Message is { } msg ? $"Saved ({msg})" : "Saved",
+        };
     }
 
     [RelayCommand]
@@ -400,18 +451,57 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     public string OmdbHelpLinkText => "Get a free key";
 
-    partial void OnOmdbKeyChanged(string value) => OmdbKeyStatus = "";
+    partial void OnOmdbKeyChanged(string value)
+    {
+        _omdbEdits++;
+        OmdbKeyStatus = "";
+    }
 
     [RelayCommand]
-    private void SaveOmdbKey()
+    private async Task SaveOmdbKeyAsync()
     {
-        var key = OmdbKey.Trim();
+        var key = OmdbClient.NormalizeKey(OmdbKey);
+        if (key.Length > 0 && !OmdbClient.IsValidFormat(key))
+        {
+            OmdbKeyStatus = "Paste the OMDb API key on its own.";
+            return;
+        }
+
         var saved = Update(s => s with { OmdbKey = key.Length == 0 ? null : key });
 
         OmdbKey = key;
         OmdbKeyStatus = KeyStatusAfter(key, saved);
         ReadSavedKeys();
         if (saved) _keySaved?.Invoke();
+        if (saved && key.Length > 0 && _verifyOmdbKey is { } verify)
+            await VerifyOmdbKeyAsync(verify, key);
+    }
+
+    private async Task VerifyOmdbKeyAsync(Func<string, CancellationToken, Task<KeyCheckResult>> verify, string key)
+    {
+        var edits = _omdbEdits;
+        OmdbKeyStatus = "Checking key…";
+        KeyCheckResult check;
+        try
+        {
+            check = await verify(key, CancellationToken.None);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Verifying the OMDb key failed: {e.GetType().Name}");
+            check = new KeyCheckResult(KeyCheckStatus.Error);
+        }
+
+        if (edits != _omdbEdits) return;
+
+        OmdbKeyStatus = check.Status switch
+        {
+            KeyCheckStatus.Valid => "Saved and verified",
+            KeyCheckStatus.Rejected => "Saved, but OMDb rejected this key.",
+            KeyCheckStatus.Offline => "Saved (couldn't reach OMDb to check it).",
+            KeyCheckStatus.InvalidFormat => "Paste the OMDb API key on its own.",
+            _ => check.Message is { } msg ? $"Saved ({msg})" : "Saved",
+        };
     }
 
     private void ReadSavedKeys()
@@ -750,6 +840,14 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     partial void OnScrollLongTextChanged(bool value) =>
         SaveChoice(s => s with { ScrollLongText = value }, v => ScrollLongText = v, value, !value);
+
+    public string ShowHomeMediaTagLabel => "Show movie/show tag on Home";
+
+    [ObservableProperty]
+    public partial bool ShowHomeMediaTag { get; set; }
+
+    partial void OnShowHomeMediaTagChanged(bool value) =>
+        SaveChoice(s => s with { ShowHomeMediaTag = value }, v => ShowHomeMediaTag = v, value, !value);
 
     partial void OnGrowWithWindowChanged(bool value) =>
         SaveChoice(s => s with { GrowWithWindow = value }, v => GrowWithWindow = v, value, !value);

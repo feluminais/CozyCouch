@@ -338,7 +338,7 @@ public class HomeViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task Home_ShowsWithoutRatingsOrEpisodeTotals_StillIdentifyTheirType()
+    public async Task Home_Cards_ShowMovieAndSeriesTags_WhenEnabled_AndHideWhenOff()
     {
         _library.Continue.Add(FakeLibrary.Resume(1, "Heat"));
         _library.Continue.Add(FakeLibrary.Resume(2, "Arcane", episode: "S01E04") with { Kind = TitleKind.Show });
@@ -350,41 +350,39 @@ public class HomeViewModelTests : IDisposable
         window.Show();
         Ui.Flush();
 
-        var shows = view.GetVisualDescendants().OfType<TextBlock>()
-            .Where(t => t.IsEffectivelyVisible && t.Text == "Show");
-        Assert.Equal(["Arcane", "Bluey"], shows.Select(t => t.FindAncestorOfType<PosterCard>()!.DataContext)
-            .Cast<PosterCardViewModel>().Select(c => c.Name));
+        var tags = view.GetVisualDescendants().OfType<Border>().Where(b => b.Name == "HomeMediaTag" && b.IsEffectivelyVisible).ToList();
+        Assert.Equal(3, tags.Count);
+        var visibleLabels = tags.SelectMany(t => t.GetVisualDescendants().OfType<TextBlock>())
+            .Where(t => t.IsEffectivelyVisible)
+            .Select(t => t.Text!)
+            .Order()
+            .ToArray();
+        Assert.Equal(["MOVIE", "SERIES", "SERIES"], visibleLabels);
+
+        window.Resources["ShowHomeMediaTag"] = false;
+        Ui.Flush();
+        Assert.DoesNotContain(view.GetVisualDescendants().OfType<Border>(), b => b.Name == "HomeMediaTag" && b.IsEffectivelyVisible);
         window.Close();
     }
 
     [AvaloniaFact]
-    public async Task Home_KeepsTheEpisodeTotalInViewWithBothRatingSources()
+    public async Task Home_SectionHeadings_MatchListHeadingSizeAndThemeColor()
     {
-        _library.Continue.Add(FakeLibrary.Resume(1, "Lost", episode: "S01E04") with
-        {
-            Kind = TitleKind.Show,
-            ImdbRating = 8.3,
-            TmdbRating = 7.9,
-            EpisodeCount = 121,
-        });
-        _library.Recent.Add(FakeLibrary.Card(2, "Special", TitleKind.Show) with
-        {
-            Facts = new TitleFacts([], [], [], EpisodeCount: 1),
-        });
-
-        var (_, home) = await LoadedHome();
-        var view = new HomeView { DataContext = home };
-        var window = new Window { Width = 1000, Height = 850, Content = view };
+        _library.Recent.Add(FakeLibrary.Card(1, "Coco"));
+        var (shell, home) = await LoadedHome();
+        var window = new MainWindow { DataContext = shell, Width = 1000, Height = 700 };
         window.Show();
         Ui.Flush();
 
-        var counts = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToArray();
-        var total = counts.Single(t => t.Text == "121 episodes");
-        var poster = total.FindAncestorOfType<PosterCard>()!;
-        var rightEdge = total.TranslatePoint(new Point(total.Bounds.Width, 0), poster)!.Value.X;
-        Assert.InRange(rightEdge, 0, poster.Bounds.Width);
-        Assert.Equal(2, poster.GetVisualDescendants().OfType<RatingLabel>().Count(r => r.IsEffectivelyVisible));
-        Assert.Contains(counts, t => t.Text == "1 episode");
+        var homeHeading = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Continue watching");
+        var homeFontSize = homeHeading.FontSize;
+        var homeForeground = homeHeading.Foreground;
+
+        home.OpenContinueAllCommand.Execute(null);
+        Ui.Flush();
+        var listHeading = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "Heading");
+        Assert.Equal(homeFontSize, listHeading.FontSize);
+        Assert.Same(listHeading.Foreground, homeForeground);
         window.Close();
     }
 
