@@ -17,15 +17,36 @@ import java.io.File
 public enum class PlayerChoice { BuiltIn, AnotherPlayer, Ask }
 
 /**
- * How the built-in player answers gestures: a double tap on a side skips [skipSeconds], and with [swipes] a vertical
- * swipe on the left half sets the brightness and on the right half the volume.
+ * How the built-in player answers gestures and playback preferences:
+ * - double tap skips [skipSeconds]
+ * - [swipes]: vertical swipe on left sets brightness, right sets volume
+ * - [horizontalSeek]: horizontal swipe scrubs playback
+ * - [holdSpeed]: temporary playback speed while holding the screen
+ * - [chapters]: chapter marks and jump controls on the seek bar
+ * - [volumeBoost]: allow software volume boost past 100%
+ * - [subtitleScale]: subtitle size multiplier (1.0 is default)
  */
-public data class Gestures(val skipSeconds: Int = DEFAULT_SKIP_S, val swipes: Boolean = true) {
+public data class Gestures(
+    val skipSeconds: Int = DEFAULT_SKIP_S,
+    val swipes: Boolean = true,
+    val horizontalSeek: Boolean = true,
+    val holdSpeed: Double = DEFAULT_HOLD_SPEED,
+    val chapters: Boolean = true,
+    val volumeBoost: Boolean = false,
+    val subtitleScale: Double = DEFAULT_SUBTITLE_SCALE,
+) {
     public companion object {
         public const val DEFAULT_SKIP_S: Int = 10
+        public const val DEFAULT_HOLD_SPEED: Double = 2.0
+        public const val DEFAULT_SUBTITLE_SCALE: Double = 1.0
+        public const val MIN_SUBTITLE_SCALE: Double = 0.5
+        public const val MAX_SUBTITLE_SCALE: Double = 2.0
 
         /** The lengths Settings offers. */
         public val SKIP_CHOICES: List<Int> = listOf(5, 10, 15, 30)
+
+        /** The hold-to-speed rates Settings offers. */
+        public val HOLD_SPEED_CHOICES: List<Double> = listOf(1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
     }
 }
 
@@ -48,7 +69,15 @@ public class Preferences(private val file: File, private val io: CoroutineDispat
         withContext(io) {
             synchronized(gate) {
                 val saved = load()
-                Gestures(saved.skipSeconds.takeIf { it > 0 } ?: Gestures.DEFAULT_SKIP_S, saved.swipes)
+                Gestures(
+                    skipSeconds = saved.skipSeconds.takeIf { it > 0 } ?: Gestures.DEFAULT_SKIP_S,
+                    swipes = saved.swipes,
+                    horizontalSeek = saved.horizontalSeek,
+                    holdSpeed = saved.holdSpeed.takeIf { it in Gestures.HOLD_SPEED_CHOICES } ?: Gestures.DEFAULT_HOLD_SPEED,
+                    chapters = saved.chapters,
+                    volumeBoost = saved.volumeBoost,
+                    subtitleScale = saved.subtitleScale.coerceIn(Gestures.MIN_SUBTITLE_SCALE, Gestures.MAX_SUBTITLE_SCALE),
+                )
             }
         }
     }
@@ -56,6 +85,17 @@ public class Preferences(private val file: File, private val io: CoroutineDispat
     public suspend fun setSkipSeconds(seconds: Int): Outcome<Unit> = change { it.copy(skipSeconds = seconds) }
 
     public suspend fun setSwipes(on: Boolean): Outcome<Unit> = change { it.copy(swipes = on) }
+
+    public suspend fun setHorizontalSeek(on: Boolean): Outcome<Unit> = change { it.copy(horizontalSeek = on) }
+
+    public suspend fun setHoldSpeed(speed: Double): Outcome<Unit> = change { it.copy(holdSpeed = speed) }
+
+    public suspend fun setChapters(on: Boolean): Outcome<Unit> = change { it.copy(chapters = on) }
+
+    public suspend fun setVolumeBoost(on: Boolean): Outcome<Unit> = change { it.copy(volumeBoost = on) }
+
+    public suspend fun setSubtitleScale(scale: Double): Outcome<Unit> =
+        change { it.copy(subtitleScale = scale.coerceIn(Gestures.MIN_SUBTITLE_SCALE, Gestures.MAX_SUBTITLE_SCALE)) }
 
     private suspend fun change(edit: (Saved) -> Saved): Outcome<Unit> = ioCall {
         withContext(io) {
@@ -83,6 +123,11 @@ public class Preferences(private val file: File, private val io: CoroutineDispat
         val anotherPlayer: String? = null,
         val skipSeconds: Int = Gestures.DEFAULT_SKIP_S,
         val swipes: Boolean = true,
+        val horizontalSeek: Boolean = true,
+        val holdSpeed: Double = Gestures.DEFAULT_HOLD_SPEED,
+        val chapters: Boolean = true,
+        val volumeBoost: Boolean = false,
+        val subtitleScale: Double = Gestures.DEFAULT_SUBTITLE_SCALE,
     )
 
     private companion object {

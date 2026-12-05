@@ -62,7 +62,7 @@ class PartyBarViewModelTest {
         assertEquals(PartyControl.Anyone, bar.control)
         assertFalse(bar.showContinue)
         assertFalse(bar.showNextEpisode)
-        assertEquals(listOf(PartyPerson("Phone", MemberState.Loading)), bar.people)
+        assertEquals(listOf(PartyPerson("Phone", MemberState.Loading, isHost = true)), bar.people)
     }
 
     @Test

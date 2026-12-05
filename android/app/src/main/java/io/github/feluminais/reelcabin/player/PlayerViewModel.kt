@@ -15,6 +15,7 @@ import io.github.feluminais.reelcabin.net.ApiErrorCode
 import io.github.feluminais.reelcabin.net.ExtraKind
 import io.github.feluminais.reelcabin.net.ExtraReply
 import io.github.feluminais.reelcabin.net.FileReply
+import io.github.feluminais.reelcabin.net.TitleDetailsView
 import io.github.feluminais.reelcabin.party.PartySeat
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -25,14 +26,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Why the player closed, for the screen to say. */
 public enum class PlayerProblem { Stopped, Gone, DriveOff, TooMany, Unreachable, NotShared, SignedOut, CantPlay, NoPlayer }
 
+/** One playable episode of the open show, for switching inside the player. */
+public data class EpisodeChoice(val fileId: Int, val label: String, val name: String, val watched: Boolean)
+
 /**
  * [episode] is the episode's label, such as "S01E02", or null for a film. [ended]: the file played out. [nextFileId]:
- * the episode to offer next, once the end is reached. [problem]: the player closed, and why.
+ * the episode to offer next. [problem]: the player closed, and why.
  */
 public data class PlayerScreenState(
     val title: String = "",
@@ -42,8 +48,16 @@ public data class PlayerScreenState(
     val ended: Boolean = false,
     val nextFileId: Int? = null,
     val speed: Double = 1.0,
+    val holdingSpeed: Double? = null,
     val fit: VideoFit = VideoFit.Fit,
     val inRoom: Boolean = false,
+    val currentFileId: Int = 0,
+    val episodes: List<EpisodeChoice> = emptyList(),
+    val audioDelayS: Double = 0.0,
+    val subtitleDelayS: Double = 0.0,
+    val subtitleScale: Double = 1.0,
+    val subtitlePos: Int = DEFAULT_SUBTITLE_POS,
+    val volumeBoost: Int = NORMAL_VOLUME,
 )
 
 /**
@@ -69,8 +83,8 @@ public class PlayerViewModel(
     public val output: VideoOutput? = null,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val party: PartySeat? = null,
-) : ViewModel(), PlaybackActions {
-    private val _state = MutableStateFlow(PlayerScreenState())
+) : ViewModel(), PlaybackActions, PlaybackTuningActions {
+    private val _state = MutableStateFlow(PlayerScreenState(currentFileId = fileId))
     public val state: StateFlow<PlayerScreenState> = _state.asStateFlow()
 
     /** What the player is doing, as it plays. */
@@ -135,6 +149,48 @@ public class PlayerViewModel(
         _state.update { it.copy(fit = fit) }
     }
 
+    override fun onAudioDelayChange(seconds: Double) {
+        val rounded = (seconds * DELAY_STEPS_PER_S).roundToInt() / DELAY_STEPS_PER_S
+        player.setAudioDelay(rounded)
+        _state.update { it.copy(audioDelayS = rounded) }
+    }
+
+    override fun onSubtitleDelayChange(seconds: Double) {
+        val rounded = (seconds * DELAY_STEPS_PER_S).roundToInt() / DELAY_STEPS_PER_S
+        player.setSubtitleDelay(rounded)
+        _state.update { it.copy(subtitleDelayS = rounded) }
+    }
+
+    override fun onSubtitleScaleChange(scale: Double) {
+        val clamped = ((scale * SCALE_STEPS).roundToInt() / SCALE_STEPS).coerceIn(MIN_SUBTITLE_SCALE, MAX_SUBTITLE_SCALE)
+        player.setSubtitleScale(clamped)
+        _state.update { it.copy(subtitleScale = clamped) }
+    }
+
+    override fun onSubtitlePosChange(pos: Int) {
+        val clamped = pos.coerceIn(0, DEFAULT_SUBTITLE_POS)
+        player.setSubtitlePos(clamped)
+        _state.update { it.copy(subtitlePos = clamped) }
+    }
+
+    override fun onVolumeBoostChange(percent: Int) {
+        val clamped = percent.coerceIn(NORMAL_VOLUME, MAX_VOLUME)
+        player.setVolumeBoost(clamped)
+        _state.update { it.copy(volumeBoost = clamped) }
+    }
+
+    override fun onHoldSpeed(active: Boolean, holdSpeed: Double) {
+        if (followed) return
+        if (active) {
+            player.setSpeed(holdSpeed)
+            _state.update { it.copy(holdingSpeed = holdSpeed) }
+        } else {
+            val base = _state.value.speed
+            player.setSpeed(base)
+            _state.update { it.copy(holdingSpeed = null) }
+        }
+    }
+
     /**
      * The screen went out of sight, as when the phone is locked: playback waits for the viewer. In a session it plays on
      * with the room, and waits once the session lets it go.
@@ -168,8 +224,14 @@ public class PlayerViewModel(
             val isFollowed = now === player
             if (wasFollowed && !isFollowed && hidden) onLeft()
             // The room plays at one speed.
-            if (isFollowed && _state.value.speed != 1.0) player.setSpeed(1.0)
-            _state.update { it.copy(inRoom = isFollowed, speed = if (isFollowed) 1.0 else it.speed) }
+            if (isFollowed && (_state.value.speed != 1.0 || _state.value.holdingSpeed != null)) player.setSpeed(1.0)
+            _state.update {
+                it.copy(
+                    inRoom = isFollowed,
+                    speed = if (isFollowed) 1.0 else it.speed,
+                    holdingSpeed = if (isFollowed) null else it.holdingSpeed,
+                )
+            }
             wasFollowed = isFollowed
         }
     }
@@ -210,10 +272,36 @@ public class PlayerViewModel(
         val at = room?.startS ?: startS
         this.durationS = durationS
         savedAtS = at
-        // A new file starts clean; the viewer's speed and fit, and the room, carry over.
-        _state.update { PlayerScreenState(title, episode, loading = false, speed = it.speed, fit = it.fit, inRoom = it.inRoom) }
+        // A new file starts clean; the viewer's speed, fit, subtitle scale, boost and room carry over.
+        _state.update {
+            PlayerScreenState(
+                title = title,
+                episode = episode,
+                loading = false,
+                speed = it.speed,
+                fit = it.fit,
+                inRoom = it.inRoom,
+                currentFileId = fileId,
+                episodes = it.episodes,
+                nextFileId = it.nextFileId,
+                subtitleScale = it.subtitleScale,
+                subtitlePos = it.subtitlePos,
+                volumeBoost = it.volumeBoost,
+            )
+        }
         viewModelScope.launch { player.state.collect(::onPlayback) }
+        viewModelScope.launch { loadEpisodes() }
         player.open(url, at, paused = room?.paused ?: false, subtitleUrls = subtitles)
+    }
+
+    private suspend fun loadEpisodes() {
+        if (!library.connected) return
+        val details = (library.title(titleId) as? Outcome.Ok)?.value ?: return
+        val choices = episodesOf(details)
+        if (choices.isEmpty()) return
+        val index = choices.indexOfFirst { it.fileId == fileId }
+        val next = if (index >= 0 && index + 1 < choices.size) choices[index + 1].fileId else null
+        _state.update { it.copy(episodes = choices, nextFileId = it.nextFileId ?: next) }
     }
 
     /** The video's URL, kept in [video], and those of its subtitle files. */
@@ -330,6 +418,24 @@ internal fun problemOf(error: AppError): PlayerProblem = when (error) {
     is AppError.Unreachable, AppError.IdentityChanged -> PlayerProblem.Unreachable
     AppError.VersionMismatch, is AppError.Storage, is AppError.Unknown -> PlayerProblem.CantPlay
 }
+
+internal fun episodesOf(details: TitleDetailsView): List<EpisodeChoice> =
+    details.seasons.sortedBy { it.number }.flatMap { season ->
+        season.episodes.sortedBy { it.number }.mapNotNull { ep ->
+            val id = ep.fileId ?: ep.parts?.firstOrNull { !it.missing }?.fileId ?: return@mapNotNull null
+            if (ep.missing) return@mapNotNull null
+            val tag = String.format(Locale.ROOT, "S%02dE%02d", season.number, ep.number)
+            EpisodeChoice(fileId = id, label = tag, name = ep.name, watched = ep.watched)
+        }
+    }
+
+internal const val DEFAULT_SUBTITLE_POS: Int = 100
+internal const val NORMAL_VOLUME: Int = 100
+internal const val MAX_VOLUME: Int = 200
+private const val DELAY_STEPS_PER_S = 10.0
+private const val SCALE_STEPS = 20.0
+private const val MIN_SUBTITLE_SCALE = 0.5
+private const val MAX_SUBTITLE_SCALE = 2.0
 
 internal fun problemOf(code: ApiErrorCode): PlayerProblem = when (code) {
     ApiErrorCode.StreamStopped -> PlayerProblem.Stopped

@@ -9,15 +9,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,37 +28,51 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.feluminais.reelcabin.library.Gestures
 import io.github.feluminais.reelcabin.player.PlaybackActions
+import io.github.feluminais.reelcabin.player.PlaybackTuningActions
 import io.github.feluminais.reelcabin.player.PlayerScreenState
 import io.github.feluminais.reelcabin.player.PlayerState
 import io.github.feluminais.reelcabin.player.VideoOutput
+import io.github.feluminais.reelcabin.ui.player.ChaptersSheet
+import io.github.feluminais.reelcabin.ui.player.ControlsCallbacks
+import io.github.feluminais.reelcabin.ui.player.EpisodesSheet
+import io.github.feluminais.reelcabin.ui.player.GestureCallbacks
+import io.github.feluminais.reelcabin.ui.player.PartyDetailsSheet
+import io.github.feluminais.reelcabin.ui.player.PartyOverlay
+import io.github.feluminais.reelcabin.ui.player.PartyStatusPill
 import io.github.feluminais.reelcabin.ui.player.PictureInPicture
 import io.github.feluminais.reelcabin.ui.player.PlayerControls
 import io.github.feluminais.reelcabin.ui.player.PlayerGestures
 import io.github.feluminais.reelcabin.ui.player.PlayerMenu
 import io.github.feluminais.reelcabin.ui.player.PlayerProblemPage
+import io.github.feluminais.reelcabin.ui.player.SleepTimerSheet
 import io.github.feluminais.reelcabin.ui.player.TrackPicker
 import io.github.feluminais.reelcabin.ui.player.UnlockLayer
 import io.github.feluminais.reelcabin.ui.player.rememberPictureInPicture
 import io.github.feluminais.reelcabin.ui.player.rememberPlayerLock
 import io.github.feluminais.reelcabin.ui.player.rememberRotate
+import io.github.feluminais.reelcabin.ui.player.rememberSleepTimer
 import io.github.feluminais.reelcabin.ui.theme.PlayerTheme
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+private enum class PlayerSheet { Tracks, Chapters, Episodes, Sleep, Party }
+
 /**
- * The built-in player: the picture edge to edge with the system bars hidden, controls that come with a tap and go after
- * a few seconds of playing, and the [gestures]: a double tap on the left or right half to go back or forward, and swipes
- * for brightness and volume. Picture-in-picture shows the picture alone in a small window. Lock in the controls stops every touch until the viewer slides to unlock; Rotate turns
- * the app alone. The screen stays on while it plays. When the player closed, the page says why.
- * [onOpenElsewhere] hands the file to another player, where given. [partyBar], in a watch-together session, sits above the picture.
+ * Full-screen built-in player with gesture controls, thumb-first overlay controls, bottom sheets for tracks/chapters/
+ * episodes/sleep timer, and a compact watch-together status pill when in a room.
  */
 @Composable
 public fun PlayerScreen(
@@ -72,107 +84,201 @@ public fun PlayerScreen(
     onOpenElsewhere: (() -> Unit)?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    partyBar: (@Composable () -> Unit)? = null,
+    tuning: PlaybackTuningActions = object : PlaybackTuningActions {},
+    party: PartyOverlay? = null,
     gestures: Gestures = Gestures(),
 ) {
     val pip = rememberPictureInPicture(playback.playing, actions::onPlayPause)
-    // The bar keeps clear of the top edge; the small window shows the picture alone.
-    val bar = partyBar.takeIf { !pip.small }
-    val belowBar = if (bar != null) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)) else Modifier
-    // The same Column with the bar or without, so the bar coming or going leaves the picture and the controls in place.
-    Column(modifier.fillMaxSize()) {
-        if (bar != null) PlayerTheme { bar() }
-        PlayerContent(
-            state,
-            playback,
-            output,
-            actions,
-            Exits(onPlayNext, onOpenElsewhere, onBack, pip),
-            gestures,
-            Modifier
-                .weight(1f)
-                .then(belowBar),
-        )
-    }
-}
-
-@Composable
-private fun PlayerContent(
-    state: PlayerScreenState,
-    playback: PlayerState,
-    output: VideoOutput?,
-    actions: PlaybackActions,
-    exits: Exits,
-    gestures: Gestures,
-    modifier: Modifier = Modifier,
-) {
     val problem = state.problem
     if (problem != null) {
-        PlayerProblemPage(problem, exits.onBack, modifier)
+        PlayerProblemPage(problem, onBack, modifier)
         return
     }
     HiddenSystemBars()
+    LaunchedEffect(gestures.subtitleScale) { tuning.onSubtitleScaleChange(gestures.subtitleScale) }
+    PlayerBody(
+        state = state,
+        playback = playback,
+        output = output,
+        wiring = PlayerWiring(actions, tuning, Exits(onPlayNext, onOpenElsewhere, onBack, pip), party),
+        gestures = gestures,
+        modifier = modifier,
+    )
+}
+
+private class PlayerWiring(
+    val actions: PlaybackActions,
+    val tuning: PlaybackTuningActions,
+    val exits: Exits,
+    val party: PartyOverlay?,
+)
+
+@Composable
+private fun PlayerBody(
+    state: PlayerScreenState,
+    playback: PlayerState,
+    output: VideoOutput?,
+    wiring: PlayerWiring,
+    gestures: Gestures,
+    modifier: Modifier = Modifier,
+) {
     var controls by rememberSaveable { mutableStateOf(true) }
-    var picking by rememberSaveable { mutableStateOf(false) }
+    var sheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
+    var holdingOverlay by remember { mutableStateOf(false) }
+    var interactionTick by remember { mutableIntStateOf(0) }
+    var fitToastRes by remember { mutableStateOf<Int?>(null) }
     val lock = rememberPlayerLock(state.ended)
     val rotate = rememberRotate()
-    HideWhilePlaying(controls, playing = playback.playing && !picking, onHide = { controls = false })
+    val sleep = rememberSleepTimer(playback.playing, state.ended, onExpire = { if (playback.playing) wiring.actions.onPlayPause() })
+
+    LaunchedEffect(fitToastRes) {
+        if (fitToastRes != null) {
+            delay(FIT_TOAST_MS.milliseconds)
+            fitToastRes = null
+        }
+    }
+    val canAutoHide = playback.playing && sheet == null && !holdingOverlay && state.holdingSpeed == null
+    HideWhilePlaying(controls, canAutoHide, interactionTick, onHide = { controls = false })
     val shown = !lock.locked && (controls || state.ended)
-    // Subtitles in the margin under the picture would sit under the seek bar: they move up while it shows.
     var covered by remember { mutableIntStateOf(0) }
     LaunchedEffect(output, shown, covered) { output?.coverBottom(if (shown) covered else 0) }
+
     PlayerTheme {
-        Box(
-            modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.scrim),
-        ) {
+        Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim)) {
             VideoSurface(
                 output,
                 keepScreenOn = playback.playing,
-                Modifier
-                    .fillMaxSize()
-                    .onGloballyPositioned { exits.pip.onBounds(it.boundsInWindow()) },
+                Modifier.fillMaxSize().onGloballyPositioned { wiring.exits.pip.onBounds(it.boundsInWindow()) },
             )
             if (state.loading || playback.buffering) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            if (exits.pip.small) return@Box
+            if (wiring.exits.pip.small) return@Box
             PlayerGestures(
-                gestures,
-                onSkip = actions::onSkip,
-                onTap = { if (lock.locked) lock.onTap() else controls = !controls },
+                gestures = gestures,
+                positionS = playback.positionS,
+                durationS = playback.durationS,
+                volumeBoost = state.volumeBoost,
+                chapters = playback.chapters,
+                holdingSpeed = state.holdingSpeed,
+                callbacks = GestureCallbacks(
+                    onTap = { if (lock.locked) lock.onTap() else controls = !controls },
+                    onPlayPause = wiring.actions::onPlayPause,
+                    onSkip = wiring.actions::onSkip,
+                    onSeek = wiring.actions::onSeek,
+                    onHoldSpeed = { active -> wiring.tuning.onHoldSpeed(active, gestures.holdSpeed) },
+                    onVolumeBoost = wiring.tuning::onVolumeBoostChange,
+                ),
                 locked = lock.locked,
+                inRoom = state.inRoom,
             )
-            // A tap fades the controls in or out; hiding them after a few seconds of playing uses the same fade.
+            wiring.party?.takeIf { shouldShowFloatingPartyPill(shown, lock.locked, it) }?.let { party ->
+                PartyStatusPill(
+                    bar = party.bar,
+                    onClick = { sheet = PlayerSheet.Party },
+                    modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
+                )
+            }
             AnimatedVisibility(shown, enter = fadeIn(tween(FADE_IN_MS)), exit = fadeOut(tween(FADE_OUT_MS))) {
                 PlayerControls(
                     state = state,
                     playback = playback,
-                    actions = actions,
-                    menu = PlayerMenu(
-                        onTracks = { picking = true },
-                        onOpenElsewhere = exits.onOpenElsewhere,
-                        onLock = lock::lock,
-                        onRotate = rotate,
-                        skipSeconds = gestures.skipSeconds,
-                        onPictureInPicture = exits.pip.enter,
+                    actions = wiring.actions,
+                    menu = playerMenuOf(wiring, gestures, lock, rotate, sleep, onSheet = { sheet = it }),
+                    callbacks = ControlsCallbacks(
+                        onPlayNext = wiring.exits.onPlayNext,
+                        onBack = wiring.exits.onBack,
+                        onBottomCover = { covered = it },
+                        onInteract = { interactionTick++ },
+                        onHoldOpenChange = { holdingOverlay = it },
+                        onFitToast = { fitToastRes = it },
+                        partyBar = wiring.party?.bar,
+                        onPartyClick = { sheet = PlayerSheet.Party },
                     ),
-                    onPlayNext = exits.onPlayNext,
-                    onBack = exits.onBack,
-                    onBottomCover = { covered = it },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            FitToast(fitToastRes, Modifier.align(Alignment.Center).padding(top = 128.dp))
             UnlockLayer(lock, onUnlock = { controls = true })
-            if (picking) TrackPicker(playback.tracks, actions::onAudioPicked, actions::onSubtitlePicked, onDismiss = { picking = false })
+            PlayerActiveSheet(sheet, state, playback, wiring, sleep, onDismiss = { sheet = null })
         }
     }
 }
 
-/** Hides the controls after a few seconds of playing with no picker open over them. */
+private fun playerMenuOf(
+    wiring: PlayerWiring,
+    gestures: Gestures,
+    lock: io.github.feluminais.reelcabin.ui.player.PlayerLock,
+    rotate: () -> Unit,
+    sleep: io.github.feluminais.reelcabin.ui.player.SleepTimerState,
+    onSheet: (PlayerSheet) -> Unit,
+): PlayerMenu = PlayerMenu(
+    onTracks = { onSheet(PlayerSheet.Tracks) },
+    onEpisodes = { onSheet(PlayerSheet.Episodes) },
+    onChapters = { onSheet(PlayerSheet.Chapters) },
+    onSleepTimer = { onSheet(PlayerSheet.Sleep) },
+    onOpenElsewhere = wiring.exits.onOpenElsewhere,
+    onLock = lock::lock,
+    onRotate = rotate,
+    skipSeconds = gestures.skipSeconds,
+    chaptersEnabled = gestures.chapters,
+    sleepRemainingMin = sleep.remainingMinutes,
+    onPictureInPicture = wiring.exits.pip.enter,
+)
+
+private fun shouldShowFloatingPartyPill(shown: Boolean, locked: Boolean, party: PartyOverlay?): Boolean {
+    if (shown || locked || party == null) return false
+    val bar = party.bar
+    return !bar.playing || bar.line != null || bar.showStart
+}
+
 @Composable
-private fun HideWhilePlaying(shown: Boolean, playing: Boolean, onHide: () -> Unit) {
+private fun PlayerActiveSheet(
+    sheet: PlayerSheet?,
+    state: PlayerScreenState,
+    playback: PlayerState,
+    wiring: PlayerWiring,
+    sleep: io.github.feluminais.reelcabin.ui.player.SleepTimerState,
+    onDismiss: () -> Unit,
+) {
+    when (sheet) {
+        PlayerSheet.Tracks -> TrackPicker(
+            playback.tracks,
+            state,
+            wiring.actions::onAudioPicked,
+            wiring.actions::onSubtitlePicked,
+            wiring.tuning,
+            onDismiss,
+        )
+        PlayerSheet.Chapters -> ChaptersSheet(playback.chapters, playback.positionS, wiring.actions::onSeek, onDismiss)
+        PlayerSheet.Episodes -> EpisodesSheet(state.episodes, state.currentFileId, wiring.exits.onPlayNext, onDismiss)
+        PlayerSheet.Sleep -> SleepTimerSheet(sleep.mode, sleep::select, onDismiss)
+        PlayerSheet.Party -> wiring.party?.let { PartyDetailsSheet(it.bar, playback, it.actions, onDismiss) }
+        null -> Unit
+    }
+}
+
+@Composable
+private fun FitToast(labelRes: Int?, modifier: Modifier = Modifier) {
+    var last by remember { mutableStateOf(labelRes) }
+    if (labelRes != null) last = labelRes
+    AnimatedVisibility(labelRes != null, modifier, enter = fadeIn(), exit = fadeOut()) {
+        val res = last ?: return@AnimatedVisibility
+        Text(
+            stringResource(res),
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color.Black.copy(alpha = 0.65f))
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+}
+
+/** Hides the controls after a few seconds of playing with no interaction or open overlay. */
+@Composable
+private fun HideWhilePlaying(shown: Boolean, playing: Boolean, interactionTick: Int, onHide: () -> Unit) {
     val hide by rememberUpdatedState(onHide)
-    LaunchedEffect(shown, playing) {
+    LaunchedEffect(shown, playing, interactionTick) {
         if (shown && playing) {
             delay(HIDE_CONTROLS_AFTER)
             hide()
@@ -180,7 +286,6 @@ private fun HideWhilePlaying(shown: Boolean, playing: Boolean, onHide: () -> Uni
     }
 }
 
-/** The ways off the full picture: the next episode, a third-party player where given, back, and the small window. */
 private class Exits(
     val onPlayNext: (Int) -> Unit,
     val onOpenElsewhere: (() -> Unit)?,
@@ -188,7 +293,6 @@ private class Exits(
     val pip: PictureInPicture,
 )
 
-/** Hands the player a surface as it comes and goes, as when the screen turns or the phone is locked. */
 @Composable
 private fun VideoSurface(output: VideoOutput?, keepScreenOn: Boolean, modifier: Modifier = Modifier) {
     AndroidView(
@@ -216,7 +320,6 @@ private fun VideoSurface(output: VideoOutput?, keepScreenOn: Boolean, modifier: 
     )
 }
 
-/** The status and navigation bars stay hidden while the player shows; a swipe from the edge brings them for a moment. */
 @Composable
 private fun HiddenSystemBars() {
     val window = LocalActivity.current?.window ?: return
@@ -231,3 +334,4 @@ private fun HiddenSystemBars() {
 private val HIDE_CONTROLS_AFTER = 3.seconds
 private const val FADE_IN_MS = 150
 private const val FADE_OUT_MS = 300
+private const val FIT_TOAST_MS = 900L

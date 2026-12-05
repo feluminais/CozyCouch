@@ -65,10 +65,13 @@ public sealed record PartyMember(int Id, string Name, MemberState State, bool Is
 /// <param name="NowMs">Server time of this reply, in Unix milliseconds.</param>
 /// <param name="CanMoveOn">The room has <paramref name="Ended"/>, and the host's Next would move it to a file that follows
 /// this one and is there to play. False from a server that doesn't send it.</param>
+/// <param name="LastActionBy">Name of the member who last changed playback (start, play, pause, seek, continue, next), or null.</param>
+/// <param name="LastAction">The last playback command applied to the room, or null.</param>
 public sealed record PartyState(
     string Id, int FileId, int TitleId, string Title, PartyControl Control, bool Started, bool Playing,
     double PositionS, long AtMs, long Seq, string? WaitingFor, bool Ended,
-    IReadOnlyList<PartyMember> Members, int You, long NowMs, bool CanMoveOn = false);
+    IReadOnlyList<PartyMember> Members, int You, long NowMs, bool CanMoveOn = false,
+    string? LastActionBy = null, PartyCommandKind? LastAction = null);
 
 /// <summary>A room as the list of rooms shows it.</summary>
 /// <param name="People">How many are in it.</param>

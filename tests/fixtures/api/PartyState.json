@@ -27,5 +27,7 @@
   ],
   "you": 3,
   "nowMs": 1796236200500,
-  "canMoveOn": true
+  "canMoveOn": true,
+  "lastActionBy": "Anna",
+  "lastAction": "Pause"
 }

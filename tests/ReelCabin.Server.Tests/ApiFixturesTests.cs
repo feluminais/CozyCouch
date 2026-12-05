@@ -70,7 +70,7 @@ public sealed class ApiFixturesTests
         new PartyState(
             "room-id", 12, 7, "Heat", PartyControl.HostOnly, true, true, 600.25, 1_796_236_200_000, 5, "Sam", false,
             [new PartyMember(3, "Anna", MemberState.Playing, true), new PartyMember(0, "Owner", MemberState.Buffering, false)],
-            3, 1_796_236_200_500, true),
+            3, 1_796_236_200_500, true, "Anna", PartyCommandKind.Pause),
         new PartySummary("room-id", 12, 7, "Heat", "Anna", 2),
         new PartyCommand(PartyCommandKind.Seek, 610.5, 5),
         new PartyStatus(MemberState.Ready, 600.25),

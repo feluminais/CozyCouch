@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** One person in the bar and what their player is doing. */
-public data class PartyPerson(val name: String, val state: MemberState)
+public data class PartyPerson(val name: String, val state: MemberState, val isHost: Boolean = false)
 
 /** The bar's line under the people, the most pressing first. */
 public sealed interface PartyLine {
@@ -50,6 +50,10 @@ public data class PartyBar(
     val showContinue: Boolean,
     val showNextEpisode: Boolean,
     val inStep: Boolean,
+    val playing: Boolean = false,
+    val lastActionBy: String? = null,
+    val lastAction: PartyCommandKind? = null,
+    val pingMs: Long? = null,
 )
 
 /** A room on Home that this phone can join: "{hostName} is watching {title}". */
@@ -160,7 +164,7 @@ public class PartyBarViewModel(private val session: PartySession, private val se
             val waiting = room.waitingFor
             return PartyBar(
                 title = room.title,
-                people = room.members.map { PartyPerson(it.name, it.state) },
+                people = room.members.map { PartyPerson(it.name, it.state, it.isHost) },
                 line = when {
                     now.outOfSync -> PartyLine.OutOfSync
                     waiting != null -> PartyLine.WaitingFor(waiting)
@@ -172,6 +176,10 @@ public class PartyBarViewModel(private val session: PartySession, private val se
                 showContinue = host && room.started && waiting != null,
                 showNextEpisode = host && room.ended && room.canMoveOn,
                 inStep = !now.outOfSync,
+                playing = room.playing,
+                lastActionBy = room.lastActionBy,
+                lastAction = room.lastAction,
+                pingMs = now.pingMs,
             )
         }
     }

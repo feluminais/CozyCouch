@@ -642,6 +642,8 @@ public data class PartyState(
     public val you: Int,
     public val nowMs: Long,
     public val canMoveOn: Boolean = false,
+    public val lastActionBy: String? = null,
+    public val lastAction: PartyCommandKind? = null,
 )
 
 @Serializable

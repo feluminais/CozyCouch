@@ -40,8 +40,13 @@ public data class PartyStart(val startS: Double, val paused: Boolean)
 /** Why a session couldn't be started or joined. */
 public enum class PartyProblem { Unreachable, Gone, NotShared, Failed }
 
-/** The room as last heard, the last [notice] for the person, and whether the server is out of reach. */
-public data class PartySessionState(val room: PartyState, val notice: PartyNotice? = null, val outOfSync: Boolean = false)
+/** The room as last heard, the last [notice] for the person, whether the server is out of reach, and latest [pingMs]. */
+public data class PartySessionState(
+    val room: PartyState,
+    val notice: PartyNotice? = null,
+    val outOfSync: Boolean = false,
+    val pingMs: Long? = null,
+)
 
 /** How the built-in player takes its seat in a session. */
 public interface PartySeat {
@@ -246,7 +251,7 @@ public class PartySession(
         reconciler = PartyReconciler()
         reported = null
         requested = room.fileId
-        _state.value = PartySessionState(room)
+        _state.value = PartySessionState(room, pingMs = fresh.lastTripMs)
         _opens.trySend(PartyOpen(room.titleId, room.fileId))
         ticker = scope.launch {
             while (isActive) {
@@ -377,9 +382,12 @@ public class PartySession(
 
         clock.sample(sent, monotonicMs(), reply.nowMs)
         val current = _state.value ?: return false
-        if (reply.seq < current.room.seq) return true
+        if (reply.seq < current.room.seq) {
+            _state.value = current.copy(pingMs = clock.lastTripMs)
+            return true
+        }
         val notice = current.notice.takeIf { reply.control == noticeControl }
-        _state.value = current.copy(room = reply, notice = notice)
+        _state.value = current.copy(room = reply, notice = notice, pingMs = clock.lastTripMs)
         return true
     }
 

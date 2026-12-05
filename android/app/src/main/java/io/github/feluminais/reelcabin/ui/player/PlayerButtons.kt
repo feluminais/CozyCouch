@@ -1,21 +1,24 @@
 package io.github.feluminais.reelcabin.ui.player
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Forward30
-import androidx.compose.material.icons.filled.Forward5
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.Replay30
-import androidx.compose.material.icons.filled.Replay5
-import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.FitScreen
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.Forward5
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Replay30
+import androidx.compose.material.icons.rounded.Replay5
+import androidx.compose.material.icons.rounded.SettingsOverscan
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -32,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
@@ -44,7 +49,7 @@ import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.player.VideoFit
 import java.text.DecimalFormat
 
-/** Back or forward [seconds], with the number in a circular arrow. */
+/** Back or forward [seconds], in a subtle circular container for clear hitbox legibility. */
 @Composable
 internal fun SkipButton(seconds: Int, forward: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val description = pluralStringResource(
@@ -52,15 +57,20 @@ internal fun SkipButton(seconds: Int, forward: Boolean, onClick: () -> Unit, mod
         seconds,
         seconds,
     )
-    IconButton(onClick = onClick, modifier = modifier.size(SKIP_BUTTON)) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+            .size(SKIP_BUTTON)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = SKIP_BACKDROP)),
+    ) {
         val drawn = drawnIcon(seconds, forward)
         if (drawn != null) {
             Icon(drawn, contentDescription = description, modifier = Modifier.size(SKIP_ICON))
         } else {
-            // Material has the numbered arrows for 5, 10 and 30 only: the others draw the number into a plain one.
             Box(Modifier.semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
                 Icon(
-                    Icons.Filled.Replay,
+                    Icons.Rounded.Replay,
                     contentDescription = null,
                     modifier = Modifier
                         .size(SKIP_ICON)
@@ -77,38 +87,47 @@ internal fun SkipButton(seconds: Int, forward: Boolean, onClick: () -> Unit, mod
 }
 
 private fun drawnIcon(seconds: Int, forward: Boolean): ImageVector? = when (seconds) {
-    FIVE -> if (forward) Icons.Filled.Forward5 else Icons.Filled.Replay5
-    TEN -> if (forward) Icons.Filled.Forward10 else Icons.Filled.Replay10
-    THIRTY -> if (forward) Icons.Filled.Forward30 else Icons.Filled.Replay30
+    FIVE -> if (forward) Icons.Rounded.Forward5 else Icons.Rounded.Replay5
+    TEN -> if (forward) Icons.Rounded.Forward10 else Icons.Rounded.Replay10
+    THIRTY -> if (forward) Icons.Rounded.Forward30 else Icons.Rounded.Replay30
     else -> null
 }
 
-/** The speed now, as "1.5×", or a gauge at normal speed; a tap lists the speeds. */
+/** Fixed-width speed button ("1×", "1.5×"); tapping lists the speeds without shifting neighbors. */
 @Composable
-internal fun SpeedButton(speed: Double, onPick: (Double) -> Unit, modifier: Modifier = Modifier) {
+internal fun SpeedButton(
+    speed: Double,
+    onPick: (Double) -> Unit,
+    modifier: Modifier = Modifier,
+    onMenuOpenChange: (Boolean) -> Unit = {},
+) {
     var open by remember { mutableStateOf(false) }
     val label = stringResource(R.string.player_speed)
+    val setOpen: (Boolean) -> Unit = { next ->
+        open = next
+        onMenuOpenChange(next)
+    }
     Box(modifier) {
-        if (speed == 1.0) {
-            IconButton(onClick = { open = true }) { Icon(Icons.Filled.Speed, contentDescription = label) }
-        } else {
-            TextButton(
-                onClick = { open = true },
-                colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
-            ) {
-                Text(speedText(speed), style = MaterialTheme.typography.labelLarge)
-            }
+        TextButton(
+            onClick = { setOpen(true) },
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
+            modifier = Modifier
+                .widthIn(min = 52.dp)
+                .semantics { contentDescription = label },
+        ) {
+            Text(speedText(speed), style = MaterialTheme.typography.labelLarge)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { setOpen(false) }) {
             SPEEDS.forEach { choice ->
                 DropdownMenuItem(
                     text = { Text(speedText(choice)) },
                     onClick = {
-                        open = false
+                        setOpen(false)
                         onPick(choice)
                     },
                     trailingIcon = if (choice == speed) {
-                        { Icon(Icons.Filled.Check, contentDescription = null) }
+                        { Icon(Icons.Rounded.Check, contentDescription = null) }
                     } else {
                         null
                     },
@@ -120,30 +139,35 @@ internal fun SpeedButton(speed: Double, onPick: (Double) -> Unit, modifier: Modi
 
 /** "1×", "1.25×". */
 @Composable
-private fun speedText(speed: Double): String = stringResource(R.string.player_speed_value, DecimalFormat("0.##").format(speed))
+internal fun speedText(speed: Double): String = stringResource(R.string.player_speed_value, DecimalFormat("0.##").format(speed))
 
-/** The picture's fit, named; a tap goes on to the next: Fit, Crop, Stretch. */
+/** Fixed-width icon button cycling Fit, Crop, Stretch without shifting neighboring controls. */
 @Composable
 internal fun FitButton(fit: VideoFit, onPick: (VideoFit) -> Unit, modifier: Modifier = Modifier) {
     val (icon, label) = when (fit) {
-        VideoFit.Fit -> Icons.Filled.AspectRatio to R.string.player_fit
-        VideoFit.Crop -> Icons.Filled.Crop to R.string.player_crop
-        VideoFit.Stretch -> Icons.Filled.Fullscreen to R.string.player_stretch
+        VideoFit.Fit -> Icons.Rounded.FitScreen to R.string.player_fit
+        VideoFit.Crop -> Icons.Rounded.Crop to R.string.player_crop
+        VideoFit.Stretch -> Icons.Rounded.SettingsOverscan to R.string.player_stretch
     }
-    TextButton(
+    IconButton(
         onClick = { onPick(VideoFit.entries[(fit.ordinal + 1) % VideoFit.entries.size]) },
         modifier = modifier,
-        colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-        Text(stringResource(label), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
+        Icon(icon, contentDescription = stringResource(label))
     }
 }
 
+internal fun fitLabelRes(fit: VideoFit): Int = when (fit) {
+    VideoFit.Fit -> R.string.player_fit
+    VideoFit.Crop -> R.string.player_crop
+    VideoFit.Stretch -> R.string.player_stretch
+}
+
 private val SPEEDS = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
-private val SKIP_BUTTON = 56.dp
-private val SKIP_ICON = 36.dp
-private val NUMBER_DROP = 3.dp
+private val SKIP_BUTTON = 52.dp
+private val SKIP_ICON = 28.dp
+private val NUMBER_DROP = 2.dp
+private const val SKIP_BACKDROP = 0.35f
 private const val FIVE = 5
 private const val TEN = 10
 private const val THIRTY = 30

@@ -17,6 +17,9 @@ public data class Track(
     val selected: Boolean = false,
 )
 
+/** A chapter marker in the open file. */
+public data class Chapter(val title: String? = null, val timeS: Double)
+
 /**
  * What the player is doing. [ended]: it reached the end of the file and holds the last frame. [failed]: the file
  * couldn't be opened or played at all, before any of it was shown.
@@ -29,14 +32,27 @@ public data class PlayerState(
     val ended: Boolean = false,
     val failed: Boolean = false,
     val tracks: List<Track> = emptyList(),
+    val chapters: List<Chapter> = emptyList(),
+    val cacheSpeedBytesPerS: Long = 0L,
+    val bufferedS: Double = 0.0,
 )
 
-/** How the picture plays: its speed and how it fills the screen. */
+/** How the picture, sound and subtitles play. */
 public interface PlaybackTuning {
     /** Plays at [speed] times the normal rate, the sound kept at its pitch. */
     public fun setSpeed(speed: Double)
 
     public fun setFit(fit: VideoFit)
+
+    public fun setAudioDelay(seconds: Double) {}
+
+    public fun setSubtitleDelay(seconds: Double) {}
+
+    public fun setSubtitleScale(scale: Double) {}
+
+    public fun setSubtitlePos(pos: Int) {}
+
+    public fun setVolumeBoost(percent: Int) {}
 }
 
 /** Plays one file at a time from a URL. Kept as an interface so everything that drives it is tested on the JVM. */
@@ -80,4 +96,19 @@ public interface PlaybackActions {
     public fun onSpeedPicked(speed: Double)
 
     public fun onFitPicked(fit: VideoFit)
+}
+
+/** Delay, subtitle appearance, volume boost and temporary hold-to-speed actions. */
+public interface PlaybackTuningActions {
+    public fun onAudioDelayChange(seconds: Double) {}
+
+    public fun onSubtitleDelayChange(seconds: Double) {}
+
+    public fun onSubtitleScaleChange(scale: Double) {}
+
+    public fun onSubtitlePosChange(pos: Int) {}
+
+    public fun onVolumeBoostChange(percent: Int) {}
+
+    public fun onHoldSpeed(active: Boolean, holdSpeed: Double) {}
 }

@@ -54,14 +54,18 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
     private val events = object : MPVLib.EventObserver {
         override fun eventProperty(property: String) {
             if (property in TRACK_PROPERTIES) readTracks()
+            if (property == CHAPTER_LIST) readChapters()
         }
 
-        override fun eventProperty(property: String, value: Long) = Unit
+        override fun eventProperty(property: String, value: Long) {
+            if (property == CACHE_SPEED) _state.update { it.copy(cacheSpeedBytesPerS = value.coerceAtLeast(0L)) }
+        }
 
         override fun eventProperty(property: String, value: Double) {
             when (property) {
                 TIME_POS -> _state.update { it.copy(positionS = value) }
                 DURATION -> _state.update { it.copy(durationS = value) }
+                DEMUXER_CACHE_DURATION -> _state.update { it.copy(bufferedS = value.coerceAtLeast(0.0)) }
             }
         }
 
@@ -131,6 +135,26 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
         val lib = mpv ?: return
         lib.setPropertyString("keepaspect", if (fit == VideoFit.Stretch) "no" else "yes")
         lib.setPropertyString("panscan", if (fit == VideoFit.Crop) "1.0" else "0.0")
+    }
+
+    override fun setAudioDelay(seconds: Double) {
+        mpv?.setPropertyString("audio-delay", String.format(Locale.ROOT, "%.2f", seconds))
+    }
+
+    override fun setSubtitleDelay(seconds: Double) {
+        mpv?.setPropertyString("sub-delay", String.format(Locale.ROOT, "%.2f", seconds))
+    }
+
+    override fun setSubtitleScale(scale: Double) {
+        mpv?.setPropertyString("sub-scale", String.format(Locale.ROOT, "%.2f", scale.coerceIn(MIN_SUB_SCALE, MAX_SUB_SCALE)))
+    }
+
+    override fun setSubtitlePos(pos: Int) {
+        mpv?.setPropertyInt("sub-pos", pos.coerceIn(0, MAX_SUB_POS))
+    }
+
+    override fun setVolumeBoost(percent: Int) {
+        mpv?.setPropertyInt("volume", percent.coerceIn(NORMAL_VOLUME, MAX_VOLUME))
     }
 
     // A surface still held is taken back first, in the order that can't hang, so destroy has no decoder on it to wait for.
@@ -205,6 +229,15 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
         _state.update { it.copy(tracks = tracksOf(trackList)) }
     }
 
+    // On mpv's thread, when the file's chapter list changes.
+    private fun readChapters() {
+        val chapterList = synchronized(gate) {
+            val lib = mpv ?: return
+            lib.getPropertyString(CHAPTER_LIST)
+        }
+        _state.update { it.copy(chapters = chaptersOf(chapterList)) }
+    }
+
     // Called on the main thread, as are attach and resize.
     private fun placeSubtitles() {
         mpv?.setPropertyString("sub-margin-y", subtitleMarginY(coveredPx, heightPx).toString())
@@ -217,7 +250,15 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
         const val PAUSED_FOR_CACHE = "paused-for-cache"
         const val EOF_REACHED = "eof-reached"
         const val TRACK_LIST = "track-list"
+        const val CHAPTER_LIST = "chapter-list"
+        const val CACHE_SPEED = "cache-speed"
+        const val DEMUXER_CACHE_DURATION = "demuxer-cache-duration"
         val TRACK_PROPERTIES = setOf(TRACK_LIST, "aid", "sid")
+        const val MIN_SUB_SCALE = 0.5
+        const val MAX_SUB_SCALE = 2.0
+        const val MAX_SUB_POS = 100
+        const val NORMAL_VOLUME = 100
+        const val MAX_VOLUME = 200
 
         val OPTIONS = listOf(
             // No config files, no terminal: everything mpv does is set here.
@@ -240,6 +281,7 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
             // A phone's memory, rather than mpv's desktop defaults of 150 and 50 MiB.
             "demuxer-max-bytes" to "64MiB",
             "demuxer-max-back-bytes" to "32MiB",
+            "volume-max" to MAX_VOLUME.toString(),
         )
 
         val OBSERVED = listOf(
@@ -249,6 +291,9 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
             PAUSED_FOR_CACHE to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
             EOF_REACHED to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
             TRACK_LIST to MPVLib.MpvFormat.MPV_FORMAT_NONE,
+            CHAPTER_LIST to MPVLib.MpvFormat.MPV_FORMAT_NONE,
+            CACHE_SPEED to MPVLib.MpvFormat.MPV_FORMAT_INT64,
+            DEMUXER_CACHE_DURATION to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
             "aid" to MPVLib.MpvFormat.MPV_FORMAT_NONE,
             "sid" to MPVLib.MpvFormat.MPV_FORMAT_NONE,
         )
@@ -316,6 +361,19 @@ internal fun tracksOf(trackList: String?): List<Track> {
     }
 }
 
+/** mpv's `chapter-list` read as one JSON value, ordered by start time. */
+internal fun chaptersOf(chapterList: String?): List<Chapter> {
+    val entries = try {
+        TRACK_JSON.decodeFromString<List<MpvChapter>>(chapterList ?: return emptyList())
+    } catch (_: IllegalArgumentException) {
+        return emptyList()
+    }
+    return entries
+        .filter { it.time >= 0.0 }
+        .sortedBy { it.time }
+        .map { Chapter(title = it.title?.trim()?.takeIf(String::isNotEmpty), timeS = it.time) }
+}
+
 /**
  * mpv's sub-margin-y that keeps subtitles above the bottom [coveredPx] of a surface [heightPx] tall. The margin is in
  * scaled pixels, 720 to the window's height, on top of mpv's own.
@@ -334,6 +392,9 @@ private data class MpvTrack(
     val codec: String? = null,
     val selected: Boolean = false,
 )
+
+@Serializable
+private data class MpvChapter(val title: String? = null, val time: Double = 0.0)
 
 private val TRACK_JSON = Json { ignoreUnknownKeys = true }
 private const val SUB_MARGIN_Y = 22

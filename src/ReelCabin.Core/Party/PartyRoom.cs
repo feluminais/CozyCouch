@@ -55,6 +55,8 @@ public sealed class PartyRoom
     private bool _ended;
     private double _positionS;
     private long _atMs;
+    private string? _lastActionBy;
+    private PartyCommandKind? _lastAction;
 
     // The Seq that the last change to anything but the members left behind: what a play, pause or seek has to know of.
     private long _steeredSeq;
@@ -90,7 +92,8 @@ public sealed class PartyRoom
         Id, File.FileId, File.TitleId, File.Title, _control, _started, _playing, _positionS, _atMs, Seq,
         _holdFor?.Seat.Name, _ended,
         [.. _members.Select(m => new PartyMember(m.Seat.Id, m.Seat.Name, m.State, m == _host))],
-        Find(you) is null ? -1 : you, nowMs);
+        Find(you) is null ? -1 : you, nowMs,
+        LastActionBy: _lastActionBy, LastAction: _lastAction);
 
     public PartySummary Summary() =>
         new(Id, File.FileId, File.TitleId, File.Title, _host?.Seat.Name ?? "", _members.Count);
@@ -205,6 +208,8 @@ public sealed class PartyRoom
         _holdFor = null;
         _positionS = 0;
         _atMs = nowMs;
+        _lastActionBy = _host?.Seat.Name;
+        _lastAction = PartyCommandKind.Next;
         foreach (var member in _members)
         {
             member.State = MemberState.Loading;
@@ -228,6 +233,8 @@ public sealed class PartyRoom
         _started = true;
         _playing = true;
         _atMs = nowMs;
+        _lastActionBy = member.Seat.Name;
+        _lastAction = PartyCommandKind.Start;
         return CommandOutcome.Applied;
     }
 
@@ -237,6 +244,8 @@ public sealed class PartyRoom
             return CommandOutcome.Refused;
 
         Resume(nowMs, leaveBehind: true);
+        _lastActionBy = member.Seat.Name;
+        _lastAction = PartyCommandKind.Continue;
         return CommandOutcome.Applied;
     }
 
@@ -255,12 +264,16 @@ public sealed class PartyRoom
                 Freeze(nowMs);
                 _playing = true;
                 _ended = false;
+                _lastActionBy = member.Seat.Name;
+                _lastAction = PartyCommandKind.Play;
                 return CommandOutcome.Applied;
 
             case PartyCommandKind.Pause:
                 // A pause during a hold ends the hold too, or the hold's end would play against it.
                 Freeze(nowMs);
                 _holdFor = null;
+                _lastActionBy = member.Seat.Name;
+                _lastAction = PartyCommandKind.Pause;
                 return CommandOutcome.Applied;
 
             default:
@@ -269,6 +282,8 @@ public sealed class PartyRoom
                 _positionS = positionS;
                 _atMs = nowMs;
                 _ended = false;
+                _lastActionBy = member.Seat.Name;
+                _lastAction = PartyCommandKind.Seek;
 
                 // Where the room stands moved, so no one is in place there yet.
                 foreach (var each in _members)

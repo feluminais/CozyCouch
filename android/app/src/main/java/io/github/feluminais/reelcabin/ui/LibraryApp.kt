@@ -66,6 +66,7 @@ import io.github.feluminais.reelcabin.library.GridViewModel
 import io.github.feluminais.reelcabin.library.HomeViewModel
 import io.github.feluminais.reelcabin.library.LibrarySession
 import io.github.feluminais.reelcabin.library.MediaKind
+import io.github.feluminais.reelcabin.library.PlaybackSettingsActions
 import io.github.feluminais.reelcabin.library.SearchViewModel
 import io.github.feluminais.reelcabin.library.Sessions
 import io.github.feluminais.reelcabin.library.SettingsEvent
@@ -82,6 +83,7 @@ import io.github.feluminais.reelcabin.ui.party.PartyBarView
 import io.github.feluminais.reelcabin.ui.party.PartyEvents
 import io.github.feluminais.reelcabin.ui.party.PartyInBackground
 import io.github.feluminais.reelcabin.ui.party.PartyOpens
+import io.github.feluminais.reelcabin.ui.player.PartyOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -340,6 +342,11 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
     val gestures by produceState(Gestures(), session.preferences) {
         value = (session.preferences.gestures() as? Outcome.Ok)?.value ?: Gestures()
     }
+    LaunchedEffect(state.subtitleScale) {
+        if (!state.loading && state.subtitleScale != gestures.subtitleScale) {
+            session.preferences.setSubtitleScale(state.subtitleScale)
+        }
+    }
     // Locked, or another app in front: the film waits where it was. The small picture-in-picture window keeps the
     // activity started, so the film plays on in it.
     val activity = LocalActivity.current
@@ -366,7 +373,8 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
             null
         },
         onBack = { navController.navigateUp() },
-        partyBar = bar?.let { shown -> { PartyBarView(shown, shared.party) } },
+        tuning = player,
+        party = bar?.let { shown -> PartyOverlay(shown, shared.party) },
         gestures = gestures,
     )
 }
@@ -494,8 +502,14 @@ private fun SettingsPage(session: LibrarySession, players: ExternalPlayers, shar
         onAnotherPlayerPick = settings::onAnotherPlayerPicked,
         onPickerDismiss = settings::onPickerDismissed,
         onSignOut = settings::onSignOut,
-        onSkipChange = settings::onSkipChosen,
-        onSwipesChange = settings::onSwipesChanged,
+        playback = PlaybackSettingsActions(
+            onSkipChange = settings::onSkipChosen,
+            onSwipesChange = settings::onSwipesChanged,
+            onHorizontalSeekChange = settings::onHorizontalSeekChanged,
+            onHoldSpeedChange = settings::onHoldSpeedChosen,
+            onChaptersChange = settings::onChaptersChanged,
+            onVolumeBoostChange = settings::onVolumeBoostChanged,
+        ),
         onShareLog = {
             scope.launch {
                 val share = withContext(Dispatchers.IO) { shareLog() }

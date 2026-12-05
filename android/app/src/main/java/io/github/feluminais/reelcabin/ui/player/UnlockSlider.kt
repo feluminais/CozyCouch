@@ -98,8 +98,8 @@ internal fun UnlockSlider(onUnlock: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-private val SLIDER_WIDTH = 240.dp
-private val KNOB = 44.dp
+private val SLIDER_WIDTH = 248.dp
+private val KNOB = 48.dp
 private val KNOB_GAP = 4.dp
 private const val SHADE = 0.6f
 private const val UNLOCK_AT = 0.85f

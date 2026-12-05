@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,10 +40,12 @@ import androidx.compose.ui.unit.dp
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.external.ExternalPlayer
 import io.github.feluminais.reelcabin.library.Gestures
+import io.github.feluminais.reelcabin.library.PlaybackSettingsActions
 import io.github.feluminais.reelcabin.library.PlayerChoice
 import io.github.feluminais.reelcabin.library.SettingsState
 import io.github.feluminais.reelcabin.ui.library.ConnectionStatus
 import io.github.feluminais.reelcabin.ui.library.TabBar
+import java.text.DecimalFormat
 
 /**
  * Settings: the player choice, the player's gestures, the server and account this phone is signed in to, Sign out,
@@ -57,8 +60,7 @@ public fun SettingsScreen(
     onPickerDismiss: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
-    onSkipChange: (Int) -> Unit = {},
-    onSwipesChange: (Boolean) -> Unit = {},
+    playback: PlaybackSettingsActions = PlaybackSettingsActions(),
     onShareLog: () -> Unit = {},
     status: ConnectionStatus? = null,
 ) {
@@ -93,11 +95,7 @@ public fun SettingsScreen(
                 }
             }
             Rule()
-            Heading(stringResource(R.string.settings_playback))
-            SkipChoice(state.gestures.skipSeconds, onSkipChange)
-            SwitchRow(stringResource(R.string.settings_swipes), checked = state.gestures.swipes, onChange = onSwipesChange) {
-                SwipeSketch(on = state.gestures.swipes, description = stringResource(R.string.settings_swipes_detail))
-            }
+            PlaybackSection(state.gestures, playback)
             Rule()
             Heading(stringResource(R.string.settings_server))
             Line(state.serverName)
@@ -180,6 +178,51 @@ private fun PlayerOption(choice: PlayerChoice, selected: Boolean, detail: String
     }
 }
 
+@Composable
+private fun PlaybackSection(gestures: Gestures, actions: PlaybackSettingsActions, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Heading(stringResource(R.string.settings_playback))
+        SkipChoice(gestures.skipSeconds, actions.onSkipChange)
+        HoldSpeedChoice(gestures.holdSpeed, actions.onHoldSpeedChange)
+        SwitchRow(stringResource(R.string.settings_swipes), checked = gestures.swipes, onChange = actions.onSwipesChange) {
+            SwipeSketch(on = gestures.swipes, description = stringResource(R.string.settings_swipes_detail))
+        }
+        SwitchRow(
+            stringResource(R.string.settings_horizontal_seek),
+            checked = gestures.horizontalSeek,
+            onChange = actions.onHorizontalSeekChange,
+        ) {
+            Text(
+                stringResource(R.string.settings_horizontal_seek_detail),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        SwitchRow(
+            stringResource(R.string.settings_chapters),
+            checked = gestures.chapters,
+            onChange = actions.onChaptersChange,
+        ) {
+            Text(
+                stringResource(R.string.settings_chapters_detail),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        SwitchRow(
+            stringResource(R.string.settings_volume_boost),
+            checked = gestures.volumeBoost,
+            onChange = actions.onVolumeBoostChange,
+        ) {
+            Text(
+                stringResource(R.string.settings_volume_boost_detail),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 /** "Double-tap skip" over one chip per length. */
 @Composable
 private fun SkipChoice(seconds: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
@@ -191,6 +234,24 @@ private fun SkipChoice(seconds: Int, onChange: (Int) -> Unit, modifier: Modifier
                     selected = choice == seconds,
                     onClick = { onChange(choice) },
                     label = { Text(stringResource(R.string.settings_skip_seconds, choice)) },
+                )
+            }
+        }
+    }
+}
+
+/** "Hold-to-speed" over one chip per speed. */
+@Composable
+private fun HoldSpeedChoice(speed: Double, onChange: (Double) -> Unit, modifier: Modifier = Modifier) {
+    val format = DecimalFormat("0.##")
+    Column(modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.settings_hold_speed), style = MaterialTheme.typography.bodyLarge)
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Gestures.HOLD_SPEED_CHOICES.forEach { choice ->
+                FilterChip(
+                    selected = choice == speed,
+                    onClick = { onChange(choice) },
+                    label = { Text(stringResource(R.string.player_speed_value, format.format(choice))) },
                 )
             }
         }

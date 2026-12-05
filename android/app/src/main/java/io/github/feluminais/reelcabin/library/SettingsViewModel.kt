@@ -41,6 +41,15 @@ public data class SettingsState(
     val hasDownloads: Boolean = false,
 )
 
+public class PlaybackSettingsActions(
+    public val onSkipChange: (Int) -> Unit = {},
+    public val onSwipesChange: (Boolean) -> Unit = {},
+    public val onHorizontalSeekChange: (Boolean) -> Unit = {},
+    public val onHoldSpeedChange: (Double) -> Unit = {},
+    public val onChaptersChange: (Boolean) -> Unit = {},
+    public val onVolumeBoostChange: (Boolean) -> Unit = {},
+)
+
 public sealed interface SettingsEvent {
     /** App-private storage refused; the phone is still signed in. */
     public data object SignOutFailed : SettingsEvent
@@ -124,6 +133,34 @@ public class SettingsViewModel(
         _state.update { it.copy(gestures = it.gestures.copy(swipes = on)) }
         viewModelScope.launch {
             if (preferences.setSwipes(on) is Outcome.Err) _events.tryEmit(SettingsEvent.GestureNotSaved)
+        }
+    }
+
+    public fun onHorizontalSeekChanged(on: Boolean) {
+        _state.update { it.copy(gestures = it.gestures.copy(horizontalSeek = on)) }
+        viewModelScope.launch {
+            if (preferences.setHorizontalSeek(on) is Outcome.Err) _events.tryEmit(SettingsEvent.GestureNotSaved)
+        }
+    }
+
+    public fun onHoldSpeedChosen(speed: Double) {
+        _state.update { it.copy(gestures = it.gestures.copy(holdSpeed = speed)) }
+        viewModelScope.launch {
+            if (preferences.setHoldSpeed(speed) is Outcome.Err) _events.tryEmit(SettingsEvent.GestureNotSaved)
+        }
+    }
+
+    public fun onChaptersChanged(on: Boolean) {
+        _state.update { it.copy(gestures = it.gestures.copy(chapters = on)) }
+        viewModelScope.launch {
+            if (preferences.setChapters(on) is Outcome.Err) _events.tryEmit(SettingsEvent.GestureNotSaved)
+        }
+    }
+
+    public fun onVolumeBoostChanged(on: Boolean) {
+        _state.update { it.copy(gestures = it.gestures.copy(volumeBoost = on)) }
+        viewModelScope.launch {
+            if (preferences.setVolumeBoost(on) is Outcome.Err) _events.tryEmit(SettingsEvent.GestureNotSaved)
         }
     }
 

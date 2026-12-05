@@ -14,6 +14,7 @@ public class ServerClock(private val monotonicMs: () -> Long, private val wallMs
     private val gate = Any()
     private var sampled = false
     private var fastestTripMs = 0L
+    private var latestTripMs: Long? = null
     private var midMs = 0L
     private var serverMs = 0L
 
@@ -26,6 +27,7 @@ public class ServerClock(private val monotonicMs: () -> Long, private val wallMs
         val trip = receivedMs - sentMs
         if (trip < 0) return
         synchronized(gate) {
+            latestTripMs = trip
             if (sampled && trip > fastestTripMs) return
             sampled = true
             fastestTripMs = trip
@@ -33,6 +35,10 @@ public class ServerClock(private val monotonicMs: () -> Long, private val wallMs
             serverMs = serverNowMs
         }
     }
+
+    /** Round-trip time of the latest server reply, in milliseconds, or null before the first sample. */
+    public val lastTripMs: Long?
+        get() = synchronized(gate) { latestTripMs }
 
     /** The server's time now, in Unix milliseconds; the phone's own until the first sample. */
     public val nowMs: Long
