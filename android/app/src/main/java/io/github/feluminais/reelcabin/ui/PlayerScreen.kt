@@ -94,7 +94,6 @@ public fun PlayerScreen(
         PlayerProblemPage(problem, onBack, modifier)
         return
     }
-    HiddenSystemBars()
     LaunchedEffect(gestures.subtitleScale) { tuning.onSubtitleScaleChange(gestures.subtitleScale) }
     PlayerBody(
         state = state,
@@ -131,15 +130,10 @@ private fun PlayerBody(
     val rotate = rememberRotate()
     val sleep = rememberSleepTimer(playback.playing, state.ended, onExpire = { if (playback.playing) wiring.actions.onPlayPause() })
 
-    LaunchedEffect(fitToastRes) {
-        if (fitToastRes != null) {
-            delay(FIT_TOAST_MS.milliseconds)
-            fitToastRes = null
-        }
-    }
     val canAutoHide = playback.playing && sheet == null && !holdingOverlay && state.holdingSpeed == null
     HideWhilePlaying(controls, canAutoHide, interactionTick, onHide = { controls = false })
     val shown = !lock.locked && (controls || state.ended)
+    SystemBarsWithControls(shown)
     var covered by remember { mutableIntStateOf(0) }
     LaunchedEffect(output, shown, covered) { output?.coverBottom(if (shown) covered else 0) }
 
@@ -196,7 +190,7 @@ private fun PlayerBody(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            FitToast(fitToastRes, Modifier.align(Alignment.Center).padding(top = 128.dp))
+            FitToast(fitToastRes, onExpire = { fitToastRes = null }, Modifier.align(Alignment.Center).padding(top = 128.dp))
             UnlockLayer(lock, onUnlock = { controls = true })
             PlayerActiveSheet(sheet, state, playback, wiring, sleep, onDismiss = { sheet = null })
         }
@@ -256,8 +250,16 @@ private fun PlayerActiveSheet(
     }
 }
 
+/** The fit just picked, shown for a moment; [onExpire] clears it. */
 @Composable
-private fun FitToast(labelRes: Int?, modifier: Modifier = Modifier) {
+private fun FitToast(labelRes: Int?, onExpire: () -> Unit, modifier: Modifier = Modifier) {
+    val expire by rememberUpdatedState(onExpire)
+    LaunchedEffect(labelRes) {
+        if (labelRes != null) {
+            delay(FIT_TOAST_MS.milliseconds)
+            expire()
+        }
+    }
     var last by remember { mutableStateOf(labelRes) }
     if (labelRes != null) last = labelRes
     AnimatedVisibility(labelRes != null, modifier, enter = fadeIn(), exit = fadeOut()) {
@@ -320,14 +322,20 @@ private fun VideoSurface(output: VideoOutput?, keepScreenOn: Boolean, modifier: 
     )
 }
 
+/**
+ * The phone's status and navigation bars come and go with the controls, as in VLC: a tap shows both, and they hide
+ * again with the controls. A swipe from the edge still shows them for a moment while the controls are hidden.
+ */
 @Composable
-private fun HiddenSystemBars() {
+private fun SystemBarsWithControls(shown: Boolean) {
     val window = LocalActivity.current?.window ?: return
-    DisposableEffect(window) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
+    val controller = remember(window) { WindowCompat.getInsetsController(window, window.decorView) }
+    DisposableEffect(controller) {
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
         onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    LaunchedEffect(controller, shown) {
+        if (shown) controller.show(WindowInsetsCompat.Type.systemBars()) else controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 }
 

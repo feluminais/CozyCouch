@@ -361,7 +361,10 @@ internal fun tracksOf(trackList: String?): List<Track> {
     }
 }
 
-/** mpv's `chapter-list` read as one JSON value, ordered by start time. */
+/**
+ * mpv's `chapter-list` read as one JSON value, ordered by start time. A title that is only a time ("00:07:12.015", which
+ * muxers write for unnamed chapters) counts as no title, so the chapter shows as "Chapter 2" instead of its time twice.
+ */
 internal fun chaptersOf(chapterList: String?): List<Chapter> {
     val entries = try {
         TRACK_JSON.decodeFromString<List<MpvChapter>>(chapterList ?: return emptyList())
@@ -371,8 +374,10 @@ internal fun chaptersOf(chapterList: String?): List<Chapter> {
     return entries
         .filter { it.time >= 0.0 }
         .sortedBy { it.time }
-        .map { Chapter(title = it.title?.trim()?.takeIf(String::isNotEmpty), timeS = it.time) }
+        .map { Chapter(title = it.title?.trim()?.takeIf { title -> title.isNotEmpty() && !TIME_ONLY.matches(title) }, timeS = it.time) }
 }
+
+private val TIME_ONLY = Regex("""\d{1,2}(:\d{2}){1,2}([.,]\d+)?""")
 
 /**
  * mpv's sub-margin-y that keeps subtitles above the bottom [coveredPx] of a surface [heightPx] tall. The margin is in

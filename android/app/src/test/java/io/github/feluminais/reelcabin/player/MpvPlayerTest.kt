@@ -38,6 +38,33 @@ class MpvPlayerTest {
         assertEquals(emptyList(), tracksOf("""[{"id":3,"type":"data"}]"""))
     }
 
+    // mkvmerge names unnamed chapters by their start time; those read as no title, real names stay.
+    @Test
+    fun ChapterList_TimeOnlyTitles_AreNoTitle() {
+        val chapterList = """
+            [
+              {"title":"00:07:12.015","time":432.015},
+              {"title":"00:00:00.000","time":0.0},
+              {"title":"Opening","time":95.5},
+              {"title":"  ","time":600.0},
+              {"title":"1:02:03","time":3723.0},
+              {"time":4000.0}
+            ]
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                Chapter(null, 0.0),
+                Chapter("Opening", 95.5),
+                Chapter(null, 432.015),
+                Chapter(null, 600.0),
+                Chapter(null, 3723.0),
+                Chapter(null, 4000.0),
+            ),
+            chaptersOf(chapterList),
+        )
+    }
+
     // With a MediaCodec decoder running, switching vo to null while mpv still holds the surface leaves the main thread
     // waiting on mpv for good: the surface goes first, and vo changes only once the surface is set either way.
     @Test

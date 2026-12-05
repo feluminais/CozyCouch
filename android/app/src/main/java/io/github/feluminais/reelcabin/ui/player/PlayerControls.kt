@@ -5,14 +5,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -141,7 +146,7 @@ private fun TopGradientBar(
         Row(
             Modifier
                 .fillMaxWidth()
-                .safeDrawingPadding()
+                .clearOfSystemBars()
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -301,7 +306,7 @@ private fun BottomGradientBar(
         Column(
             Modifier
                 .fillMaxWidth()
-                .safeDrawingPadding()
+                .clearOfSystemBars()
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -521,6 +526,16 @@ private fun BottomActionsRow(
 private fun TimeLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
 }
+
+/**
+ * Keeps the controls out from under the status bar, the navigation bar (buttons or gesture handle) and the camera
+ * cutout. The bars show and hide with the controls, so the space is kept whether they are showing or not: the controls
+ * stay put while the bars slide in and out.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Modifier.clearOfSystemBars(): Modifier =
+    windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout))
 
 internal fun shouldShowNextEpisode(state: PlayerScreenState, playback: PlayerState): Boolean {
     if (state.nextFileId == null || state.inRoom) return false
