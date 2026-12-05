@@ -315,6 +315,21 @@ public sealed partial class LocalLibrary : IOwnerLibrary
         return removed;
     }
 
+    public int MarkMissingReviewFiles()
+    {
+        var snapshot = Snapshot();
+        var folders = snapshot.Folders.ToDictionary(f => f.Id, f => f.Path);
+        var gone = snapshot.Files
+            .Where(f => f.Status == "review" && !f.Missing && !f.Hidden
+                        && folders.TryGetValue(f.FolderId, out var folder)
+                        && FilePresence.IsGone(folder, f.RelPath))
+            .Select(f => f.Id)
+            .ToList();
+        var marked = gone.Count == 0 ? 0 : _files.MarkMissing(gone);
+        if (marked > 0) RaiseChanged();
+        return marked;
+    }
+
     /// <summary>A title or file that is not in the library, or already that way, is left alone.</summary>
     public void MarkWatched(IReadOnlyCollection<int> titleIds, IReadOnlyCollection<int> fileIds, bool watched)
     {

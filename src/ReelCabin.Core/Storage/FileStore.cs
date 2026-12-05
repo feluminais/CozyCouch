@@ -161,6 +161,19 @@ public sealed class FileStore(LibraryDatabase db)
         return removed;
     }
 
+    /// <summary>Marks these files missing where they are not already missing. Returns how many rows changed.</summary>
+    public int MarkMissing(IEnumerable<int> ids)
+    {
+        using var connection = db.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var marked = 0;
+        foreach (var id in ids)
+            marked += connection.Execute("UPDATE files SET missing = 1 WHERE id = @id AND missing = 0", new { id }, transaction);
+
+        transaction.Commit();
+        return marked;
+    }
+
     /// <summary>The files marked "not a movie or show", by folder and path.</summary>
     public IReadOnlyList<MediaFileRow> NotMedia() => ByStatus("not_media")
         .OrderBy(f => f.FolderId).ThenBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase).ToList();

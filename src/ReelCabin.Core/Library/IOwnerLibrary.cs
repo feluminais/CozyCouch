@@ -81,6 +81,12 @@ public interface IOwnerLibrary : ILibrary
     /// <returns>How many files were removed.</returns>
     int RemoveMissing(TargetKind kind, int id);
 
+    /// <summary>
+    /// Checks whether files waiting in Needs review are still on disk, marking any that are gone from a readable
+    /// folder as missing without walking the folders. Returns how many were marked missing.
+    /// </summary>
+    int MarkMissingReviewFiles();
+
     // ---- Several titles at once: each call is one change, and all of it or none of it lands in the database. ----
 
     void SetTitlesHidden(IReadOnlyCollection<int> titleIds, bool hidden);

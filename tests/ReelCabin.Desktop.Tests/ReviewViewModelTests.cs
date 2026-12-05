@@ -606,4 +606,36 @@ public class ReviewViewModelTests
         var matched = stack.Library.Title(titles.ByTmdb(777, TitleKind.Show)!.Id)!;
         Assert.Equal(3, matched.Seasons.Single().Episodes.Count(e => e.FileId is not null));
     }
+
+    [AvaloniaFact]
+    public async Task Opened_DropsReviewFilesDeletedFromDiskWithoutAFullRescan()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var stack = new ShellStack(services => services.AddSingleton<IDurationProbe>(new NoProbe()));
+        var root = stack.MakeLibrary("Movies", "Keep (2001).mkv", "Deleted (2001).mkv");
+        var folder = stack.Services.GetRequiredService<FolderStore>().Add(root);
+        await stack.Services.GetRequiredService<LibraryScanner>().ScanAsync(folder, ct);
+        var files = stack.Services.GetRequiredService<FileStore>();
+        var matches = new MatchStore(stack.Services.GetRequiredService<LibraryDatabase>());
+        var titles = stack.Services.GetRequiredService<TitleStore>();
+        foreach (var file in files.ByFolder(folder.Id))
+            Assert.True(matches.SetReview(file.Id, [], titles.UpsertProvisional("Movie", TitleKind.Movie, 2001)));
+
+        var page = new ReviewViewModel(_t.Services() with
+        {
+            Library = stack.Library,
+            Owner = stack.Services.GetRequiredService<IOwnerLibrary>(),
+            Hub = stack.Hub,
+        });
+        await page.RefreshAsync();
+        Assert.Equal(2, page.Groups.Single().Rows.Count);
+
+        File.Delete(Path.Combine(root, "Deleted (2001).mkv"));
+
+        page.Opened();
+        await Ui.WaitUntil(() => page.Groups.Single().Rows.Count == 1);
+
+        Assert.Equal("Keep (2001).mkv", Assert.Single(page.Groups.Single().Rows).Path);
+        Assert.Equal(1, stack.Library.NeedsReviewCount());
+    }
 }

@@ -153,6 +153,15 @@ internal sealed class FakeLibrary : IOwnerLibrary
         return count;
     }
 
+    /// <summary>Hook for tests checking that opening Needs review checks disk presence.</summary>
+    public Func<int>? OnMarkMissingReviewFiles { get; set; }
+
+    public int MarkMissingReviewFiles()
+    {
+        OnQuery?.Invoke(nameof(MarkMissingReviewFiles));
+        return OnMarkMissingReviewFiles?.Invoke() ?? 0;
+    }
+
     public IReadOnlyList<FolderRow> Folders()
     {
         OnQuery?.Invoke(nameof(Folders));

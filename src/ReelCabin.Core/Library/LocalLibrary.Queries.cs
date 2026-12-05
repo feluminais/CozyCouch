@@ -251,8 +251,8 @@ public sealed partial class LocalLibrary
     // ---- Needs review and folders ----
 
     /// <summary>
-    /// One COUNT query: a file is left out when it, or its folder, is hidden, or its folder is disabled (the same
-    /// rules as the snapshot), or lies in a folder the viewer may not reach.
+    /// One COUNT query: a file is left out when it is missing from disk, when it or its folder is hidden, when its
+    /// folder is disabled (the same rules as the snapshot), or when it lies in a folder the viewer may not reach.
     /// </summary>
     public int NeedsReviewCount()
     {
@@ -261,6 +261,7 @@ public sealed partial class LocalLibrary
             """
             SELECT COUNT(*) FROM files f
             WHERE f.status = 'review'
+              AND f.missing = 0
               AND (@all OR f.folder_id IN @allowed)
               AND NOT EXISTS (SELECT 1 FROM folders d WHERE d.id = f.folder_id AND d.enabled = 0)
               AND NOT EXISTS (SELECT 1 FROM overrides o WHERE o.hidden = 1
@@ -273,7 +274,7 @@ public sealed partial class LocalLibrary
     public IReadOnlyList<ReviewItem> NeedsReview()
     {
         var snapshot = Snapshot();
-        var visible = snapshot.Files.Where(f => f.Status == "review" && !f.Hidden).ToDictionary(f => f.Id);
+        var visible = snapshot.Files.Where(f => f.Status == "review" && !f.Hidden && !f.Missing).ToDictionary(f => f.Id);
         if (visible.Count == 0) return [];
 
         Dictionary<int, List<ReviewCandidate>> candidates;

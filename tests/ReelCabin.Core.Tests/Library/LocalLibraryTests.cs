@@ -1159,6 +1159,59 @@ public sealed class LocalLibraryTests : IDisposable
         Assert.Empty(_library.NeedsReview());
     }
 
+    [Fact]
+    public async Task NeedsReview_SkipsMissingFiles_AndListsThemAgainWhenRestored()
+    {
+        _lib.File(@"Movies\Keep.2001.mkv", 4096);
+        var gone = _lib.File(@"Movies\Gone.2001.mkv", 4096);
+        await Scan();
+        var keepRow = Row(@"Movies\Keep.2001.mkv");
+        var goneRow = Row(@"Movies\Gone.2001.mkv");
+        _matches.SetReview(keepRow.Id, [], _titles.UpsertProvisional("Keep", TitleKind.Movie, 2001));
+        _matches.SetReview(goneRow.Id, [], _titles.UpsertProvisional("Gone", TitleKind.Movie, 2001));
+
+        Assert.Equal(2, _library.NeedsReviewCount());
+        Assert.Equal(2, _library.NeedsReview().Count);
+
+        File.Delete(gone);
+        await Scan();
+
+        Assert.Equal(1, _library.NeedsReviewCount());
+        Assert.Equal([keepRow.Id], _library.NeedsReview().Select(i => i.FileId));
+
+        _lib.File(@"Movies\Gone.2001.mkv", 4096);
+        await Scan();
+
+        Assert.Equal(2, _library.NeedsReviewCount());
+        Assert.Equal(2, _library.NeedsReview().Count);
+    }
+
+    [Fact]
+    public async Task MarkMissingReviewFiles_MarksDeletedReviewFilesWithoutRescanning()
+    {
+        _lib.File(@"Movies\Keep.2001.mkv", 4096);
+        var gone = _lib.File(@"Movies\Gone.2001.mkv", 4096);
+        await Scan();
+        var keepRow = Row(@"Movies\Keep.2001.mkv");
+        var goneRow = Row(@"Movies\Gone.2001.mkv");
+        _matches.SetReview(keepRow.Id, [], _titles.UpsertProvisional("Keep", TitleKind.Movie, 2001));
+        _matches.SetReview(goneRow.Id, [], _titles.UpsertProvisional("Gone", TitleKind.Movie, 2001));
+
+        var changes = 0;
+        _library.Changed += () => changes++;
+
+        Assert.Equal(0, _library.MarkMissingReviewFiles());
+        Assert.Equal(0, changes);
+
+        File.Delete(gone);
+
+        Assert.Equal(1, _library.MarkMissingReviewFiles());
+        Assert.Equal(1, changes);
+        Assert.Equal(1, _library.NeedsReviewCount());
+        Assert.Equal([keepRow.Id], _library.NeedsReview().Select(i => i.FileId));
+        Assert.True(_files.Get(goneRow.Id)!.Missing);
+    }
+
     // ---- Folders ----
 
     [Fact]

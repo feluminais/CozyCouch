@@ -232,17 +232,25 @@ public sealed partial class ReviewViewModel : PageViewModel
     {
         if (_lifetime.IsCancellationRequested) _lifetime = new CancellationTokenSource();
         _unanswered.Clear(); // reopening is the retry for titles TMDB could not answer
-        _ = RefreshAsync();
+        _ = LoadAsync(checkDisk: true);
     }
 
     public override void Closed() => _lifetime.Cancel();
 
-    public override Task RefreshAsync() =>
-        _query.RunAsync(_s.Library.NeedsReview, items =>
-        {
-            Apply(items);
-            IsLoaded = true;
-        });
+    public override Task RefreshAsync() => LoadAsync(checkDisk: false);
+
+    private Task LoadAsync(bool checkDisk) =>
+        _query.RunAsync(
+            () =>
+            {
+                if (checkDisk) _s.Owner?.MarkMissingReviewFiles();
+                return _s.Library.NeedsReview();
+            },
+            items =>
+            {
+                Apply(items);
+                IsLoaded = true;
+            });
 
     private void Apply(IReadOnlyList<ReviewItem> items)
     {
