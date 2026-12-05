@@ -1,9 +1,12 @@
 package io.github.feluminais.reelcabin.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,22 +16,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -61,6 +61,10 @@ import io.github.feluminais.reelcabin.party.PartyPerson
 import io.github.feluminais.reelcabin.player.Chapter
 import io.github.feluminais.reelcabin.player.EpisodeChoice
 import io.github.feluminais.reelcabin.player.PlayerState
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinButton
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinRule
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinSecondaryButton
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinTextLink
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.ceil
@@ -139,6 +143,33 @@ internal fun rememberSleepTimer(playing: Boolean, ended: Boolean, onExpire: () -
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+internal fun PlayerBottomSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+        containerColor = colors.surfaceContainer,
+        contentColor = colors.onSurface,
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(vertical = 12.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.outlineVariant),
+            )
+        },
+        content = content,
+    )
+}
+
+@Composable
 internal fun ChaptersSheet(
     chapters: List<Chapter>,
     positionS: Double,
@@ -147,13 +178,14 @@ internal fun ChaptersSheet(
     modifier: Modifier = Modifier,
 ) {
     val activeIndex = chapterIndexAt(chapters, positionS)
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
-        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp)) {
+    val colors = MaterialTheme.colorScheme
+    PlayerBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
             item(key = "header") {
                 Text(
                     stringResource(R.string.player_chapters),
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                 )
             }
             itemsIndexed(chapters, key = { idx, c -> "$idx-${c.timeS}" }) { index, chapter ->
@@ -163,24 +195,26 @@ internal fun ChaptersSheet(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(if (selected) colors.surfaceContainerHighest else Color.Transparent)
                         .clickable {
                             onPick(chapter.timeS)
                             onDismiss()
                         }
-                        .padding(vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
                         timeText(chapter.timeS),
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (selected) colors.tertiary else colors.onSurfaceVariant,
                     )
                     Text(
                         title,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        color = if (selected) colors.onSurface else colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -192,7 +226,6 @@ internal fun ChaptersSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EpisodesSheet(
     episodes: List<EpisodeChoice>,
@@ -201,13 +234,14 @@ internal fun EpisodesSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
-        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp)) {
+    val colors = MaterialTheme.colorScheme
+    PlayerBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
             item(key = "header") {
                 Text(
                     stringResource(R.string.player_episodes),
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                 )
             }
             itemsIndexed(episodes, key = { _, ep -> ep.fileId }) { _, episode ->
@@ -216,24 +250,26 @@ internal fun EpisodesSheet(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(if (current) colors.surfaceContainerHighest else Color.Transparent)
                         .clickable(enabled = !current) {
                             onPick(episode.fileId)
                             onDismiss()
                         }
-                        .padding(vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
                         episode.label,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (current) colors.tertiary else colors.onSurfaceVariant,
                     )
                     Text(
                         episode.name,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -242,7 +278,7 @@ internal fun EpisodesSheet(
                         Icon(
                             Icons.Rounded.Check,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -253,7 +289,6 @@ internal fun EpisodesSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SleepTimerSheet(
     current: SleepMode,
@@ -269,7 +304,7 @@ internal fun SleepTimerSheet(
         SleepMode.Minutes(60) to stringResource(R.string.player_sleep_minutes, 60),
         SleepMode.EndOfEpisode to stringResource(R.string.player_sleep_end_of_episode),
     )
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+    PlayerBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp)) {
             Text(
                 stringResource(R.string.player_sleep_timer),
@@ -281,6 +316,7 @@ internal fun SleepTimerSheet(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.small)
                         .clickable {
                             onPick(mode)
                             onDismiss()
@@ -307,11 +343,13 @@ internal fun PartyStatusPill(bar: PartyBar, onClick: () -> Unit, modifier: Modif
         Color.Black.copy(alpha = PILL_SHADE)
     }
     val fgColor = if (bar.line == PartyLine.OutOfSync) MaterialTheme.colorScheme.onErrorContainer else Color.White
+    val shape = RoundedCornerShape(8.dp)
     Row(
         modifier
             .heightIn(min = 36.dp)
-            .clip(RoundedCornerShape(50))
+            .clip(shape)
             .background(bgColor)
+            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = description }
             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -332,7 +370,6 @@ internal fun PartyStatusPill(bar: PartyBar, onClick: () -> Unit, modifier: Modif
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PartyDetailsSheet(
     bar: PartyBar,
@@ -343,7 +380,7 @@ internal fun PartyDetailsSheet(
 ) {
     val lastAction = partyLastActionText(bar)
     val networkStats = partyNetworkStatsText(bar.pingMs, playback.cacheSpeedBytesPerS, playback.bufferedS)
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+    PlayerBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -357,11 +394,12 @@ internal fun PartyDetailsSheet(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                ReelCabinTextLink(
                     onClick = {
                         actions.onLeave()
                         onDismiss()
                     },
+                    danger = true,
                 ) {
                     Text(stringResource(R.string.party_leave))
                 }
@@ -370,7 +408,7 @@ internal fun PartyDetailsSheet(
                 Text(
                     partyLineLabel(line),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (line == PartyLine.OutOfSync) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    color = if (line == PartyLine.OutOfSync) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
                 )
             }
             if (lastAction != null) {
@@ -379,7 +417,7 @@ internal fun PartyDetailsSheet(
             if (networkStats != null) {
                 Text(networkStats, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            HorizontalDivider()
+            ReelCabinRule()
             bar.people.forEach { person -> PartyMemberRow(person) }
             PartySheetButtons(bar, actions, onDismiss)
             Spacer(Modifier.height(16.dp))
@@ -434,7 +472,7 @@ private fun PartySheetButtons(bar: PartyBar, actions: PartyBarActions, onDismiss
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         if (bar.showStart) {
-            Button(
+            ReelCabinButton(
                 onClick = {
                     actions.onStart()
                     onDismiss()
@@ -443,7 +481,7 @@ private fun PartySheetButtons(bar: PartyBar, actions: PartyBarActions, onDismiss
             ) { Text(stringResource(R.string.party_start)) }
         }
         if (bar.showContinue) {
-            Button(
+            ReelCabinButton(
                 onClick = {
                     actions.onContinue()
                     onDismiss()
@@ -452,7 +490,7 @@ private fun PartySheetButtons(bar: PartyBar, actions: PartyBarActions, onDismiss
             ) { Text(stringResource(R.string.party_continue)) }
         }
         if (bar.showNextEpisode) {
-            Button(
+            ReelCabinButton(
                 onClick = {
                     actions.onNextEpisode()
                     onDismiss()
@@ -468,7 +506,7 @@ private fun PartySheetButtons(bar: PartyBar, actions: PartyBarActions, onDismiss
         if (who != null) {
             val text = stringResource(R.string.party_control, stringResource(who))
             if (bar.canChangeControl) {
-                OutlinedButton(onClick = actions::onToggleControl, enabled = bar.inStep) { Text(text) }
+                ReelCabinSecondaryButton(onClick = actions::onToggleControl, enabled = bar.inStep) { Text(text) }
             } else {
                 Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

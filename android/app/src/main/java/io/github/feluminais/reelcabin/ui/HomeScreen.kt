@@ -13,11 +13,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +34,8 @@ import io.github.feluminais.reelcabin.ui.library.PageMessage
 import io.github.feluminais.reelcabin.ui.library.PosterCard
 import io.github.feluminais.reelcabin.ui.library.TabBar
 import io.github.feluminais.reelcabin.ui.library.yearsText
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinRule
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinTextLink
 
 /**
  * Home: the watch-together sessions to join, then Continue watching and Recently added, each a row of posters. [rooms]
@@ -53,7 +53,11 @@ public fun HomeScreen(
     onJoin: (id: String) -> Unit = {},
     status: ConnectionStatus? = null,
 ) {
-    Scaffold(modifier, topBar = { TabBar(stringResource(R.string.tab_home), onSearch = onSearch, status = status) }) { padding ->
+    Scaffold(
+        modifier,
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { TabBar(stringResource(R.string.tab_home), onSearch = onSearch, status = status, showMark = true) },
+    ) { padding ->
         val page = Modifier
             .padding(padding)
             .consumeWindowInsets(padding)
@@ -94,7 +98,7 @@ private fun HomeRows(
         }
         if (state.continueWatching.isNotEmpty() && state.recent.isNotEmpty()) {
             item(key = KEY_RULE, contentType = TYPE_RULE) {
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                ReelCabinRule(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
         }
         if (state.recent.isNotEmpty()) {
@@ -155,7 +159,7 @@ private fun RoomRow(room: PartyRoomRow, onJoin: (id: String) -> Unit, modifier: 
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = { onJoin(room.id) }) { Text(stringResource(R.string.party_join)) }
+        ReelCabinTextLink(onClick = { onJoin(room.id) }) { Text(stringResource(R.string.party_join)) }
     }
 }
 

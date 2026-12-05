@@ -5,18 +5,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,23 +26,48 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import io.github.feluminais.reelcabin.R
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinIcons
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinMark
 
-/** A tab's bar: its name, the connection's [status] where given, and Search where [onSearch] is given. */
+/** A tab's bar: its name (optionally with the ReelCabin mark), connection [status], and Search where [onSearch] is given. */
 @OptIn(ExperimentalMaterial3Api::class) // TopAppBar is still marked experimental in Material 3 1.4.
 @Composable
-internal fun TabBar(title: String, modifier: Modifier = Modifier, onSearch: (() -> Unit)? = null, status: ConnectionStatus? = null) {
+internal fun TabBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    onSearch: (() -> Unit)? = null,
+    status: ConnectionStatus? = null,
+    showMark: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
     TopAppBar(
-        title = { Text(title) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (showMark) ReelCabinMark(size = 24.dp)
+                Text(title, style = MaterialTheme.typography.titleLarge)
+            }
+        },
         modifier = modifier,
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = colors.background,
+            scrolledContainerColor = colors.surfaceContainerLow,
+            titleContentColor = colors.onSurface,
+            actionIconContentColor = colors.onSurfaceVariant,
+        ),
         actions = {
             status?.let { ConnectionButton(it) }
             if (onSearch != null) {
                 IconButton(onClick = onSearch) {
-                    Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.library_search))
+                    Icon(
+                        ReelCabinIcons.Search,
+                        contentDescription = stringResource(R.string.library_search),
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         },
@@ -68,12 +95,18 @@ internal fun PosterCard(
     modifier: Modifier = Modifier,
     progress: Float? = null,
 ) {
-    Column(modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)) {
             PosterImage(posterPath, images, Modifier.fillMaxWidth())
             if (progress != null) ProgressEdge(progress, Modifier.align(Alignment.BottomStart))
         }
-        Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            name,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (detail != null) {
             Text(
                 detail,

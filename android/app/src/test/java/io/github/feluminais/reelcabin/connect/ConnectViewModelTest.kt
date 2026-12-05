@@ -20,9 +20,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonArray
@@ -115,6 +119,77 @@ class ConnectViewModelTest {
 
         assertEquals(ConnectStep.Start, vm.step.value)
         assertEquals(ConnectMessage.NotAnInvite, vm.notice.value?.message)
+        assertNull(vm.handoff.value)
+    }
+
+    @Test
+    fun ScannedInvite_ShowsConnectingThenAcceptedHandoff_BeforePassword() {
+        val scheduled = StandardTestDispatcher()
+        Dispatchers.setMain(scheduled)
+        runTest(scheduled) {
+            val joiner = FakeJoiner(redeemed = Outcome.Err(AppError.Api(ApiErrorCode.PasswordTooShort)))
+            val vm = viewModels.add(
+                ConnectViewModel(
+                    Account(connections, tokens, scheduled),
+                    joiner,
+                    NearbyFinder(),
+                    FakeLocalNetwork(needsAsking = false),
+                    repository(FakeDownloadDb()),
+                    "Pixel 9",
+                    handoffDelayMs = 480L,
+                ),
+            )
+            runCurrent()
+            vm.onOpened()
+            runCurrent()
+
+            vm.onInviteScanned(invite(listOf("media.example.net:47880")))
+            runCurrent()
+
+            assertEquals(ConnectHandoff("Library", fromQrScan = true, HandoffPhase.Connecting), vm.handoff.value)
+            assertEquals(ConnectStep.Start, vm.step.value)
+
+            advanceTimeBy(480L)
+            runCurrent()
+            assertEquals(ConnectHandoff("Library", fromQrScan = true, HandoffPhase.Accepted), vm.handoff.value)
+            assertEquals(ConnectStep.Start, vm.step.value)
+
+            advanceTimeBy(480L)
+            advanceUntilIdle()
+            assertNull(vm.handoff.value)
+            assertEquals(ConnectStep.NewPassword, vm.step.value)
+            assertEquals("Library", vm.serverName.value)
+        }
+    }
+
+    @Test
+    fun ScannedInvite_ErrorClearsHandoffImmediately() {
+        val scheduled = StandardTestDispatcher()
+        Dispatchers.setMain(scheduled)
+        runTest(scheduled) {
+            val joiner = FakeJoiner(redeemed = Outcome.Err(AppError.Unreachable()))
+            val vm = viewModels.add(
+                ConnectViewModel(
+                    Account(connections, tokens, scheduled),
+                    joiner,
+                    NearbyFinder(),
+                    FakeLocalNetwork(needsAsking = false),
+                    repository(FakeDownloadDb()),
+                    "Pixel 9",
+                    handoffDelayMs = 480L,
+                ),
+            )
+            runCurrent()
+            vm.onOpened()
+            runCurrent()
+
+            vm.onInviteScanned(invite(listOf("media.example.net:47880")))
+            runCurrent()
+
+            assertNull(vm.handoff.value)
+            assertEquals(ConnectStep.Start, vm.step.value)
+            assertEquals(ConnectMessage.Unreachable, vm.notice.value?.message)
+        }
     }
 
     @Test

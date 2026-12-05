@@ -11,9 +11,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.library.PlaybackSettingsActions
 import io.github.feluminais.reelcabin.player.PlaybackTracks
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinTextLink
 import java.text.Collator
 import java.util.Locale
 
@@ -74,7 +75,9 @@ private fun TrackOptions(title: Int, selected: String?, subtitles: Boolean, dism
     }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(title)) },
+        shape = MaterialTheme.shapes.large,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = { Text(stringResource(title), style = MaterialTheme.typography.titleMedium) },
         text = {
             LazyColumn(
                 Modifier.heightIn(max = 360.dp).selectableGroup(),
@@ -85,7 +88,7 @@ private fun TrackOptions(title: Int, selected: String?, subtitles: Boolean, dism
                         Modifier.fillMaxWidth().selectable(code == selected, role = Role.RadioButton, onClick = {
                             choose(code)
                             dismiss()
-                        }).padding(vertical = 12.dp),
+                        }).padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -95,6 +98,6 @@ private fun TrackOptions(title: Int, selected: String?, subtitles: Boolean, dism
                 }
             }
         },
-        confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.settings_cancel)) } },
+        confirmButton = { ReelCabinTextLink(onClick = dismiss) { Text(stringResource(R.string.settings_cancel)) } },
     )
 }

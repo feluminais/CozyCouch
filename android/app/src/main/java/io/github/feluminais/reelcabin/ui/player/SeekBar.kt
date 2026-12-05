@@ -3,6 +3,7 @@ package io.github.feluminais.reelcabin.ui.player
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -191,6 +192,7 @@ private fun TimeBubble(time: String, chapterTitle: String?, fraction: Float) {
             }
             .clip(RoundedCornerShape(BUBBLE_CORNER))
             .background(Color.Black.copy(alpha = BUBBLE_SHADE))
+            .border(1.dp, Color.White.copy(alpha = BUBBLE_BORDER_ALPHA), RoundedCornerShape(BUBBLE_CORNER))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         if (chapterTitle != null) {
@@ -213,7 +215,8 @@ private val KNOB_REST = 12.dp
 private val KNOB_ACTIVE = 18.dp
 private val TICK_WIDTH = 2.dp
 private val BUBBLE_GAP = 6.dp
-private val BUBBLE_CORNER = 8.dp
+private val BUBBLE_CORNER = 6.dp
+private const val BUBBLE_BORDER_ALPHA = 0.16f
 private const val TRACK_ALPHA = 0.25f
 private const val GLOW_ALPHA = 0.25f
 private const val GLOW_WIDTH = 3f

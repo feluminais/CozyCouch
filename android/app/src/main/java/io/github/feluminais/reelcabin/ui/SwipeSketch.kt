@@ -1,6 +1,7 @@
 package io.github.feluminais.reelcabin.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BrightnessMedium
@@ -35,13 +35,15 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun SwipeSketch(on: Boolean, description: String, modifier: Modifier = Modifier) {
-    val outline = MaterialTheme.colorScheme.outline
-    val shape = RoundedCornerShape(CORNER)
+    val colors = MaterialTheme.colorScheme
+    val outline = colors.outlineVariant
+    val shape = MaterialTheme.shapes.medium
     Box(
         modifier
             .size(SKETCH_WIDTH, SKETCH_HEIGHT)
             .alpha(if (on) 1f else OFF_ALPHA)
             .clip(shape)
+            .background(colors.surfaceContainer)
             .border(FRAME, outline, shape)
             .semantics { contentDescription = description },
     ) {
@@ -78,8 +80,7 @@ private fun Arrow(icon: ImageVector) {
 
 private val SKETCH_WIDTH = 176.dp
 private val SKETCH_HEIGHT = 88.dp
-private val CORNER = 14.dp
-private val FRAME = 2.dp
+private val FRAME = 1.dp
 private val INSET = 10.dp
 private val DASH = 4.dp
 private val ARROW = 20.dp

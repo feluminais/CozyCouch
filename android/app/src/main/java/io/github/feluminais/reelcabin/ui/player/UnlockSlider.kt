@@ -2,6 +2,7 @@ package io.github.feluminais.reelcabin.ui.player
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,6 +51,7 @@ internal fun UnlockSlider(onUnlock: () -> Unit, modifier: Modifier = Modifier) {
             .width(SLIDER_WIDTH)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = SHADE))
+            .border(1.dp, Color.White.copy(alpha = RING_ALPHA), CircleShape)
             .padding(KNOB_GAP)
             .semantics {
                 onClick(label) {
@@ -101,5 +103,6 @@ internal fun UnlockSlider(onUnlock: () -> Unit, modifier: Modifier = Modifier) {
 private val SLIDER_WIDTH = 248.dp
 private val KNOB = 48.dp
 private val KNOB_GAP = 4.dp
-private const val SHADE = 0.6f
+private const val SHADE = 0.65f
+private const val RING_ALPHA = 0.18f
 private const val UNLOCK_AT = 0.85f

@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +42,7 @@ import io.github.feluminais.reelcabin.ui.library.ConnectionStatus
 import io.github.feluminais.reelcabin.ui.library.PageMessage
 import io.github.feluminais.reelcabin.ui.library.TabBar
 import io.github.feluminais.reelcabin.ui.library.yearsText
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinRule
 
 /**
  * Downloads: what is on the phone or on its way, by title, with its poster and details as they were saved. It lists and
@@ -58,7 +58,11 @@ public fun DownloadsScreen(
     modifier: Modifier = Modifier,
     status: ConnectionStatus? = null,
 ) {
-    Scaffold(modifier, topBar = { TabBar(stringResource(R.string.tab_downloads), status = status) }) { padding ->
+    Scaffold(
+        modifier,
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { TabBar(stringResource(R.string.tab_downloads), status = status) },
+    ) { padding ->
         if (state.titles.isEmpty()) {
             PageMessage(
                 stringResource(R.string.library_no_downloads),
@@ -76,7 +80,7 @@ public fun DownloadsScreen(
         ) {
             items(state.titles, key = DownloadedTitle::titleId) { title ->
                 TitleDownloads(title, images, onPlay, onRetry, onRemove)
-                HorizontalDivider()
+                ReelCabinRule(Modifier.padding(horizontal = 16.dp))
             }
         }
     }

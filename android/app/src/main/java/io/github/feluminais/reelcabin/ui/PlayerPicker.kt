@@ -13,7 +13,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +30,7 @@ import io.github.feluminais.reelcabin.external.ExternalPlaybackViewModel
 import io.github.feluminais.reelcabin.external.ExternalPlayer
 import io.github.feluminais.reelcabin.external.ExternalPlayers
 import io.github.feluminais.reelcabin.ui.player.problemText
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinTextLink
 import kotlinx.coroutines.launch
 
 /**
@@ -105,16 +105,20 @@ internal fun PlayerPicker(
         AlertDialog(
             onDismissRequest = onDismiss,
             modifier = modifier,
-            title = { Text(stringResource(R.string.external_none_title)) },
+            shape = MaterialTheme.shapes.large,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text(stringResource(R.string.external_none_title), style = MaterialTheme.typography.titleMedium) },
             text = { Text(stringResource(R.string.external_none_step)) },
-            confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.external_close)) } },
+            confirmButton = { ReelCabinTextLink(onClick = onDismiss) { Text(stringResource(R.string.external_close)) } },
         )
         return
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
-        title = { Text(stringResource(R.string.external_pick_title)) },
+        shape = MaterialTheme.shapes.large,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = { Text(stringResource(R.string.external_pick_title), style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (builtIn) PickerRow(stringResource(R.string.external_built_in), onClick = { onPick(null) })
@@ -122,7 +126,7 @@ internal fun PlayerPicker(
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.external_cancel)) } },
+        dismissButton = { ReelCabinTextLink(onClick = onDismiss) { Text(stringResource(R.string.external_cancel)) } },
     )
 }
 
@@ -147,10 +151,12 @@ private fun FinishedQuestion(playerName: String, onAnswer: (Boolean) -> Unit, mo
     AlertDialog(
         onDismissRequest = {},
         modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-        title = { Text(stringResource(R.string.external_finished_title)) },
+        title = { Text(stringResource(R.string.external_finished_title), style = MaterialTheme.typography.titleMedium) },
         text = { Text(stringResource(R.string.external_finished_text, playerName)) },
-        confirmButton = { TextButton(onClick = { onAnswer(true) }) { Text(stringResource(R.string.external_yes)) } },
-        dismissButton = { TextButton(onClick = { onAnswer(false) }) { Text(stringResource(R.string.external_no)) } },
+        confirmButton = { ReelCabinTextLink(onClick = { onAnswer(true) }) { Text(stringResource(R.string.external_yes)) } },
+        dismissButton = { ReelCabinTextLink(onClick = { onAnswer(false) }) { Text(stringResource(R.string.external_no)) } },
     )
 }

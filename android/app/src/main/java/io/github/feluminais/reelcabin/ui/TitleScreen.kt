@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -34,6 +33,7 @@ import io.github.feluminais.reelcabin.net.TitleDetailsView
 import io.github.feluminais.reelcabin.ui.library.BackButton
 import io.github.feluminais.reelcabin.ui.library.PageLoading
 import io.github.feluminais.reelcabin.ui.library.PageMessage
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinRule
 import io.github.feluminais.reelcabin.ui.title.FileRow
 import io.github.feluminais.reelcabin.ui.title.Overview
 import io.github.feluminais.reelcabin.ui.title.RowActions
@@ -71,7 +71,12 @@ public fun TitleScreen(
         onDownload?.let { download -> { fileId -> download(listOf(fileId)) } },
     )
     // The page reaches under the status bar; the back button keeps clear of it.
-    Scaffold(modifier, contentWindowInsets = WindowInsets(0), snackbarHost = { SnackbarHost(snackbars) }) { padding ->
+    Scaffold(
+        modifier,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbars) },
+    ) { padding ->
         val title = state.title
         Box(
             Modifier
@@ -135,7 +140,7 @@ private fun LazyListScope.top(
     title.overview?.takeIf { it.isNotBlank() }?.let { overview ->
         item(key = KEY_OVERVIEW, contentType = KEY_OVERVIEW) { Overview(overview) }
     }
-    item(key = KEY_RULE, contentType = KEY_RULE) { HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+    item(key = KEY_RULE, contentType = KEY_RULE) { ReelCabinRule(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
 }
 
 private fun LazyListScope.episodes(
@@ -147,7 +152,7 @@ private fun LazyListScope.episodes(
 ) {
     item(key = KEY_SEASONS, contentType = KEY_SEASONS) { SeasonTabs(title.seasons, state.season, onSeasonPick) }
     itemsIndexed(state.episodes, key = { _, episode -> episode.episodeId }, contentType = { _, _ -> TYPE_ROW }) { index, episode ->
-        if (index > 0) HorizontalDivider(Modifier.padding(start = ROW_TEXT_START))
+        if (index > 0) ReelCabinRule(Modifier.padding(start = ROW_TEXT_START))
         FileRow(
             number = episode.number,
             name = episode.name,
@@ -172,7 +177,7 @@ private fun LazyListScope.files(title: TitleDetailsView, actions: RowActions, do
         )
     }
     itemsIndexed(title.files, key = { _, file -> file.fileId }, contentType = { _, _ -> TYPE_ROW }) { index, file ->
-        if (index > 0) HorizontalDivider(Modifier.padding(start = ROW_TEXT_START))
+        if (index > 0) ReelCabinRule(Modifier.padding(start = ROW_TEXT_START))
         FileRow(
             number = index + 1,
             name = file.name,

@@ -14,13 +14,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +30,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.library.Link
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinButton
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinDropdownMenu
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinTextLink
 
 /**
  * The link to the server as the pages show it: [link] for the icon's colour, the server's [serverName] and [address],
@@ -68,7 +68,7 @@ internal fun ConnectionButton(status: ConnectionStatus, modifier: Modifier = Mod
     )
     IconButton(onClick = { open = true }, modifier = modifier) {
         Icon(icon, contentDescription = title, tint = tint, modifier = Modifier.graphicsLayer { this.alpha = alpha })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ReelCabinDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Details(
                 status,
                 title,
@@ -100,8 +100,8 @@ private fun Details(status: ConnectionStatus, title: String, onRetry: () -> Unit
         if (status.link == Link.Unreachable) {
             Text(stringResource(R.string.connect_unreachable_step), style = MaterialTheme.typography.bodyMedium)
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onRetry) { Text(stringResource(R.string.library_retry)) }
-                TextButton(onClick = onOpenDownloads) { Text(stringResource(R.string.tab_downloads)) }
+                ReelCabinButton(onClick = onRetry) { Text(stringResource(R.string.library_retry)) }
+                ReelCabinTextLink(onClick = onOpenDownloads) { Text(stringResource(R.string.tab_downloads)) }
             }
         }
     }

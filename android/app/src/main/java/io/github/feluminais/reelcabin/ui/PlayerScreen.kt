@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -264,14 +265,16 @@ private fun FitToast(labelRes: Int?, onExpire: () -> Unit, modifier: Modifier = 
     if (labelRes != null) last = labelRes
     AnimatedVisibility(labelRes != null, modifier, enter = fadeIn(), exit = fadeOut()) {
         val res = last ?: return@AnimatedVisibility
+        val toastShape = RoundedCornerShape(8.dp)
         Text(
             stringResource(res),
             style = MaterialTheme.typography.labelLarge,
             color = Color.White,
             modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Color.Black.copy(alpha = 0.65f))
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .clip(toastShape)
+                .background(Color.Black.copy(alpha = 0.72f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), toastShape)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         )
     }
 }

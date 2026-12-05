@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -36,7 +37,11 @@ public fun GridScreen(
     modifier: Modifier = Modifier,
     status: ConnectionStatus? = null,
 ) {
-    Scaffold(modifier, topBar = { TabBar(title, onSearch = onSearch, status = status) }) { padding ->
+    Scaffold(
+        modifier,
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { TabBar(title, onSearch = onSearch, status = status) },
+    ) { padding ->
         val page = Modifier
             .padding(padding)
             .consumeWindowInsets(padding)

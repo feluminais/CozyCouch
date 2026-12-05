@@ -11,12 +11,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +29,10 @@ import io.github.feluminais.reelcabin.party.PartyBarActions
 import io.github.feluminais.reelcabin.party.PartyLine
 import io.github.feluminais.reelcabin.party.PartyNotice
 import io.github.feluminais.reelcabin.party.PartyPerson
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinButton
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinRule
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinSecondaryButton
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinTextLink
 
 /**
  * The watch-together bar across the top of the screen: the title, who is in the room and what each player is doing,
@@ -39,48 +40,55 @@ import io.github.feluminais.reelcabin.party.PartyPerson
  */
 @Composable
 public fun PartyBarView(bar: PartyBar, actions: PartyBarActions, modifier: Modifier = Modifier) {
-    Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(
-            Modifier
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(bar.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(bar.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            peopleText(bar.people),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    ReelCabinTextLink(onClick = actions::onLeave, danger = true) { Text(stringResource(R.string.party_leave)) }
+                }
+                bar.line?.let { line ->
                     Text(
-                        peopleText(bar.people),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        lineText(line),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (line == PartyLine.OutOfSync) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                TextButton(onClick = actions::onLeave) { Text(stringResource(R.string.party_leave)) }
-            }
-            bar.line?.let { line ->
-                Text(
-                    lineText(line),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (line == PartyLine.OutOfSync) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            FlowRow(
-                Modifier.padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (bar.showStart) {
-                    Button(onClick = actions::onStart, enabled = bar.inStep) { Text(stringResource(R.string.party_start)) }
+                FlowRow(
+                    Modifier.padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (bar.showStart) {
+                        ReelCabinButton(onClick = actions::onStart, enabled = bar.inStep) { Text(stringResource(R.string.party_start)) }
+                    }
+                    if (bar.showContinue) {
+                        ReelCabinButton(onClick = actions::onContinue, enabled = bar.inStep) {
+                            Text(stringResource(R.string.party_continue))
+                        }
+                    }
+                    if (bar.showNextEpisode) {
+                        ReelCabinButton(onClick = actions::onNextEpisode, enabled = bar.inStep) {
+                            Text(stringResource(R.string.player_next))
+                        }
+                    }
+                    ControlView(bar, actions::onToggleControl)
                 }
-                if (bar.showContinue) {
-                    Button(onClick = actions::onContinue, enabled = bar.inStep) { Text(stringResource(R.string.party_continue)) }
-                }
-                if (bar.showNextEpisode) {
-                    Button(onClick = actions::onNextEpisode, enabled = bar.inStep) { Text(stringResource(R.string.player_next)) }
-                }
-                ControlView(bar, actions::onToggleControl)
             }
+            ReelCabinRule()
         }
     }
 }
@@ -95,7 +103,7 @@ private fun ControlView(bar: PartyBar, onToggle: () -> Unit) {
     }
     val text = stringResource(R.string.party_control, stringResource(who))
     if (bar.canChangeControl) {
-        OutlinedButton(onClick = onToggle, enabled = bar.inStep) { Text(text) }
+        ReelCabinSecondaryButton(onClick = onToggle, enabled = bar.inStep) { Text(text) }
     } else {
         Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

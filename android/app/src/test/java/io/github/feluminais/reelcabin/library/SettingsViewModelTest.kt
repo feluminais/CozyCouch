@@ -79,6 +79,19 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun Theme_StartsAtDefault_AndIsKeptAndPublished() = runTest(main) {
+        val test = joined()
+        val vm = settings(test)
+        assertEquals(AppTheme.Default, vm.state.first { it.accountName.isNotEmpty() }.theme)
+
+        vm.onThemeChosen(AppTheme.PurpleHaze)
+
+        assertEquals(AppTheme.PurpleHaze, vm.state.value.theme)
+        assertEquals(AppTheme.PurpleHaze, preferences.themeFlow.value)
+        assertEquals(AppTheme.PurpleHaze, settings(test).state.first { it.accountName.isNotEmpty() }.theme)
+    }
+
+    @Test
     fun Gestures_StartAt10sWithSwipes_AndAreKept() = runTest(main) {
         val test = joined()
         val vm = settings(test)

@@ -1,6 +1,9 @@
 package io.github.feluminais.reelcabin.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,24 +12,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,22 +39,34 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.external.ExternalPlayer
+import io.github.feluminais.reelcabin.library.AppTheme
 import io.github.feluminais.reelcabin.library.Gestures
 import io.github.feluminais.reelcabin.library.PlaybackSettingsActions
 import io.github.feluminais.reelcabin.library.PlayerChoice
 import io.github.feluminais.reelcabin.library.SettingsState
 import io.github.feluminais.reelcabin.ui.library.ConnectionStatus
 import io.github.feluminais.reelcabin.ui.library.TabBar
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinIcons
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinModeChip
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinRule
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinSecondaryButton
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinSwitch
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinTextLink
+import io.github.feluminais.reelcabin.ui.theme.ThemeTile
 import java.text.DecimalFormat
 
 /**
- * Settings: the player choice, the player's gestures, the server and account this phone is signed in to, Sign out,
- * and Share log. Another player names the app it uses, picked from [SettingsState.picking].
+ * Settings: display theme, player choice, track defaults, playback gestures, server/account info, Sign out, and Share log.
  */
 @Composable
 public fun SettingsScreen(
@@ -60,14 +77,17 @@ public fun SettingsScreen(
     onPickerDismiss: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
+    onThemeChange: (AppTheme) -> Unit = {},
     playback: PlaybackSettingsActions = PlaybackSettingsActions(),
     onShareLog: () -> Unit = {},
     status: ConnectionStatus? = null,
 ) {
     var confirming by rememberSaveable { mutableStateOf(false) }
+    var pickingTheme by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         modifier,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = { TabBar(stringResource(R.string.tab_settings), status = status) },
         snackbarHost = { SnackbarHost(snackbars) },
     ) { padding ->
@@ -77,47 +97,34 @@ public fun SettingsScreen(
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = 8.dp),
+                .padding(bottom = 24.dp),
         ) {
-            Heading(stringResource(R.string.settings_player))
-            Column(Modifier.selectableGroup()) {
-                PlayerChoice.entries.forEach { choice ->
-                    PlayerOption(
-                        choice,
-                        selected = choice == state.player,
-                        detail = when (choice) {
-                            PlayerChoice.BuiltIn -> stringResource(R.string.settings_player_built_in_detail)
-                            PlayerChoice.AnotherPlayer -> state.anotherPlayer
-                            PlayerChoice.Ask -> null
-                        },
-                        onClick = { onPlayerChange(choice) },
-                    )
-                }
-            }
-            Rule()
+            DisplaySection(state.theme, onOpenTheme = { pickingTheme = true })
+            SectionRule()
+            PlayerSection(state, onPlayerChange)
+            SectionRule()
             if (state.player != PlayerChoice.AnotherPlayer) {
                 Heading(stringResource(R.string.settings_track_defaults))
                 TrackDefaults(state.tracks, playback)
-                Rule()
+                SectionRule()
             }
             PlaybackSection(state.gestures, playback)
-            Rule()
-            Heading(stringResource(R.string.settings_server))
-            Line(state.serverName)
-            Line(state.address, secondary = true)
-            Rule()
-            Heading(stringResource(R.string.settings_account))
-            Line(state.accountName)
-            Button(
-                onClick = { confirming = true },
-                enabled = !state.signingOut,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                Text(stringResource(R.string.settings_sign_out))
-            }
-            Rule()
+            SectionRule()
+            AccountSection(state, onSignOutClick = { confirming = true })
+            SectionRule()
             Heading(stringResource(R.string.settings_log))
             ActionRow(stringResource(R.string.settings_share_log), stringResource(R.string.settings_share_log_detail), onShareLog)
+        }
+
+        if (pickingTheme) {
+            ThemePickerDialog(
+                current = state.theme,
+                onPick = { picked ->
+                    pickingTheme = false
+                    onThemeChange(picked)
+                },
+                onDismiss = { pickingTheme = false },
+            )
         }
 
         state.picking?.let { players ->
@@ -137,6 +144,163 @@ public fun SettingsScreen(
     }
 }
 
+@Composable
+private fun DisplaySection(theme: AppTheme, onOpenTheme: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Heading(stringResource(R.string.settings_display))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenTheme)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.bodyLarge)
+                Text(themeLabel(theme), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ThemeTile(theme, size = 24.dp)
+            Icon(
+                ReelCabinIcons.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemePickerDialog(current: AppTheme, onPick: (AppTheme) -> Unit, onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = colors.surfaceContainer,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
+                Text(
+                    stringResource(R.string.settings_theme),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+                Column(
+                    Modifier.selectableGroup().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    AppTheme.entries.forEach { option ->
+                        ThemeOptionRow(option, selected = option == current, onClick = { onPick(option) })
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                    ReelCabinTextLink(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeOptionRow(theme: AppTheme, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(if (selected) colors.surfaceContainerHighest else Color.Transparent)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(18.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (selected) colors.tertiary else Color.Transparent),
+        )
+        ThemeTile(theme, size = 22.dp)
+        Text(
+            themeLabel(theme),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun themeLabel(theme: AppTheme): String = when (theme) {
+    AppTheme.Default -> stringResource(
+        if (isSystemInDarkTheme()) R.string.settings_theme_default_dark else R.string.settings_theme_default_light,
+    )
+    AppTheme.Light -> stringResource(R.string.settings_theme_light)
+    AppTheme.Dark -> stringResource(R.string.settings_theme_dark)
+    AppTheme.StarPlatinum -> stringResource(R.string.settings_theme_star_platinum)
+    AppTheme.PurpleHaze -> stringResource(R.string.settings_theme_purple_haze)
+    AppTheme.HierophantGreen -> stringResource(R.string.settings_theme_hierophant_green)
+}
+
+@Composable
+private fun PlayerSection(state: SettingsState, onPlayerChange: (PlayerChoice) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Heading(stringResource(R.string.settings_player))
+        Column(Modifier.selectableGroup().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            PlayerChoice.entries.forEach { choice ->
+                PlayerOption(
+                    choice,
+                    selected = choice == state.player,
+                    detail = when (choice) {
+                        PlayerChoice.BuiltIn -> stringResource(R.string.settings_player_built_in_detail)
+                        PlayerChoice.AnotherPlayer -> state.anotherPlayer
+                        PlayerChoice.Ask -> null
+                    },
+                    onClick = { onPlayerChange(choice) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountSection(state: SettingsState, onSignOutClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Heading(stringResource(R.string.settings_account))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            KeyValueRow(stringResource(R.string.settings_server), state.serverName)
+            if (state.address.isNotBlank()) KeyValueRow(stringResource(R.string.settings_server_address), state.address)
+            KeyValueRow(stringResource(R.string.settings_signed_in_as), state.accountName)
+            Box(Modifier.padding(top = 8.dp)) {
+                ReelCabinSecondaryButton(onClick = onSignOutClick, enabled = !state.signingOut, danger = true) {
+                    Text(stringResource(R.string.settings_sign_out))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyValueRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(104.dp),
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
 /** Asks before signing out; with downloads on the phone, the question says they go too. */
 @Composable
 private fun SignOutDialog(state: SettingsState, onConfirm: () -> Unit, onDismiss: () -> Unit) {
@@ -147,14 +311,16 @@ private fun SignOutDialog(state: SettingsState, onConfirm: () -> Unit, onDismiss
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(question) },
+        shape = MaterialTheme.shapes.large,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = { Text(question, style = MaterialTheme.typography.titleMedium) },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
+            ReelCabinTextLink(onClick = onConfirm, danger = true) {
                 Text(stringResource(if (state.hasDownloads) R.string.settings_sign_out_downloads else R.string.settings_sign_out))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }
+            ReelCabinTextLink(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }
         },
     )
 }
@@ -162,6 +328,7 @@ private fun SignOutDialog(state: SettingsState, onConfirm: () -> Unit, onDismiss
 /** [detail], under the choice: why to pick it, or the name of the app it uses. */
 @Composable
 private fun PlayerOption(choice: PlayerChoice, selected: Boolean, detail: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
     val label = when (choice) {
         PlayerChoice.BuiltIn -> R.string.settings_player_built_in
         PlayerChoice.AnotherPlayer -> R.string.settings_player_another
@@ -170,15 +337,25 @@ private fun PlayerOption(choice: PlayerChoice, selected: Boolean, detail: String
     Row(
         modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(if (selected) colors.surfaceContainerHighest else Color.Transparent)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
-        Column {
-            Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(selectedColor = colors.primary, unselectedColor = colors.onSurfaceVariant),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                stringResource(label),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
         }
     }
 }
@@ -228,35 +405,39 @@ private fun PlaybackSection(gestures: Gestures, actions: PlaybackSettingsActions
     }
 }
 
-/** "Double-tap skip" over one chip per length. */
+/** "Double-tap skip" over one boxed tab per length. */
 @Composable
 private fun SkipChoice(seconds: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.settings_skip), style = MaterialTheme.typography.bodyLarge)
         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Gestures.SKIP_CHOICES.forEach { choice ->
-                FilterChip(
+                ReelCabinModeChip(
+                    label = stringResource(R.string.settings_skip_seconds, choice),
                     selected = choice == seconds,
                     onClick = { onChange(choice) },
-                    label = { Text(stringResource(R.string.settings_skip_seconds, choice)) },
                 )
             }
         }
     }
 }
 
-/** "Hold-to-speed" over one chip per speed. */
+/** "Hold-to-speed" over one boxed tab per speed. */
 @Composable
 private fun HoldSpeedChoice(speed: Double, onChange: (Double) -> Unit, modifier: Modifier = Modifier) {
     val format = DecimalFormat("0.##")
-    Column(modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.settings_hold_speed), style = MaterialTheme.typography.bodyLarge)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Gestures.HOLD_SPEED_CHOICES.forEach { choice ->
-                FilterChip(
+                ReelCabinModeChip(
+                    label = stringResource(R.string.player_speed_value, format.format(choice)),
                     selected = choice == speed,
                     onClick = { onChange(choice) },
-                    label = { Text(stringResource(R.string.player_speed_value, format.format(choice))) },
                 )
             }
         }
@@ -277,12 +458,12 @@ private fun SwitchRow(
             .fillMaxWidth()
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { content() }
-            Switch(checked = checked, onCheckedChange = null)
+            ReelCabinSwitch(checked = checked, onCheckedChange = null)
         }
     }
 }
@@ -290,21 +471,24 @@ private fun SwitchRow(
 /** A row that does [onClick], named by [title] with [detail] under it. */
 @Composable
 internal fun ActionRow(title: String, detail: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TwoLines(
-        title,
-        detail,
+    Row(
         modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-    )
-}
-
-@Composable
-private fun TwoLines(title: String, detail: String, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(
+            ReelCabinIcons.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -312,23 +496,13 @@ private fun TwoLines(title: String, detail: String, modifier: Modifier = Modifie
 private fun Heading(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
         modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
     )
 }
 
 @Composable
-private fun Line(text: String, modifier: Modifier = Modifier, secondary: Boolean = false) {
-    Text(
-        text,
-        style = if (secondary) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-        color = if (secondary) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-    )
-}
-
-@Composable
-private fun Rule(modifier: Modifier = Modifier) {
-    HorizontalDivider(modifier.padding(top = 16.dp))
+private fun SectionRule(modifier: Modifier = Modifier) {
+    ReelCabinRule(modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
 }

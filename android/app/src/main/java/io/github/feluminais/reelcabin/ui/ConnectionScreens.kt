@@ -9,12 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +24,9 @@ import io.github.feluminais.reelcabin.library.Frame
 import io.github.feluminais.reelcabin.library.Lost
 import io.github.feluminais.reelcabin.ui.connect.NoticeText
 import io.github.feluminais.reelcabin.ui.connect.NoticeView
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinButton
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinMark
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinTextLink
 
 /** In place of the pages while the connection waits on the viewer: what happened, and the way back to Connect. */
 @Composable
@@ -35,7 +37,7 @@ internal fun CoveredScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(modifier, snackbarHost = { SnackbarHost(snackbars) }) { padding ->
+    Scaffold(modifier, containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(snackbars) }) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -45,13 +47,17 @@ internal fun CoveredScreen(
                 .padding(horizontal = 24.dp, vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ReelCabinMark(size = 26.dp)
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
+            }
             NoticeView(lostText(covered.lost), isError = false)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
                 if (covered.lost == Lost.SignedOut) {
-                    Button(onClick = onSignOut) { Text(stringResource(R.string.connection_sign_in)) }
+                    ReelCabinButton(onClick = onSignOut) { Text(stringResource(R.string.connection_sign_in)) }
                 } else {
-                    TextButton(onClick = onSignOut) { Text(stringResource(R.string.settings_sign_out)) }
-                    Button(onClick = onRetry, enabled = !covered.retrying) { Text(stringResource(R.string.library_retry)) }
+                    ReelCabinTextLink(onClick = onSignOut) { Text(stringResource(R.string.settings_sign_out)) }
+                    ReelCabinButton(onClick = onRetry, enabled = !covered.retrying) { Text(stringResource(R.string.library_retry)) }
                 }
             }
         }

@@ -9,16 +9,25 @@
     <string name="connect_search_again">Search again</string>
     <string name="connect_invite">Invite</string>
     <string name="connect_invite_field">Paste the invite</string>
+    <string name="connect_invite_placeholder" translatable="false">mb1-…</string>
     <string name="connect_scan_invite">Scan QR code</string>
+    <string name="connect_scan_hint">Point the camera at the PC\'s screen.</string>
+    <string name="connect_qr_scanned">QR code scanned</string>
+    <string name="connect_connecting_to">Connecting to %1$s…</string>
+    <string name="connect_invite_accepted">Invite accepted</string>
+    <string name="connect_step_of">Step %1$d of %2$d</string>
     <string name="connect_code_title">Enter the code</string>
     <string name="connect_code_note">Shown on %1$s.</string>
     <string name="connect_code_field">Code</string>
+    <string name="connect_code_placeholder" translatable="false">123 456</string>
     <string name="connect_new_password_title">Choose a password</string>
     <string name="connect_new_password_note">For %1$s.</string>
     <string name="connect_known_password_title">Enter your password</string>
     <string name="connect_known_password_note">You already have an account on %1$s.</string>
     <string name="connect_password_field">Password</string>
     <string name="connect_repeat_field">Repeat password</string>
+    <string name="connect_show_password">Show password</string>
+    <string name="connect_hide_password">Hide password</string>
 
     <!-- Connect: buttons -->
     <string name="connect_continue">Continue</string>
@@ -279,6 +288,16 @@
     <string name="playback_notification">Playing from the shared library</string>
 
     <!-- Settings -->
+    <string name="settings_display">Display</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_default_light">Default (Light)</string>
+    <string name="settings_theme_default_dark">Default (Dark)</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_star_platinum">Star Platinum</string>
+    <string name="settings_theme_purple_haze">Purple Haze</string>
+    <string name="settings_theme_hierophant_green">Hierophant Green</string>
+    <string name="settings_theme_not_saved">Couldn\'t save the theme</string>
     <string name="settings_player">Player</string>
     <string name="settings_player_built_in">Built-in</string>
     <string name="settings_player_built_in_detail">Recommended. Needed for Watch together.</string>
@@ -286,7 +305,9 @@
     <string name="settings_player_ask">Ask each time</string>
     <string name="settings_player_not_saved">Couldn\'t save the player choice</string>
     <string name="settings_server">Server</string>
+    <string name="settings_server_address">Address</string>
     <string name="settings_account">Account</string>
+    <string name="settings_signed_in_as">Signed in as</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_sign_out_question">Sign out of %1$s?</string>
     <string name="settings_sign_out_downloads_question">Delete downloads and sign out?</string>

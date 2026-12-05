@@ -1,6 +1,7 @@
 package io.github.feluminais.reelcabin.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,8 +34,6 @@ import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,6 +66,8 @@ import io.github.feluminais.reelcabin.player.PlayerScreenState
 import io.github.feluminais.reelcabin.player.PlayerState
 import io.github.feluminais.reelcabin.player.WatchRules
 import io.github.feluminais.reelcabin.ui.library.BackButton
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinButton
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinDropdownMenu
 import kotlin.math.roundToInt
 
 /**
@@ -204,7 +205,7 @@ private fun MoreMenuButton(loading: Boolean, menu: PlayerMenu, onMenuOpenChange:
         IconButton(onClick = { setMore(true) }) {
             Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.player_more))
         }
-        DropdownMenu(expanded = moreOpen, onDismissRequest = { setMore(false) }) {
+        ReelCabinDropdownMenu(expanded = moreOpen, onDismissRequest = { setMore(false) }) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.player_sleep_timer)) },
                 leadingIcon = { Icon(Icons.Rounded.Bedtime, contentDescription = null) },
@@ -235,10 +236,12 @@ private fun SleepBadge(minutes: Int, onClick: () -> Unit) {
     } else {
         stringResource(R.string.player_sleep_end_of_episode)
     }
+    val shape = RoundedCornerShape(8.dp)
     Row(
         Modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color.Black.copy(alpha = 0.5f))
+            .clip(shape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .border(1.dp, Color.White.copy(alpha = OVERLAY_BORDER_ALPHA), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -269,7 +272,8 @@ private fun CenterTransport(
             modifier = Modifier
                 .size(PLAY_BUTTON)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = PLAY_BACKDROP)),
+                .background(Color.Black.copy(alpha = PLAY_BACKDROP))
+                .border(1.dp, Color.White.copy(alpha = PLAY_RING_ALPHA), CircleShape),
         ) {
             Icon(
                 if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -372,7 +376,7 @@ private fun AboveSeekRow(
         }
         Spacer(Modifier.weight(1f))
         if (nextFileId != null) {
-            Button(onClick = { onPlayNext(nextFileId) }) {
+            ReelCabinButton(onClick = { onPlayNext(nextFileId) }) {
                 Text(stringResource(R.string.player_next))
             }
         }
@@ -392,10 +396,12 @@ private fun ChapterChip(
         ?: stringResource(R.string.player_chapter_number, (index + 1).coerceAtLeast(1))
     val prev = previousChapterTimeS(chapters, positionS)
     val next = nextChapterTimeS(chapters, positionS)
+    val chipShape = RoundedCornerShape(8.dp)
     Row(
         modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color.Black.copy(alpha = 0.5f)),
+            .clip(chipShape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .border(1.dp, Color.White.copy(alpha = OVERLAY_BORDER_ALPHA), chipShape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = { prev?.let(onSeek) }, enabled = prev != null, modifier = Modifier.size(40.dp)) {
@@ -547,7 +553,9 @@ internal fun shouldShowNextEpisode(state: PlayerScreenState, playback: PlayerSta
 
 private const val TOP_SCRIM = 0.65f
 private const val BOTTOM_SCRIM = 0.78f
-private const val PLAY_BACKDROP = 0.45f
+private const val PLAY_BACKDROP = 0.52f
+private const val PLAY_RING_ALPHA = 0.22f
+private const val OVERLAY_BORDER_ALPHA = 0.16f
 private val PLAY_BUTTON = 64.dp
 private val PLAY_ICON = 36.dp
 private val MIDDLE_GAP = 20.dp

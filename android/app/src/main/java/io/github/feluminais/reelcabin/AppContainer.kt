@@ -19,6 +19,7 @@ import io.github.feluminais.reelcabin.downloads.DownloadDatabase
 import io.github.feluminais.reelcabin.downloads.DownloadWork
 import io.github.feluminais.reelcabin.downloads.DownloadsRepository
 import io.github.feluminais.reelcabin.downloads.NotificationAccess
+import io.github.feluminais.reelcabin.library.AppTheme
 import io.github.feluminais.reelcabin.library.LibrarySession
 import io.github.feluminais.reelcabin.library.Preferences
 import io.github.feluminais.reelcabin.library.Sessions
@@ -28,6 +29,8 @@ import io.github.feluminais.reelcabin.player.PlaybackService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
 
@@ -46,6 +49,13 @@ public class AppContainer(context: Context, private val logs: LogFile, private v
     )
 
     private val preferences = Preferences(File(app.filesDir, "preferences.json"))
+
+    /** Live active theme; loaded once at app startup so Connect and Library both wear it immediately. */
+    public val theme: StateFlow<AppTheme> = preferences.themeFlow
+
+    init {
+        scope.launch { preferences.theme() }
+    }
 
     // In app-private storage, which no other app reads and no backup copies. Another player reads a file by a content URI.
     private val downloadsDir = File(app.filesDir, "downloads")

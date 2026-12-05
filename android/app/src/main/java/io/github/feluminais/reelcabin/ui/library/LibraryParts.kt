@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -30,6 +29,7 @@ import coil3.compose.AsyncImage
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.library.FileStatus
 import io.github.feluminais.reelcabin.library.Poster
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinSecondaryButton
 
 /** A poster at the card width, loaded by [images]; a plain tile when the title has none. */
 @Composable
@@ -57,8 +57,13 @@ internal fun PageMessage(text: String, modifier: Modifier = Modifier, onRetry: (
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-        if (onRetry != null) OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.library_retry)) }
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (onRetry != null) ReelCabinSecondaryButton(onClick = onRetry) { Text(stringResource(R.string.library_retry)) }
     }
 }
 

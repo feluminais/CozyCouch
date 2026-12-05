@@ -11,6 +11,9 @@ import io.github.feluminais.reelcabin.downloads.Owner
 import io.github.feluminais.reelcabin.downloads.StoredDownloads
 import io.github.feluminais.reelcabin.net.ApiErrorCode
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,6 +27,15 @@ import java.net.InetAddress
 import java.net.UnknownHostException
 
 public enum class ConnectStep { Loading, Start, Code, NewPassword, KnownPassword, Connected }
+
+/** Two beats shown between reading a QR/invite and entering a password so fast LAN replies don't feel abrupt. */
+public enum class HandoffPhase { Connecting, Accepted }
+
+public data class ConnectHandoff(
+    val serverName: String,
+    val fromQrScan: Boolean,
+    val phase: HandoffPhase,
+)
 
 /** The list of servers on this network that wait for a new device. */
 public sealed interface Nearby {
@@ -108,6 +120,7 @@ public class ConnectViewModel(
     private val localNetwork: LocalNetworkAccess,
     private val downloads: StoredDownloads,
     private val deviceName: String,
+    private val handoffDelayMs: Long = 0L,
 ) : ViewModel() {
     private val _step = MutableStateFlow(ConnectStep.Loading)
     public val step: StateFlow<ConnectStep> = _step.asStateFlow()
@@ -131,6 +144,9 @@ public class ConnectViewModel(
     private val _connected = MutableStateFlow<Connected?>(null)
     public val connected: StateFlow<Connected?> = _connected.asStateFlow()
 
+    private val _handoff = MutableStateFlow<ConnectHandoff?>(null)
+    public val handoff: StateFlow<ConnectHandoff?> = _handoff.asStateFlow()
+
     private val _events = MutableSharedFlow<ConnectEvent>(extraBufferCapacity = 1)
     public val events: SharedFlow<ConnectEvent> = _events.asSharedFlow()
 
@@ -141,6 +157,7 @@ public class ConnectViewModel(
     // What a code got, until the server has taken it: the code itself is spent by then.
     private var paired: InvitePayload? = null
     private var invite: InvitePayload? = null
+    private var pendingFromQr = false
 
     // Redeemed but not saved: the invite is spent, so a retry saves this again.
     private var joined: Joined? = null
@@ -192,6 +209,7 @@ public class ConnectViewModel(
         stopSearching(Nearby.Searching)
         _notice.value = null
         _busy.value = false
+        _handoff.value = null
         _connected.value = null
         moveTo(ConnectStep.Start)
     }
@@ -201,7 +219,7 @@ public class ConnectViewModel(
 
         // Asked before an invite's private address. Refused, its other addresses may still work.
         val waiting = invite.takeIf { waitingForAnswer }
-        if (waiting != null) viewModelScope.launch { join(waiting) }
+        if (waiting != null) viewModelScope.launch { join(waiting, pendingFromQr) }
     }
 
     /** Fills the nearby list. Run again, it searches again. */
@@ -234,6 +252,7 @@ public class ConnectViewModel(
     public fun onInviteScanned(text: String) {
         if (_busy.value) return
         onInviteChanged(text)
+        pendingFromQr = true
         onContinue()
     }
 
@@ -302,8 +321,10 @@ public class ConnectViewModel(
     }
 
     private suspend fun readInvite() {
+        val fromQr = pendingFromQr
         val decoded = Invite.decode(_form.value.invite)
         if (decoded == null) {
+            pendingFromQr = false
             say(ConnectMessage.NotAnInvite)
             return
         }
@@ -314,7 +335,7 @@ public class ConnectViewModel(
             _events.tryEmit(ConnectEvent.AskLocalNetwork)
             return
         }
-        join(decoded)
+        join(decoded, fromQr)
     }
 
     private suspend fun pair() {
@@ -333,24 +354,51 @@ public class ConnectViewModel(
                 return
             }
         }
-        join(invite)
+        join(invite, fromQrScan = false)
     }
 
     /** A redeem with no password asks which form to show, and the server's refusal is the answer. */
-    private suspend fun join(invite: InvitePayload) {
+    private suspend fun join(invite: InvitePayload, fromQrScan: Boolean) {
         waitingForAnswer = false
+        pendingFromQr = false
         _busy.value = true
         this.invite = invite
         _serverName.value = invite.serverName
-        when (val outcome = joiner.redeem(invite, null, deviceName)) {
+        _handoff.value = ConnectHandoff(invite.serverName, fromQrScan, HandoffPhase.Connecting)
+        val outcome = coroutineScope {
+            val request = async { joiner.redeem(invite, null, deviceName) }
+            val dwell = launch { if (handoffDelayMs > 0L) delay(handoffDelayMs) }
+            val result = request.await()
+            val nextStep = nextStepFor(result)
+            if (nextStep == null && result is Outcome.Err) {
+                dwell.cancel()
+            } else {
+                dwell.join()
+                if (handoffDelayMs > 0L) {
+                    _handoff.value = ConnectHandoff(invite.serverName, fromQrScan, HandoffPhase.Accepted)
+                    delay(handoffDelayMs)
+                }
+            }
+            result
+        }
+        _handoff.value = null
+        when (outcome) {
             is Outcome.Ok -> save(outcome.value)
-            is Outcome.Err -> when ((outcome.error as? AppError.Api)?.code) {
-                ApiErrorCode.PasswordTooShort -> moveTo(ConnectStep.NewPassword)
-                ApiErrorCode.WrongPassword -> moveTo(ConnectStep.KnownPassword)
-                else -> failed(outcome.error)
+            is Outcome.Err -> when (val next = nextStepFor(outcome)) {
+                null -> failed(outcome.error)
+                else -> moveTo(next)
             }
         }
         _busy.value = false
+    }
+
+    private fun nextStepFor(outcome: Outcome<Joined>): ConnectStep? {
+        val code = ((outcome as? Outcome.Err)?.error as? AppError.Api)?.code
+        return when (code) {
+            ApiErrorCode.PasswordTooShort -> ConnectStep.NewPassword
+            ApiErrorCode.WrongPassword -> ConnectStep.KnownPassword
+            else -> null
+        }
     }
 
     private suspend fun setPassword() {
@@ -465,6 +513,7 @@ public class ConnectViewModel(
         paired = null
         invite = null
         picked = null
+        pendingFromQr = false
     }
 
     public companion object {
@@ -473,6 +522,9 @@ public class ConnectViewModel(
         // Keep in step with Passwords.MinLength in Passwords.cs: the server refuses anything shorter.
         public const val MIN_PASSWORD_LENGTH: Int = 10
 
+        /** Duration per handoff beat (connecting, then accepted) so fast LAN responses remain legible. */
+        public const val DEFAULT_HANDOFF_DELAY_MS: Long = 480L
+
         public fun factory(
             account: Account,
             joiner: Joiner,
@@ -480,8 +532,9 @@ public class ConnectViewModel(
             localNetwork: LocalNetworkAccess,
             downloads: StoredDownloads,
             deviceName: String,
+            handoffDelayMs: Long = DEFAULT_HANDOFF_DELAY_MS,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { ConnectViewModel(account, joiner, finder, localNetwork, downloads, deviceName) }
+            initializer { ConnectViewModel(account, joiner, finder, localNetwork, downloads, deviceName, handoffDelayMs) }
         }
     }
 }

@@ -15,13 +15,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +47,8 @@ import io.github.feluminais.reelcabin.ui.library.BackButton
 import io.github.feluminais.reelcabin.ui.library.PageLoading
 import io.github.feluminais.reelcabin.ui.library.PageMessage
 import io.github.feluminais.reelcabin.ui.library.PosterImage
+import io.github.feluminais.reelcabin.ui.theme.FocusClearContainer
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinRule
 
 /** Search: a field in the bar, and the library's titles that match it below. */
 @OptIn(ExperimentalMaterial3Api::class) // TopAppBar is still marked experimental in Material 3 1.4.
@@ -71,48 +73,61 @@ public fun SearchScreen(
 
     Scaffold(
         modifier,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                navigationIcon = { BackButton(onBack) },
-                title = {
-                    TextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        placeholder = { Text(stringResource(R.string.library_search)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focus),
-                    )
-                },
-            )
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    navigationIcon = { BackButton(onBack) },
+                    title = {
+                        TextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            placeholder = { Text(stringResource(R.string.library_search)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                cursorColor = MaterialTheme.colorScheme.primary,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focus),
+                        )
+                    },
+                )
+                ReelCabinRule()
+            }
         },
     ) { padding ->
-        val page = Modifier
-            .padding(padding)
-            .consumeWindowInsets(padding)
-            .imePadding()
-        when (results) {
-            SearchResults.Idle -> Unit
-            SearchResults.Searching -> PageLoading(page)
-            SearchResults.NoMatches -> PageMessage(stringResource(R.string.library_no_matches), page)
-            SearchResults.Failed -> PageMessage(stringResource(R.string.library_search_failed), page)
-            is SearchResults.Hits -> LazyColumn(
-                Modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(padding)
-                    .imePadding(),
-                contentPadding = padding,
-            ) {
-                itemsIndexed(results.hits, key = { _, hit -> hit.titleId }, contentType = { _, _ -> HIT }) { index, hit ->
-                    if (index > 0) HorizontalDivider(Modifier.padding(start = 88.dp))
-                    HitRow(hit, images, onClick = { onOpen(hit.titleId) })
+        FocusClearContainer {
+            val page = Modifier
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
+            when (results) {
+                SearchResults.Idle -> Unit
+                SearchResults.Searching -> PageLoading(page)
+                SearchResults.NoMatches -> PageMessage(stringResource(R.string.library_no_matches), page)
+                SearchResults.Failed -> PageMessage(stringResource(R.string.library_search_failed), page)
+                is SearchResults.Hits -> LazyColumn(
+                    Modifier
+                        .fillMaxSize()
+                        .consumeWindowInsets(padding)
+                        .imePadding(),
+                    contentPadding = padding,
+                ) {
+                    itemsIndexed(results.hits, key = { _, hit -> hit.titleId }, contentType = { _, _ -> HIT }) { index, hit ->
+                        if (index > 0) ReelCabinRule(Modifier.padding(start = 88.dp))
+                        HitRow(hit, images, onClick = { onOpen(hit.titleId) })
+                    }
                 }
             }
         }

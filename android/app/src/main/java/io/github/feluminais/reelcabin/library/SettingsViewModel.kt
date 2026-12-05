@@ -31,6 +31,7 @@ import kotlinx.coroutines.withContext
  * [hasDownloads]: signing out deletes downloads, so the screen asks first.
  */
 public data class SettingsState(
+    val theme: AppTheme = AppTheme.Default,
     val player: PlayerChoice = PlayerChoice.BuiltIn,
     val gestures: Gestures = Gestures(),
     val tracks: PlaybackTracks = PlaybackTracks(),
@@ -63,6 +64,9 @@ public sealed interface SettingsEvent {
 
     /** A playback setting couldn't be saved. */
     public data object GestureNotSaved : SettingsEvent
+
+    /** The theme choice couldn't be saved. */
+    public data object ThemeNotSaved : SettingsEvent
 }
 
 /**
@@ -86,6 +90,7 @@ public class SettingsViewModel(
     init {
         viewModelScope.launch { downloads.collect { rows -> _state.update { it.copy(hasDownloads = rows.isNotEmpty()) } } }
         viewModelScope.launch {
+            val theme = (preferences.theme() as? Outcome.Ok)?.value ?: AppTheme.Default
             val player = (preferences.player() as? Outcome.Ok)?.value ?: PlayerChoice.BuiltIn
             val another = (preferences.anotherPlayer() as? Outcome.Ok)?.value
             val gestures = (preferences.gestures() as? Outcome.Ok)?.value ?: Gestures()
@@ -94,6 +99,7 @@ public class SettingsViewModel(
             val label = another?.let { name -> installed().firstOrNull { it.packageName == name }?.label }
             _state.update {
                 it.copy(
+                    theme = theme,
                     player = player,
                     gestures = gestures,
                     tracks = tracks,
@@ -103,6 +109,13 @@ public class SettingsViewModel(
                     accountName = saved?.accountName.orEmpty(),
                 )
             }
+        }
+    }
+
+    public fun onThemeChosen(theme: AppTheme) {
+        _state.update { it.copy(theme = theme) }
+        viewModelScope.launch {
+            if (preferences.setTheme(theme) is Outcome.Err) _events.tryEmit(SettingsEvent.ThemeNotSaved)
         }
     }
 

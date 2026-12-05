@@ -16,16 +16,12 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +36,8 @@ import io.github.feluminais.reelcabin.player.PlaybackTuningActions
 import io.github.feluminais.reelcabin.player.PlayerScreenState
 import io.github.feluminais.reelcabin.player.Track
 import io.github.feluminais.reelcabin.player.TrackKind
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinRule
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinTextLink
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -47,7 +45,6 @@ import kotlin.math.roundToInt
 /**
  * Bottom sheet for audio & subtitle tracks, sync delay steppers, subtitle size/position, and volume boost.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TrackPicker(
     tracks: List<Track>,
@@ -60,7 +57,7 @@ internal fun TrackPicker(
 ) {
     val audio = tracks.filter { it.kind == TrackKind.Audio }
     val subtitles = tracks.filter { it.kind == TrackKind.Subtitle }
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+    PlayerBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
         LazyColumn(
             Modifier
                 .fillMaxWidth()
@@ -82,7 +79,7 @@ internal fun TrackPicker(
                 AudioTuningSection(screen, tuning)
             }
             item(key = KEY_DIVIDER) {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                ReelCabinRule(Modifier.padding(vertical = 8.dp))
             }
             heading(R.string.player_subtitles, KEY_SUBTITLES)
             item(key = KEY_OFF) {
@@ -154,7 +151,7 @@ private fun DelayStepperRow(label: String, seconds: Double, onChange: (Double) -
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         if (abs(seconds) >= DELAY_EPSILON) {
-            TextButton(onClick = { onChange(0.0) }) { Text(stringResource(R.string.player_reset)) }
+            ReelCabinTextLink(onClick = { onChange(0.0) }) { Text(stringResource(R.string.player_reset)) }
         }
         IconButton(onClick = { onChange(seconds - DELAY_STEP_S) }) {
             Icon(Icons.Rounded.Remove, contentDescription = null)
@@ -194,7 +191,7 @@ private fun ScaleRow(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             if (abs(value - defaultValue) >= SCALE_EPSILON) {
-                TextButton(onClick = { onChange(defaultValue) }) { Text(stringResource(R.string.player_reset)) }
+                ReelCabinTextLink(onClick = { onChange(defaultValue) }) { Text(stringResource(R.string.player_reset)) }
             }
             Text(display, style = MaterialTheme.typography.labelLarge)
         }
@@ -219,7 +216,7 @@ private fun IntSliderRow(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             if (value != defaultValue) {
-                TextButton(onClick = { onChange(defaultValue) }) { Text(stringResource(R.string.player_reset)) }
+                ReelCabinTextLink(onClick = { onChange(defaultValue) }) { Text(stringResource(R.string.player_reset)) }
             }
             Text(display, style = MaterialTheme.typography.labelLarge)
         }
@@ -242,7 +239,7 @@ private fun LazyListScope.heading(text: Int, key: String) {
         Text(
             stringResource(text),
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.secondary,
             modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
         )
     }

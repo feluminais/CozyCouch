@@ -6,21 +6,29 @@ import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Tv
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,10 +40,19 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,6 +102,8 @@ import io.github.feluminais.reelcabin.ui.party.PartyEvents
 import io.github.feluminais.reelcabin.ui.party.PartyInBackground
 import io.github.feluminais.reelcabin.ui.party.PartyOpens
 import io.github.feluminais.reelcabin.ui.player.PartyOverlay
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinIcons
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,12 +126,12 @@ import java.io.File
 
 @Serializable internal data class PlayerRoute(val titleId: Int, val fileId: Int)
 
-private enum class Tab(val route: Any, val label: Int, val icon: ImageVector) {
-    Home(HomeRoute, R.string.tab_home, Icons.Filled.Home),
-    Movies(MoviesRoute, R.string.tab_movies, Icons.Filled.Movie),
-    Shows(ShowsRoute, R.string.tab_shows, Icons.Filled.Tv),
-    Downloads(DownloadsRoute, R.string.tab_downloads, Icons.Filled.Download),
-    Settings(SettingsRoute, R.string.tab_settings, Icons.Filled.Settings),
+internal enum class Tab(val route: Any, val label: Int, val icon: () -> ImageVector) {
+    Home(HomeRoute, R.string.tab_home, { ReelCabinIcons.Home }),
+    Movies(MoviesRoute, R.string.tab_movies, { ReelCabinIcons.Movies }),
+    Shows(ShowsRoute, R.string.tab_shows, { ReelCabinIcons.Shows }),
+    Downloads(DownloadsRoute, R.string.tab_downloads, { ReelCabinIcons.Downloads }),
+    Settings(SettingsRoute, R.string.tab_settings, { ReelCabinIcons.Settings }),
     ;
 
     companion object {
@@ -485,6 +504,7 @@ private fun SettingsPage(session: LibrarySession, players: ExternalPlayers, shar
     val signOutFailed = stringResource(R.string.connection_sign_out_failed)
     val notSaved = stringResource(R.string.settings_player_not_saved)
     val gestureNotSaved = stringResource(R.string.settings_playback_not_saved)
+    val themeNotSaved = stringResource(R.string.settings_theme_not_saved)
     val logNotShared = stringResource(R.string.settings_log_not_shared)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -494,6 +514,7 @@ private fun SettingsPage(session: LibrarySession, players: ExternalPlayers, shar
                 SettingsEvent.SignOutFailed -> snackbars.showSnackbar(signOutFailed)
                 SettingsEvent.NotSaved -> snackbars.showSnackbar(notSaved)
                 SettingsEvent.GestureNotSaved -> snackbars.showSnackbar(gestureNotSaved)
+                SettingsEvent.ThemeNotSaved -> snackbars.showSnackbar(themeNotSaved)
             }
         }
     }
@@ -504,6 +525,7 @@ private fun SettingsPage(session: LibrarySession, players: ExternalPlayers, shar
         onAnotherPlayerPick = settings::onAnotherPlayerPicked,
         onPickerDismiss = settings::onPickerDismissed,
         onSignOut = settings::onSignOut,
+        onThemeChange = settings::onThemeChosen,
         playback = PlaybackSettingsActions(
             onSkipChange = settings::onSkipChosen,
             onAudioLanguageChange = settings::onAudioLanguageChosen,
@@ -525,16 +547,69 @@ private fun SettingsPage(session: LibrarySession, players: ExternalPlayers, shar
 }
 
 @Composable
-private fun BottomTabs(current: Tab, onPick: (Tab) -> Unit, modifier: Modifier = Modifier) {
-    NavigationBar(modifier) {
-        Tab.entries.forEach { tab ->
-            NavigationBarItem(
-                selected = tab == current,
-                onClick = { onPick(tab) },
-                icon = { Icon(tab.icon, contentDescription = null) },
-                label = { Text(stringResource(tab.label)) },
-            )
+internal fun BottomTabs(current: Tab, onPick: (Tab) -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(modifier.fillMaxWidth(), color = colors.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth()) {
+            ReelCabinRule()
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Tab.entries.forEach { tab ->
+                    BottomTabItem(
+                        tab = tab,
+                        selected = tab == current,
+                        onClick = { onPick(tab) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun BottomTabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        modifier
+            .heightIn(min = 52.dp)
+            .clip(shape)
+            .background(if (selected) colors.surfaceContainerHighest else Color.Transparent)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        Box(
+            Modifier
+                .width(18.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (selected) colors.tertiary else Color.Transparent),
+        )
+        Icon(
+            imageVector = tab.icon(),
+            contentDescription = null,
+            tint = if (selected) colors.tertiary else colors.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            stringResource(tab.label),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) colors.onSurface else colors.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

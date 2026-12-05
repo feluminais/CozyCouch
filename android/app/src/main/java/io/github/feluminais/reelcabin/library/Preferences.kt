@@ -7,11 +7,25 @@ import io.github.feluminais.reelcabin.core.ioCall
 import io.github.feluminais.reelcabin.player.PlaybackTracks
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.io.File
+
+/** Visual theme choices, matching the desktop app's palettes. */
+@Serializable
+public enum class AppTheme {
+    Default,
+    Light,
+    Dark,
+    StarPlatinum,
+    PurpleHaze,
+    HierophantGreen,
+}
 
 /** What plays a file the viewer starts. */
 @Serializable
@@ -54,6 +68,20 @@ public data class Gestures(
 /** This phone's own settings, as a JSON file in app-private storage. They outlive a sign-out. */
 public class Preferences(private val file: File, private val io: CoroutineDispatcher = Dispatchers.IO) {
     private val gate = Any()
+    private val _theme = MutableStateFlow(AppTheme.Default)
+
+    /** The active theme, kept live as Settings changes it. */
+    public val themeFlow: StateFlow<AppTheme> = _theme.asStateFlow()
+
+    public suspend fun theme(): Outcome<AppTheme> = ioCall {
+        withContext(io) {
+            synchronized(gate) { load().theme }.also { _theme.value = it }
+        }
+    }
+
+    public suspend fun setTheme(theme: AppTheme): Outcome<Unit> = change { it.copy(theme = theme) }.also {
+        if (it is Outcome.Ok) _theme.value = theme
+    }
 
     public suspend fun player(): Outcome<PlayerChoice> = ioCall { withContext(io) { synchronized(gate) { load().player } } }
 
@@ -128,6 +156,7 @@ public class Preferences(private val file: File, private val io: CoroutineDispat
 
     @Serializable
     private data class Saved(
+        val theme: AppTheme = AppTheme.Default,
         val player: PlayerChoice = PlayerChoice.BuiltIn,
         val anotherPlayer: String? = null,
         val skipSeconds: Int = Gestures.DEFAULT_SKIP_S,

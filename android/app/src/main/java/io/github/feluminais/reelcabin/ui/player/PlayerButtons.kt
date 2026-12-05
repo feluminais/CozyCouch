@@ -1,6 +1,7 @@
 package io.github.feluminais.reelcabin.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
@@ -20,7 +21,6 @@ import androidx.compose.material.icons.rounded.Replay30
 import androidx.compose.material.icons.rounded.Replay5
 import androidx.compose.material.icons.rounded.SettingsOverscan
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.player.VideoFit
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinDropdownMenu
 import java.text.DecimalFormat
 
 /** Back or forward [seconds], in a subtle circular container for clear hitbox legibility. */
@@ -62,7 +63,8 @@ internal fun SkipButton(seconds: Int, forward: Boolean, onClick: () -> Unit, mod
         modifier = modifier
             .size(SKIP_BUTTON)
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = SKIP_BACKDROP)),
+            .background(Color.Black.copy(alpha = SKIP_BACKDROP))
+            .border(1.dp, Color.White.copy(alpha = SKIP_RING_ALPHA), CircleShape),
     ) {
         val drawn = drawnIcon(seconds, forward)
         if (drawn != null) {
@@ -118,7 +120,7 @@ internal fun SpeedButton(
         ) {
             Text(speedText(speed), style = MaterialTheme.typography.labelLarge)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { setOpen(false) }) {
+        ReelCabinDropdownMenu(expanded = open, onDismissRequest = { setOpen(false) }) {
             SPEEDS.forEach { choice ->
                 DropdownMenuItem(
                     text = { Text(speedText(choice)) },
@@ -127,7 +129,7 @@ internal fun SpeedButton(
                         onPick(choice)
                     },
                     trailingIcon = if (choice == speed) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null) }
+                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                     } else {
                         null
                     },
@@ -167,7 +169,8 @@ private val SPEEDS = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
 private val SKIP_BUTTON = 52.dp
 private val SKIP_ICON = 28.dp
 private val NUMBER_DROP = 2.dp
-private const val SKIP_BACKDROP = 0.35f
+private const val SKIP_BACKDROP = 0.42f
+private const val SKIP_RING_ALPHA = 0.16f
 private const val FIVE = 5
 private const val TEN = 10
 private const val THIRTY = 30

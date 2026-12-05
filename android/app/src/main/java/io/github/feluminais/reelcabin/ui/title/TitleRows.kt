@@ -29,8 +29,6 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,6 +73,8 @@ import io.github.feluminais.reelcabin.ui.downloads.downloadText
 import io.github.feluminais.reelcabin.ui.library.PosterImage
 import io.github.feluminais.reelcabin.ui.library.statusText
 import io.github.feluminais.reelcabin.ui.library.yearsText
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinButton
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinDropdownMenu
 import java.util.Locale
 
 /**
@@ -170,7 +170,7 @@ internal fun TitleActions(
 ) {
     Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (target != null && onPlay != null) {
-            Button(onClick = { onPlay(target.fileId) }, modifier = Modifier.fillMaxWidth()) {
+            ReelCabinButton(onClick = { onPlay(target.fileId) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                 Text(playText(target), modifier = Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -211,10 +211,16 @@ private fun playText(target: PlayTarget): String {
 /** A plain button: an icon over a short label. */
 @Composable
 private fun LabelledButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(onClick = onClick, modifier = modifier) {
+    TextButton(onClick = onClick, shape = MaterialTheme.shapes.small, modifier = modifier) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, contentDescription = null)
-            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.secondary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+            )
         }
     }
 }
@@ -244,7 +250,7 @@ internal fun SeasonTabs(seasons: List<SeasonView>, picked: Int?, onPick: (Int) -
             val selected = season.number == picked
             Column(
                 Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(MaterialTheme.shapes.small)
                     .clickable(role = Role.Tab) { onPick(season.number) }
                     .semantics { this.selected = selected }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -254,13 +260,13 @@ internal fun SeasonTabs(seasons: List<SeasonView>, picked: Int?, onPick: (Int) -
                 Text(
                     season.name,
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Box(
                     Modifier
                         .width(UNDERLINE_WIDTH)
                         .height(2.dp)
-                        .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(1.dp)),
+                        .background(if (selected) MaterialTheme.colorScheme.tertiary else Color.Transparent, RoundedCornerShape(1.dp)),
                 )
             }
         }
@@ -334,20 +340,21 @@ internal fun FileRow(
 @Composable
 private fun NumberTile(number: Int, status: FileStatus, progress: Float, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
+    val shape = MaterialTheme.shapes.small
     val empty = status == FileStatus.NoFile || status == FileStatus.Missing
+    val watched = status == FileStatus.Watched
     Box(
         modifier
             .size(TILE)
             .clip(shape)
             .background(
                 when {
-                    status == FileStatus.Watched -> colors.primary
+                    watched -> colors.primary
                     empty -> Color.Transparent
-                    else -> colors.surfaceContainerHighest
+                    else -> colors.surfaceContainer
                 },
             )
-            .then(if (empty) Modifier.border(1.dp, colors.outlineVariant, shape) else Modifier),
+            .then(if (!watched) Modifier.border(1.dp, colors.outlineVariant, shape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (status is FileStatus.StoppedAt) {
@@ -364,7 +371,7 @@ private fun NumberTile(number: Int, status: FileStatus, progress: Float, modifie
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = when {
-                status == FileStatus.Watched -> colors.onPrimary
+                watched -> colors.onPrimary
                 empty -> colors.onSurfaceVariant
                 else -> colors.onSurface
             },
@@ -387,7 +394,7 @@ private fun RowMenu(
         IconButton(onClick = { open = true }) {
             Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.title_more))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ReelCabinDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val close = { open = false }
             MenuItem(if (watched) R.string.title_mark_unwatched else R.string.title_mark_watched, close) {
                 actions.onWatchedChange(fileId, !watched)

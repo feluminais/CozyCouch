@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,12 +16,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.feluminais.reelcabin.R
 import io.github.feluminais.reelcabin.player.PlayerProblem
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinMark
+import io.github.feluminais.reelcabin.ui.theme.ReelCabinSecondaryButton
 
 /** Why the player closed, what to do about it when anything helps, and the way back. */
 @Composable
 internal fun PlayerProblemPage(problem: PlayerProblem, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val (title, step) = problemText(problem)
-    Surface(modifier.fillMaxSize()) {
+    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier
                 .safeDrawingPadding()
@@ -30,6 +31,7 @@ internal fun PlayerProblemPage(problem: PlayerProblem, onBack: () -> Unit, modif
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            ReelCabinMark(size = 32.dp)
             Text(stringResource(title), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             if (step != null) {
                 Text(
@@ -39,7 +41,7 @@ internal fun PlayerProblemPage(problem: PlayerProblem, onBack: () -> Unit, modif
                     textAlign = TextAlign.Center,
                 )
             }
-            OutlinedButton(onClick = onBack) { Text(stringResource(R.string.library_back)) }
+            ReelCabinSecondaryButton(onClick = onBack) { Text(stringResource(R.string.library_back)) }
         }
     }
 }

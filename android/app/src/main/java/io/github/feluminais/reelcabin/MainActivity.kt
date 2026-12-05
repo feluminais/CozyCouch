@@ -23,7 +23,8 @@ public class MainActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         val container = (application as ReelCabinApp).container
         setContent {
-            ReelCabinTheme {
+            val theme by container.theme.collectAsStateWithLifecycle()
+            ReelCabinTheme(theme = theme) {
                 val connect: ConnectViewModel = viewModel(factory = container.connectViewModels())
                 val step by connect.step.collectAsStateWithLifecycle()
                 if (step == ConnectStep.Connected) {
