@@ -58,11 +58,13 @@ public sealed class AccessTableTests
         { "GET", "/api/v1/parties" },
         { "POST", "/api/v1/parties" },
         { "GET", "/api/v1/parties/{f}" },
+        { "GET", "/api/v1/parties/{f}/details" },
         { "POST", "/api/v1/parties/{f}/join" },
         { "POST", "/api/v1/parties/{f}/leave" },
         { "POST", "/api/v1/parties/{f}/command" },
         { "PUT", "/api/v1/parties/{f}/control" },
         { "PUT", "/api/v1/parties/{f}/status" },
+        { "PUT", "/api/v1/parties/{f}/members/1" },
     };
 
     [Theory, MemberData(nameof(Protected))]
@@ -119,6 +121,7 @@ public sealed class AccessTableTests
     [InlineData("POST", "/api/v1/parties/1/command", "text/plain", "not json")]
     [InlineData("PUT", "/api/v1/parties/1/control", "text/plain", "not json")]
     [InlineData("PUT", "/api/v1/parties/1/status", "text/plain", "not json")]
+    [InlineData("PUT", "/api/v1/parties/1/members/1", "text/plain", "not json")]
     public async Task NoToken_WithABody_401(string m, string r, string type, string body)
     {
         await using var fixture = await ServerFixture.StartTestHostAsync();
