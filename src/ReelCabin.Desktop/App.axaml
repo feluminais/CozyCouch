@@ -370,8 +370,8 @@
                     <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="#55408A" />
                     <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="#3A2A58" />
                     <SolidColorBrush x:Key="AccentButtonBackground" Color="#9B3DFF" />
-                    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#B05CFF" />
-                    <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#8420F0" />
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#8C2EF5" />
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#781BE0" />
                     <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFFFF" />
                     <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FFFFFF" />
@@ -421,7 +421,7 @@
                     <SolidColorBrush x:Key="PanelBrush" Color="#32302F" />
                     <SolidColorBrush x:Key="FieldBrush" Color="#1D2021" />
                     <SolidColorBrush x:Key="DividerBrush" Color="#3C3836" />
-                    <SolidColorBrush x:Key="SelectedNavBrush" Color="#504945" />
+                    <SolidColorBrush x:Key="SelectedNavBrush" Color="#46403C" />
                     <SolidColorBrush x:Key="HoverBrush" Color="#3C3836" />
                     <SolidColorBrush x:Key="MutedTextBrush" Color="#BDAE93" />
                     <SolidColorBrush x:Key="WarningTextBrush" Color="#FABD2F" />
@@ -739,6 +739,9 @@
         </Style>
         <Style Selector="Button.rowEdge:pointerover Path.icon">
             <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <Style Selector="Button.rowEdge:pressed">
+            <Setter Property="RenderTransform" Value="none" />
         </Style>
         <!-- A page's tools beside its heading (Filters, Sort): icon and label with no box, tinted under the pointer, so
              they read as one set beside the boxed text field. -->
