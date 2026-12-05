@@ -104,7 +104,7 @@ public class TitleActionsLayoutTests
         {
             var resume = resumeRow.Children.OfType<Button>().First();
             Assert.Equal(playHeight, resume.Bounds.Height, 0.5);
-            var bar = resume.GetVisualDescendants().OfType<ProgressBar>().Single();
+            var bar = resume.GetVisualDescendants().OfType<ProgressBar>().Single(p => p.Name == "PlayProgressBar");
             Assert.True(bar.IsEffectivelyVisible);
             // Flush with the button's bottom edge, inside its border.
             var barBottom = bar.TranslatePoint(new Point(0, bar.Bounds.Height), resume)!.Value.Y;

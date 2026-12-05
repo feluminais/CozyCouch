@@ -64,35 +64,28 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
         </Style>
-        <!-- Soft tinted ghost wash + stroke-draw outline (ported from 07-stroke-draw-outline). -->
+        <!-- Soft tinted ghost wash + sliding fill on hover (ported from 08-sliding-fill, filling up to Resume progress, no outline). -->
         <Style Selector="Button.titlePlay Border.playWash">
             <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
             <Setter Property="Opacity" Value="0.11" />
+        </Style>
+        <Style Selector="Button.titlePlay ProgressBar.playSlideFill, Button.titlePlay Border.playSlideFull">
+            <Setter Property="Opacity" Value="0.34" />
+            <Setter Property="RenderTransformOrigin" Value="0%,50%" />
+            <Setter Property="RenderTransform" Value="scaleX(0)" />
             <Setter Property="Transitions">
                 <Transitions>
-                    <DoubleTransition Property="Opacity" Duration="0:0:0.22" />
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.42" Easing="CubicEaseInOut" />
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.2" />
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="Button.titlePlay:pointerover Border.playWash, Button.titlePlay:focus-visible Border.playWash">
-            <Setter Property="Opacity" Value="0.18" />
+        <Style Selector="Button.titlePlay:pointerover ProgressBar.playSlideFill, Button.titlePlay:focus-visible ProgressBar.playSlideFill, Button.titlePlay:pointerover Border.playSlideFull, Button.titlePlay:focus-visible Border.playSlideFull">
+            <Setter Property="RenderTransform" Value="scaleX(1)" />
         </Style>
-        <Style Selector="Button.titlePlay:pressed Border.playWash">
-            <Setter Property="Opacity" Value="0.25" />
-        </Style>
-        <Style Selector="Button.titlePlay Rectangle.drawOutline">
-            <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="StrokeThickness" Value="1.5" />
-            <Setter Property="StrokeDashArray" Value="360,360" />
-            <Setter Property="StrokeDashOffset" Value="360" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <DoubleTransition Property="StrokeDashOffset" Duration="0:0:0.55" Easing="CubicEaseInOut" />
-                </Transitions>
-            </Setter>
-        </Style>
-        <Style Selector="Button.titlePlay:pointerover Rectangle.drawOutline, Button.titlePlay:focus-visible Rectangle.drawOutline">
-            <Setter Property="StrokeDashOffset" Value="0" />
+        <Style Selector="Button.titlePlay:pressed ProgressBar.playSlideFill, Button.titlePlay:pressed Border.playSlideFull">
+            <Setter Property="RenderTransform" Value="scaleX(1)" />
+            <Setter Property="Opacity" Value="0.46" />
         </Style>
         <Style Selector="Button.titlePlay Path.icon">
             <Setter Property="Stroke" Value="{DynamicResource LinkTextBrush}" />
@@ -110,7 +103,7 @@
             <Setter Property="Opacity" Value="0.45" />
         </Style>
         <Style Selector="Button.titleAction">
-            <Setter Property="Width" Value="38" />
+            <Setter Property="Width" Value="48" />
             <Setter Property="Height" Value="38" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
@@ -248,7 +241,7 @@
                                 <!-- Play, watch together, watched mark and a menu with the rest: library titles only. -->
                                 <StackPanel Spacing="8" IsVisible="{Binding ShowActions}">
                                     <Grid ColumnDefinitions="*,Auto,Auto,Auto" Height="38">
-                                        <!-- Play/Resume: soft tinted ghost button whose accent border self-draws on hover; Resume shows progress along its bottom edge. -->
+                                        <!-- Play/Resume: soft tinted ghost button with sliding fill on hover up to the Resume timecode; no outline. -->
                                         <Button x:Name="PlayButton" Grid.Column="0" Classes="titlePlay" Command="{Binding PlayCommand}"
                                                 Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
@@ -256,7 +249,12 @@
                                             <Border CornerRadius="6" ClipToBounds="True">
                                                 <Panel>
                                                     <Border Classes="playWash" IsHitTestVisible="False" />
-                                                    <Rectangle Classes="drawOutline" Margin="0.75" RadiusX="5.25" RadiusY="5.25" IsHitTestVisible="False" />
+                                                    <Border Classes="playSlideFull" Background="{DynamicResource AccentBrush}"
+                                                            IsVisible="{Binding !HasPlayProgress}" IsHitTestVisible="False" />
+                                                    <ProgressBar Classes="playSlideFill" VerticalAlignment="Stretch" MinWidth="0" MinHeight="0"
+                                                                 Minimum="0" Maximum="1" Value="{Binding PlayProgress}"
+                                                                 IsVisible="{Binding HasPlayProgress}" IsHitTestVisible="False"
+                                                                 Background="Transparent" Foreground="{DynamicResource AccentBrush}" />
                                                     <Path Classes="iconFill" Data="{StaticResource IconTitlePlay}"
                                                           IsVisible="{Binding !HasPlayProgress}" />
                                                     <Panel Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -264,7 +262,7 @@
                                                         <Path Classes="icon" Data="{StaticResource IconTitleResumeArc}" StrokeThickness="1.6" />
                                                         <Path Classes="iconFill" Data="{StaticResource IconTitleResumePlay}" />
                                                     </Panel>
-                                                    <ProgressBar VerticalAlignment="Bottom" Height="3" MinWidth="0" MinHeight="0" Minimum="0" Maximum="1"
+                                                    <ProgressBar x:Name="PlayProgressBar" VerticalAlignment="Bottom" Height="3" MinWidth="0" MinHeight="0" Minimum="0" Maximum="1"
                                                                  Value="{Binding PlayProgress}" IsVisible="{Binding HasPlayProgress}"
                                                                  Background="Transparent" Foreground="{DynamicResource AccentBrush}" />
                                                 </Panel>
