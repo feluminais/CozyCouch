@@ -169,9 +169,7 @@ public sealed class LibraryScanner(LibraryDatabase db, ActivityHub hub, TimeProv
         ParsedMedia Parse(DiskFile file)
         {
             if (parsedFiles.TryGetValue(file.RelPath, out var known)) return known;
-            var parsed = PathParser.Parse(
-                file.RelPath,
-                siblings[Path.GetDirectoryName(file.RelPath) ?? ""].Where(n => !n.Equals(file.Name, StringComparison.OrdinalIgnoreCase)).ToList());
+            var parsed = PathParser.Parse(file.RelPath, siblings[Path.GetDirectoryName(file.RelPath) ?? ""]);
             parsedFiles[file.RelPath] = parsed;
             return parsed;
         }
