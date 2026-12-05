@@ -240,7 +240,7 @@ public sealed record NotMediaFile(int FileId, string RelPath);
 /// The file is not on a fixed local disk (network or removable drive), where Windows may delete for good instead of
 /// using the Recycle Bin. The confirmation should say so.
 /// </param>
-public sealed record DeleteFile(int FileId, string Path, long Size, bool MayDeletePermanently = false);
+public sealed record DeleteFile(int FileId, string Path, long Size, bool MayDeletePermanently = false, DateTime? LastWriteUtc = null);
 
 public sealed record DeletePreview(int TitleId, string TitleName, IReadOnlyList<DeleteFile> Files)
 {

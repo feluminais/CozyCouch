@@ -1655,6 +1655,29 @@ public sealed class LocalLibraryTests : IDisposable
         Assert.Equal(1, Scalar<int>("SELECT COUNT(*) FROM files WHERE id = @escaping", new { escaping }));
     }
 
+    [Fact]
+    public async Task DeleteFromDisk_RefusesAFileThatChangedOrMovedSincePreview()
+    {
+        var movie = MovieTitle("Heat", 949);
+        var changed = await Linked(@"heat.mkv", movie);
+        var moved = await Linked(@"heat-extra.mkv", movie);
+        var preview = _library.PreviewDelete(movie);
+
+        // Replace the first file with different content and size, and relink the second to a new path.
+        File.WriteAllBytes(Path.Combine(_lib.Root, "heat.mkv"), new byte[9000]);
+        File.Move(Path.Combine(_lib.Root, "heat-extra.mkv"), Path.Combine(_lib.Root, "heat-moved.mkv"));
+        Sql("UPDATE files SET rel_path = 'heat-moved.mkv' WHERE id = @moved", new { moved });
+
+        var result = await _library.DeleteFromDiskAsync(preview);
+
+        Assert.Empty(_recycled);
+        Assert.Empty(result.Deleted);
+        Assert.Equal(2, result.Failed.Count);
+        Assert.Contains(result.Failed, f => f.Reason.Contains("changed", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(result.Failed, f => f.Reason.Contains("moved", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(2, Scalar<int>("SELECT COUNT(*) FROM files WHERE id IN (@changed, @moved)", new { changed, moved }));
+    }
+
     // ---- No writes into library folders ----
 
     [Fact]
