@@ -1848,6 +1848,49 @@ public class TitleViewModelTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task CastToggle_StaysUnderThePointer_WhenClickedBothWays()
+    {
+        var cast = Enumerable.Range(1, 120).Select(i => new CastMember(i, $"Actor {i}", $"Role {i}")).ToList();
+        var facts = new TitleFacts([], [], cast.Take(8).Select(c => new PersonRef(c.Id, c.Name)).ToList());
+        _library.Details[1] = FakeLibrary.Movie(1, "Bullet Train", fileId: 10) with
+        {
+            TmdbId = 1,
+            Overview = "Unlucky assassin Ladybug.",
+            Facts = facts,
+        };
+        var page = await Loaded(1);
+        page.Facts.ShowCast(1, TitleKind.Movie, cast);
+
+        var view = new TitleView { DataContext = page };
+        var window = new Window { Width = 1100, Height = 900, Content = view };
+        window.Show();
+        Settle(window);
+
+        var toggle = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CastToggle");
+        Rect Where() => new(toggle.TranslatePoint(default, view)!.Value, toggle.Bounds.Size);
+
+        var collapsed = Where();
+        page.Facts.ToggleCommand.Execute(null);
+        Settle(window);
+        var expanded = Where();
+        page.Facts.ToggleCommand.Execute(null);
+        Settle(window);
+        var collapsedAgain = Where();
+
+        Assert.True(page.Facts.Expanded is false);
+        Assert.Equal(collapsed, expanded);
+        Assert.Equal(collapsed, collapsedAgain);
+        window.Close();
+
+        static void Settle(Window w)
+        {
+            Ui.Flush();
+            w.UpdateLayout();
+            Ui.Flush();
+        }
+    }
+
     // ---- Every file of the title, and files that are gone ----
 
     [AvaloniaFact]

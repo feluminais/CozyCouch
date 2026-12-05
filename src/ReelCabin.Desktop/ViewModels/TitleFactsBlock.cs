@@ -87,12 +87,14 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
     public partial bool Expanded { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ToggleText))]
+    [NotifyPropertyChangedFor(nameof(ToggleText), nameof(ShowAllText))]
     public partial bool CanExpand { get; private set; }
 
     private int _count;
 
-    public string ToggleText => Expanded ? "Show less" : $"Show all {_count}";
+    public string ShowAllText => $"Show all {_count}";
+
+    public string ToggleText => Expanded ? "Show less" : ShowAllText;
 
     /// <summary>What the title itself carries: its genres and first-billed names. Null clears the block.</summary>
     public void ShowFacts(int? tmdbId, TitleKind kind, TitleFacts? facts)
@@ -133,6 +135,7 @@ public sealed partial class TitleFactsBlock(Action<BrowseTarget>? openBrowse, Pe
         CanExpand = all.Count > Shown;
         if (!CanExpand) Expanded = false;
         OnPropertyChanged(nameof(ToggleText));
+        OnPropertyChanged(nameof(ShowAllText));
         var shown = all.Take(Shown).ToList();
         Cast = shown.Select((m, i) => Link(m, i < shown.Count - 1)).ToList();
         _fullLinks = Expanded ? all.Select(m => Link(m, false)).ToList() : [];

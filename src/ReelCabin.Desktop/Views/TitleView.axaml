@@ -121,6 +121,14 @@
         <Style Selector="Path.castChevron.expanded">
             <Setter Property="RenderTransform" Value="rotate(180deg)" />
         </Style>
+        <!-- Both toggle labels stay measured so the button keeps one width; the find box keeps its row height. -->
+        <Style Selector="TextBlock.castLabel.off, DockPanel.castFind.off">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+        <Style Selector="DockPanel.castFind.off TextBox">
+            <Setter Property="Focusable" Value="False" />
+        </Style>
         <!-- The box that finds a name in the whole cast: a line of text after a magnifier, with no field drawn around it. -->
         <Style Selector="TextBox.bare">
             <Setter Property="MinHeight" Value="0" />
@@ -381,6 +389,37 @@
                                         <ColumnDefinition Width="*" MaxWidth="640" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Spacing="6">
+                                    <!-- The toggle sits above the cast so it stays under the pointer: names hide and the
+                                         table shows below it, and its width fits the longer of its two labels. -->
+                                    <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding Facts.CanExpand}">
+                                        <Button x:Name="CastToggle" Grid.Column="0" Padding="10,4" VerticalAlignment="Center"
+                                                Command="{Binding Facts.ToggleCommand}"
+                                                AutomationProperties.Name="{Binding Facts.ToggleText}">
+                                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                                <Path Classes="castChevron" Classes.expanded="{Binding Facts.Expanded}"
+                                                      Data="M2 4 L6 8 L10 4" Width="12" Height="12" Stretch="None"
+                                                      Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.5"
+                                                      StrokeLineCap="Round" StrokeJoin="Round" RenderTransformOrigin="50%,50%"
+                                                      VerticalAlignment="Center" Margin="0,2,0,0" />
+                                                <Panel VerticalAlignment="Center">
+                                                    <TextBlock Classes="castLabel" Classes.off="{Binding Facts.Expanded}"
+                                                               Text="{Binding Facts.ShowAllText}" />
+                                                    <TextBlock Classes="castLabel" Classes.off="{Binding !Facts.Expanded}"
+                                                               Text="Show less" />
+                                                </Panel>
+                                            </StackPanel>
+                                        </Button>
+                                        <!-- Kept in the layout while collapsed so the row's height never changes. -->
+                                        <DockPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center"
+                                                   Classes="castFind" Classes.off="{Binding !Facts.Expanded}">
+                                            <Path Classes="icon" DockPanel.Dock="Left" Width="18" Height="18"
+                                                  Data="M9 3.8 A5.2 5.2 0 1 0 9 14.2 A5.2 5.2 0 1 0 9 3.8 Z M12.9 12.9 L16.3 16.3" />
+                                            <TextBox x:Name="CastFilterBox" Classes="bare" Text="{Binding Facts.CastFilter}"
+                                                     PlaceholderText="Actor or role" KeyDown="OnCastFilterKeyDown"
+                                                     TextChanged="OnCastFilterChanged"
+                                                     AutomationProperties.Name="Find in cast" />
+                                        </DockPanel>
+                                    </Grid>
                                     <ItemsControl ItemsSource="{Binding Facts.Cast}" IsVisible="{Binding Facts.ShowsFirstNames}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -403,29 +442,9 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                    <Button x:Name="CastToggle" HorizontalAlignment="Left" Margin="0,4,0,2" Padding="10,4"
-                                            Command="{Binding Facts.ToggleCommand}" IsVisible="{Binding Facts.CanExpand}"
-                                            AutomationProperties.Name="{Binding Facts.ToggleText}">
-                                        <StackPanel Orientation="Horizontal" Spacing="7">
-                                            <Path Classes="castChevron" Classes.expanded="{Binding Facts.Expanded}"
-                                                  Data="M2 4 L6 8 L10 4" Width="12" Height="12" Stretch="None"
-                                                  Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.5"
-                                                  StrokeLineCap="Round" StrokeJoin="Round" RenderTransformOrigin="50%,50%"
-                                                  VerticalAlignment="Center" Margin="0,2,0,0" />
-                                            <TextBlock Text="{Binding Facts.ToggleText}" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
                                     <!-- The whole cast, which can run to hundreds of names: fixed width up to 640px so
                                          scrolling does not shift the table, with long names and roles wrapping to a new line. -->
                                     <StackPanel Spacing="2" IsVisible="{Binding Facts.Expanded}">
-                                        <DockPanel>
-                                            <Path Classes="icon" DockPanel.Dock="Left" Width="18" Height="18"
-                                                  Data="M9 3.8 A5.2 5.2 0 1 0 9 14.2 A5.2 5.2 0 1 0 9 3.8 Z M12.9 12.9 L16.3 16.3" />
-                                            <TextBox x:Name="CastFilterBox" Classes="bare" Text="{Binding Facts.CastFilter}"
-                                                     PlaceholderText="Actor or role" KeyDown="OnCastFilterKeyDown"
-                                                     TextChanged="OnCastFilterChanged"
-                                                     AutomationProperties.Name="Find in cast" />
-                                        </DockPanel>
                                         <ScrollViewer x:Name="CastBox" MaxHeight="280" HorizontalScrollBarVisibility="Disabled">
                                             <ItemsControl ItemsSource="{Binding Facts.FullCast}">
                                                 <ItemsControl.ItemsPanel>
