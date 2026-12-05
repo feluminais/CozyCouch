@@ -809,6 +809,18 @@
             <Setter Property="Margin" Value="4,1" />
             <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
         </Style>
+        <!-- Keyboard-focused dropdown row (arrows or type-to-search): rounded highlight matching the frame, no square adorner. -->
+        <Style Selector="ComboBoxItem">
+            <Setter Property="FocusAdorner" Value="{x:Null}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="ComboBoxItem:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="ComboBoxItem:focus-visible:not(:selected) /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+        </Style>
         <!-- A player's mark beside the lines about it, in the accent so a reader finds their own player at a glance. -->
         <!-- A player's own icon, at the size of the stroke icons. -->
         <Style Selector="Image.playerIcon">
