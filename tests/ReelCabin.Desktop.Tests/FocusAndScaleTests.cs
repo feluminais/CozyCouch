@@ -260,6 +260,37 @@ public class FocusAndScaleTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task Review_SubtleSearchBar_HidesWhilePickerIsOpen_AndRegainsFocusOnClose()
+    {
+        _library.Review.Add(new ReviewItem(1, "Mystery.mkv", "Mystery.mkv", "Mystery", null, Core.Parsing.MediaKind.Movie, null, [], false, []));
+        var page = new ReviewViewModel(_t.Services());
+        await page.RefreshAsync();
+        var view = new ReviewView { DataContext = page };
+        var window = new Window { Width = 1000, Height = 700, Content = view };
+        window.Show();
+        Settle(window);
+
+        var row = page.Items.OfType<ReviewRowViewModel>().Single();
+        var searchBar = view.GetVisualDescendants().OfType<Button>().Single(b => ReferenceEquals(b.Command, row.SearchCommand));
+        Assert.True(searchBar.IsVisible);
+        searchBar.Focus();
+
+        row.SearchCommand.Execute(null);
+        Settle(window);
+
+        Assert.False(searchBar.IsVisible);
+        var picker = view.GetVisualDescendants().OfType<FixMatchPickerView>().Single(p => p.DataContext is FixMatchPickerViewModel);
+        Assert.Same(picker.FindControl<TextBox>("Input"), Focused(window));
+
+        row.Picker!.CancelCommand.Execute(null);
+        Settle(window);
+
+        Assert.True(searchBar.IsVisible);
+        Assert.Same(searchBar, Focused(window));
+        window.Close();
+    }
+
     private static void PressEscape(Window window)
     {
         window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);

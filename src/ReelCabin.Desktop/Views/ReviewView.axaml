@@ -5,6 +5,39 @@
              xmlns:views="using:ReelCabin.Desktop.Views"
              x:Class="ReelCabin.Desktop.Views.ReviewView"
              x:DataType="vm:ReviewViewModel">
+    <UserControl.Styles>
+        <!-- A quiet, unfilled search trigger per review row: readable as an input without repeating heavy filled pills. -->
+        <Style Selector="Button.subtleSearch">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="MinWidth" Value="260" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="{DynamicResource SmallFontSize}" />
+        </Style>
+        <Style Selector="Button.subtleSearch /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+        </Style>
+        <Style Selector="Button.subtleSearch:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource TextControlBorderBrushPointerOver}" />
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+        </Style>
+        <Style Selector="Button.subtleSearch:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource TextControlBorderBrushFocused}" />
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+        </Style>
+        <Style Selector="Button.subtleSearch:pointerover Path.icon, Button.subtleSearch:pressed Path.icon">
+            <Setter Property="Stroke" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+        </Style>
+    </UserControl.Styles>
     <DockPanel>
         <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,12">
             <TextBlock Classes="pageTitle" Text="{Binding Title}" />
@@ -35,10 +68,8 @@
                         <Border Classes="listRow">
                             <StackPanel Spacing="10">
                                 <DockPanel>
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
-                                        <Button Content="Search" Classes="small plain" Command="{Binding SearchCommand}" />
-                                        <Button Content="Not a movie or show" Classes="small plain" Command="{Binding NotMediaCommand}" />
-                                    </StackPanel>
+                                    <Button DockPanel.Dock="Right" Content="Not a movie or show" Classes="small plain" VerticalAlignment="Top"
+                                            Command="{Binding NotMediaCommand}" />
                                     <StackPanel Margin="0,0,12,0">
                                         <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                         <SelectableTextBlock Classes="muted" FontSize="{DynamicResource SmallFontSize}" Text="{Binding Path}" TextTrimming="CharacterEllipsis" IsTabStop="False" />
@@ -63,8 +94,16 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
+                                <Button Classes="subtleSearch" Command="{Binding SearchCommand}" IsVisible="{Binding !HasPicker}"
+                                        AutomationProperties.Name="Search titles">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Path Classes="icon" Width="18" Height="18" Data="{StaticResource IconSearch}" />
+                                        <TextBlock Text="Search titles" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
                                 <TextBlock Classes="muted" Text="{Binding Notice}" IsVisible="{Binding HasNotice}" />
-                                <Panel Margin="0,12,0,0" IsVisible="{Binding HasPicker}">
+                                <Panel Margin="0,4,0,0" IsVisible="{Binding HasPicker}">
                                     <views:FixMatchPickerView DataContext="{Binding Picker}" />
                                 </Panel>
                             </StackPanel>
