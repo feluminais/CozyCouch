@@ -19,8 +19,8 @@ public class SmoothScrollingTests
             Assert.Equal(0, page.Offset.Y);
 
             await Ui.WaitForFramesUntil(() => page.Offset.Y > 0);
-            Assert.InRange(page.Offset.Y, 0.01, 99.99);
-            await Ui.WaitForFramesUntil(() => page.Offset.Y == 100);
+            Assert.InRange(page.Offset.Y, 0.01, 179.99);
+            await Ui.WaitForFramesUntil(() => page.Offset.Y == 180);
         }
         finally
         {
@@ -39,10 +39,10 @@ public class SmoothScrollingTests
 
             window.Resources["SmoothScrolling"] = false;
             Ui.Flush();
-            Assert.Equal(50, page.Offset.Y);
+            Assert.Equal(90, page.Offset.Y);
 
             WheelDown(window, page);
-            Assert.Equal(100, page.Offset.Y);
+            Assert.Equal(140, page.Offset.Y);
         }
         finally
         {

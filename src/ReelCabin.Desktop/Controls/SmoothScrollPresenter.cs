@@ -15,8 +15,8 @@ public sealed class SmoothScrollPresenter : ScrollContentPresenter
     public static readonly StyledProperty<bool> SmoothScrollingProperty =
         AvaloniaProperty.Register<SmoothScrollPresenter, bool>(nameof(SmoothScrolling), defaultValue: true);
 
-    private const double WheelStep = 50;
-    private static readonly TimeSpan WheelDuration = TimeSpan.FromMilliseconds(150);
+    private const double WheelStep = 90;
+    private static readonly TimeSpan WheelDuration = TimeSpan.FromMilliseconds(120);
 
     private readonly Action<TimeSpan> _onFrame;
     private Vector? _target;

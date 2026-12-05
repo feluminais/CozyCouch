@@ -596,14 +596,14 @@ public class HomeViewModelTests : IDisposable
         var at = row.TranslatePoint(new Point(40, 40), window) ?? default;
         window.MouseWheel(at, new Vector(0, -1));
         window.MouseWheel(at, new Vector(0, 1));
-        await Ui.WaitForFramesUntil(() => page.Offset.Y == bottom - 50);
+        await Ui.WaitForFramesUntil(() => page.Offset.Y == bottom - 90);
         Assert.Equal(0, row.Offset.X);
 
         window.UpdateLayout();
         var overRow = row.TranslatePoint(new Point(40, 40), window) ?? default;
         window.MouseWheel(overRow, new Vector(-1, 0));
-        await Ui.WaitForFramesUntil(() => row.Offset.X == 50);
-        Assert.Equal(bottom - 50, page.Offset.Y);
+        await Ui.WaitForFramesUntil(() => row.Offset.X == 90);
+        Assert.Equal(bottom - 90, page.Offset.Y);
         row.Offset = default;
         Ui.Flush();
 
