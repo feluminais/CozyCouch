@@ -22,13 +22,13 @@ public enum TitleSort
 public interface ILibrary
 {
     /// <summary>In-progress files and the next episode of shows that were being watched, most recently played first.</summary>
-    IReadOnlyList<ContinueItem> ContinueWatching(int limit);
+    IReadOnlyList<ContinueItem> ContinueWatching(int limit, TitleKind? kind = null);
 
     /// <summary>
     /// Newest first by the date a file of the title was first seen, without the titles taken off with
     /// <see cref="DismissRecent"/>. <c>int.MaxValue</c> returns the whole library.
     /// </summary>
-    IReadOnlyList<TitleCard> RecentlyAdded(int limit);
+    IReadOnlyList<TitleCard> RecentlyAdded(int limit, TitleKind? kind = null);
 
     /// <summary>
     /// Takes the title off <see cref="RecentlyAdded"/> for this viewer. It returns once a file of the title is added

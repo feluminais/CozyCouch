@@ -5,6 +5,30 @@
              xmlns:controls="using:ReelCabin.Desktop.Controls"
              x:Class="ReelCabin.Desktop.Views.HomeView"
              x:DataType="vm:HomeViewModel">
+    <UserControl.Styles>
+        <Style Selector="ListBox.shelfTypes">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="2" />
+                </ItemsPanelTemplate>
+            </Setter>
+            <Setter Property="ItemTemplate">
+                <DataTemplate x:DataType="vm:HomeShelfType">
+                    <TextBlock Text="{Binding Label}" />
+                </DataTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ListBox.shelfTypes ListBoxItem">
+            <Setter Property="Padding" Value="8,3" />
+            <Setter Property="MinHeight" Value="26" />
+            <Setter Property="FontSize" Value="{DynamicResource SmallFontSize}" />
+            <Setter Property="CornerRadius" Value="{StaticResource ChipRadius}" />
+        </Style>
+    </UserControl.Styles>
     <UserControl.DataTemplates>
         <DataTemplate DataType="vm:PosterCardViewModel">
             <views:PosterCard Classes="homeCard" />
@@ -66,17 +90,22 @@
                                 <Path Classes="icon" Data="M8 4.5 L13.5 10 L8 15.5" />
                             </Button>
                         </StackPanel>
-                        <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"
-                                Command="{Binding OpenContinueAllCommand}">
-                            <StackPanel Orientation="Horizontal" Spacing="2">
-                                <TextBlock Classes="pageTitle" Text="Continue watching" VerticalAlignment="Center" />
-                                <Viewbox Classes="headingChevron pageTitle">
-                                    <Path Classes="headingChevron" />
-                                </Viewbox>
-                            </StackPanel>
-                        </Button>
+                        <WrapPanel ItemSpacing="12" LineSpacing="4">
+                            <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"
+                                    Command="{Binding OpenContinueAllCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                    <TextBlock Classes="pageTitle" Text="Continue watching" VerticalAlignment="Center" />
+                                    <Viewbox Classes="headingChevron pageTitle">
+                                        <Path Classes="headingChevron" />
+                                    </Viewbox>
+                                </StackPanel>
+                            </Button>
+                            <ListBox x:Name="ContinueTypes" Classes="shelfTypes" SelectionMode="AlwaysSelected"
+                                     ItemsSource="{x:Static vm:HomeViewModel.ShelfTypes}" SelectedItem="{Binding ContinueType}"
+                                     AutomationProperties.Name="Continue watching filter" />
+                        </WrapPanel>
                     </DockPanel>
-                    <TextBlock Classes="muted" Text="Nothing in progress" IsVisible="{Binding NothingInProgress}" />
+                    <TextBlock Classes="muted" Text="{Binding ContinueEmptyText}" IsVisible="{Binding NothingInProgress}" />
                     <Panel x:Name="ContinueEdges" Background="Transparent" IsVisible="{Binding !NothingInProgress}">
                         <ScrollViewer x:Name="ContinueRow" Classes="row" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
                             <ItemsControl x:Name="ContinueItems" ItemsSource="{Binding ContinueWatching}">
@@ -111,17 +140,22 @@
                                 <Path Classes="icon" Data="M8 4.5 L13.5 10 L8 15.5" />
                             </Button>
                         </StackPanel>
-                        <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"
-                                Command="{Binding OpenRecentAllCommand}">
-                            <StackPanel Orientation="Horizontal" Spacing="2">
-                                <TextBlock Classes="pageTitle" Text="Recently added" VerticalAlignment="Center" />
-                                <Viewbox Classes="headingChevron pageTitle">
-                                    <Path Classes="headingChevron" />
-                                </Viewbox>
-                            </StackPanel>
-                        </Button>
+                        <WrapPanel ItemSpacing="12" LineSpacing="4">
+                            <Button Classes="headingLink" HorizontalAlignment="Left" ToolTip.Tip="Open all"
+                                    Command="{Binding OpenRecentAllCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                    <TextBlock Classes="pageTitle" Text="Recently added" VerticalAlignment="Center" />
+                                    <Viewbox Classes="headingChevron pageTitle">
+                                        <Path Classes="headingChevron" />
+                                    </Viewbox>
+                                </StackPanel>
+                            </Button>
+                            <ListBox x:Name="RecentTypes" Classes="shelfTypes" SelectionMode="AlwaysSelected"
+                                     ItemsSource="{x:Static vm:HomeViewModel.ShelfTypes}" SelectedItem="{Binding RecentType}"
+                                     AutomationProperties.Name="Recently added filter" />
+                        </WrapPanel>
                     </DockPanel>
-                    <TextBlock Classes="muted" Text="Nothing added yet" IsVisible="{Binding ShowNothingAdded}" />
+                    <TextBlock Classes="muted" Text="{Binding RecentEmptyText}" IsVisible="{Binding ShowNothingAdded}" />
                     <StackPanel Spacing="2" IsVisible="{Binding ShowBusy}">
                         <TextBlock Text="{Binding BusyTitle}" />
                         <TextBlock Classes="muted" Text="{Binding BusyLine}" />

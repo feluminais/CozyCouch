@@ -53,11 +53,11 @@ internal sealed class FakeLibrary : IOwnerLibrary
     public static ReviewItem ReviewFile(int fileId, string name) =>
         new(fileId, name, name, name, null, MediaKind.Movie, null, [], false, []);
 
-    public IReadOnlyList<ContinueItem> ContinueWatching(int limit)
+    public IReadOnlyList<ContinueItem> ContinueWatching(int limit, TitleKind? kind = null)
     {
         OnQuery?.Invoke(nameof(ContinueWatching));
         lock (Limits) Limits.Add((nameof(ContinueWatching), limit));
-        return Continue.OrderByDescending(i => i.LastPlayed).Take(limit).ToList();
+        return Continue.Where(i => kind is null || i.Kind == kind).OrderByDescending(i => i.LastPlayed).Take(limit).ToList();
     }
 
     /// <summary>Removes the title from <see cref="Recent"/> and raises <see cref="Changed"/>, as the real library does.</summary>
@@ -70,11 +70,11 @@ internal sealed class FakeLibrary : IOwnerLibrary
         RaiseChanged();
     }
 
-    public IReadOnlyList<TitleCard> RecentlyAdded(int limit)
+    public IReadOnlyList<TitleCard> RecentlyAdded(int limit, TitleKind? kind = null)
     {
         OnQuery?.Invoke(nameof(RecentlyAdded));
         lock (Limits) Limits.Add((nameof(RecentlyAdded), limit));
-        return Recent.OrderByDescending(c => c.DateAdded).Take(limit).ToList();
+        return Recent.Where(c => kind is null || c.Kind == kind).OrderByDescending(c => c.DateAdded).Take(limit).ToList();
     }
 
     public IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden)

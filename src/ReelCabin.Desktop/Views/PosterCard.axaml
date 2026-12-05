@@ -8,13 +8,13 @@
                   Width="{DynamicResource PosterWidth}"
                   Classes.carried="{Binding IsCarried}">
     <views:PosterHost.Styles>
-        <Style Selector="controls|Marquee.cardSubtitle">
+        <Style Selector="Panel.cardSubtitle">
             <Setter Property="Grid.Row" Value="1" />
         </Style>
         <Style Selector="controls|Marquee.cardRating">
             <Setter Property="Grid.Row" Value="2" />
         </Style>
-        <Style Selector="views|PosterCard.homeCard controls|Marquee.cardSubtitle">
+        <Style Selector="views|PosterCard.homeCard Panel.cardSubtitle">
             <Setter Property="Grid.Row" Value="2" />
         </Style>
         <Style Selector="views|PosterCard.homeCard controls|Marquee.cardRating">
@@ -22,15 +22,6 @@
         </Style>
         <Style Selector="controls|Marquee.cardRating.withVoteCounts">
             <Setter Property="IsScrolling" Value="False" />
-        </Style>
-        <Style Selector="Border.homeMediaTag">
-            <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="views|PosterCard.homeCard Border.homeMediaTag">
-            <Setter Property="IsVisible" Value="{DynamicResource ShowHomeMediaTag}" />
-        </Style>
-        <Style Selector=".selecting views|PosterCard.homeCard Border.homeMediaTag, views|PosterCard.homeCard .selected Border.homeMediaTag">
-            <Setter Property="IsVisible" Value="False" />
         </Style>
     </views:PosterHost.Styles>
     <!-- Top-aligned: cards in a row stretch to the tallest one, and a card without a subtitle would otherwise sit centred in that height.
@@ -45,25 +36,6 @@
                         <controls:PosterImage LocalPath="{Binding PosterLocalPath}" Title="{Binding Name}" DecodeWidth="{DynamicResource PosterDecodeWidth}" />
                         <ProgressBar VerticalAlignment="Bottom" Height="4" MinWidth="0" MinHeight="0" Minimum="0" Maximum="1"
                                      Value="{Binding Progress}" IsVisible="{Binding HasProgress}" />
-                    </Panel>
-                </Border>
-                <!-- Subtle Movie/Series tag in the top-left corner, shown only on Home when enabled in Display settings. -->
-                <Border x:Name="HomeMediaTag" Classes="homeMediaTag" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5"
-                        Background="#88121418" BorderThickness="0" CornerRadius="4" Padding="4,1.5"
-                        IsHitTestVisible="False">
-                    <Panel>
-                        <StackPanel Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsMovie}">
-                            <Path Data="{StaticResource AppMarkReel}" Fill="#B8F2F4F7" Width="9" Height="9"
-                                  Stretch="Uniform" VerticalAlignment="Center" />
-                            <TextBlock Text="MOVIE" FontSize="8.5" FontWeight="Medium" LetterSpacing="0.5"
-                                       Foreground="#CCF2F4F7" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsShow}">
-                            <Path Data="F0 M1,2 H13 Q14,2 14,3 V11 Q14,12 13,12 H1 Q0,12 0,11 V3 Q0,2 1,2 Z M2,3.5 V5 H3.5 V3.5 Z M2,9 V10.5 H3.5 V9 Z M10.5,3.5 V5 H12 V3.5 Z M10.5,9 V10.5 H12 V9 Z M5,3.5 V6.2 H9 V3.5 Z M5,7.8 V10.5 H9 V7.8 Z"
-                                  Fill="#B8F2F4F7" Width="10" Height="8.5" Stretch="Uniform" VerticalAlignment="Center" />
-                            <TextBlock Text="SERIES" FontSize="8.5" FontWeight="Medium" LetterSpacing="0.5"
-                                       Foreground="#CCF2F4F7" VerticalAlignment="Center" />
-                        </StackPanel>
                     </Panel>
                 </Border>
                 <!-- Shown on hover or keyboard focus of a poster that plays, to say a click starts the file. -->
@@ -86,10 +58,22 @@
                 <controls:Marquee Tip="{Binding Name}">
                     <TextBlock Classes="cardTitle" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 </controls:Marquee>
-                <controls:Marquee Classes="cardSubtitle" Tip="{Binding Subtitle}" Margin="0,6,0,0" IsVisible="{Binding HasSubtitle}">
-                    <TextBlock Classes="muted" Text="{Binding Subtitle}" FontSize="{DynamicResource SmallFontSize}"
-                               TextTrimming="CharacterEllipsis" />
-                </controls:Marquee>
+                <Panel Classes="cardSubtitle">
+                    <Panel IsVisible="{Binding !#CountedSubtitle.IsVisible}">
+                        <controls:Marquee Tip="{Binding TileSubtitle}" Margin="0,6,0,0"
+                                          IsVisible="{Binding TileSubtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Classes="muted" Text="{Binding TileSubtitle}" FontSize="{DynamicResource SmallFontSize}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </controls:Marquee>
+                    </Panel>
+                    <Panel x:Name="CountedSubtitle" IsVisible="{DynamicResource ShowSeriesEpisodeCounts}">
+                        <controls:Marquee Tip="{Binding TileSubtitleWithEpisodeCount}" Margin="0,6,0,0"
+                                          IsVisible="{Binding TileSubtitleWithEpisodeCount, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Classes="muted" Text="{Binding TileSubtitleWithEpisodeCount}" FontSize="{DynamicResource SmallFontSize}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </controls:Marquee>
+                    </Panel>
+                </Panel>
                 <controls:Marquee Classes="cardRating"
                                   Classes.withVoteCounts="{Binding HasVoteCounts}"
                                   Margin="0,6,0,0" IsVisible="{Binding HasRatings}">

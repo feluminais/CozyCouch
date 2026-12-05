@@ -186,6 +186,10 @@ public sealed class RemoteLibraryTests
         Assert.Equal(2, world.Library.RecentlyAdded(int.MaxValue).Count);
         Assert.Single(world.Library.ContinueWatching(1));
         Assert.Equal(2, world.Library.ContinueWatching(int.MaxValue).Count);
+        Assert.Empty(world.Library.RecentlyAdded(1, TitleKind.Show));
+        Assert.Empty(world.Library.ContinueWatching(1, TitleKind.Show));
+        Assert.Single(world.Library.RecentlyAdded(1, TitleKind.Movie));
+        Assert.Single(world.Library.ContinueWatching(1, TitleKind.Movie));
     }
 
     [Fact]

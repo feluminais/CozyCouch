@@ -61,6 +61,25 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
 
     public string? Subtitle { get; }
 
+    public string? TileSubtitle => Source is ContinueItem item ? item.EpisodeLabel : Subtitle;
+
+    public string? TileSubtitleWithEpisodeCount
+    {
+        get
+        {
+            var count = Source switch
+            {
+                TitleCard { Kind: TitleKind.Show } card => card.Facts?.EpisodeCount,
+                ContinueItem { Kind: TitleKind.Show } item => item.EpisodeCount,
+                _ => null,
+            };
+            var subtitle = TileSubtitle;
+            return count is > 0
+                ? Append(subtitle, count == 1 ? "1 episode" : $"{count.Value.ToString("N0", CultureInfo.CurrentCulture)} episodes")
+                : subtitle;
+        }
+    }
+
     /// <summary>A second muted line in list rows ("Added 3 Mar 2026").</summary>
     public string? Detail { get; }
 
@@ -82,10 +101,6 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
     public IReadOnlyList<RatingPick> Ratings { get; private set; } = [];
 
     public bool HasRatings => Ratings.Count > 0;
-
-    public bool IsMovie => Kind == TitleKind.Movie;
-
-    public bool IsShow => Kind == TitleKind.Show;
 
     public bool HasVoteCounts => Ratings.Any(r => r.Votes > 0);
 

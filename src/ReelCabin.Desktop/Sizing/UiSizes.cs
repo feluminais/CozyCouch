@@ -12,7 +12,7 @@ namespace ReelCabin.Desktop.Sizing;
 public sealed record UiSizes(
     double TextScale, double PosterWidth, double PosterGap, double SidebarWidth, double PageGutter, double TitlePosterWidth,
     bool ScrollText = true, bool Motion = true, bool LightPosters = false, bool SmoothScrolling = true, bool ShowVoteCounts = false,
-    bool ShowHomeMediaTag = false)
+    bool ShowSeriesEpisodeCounts = false)
 {
     /// <summary>Window widths, in device-independent pixels, at which the layout steps up once more.</summary>
     public static readonly IReadOnlyList<double> StepWidths = [1400, 1700, 2200, 3000];
@@ -84,7 +84,7 @@ public sealed record UiSizes(
             LightPosters: settings.LowSpec.Light,
             SmoothScrolling: animations && !settings.LowSpec.NoSmoothScrolling,
             ShowVoteCounts: settings.Ratings.ShowVoteCounts,
-            ShowHomeMediaTag: settings.ShowHomeMediaTag);
+            ShowSeriesEpisodeCounts: settings.ShowSeriesEpisodeCounts);
     }
 
     /// <summary>
@@ -107,7 +107,7 @@ public sealed record UiSizes(
         resources["PosterCellHeight"] = PosterCellHeight;
         resources["ScrollLongText"] = ScrollText;
         resources["SmoothScrolling"] = SmoothScrolling;
-        resources["ShowHomeMediaTag"] = ShowHomeMediaTag;
+        resources["ShowSeriesEpisodeCounts"] = ShowSeriesEpisodeCounts;
         resources["TitlePosterWidth"] = TitlePosterWidth;
         resources["TitlePosterHeight"] = TitlePosterHeight;
         resources["TitlePosterDecodeWidth"] = DecodeWidth(TitlePosterWidth, renderScaling);

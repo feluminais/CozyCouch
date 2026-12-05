@@ -332,18 +332,24 @@ public class HomeViewModelTests : IDisposable
         Assert.Equal(2, scores.Length);
         var movieY = scores.Single(r => r.Value == 8.3).TranslatePoint(default, window)!.Value.Y;
         var showY = scores.Single(r => r.Value == 9.0).TranslatePoint(default, window)!.Value.Y;
-        var episode = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "S01E04");
+        var episode = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.IsEffectivelyVisible && t.Text == "S01E04");
         Assert.Equal(movieY, showY, precision: 1);
         Assert.True(episode.TranslatePoint(default, window)!.Value.Y > showY);
         window.Close();
     }
 
     [AvaloniaFact]
-    public async Task Home_Cards_HideMovieAndSeriesTags_ByDefault_AndShowTopLeftWhenEnabled()
+    public async Task Home_Cards_ShowEpisodeNumbersAndOptionalSeriesCountsBelowArtwork()
     {
         _library.Continue.Add(FakeLibrary.Resume(1, "Heat"));
-        _library.Continue.Add(FakeLibrary.Resume(2, "Arcane", episode: "S01E04") with { Kind = TitleKind.Show });
-        _library.Recent.Add(FakeLibrary.Card(3, "Bluey", TitleKind.Show));
+        _library.Continue.Add(FakeLibrary.Resume(2, "Arcane", episode: "S01E04") with
+        {
+            Kind = TitleKind.Show, EpisodeName = "Happy Progress Day!", EpisodeCount = 18,
+        });
+        _library.Recent.Add(FakeLibrary.Card(3, "Bluey", TitleKind.Show) with
+        {
+            Facts = new TitleFacts([], [], [], EpisodeCount: 154),
+        });
 
         var (_, home) = await LoadedHome();
         var view = new HomeView { DataContext = home };
@@ -351,29 +357,64 @@ public class HomeViewModelTests : IDisposable
         window.Show();
         Ui.Flush();
 
-        Assert.DoesNotContain(view.GetVisualDescendants().OfType<Border>(), b => b.Name == "HomeMediaTag" && b.IsEffectivelyVisible);
-
-        window.Resources["ShowHomeMediaTag"] = true;
-        Ui.Flush();
-
-        var tags = view.GetVisualDescendants().OfType<Border>().Where(b => b.Name == "HomeMediaTag" && b.IsEffectivelyVisible).ToList();
-        Assert.Equal(3, tags.Count);
-        Assert.All(tags, tag =>
+        try
         {
-            Assert.Equal(HorizontalAlignment.Left, tag.HorizontalAlignment);
-            Assert.Equal(VerticalAlignment.Top, tag.VerticalAlignment);
-        });
-        var visibleLabels = tags.SelectMany(t => t.GetVisualDescendants().OfType<TextBlock>())
-            .Where(t => t.IsEffectivelyVisible)
-            .Select(t => t.Text!)
-            .Order()
-            .ToArray();
-        Assert.Equal(["MOVIE", "SERIES", "SERIES"], visibleLabels);
+            string?[] Labels() => [.. view.GetVisualDescendants().OfType<PosterCard>()
+                .SelectMany(card => card.GetVisualDescendants().OfType<TextBlock>())
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text)];
 
-        window.Resources["ShowHomeMediaTag"] = false;
-        Ui.Flush();
-        Assert.DoesNotContain(view.GetVisualDescendants().OfType<Border>(), b => b.Name == "HomeMediaTag" && b.IsEffectivelyVisible);
-        window.Close();
+            Assert.Contains("S01E04", Labels());
+            Assert.DoesNotContain(Labels(), label => label?.Contains("Happy Progress Day!", StringComparison.Ordinal) == true);
+            Assert.DoesNotContain(Labels(), label => label?.Contains("episodes", StringComparison.Ordinal) == true);
+            window.Resources["ShowSeriesEpisodeCounts"] = true;
+            Ui.Flush();
+            Assert.Contains("S01E04 · 18 episodes", Labels());
+            Assert.Contains("2000 · 154 episodes", Labels());
+            window.Resources["ShowSeriesEpisodeCounts"] = false;
+            Ui.Flush();
+            Assert.Contains("S01E04", Labels());
+            Assert.DoesNotContain(Labels(), label => label?.Contains("episodes", StringComparison.Ordinal) == true);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Home_ShelfFilters_ActIndependentlyAndFindTitlesBeyondTheMixedRowLimit()
+    {
+        _library.Continue.Add(FakeLibrary.Resume(1, "Arcane", episode: "S01E04") with { Kind = TitleKind.Show });
+        _library.Recent.Add(FakeLibrary.Card(1, "Arcane", TitleKind.Show));
+        for (var id = 2; id <= HomeViewModel.RowLimit + 2; id++)
+        {
+            _library.Continue.Add(FakeLibrary.Resume(id, $"Film {id}"));
+            _library.Recent.Add(FakeLibrary.Card(id, $"Film {id}"));
+        }
+
+        var (_, home) = await LoadedHome();
+        var view = new HomeView { DataContext = home };
+        var window = new Window { Width = 1000, Height = 850, Content = view };
+        window.Show();
+        try
+        {
+            Assert.All(home.ContinueWatching, card => Assert.Equal(TitleKind.Movie, card.Kind));
+            var continueFilter = view.FindControl<ListBox>("ContinueTypes")!;
+            var recentFilter = view.FindControl<ListBox>("RecentTypes")!;
+            continueFilter.SetCurrentValue(ListBox.SelectedItemProperty, HomeViewModel.ShelfTypes[2]);
+            await Ui.WaitUntil(() => home.ContinueWatching.Count == 1 && home.ContinueWatching[0].Name == "Arcane");
+            Assert.Equal(HomeViewModel.RowLimit, home.RecentlyAdded.Count);
+
+            recentFilter.SetCurrentValue(ListBox.SelectedItemProperty, HomeViewModel.ShelfTypes[2]);
+            await Ui.WaitUntil(() => home.RecentlyAdded.Count == 1 && home.RecentlyAdded[0].Name == "Arcane");
+            continueFilter.SetCurrentValue(ListBox.SelectedItemProperty, HomeViewModel.ShelfTypes[0]);
+            await Ui.WaitUntil(() => home.ContinueWatching.Count == HomeViewModel.RowLimit);
+            Assert.Equal("Arcane", Assert.Single(home.RecentlyAdded).Name);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaFact]

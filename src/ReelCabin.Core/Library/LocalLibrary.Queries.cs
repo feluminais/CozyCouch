@@ -26,7 +26,7 @@ public sealed partial class LocalLibrary
 
     // ---- Home rows and grids ----
 
-    public IReadOnlyList<ContinueItem> ContinueWatching(int limit)
+    public IReadOnlyList<ContinueItem> ContinueWatching(int limit, TitleKind? kind = null)
     {
         if (limit <= 0) return [];
 
@@ -35,7 +35,7 @@ public sealed partial class LocalLibrary
         var items = new List<ContinueItem>();
         foreach (var (titleId, title) in snapshot.Titles)
         {
-            if (snapshot.IsTitleHidden(titleId)) continue;
+            if ((kind is not null && title.Kind != kind) || snapshot.IsTitleHidden(titleId)) continue;
             if (ResumePoint(snapshot, title, snapshot.FilesByTitle[titleId]) is not { } point) continue;
             // A show marked watched is done with until something of it is played after the mark.
             if (snapshot.MarkedShows.TryGetValue(titleId, out var markedAt) && point.LastPlayed <= markedAt) continue;
@@ -45,12 +45,12 @@ public sealed partial class LocalLibrary
         return items.OrderByDescending(i => i.LastPlayed).ThenBy(i => i.TitleName, StringComparer.OrdinalIgnoreCase).Take(limit).ToList();
     }
 
-    public IReadOnlyList<TitleCard> RecentlyAdded(int limit)
+    public IReadOnlyList<TitleCard> RecentlyAdded(int limit, TitleKind? kind = null)
     {
         if (limit <= 0) return [];
 
         var snapshot = Snapshot();
-        return Cards(snapshot, includeHidden: false)
+        return Cards(snapshot, includeHidden: false, kind)
             // Removed by the user; it returns when a file of the title is added later.
             .Where(c => !snapshot.RecentDismissed.TryGetValue(c.TitleId, out var dismissedAt) || c.DateAdded > dismissedAt)
             .OrderByDescending(c => c.DateAdded).ThenBy(c => SortKey(c.Name), StringComparer.Ordinal)
@@ -453,11 +453,12 @@ public sealed partial class LocalLibrary
 
     // ---- Cards ----
 
-    private IEnumerable<TitleCard> Cards(LibrarySnapshot snapshot, bool includeHidden)
+    private IEnumerable<TitleCard> Cards(LibrarySnapshot snapshot, bool includeHidden, TitleKind? kind = null)
     {
         var unread = UnreadFolders();
         foreach (var (titleId, title) in snapshot.Titles)
         {
+            if (kind is not null && title.Kind != kind) continue;
             var files = snapshot.FilesByTitle[titleId];
             var hidden = snapshot.IsTitleHidden(titleId);
             if (hidden && !includeHidden) continue;

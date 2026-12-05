@@ -30,7 +30,8 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
     /// <summary>Raised on the monitor's thread, or on the thread of the caller that made the edit.</summary>
     public event Action? Changed;
 
-    public IReadOnlyList<ContinueItem> ContinueWatching(int limit) => _client.Get<List<ContinueItem>>(Limited("continue", limit));
+    public IReadOnlyList<ContinueItem> ContinueWatching(int limit, TitleKind? kind = null) =>
+        Shelf<ContinueItem>("continue", limit, kind, static item => item.Kind);
 
     public void DismissRecent(int titleId)
     {
@@ -47,7 +48,22 @@ public sealed class RemoteLibrary : ILibrary, IDisposable
         Changed?.Invoke();
     }
 
-    public IReadOnlyList<TitleCard> RecentlyAdded(int limit) => _client.Get<List<TitleCard>>(Limited("recent", limit));
+    public IReadOnlyList<TitleCard> RecentlyAdded(int limit, TitleKind? kind = null) =>
+        Shelf<TitleCard>("recent", limit, kind, static item => item.Kind);
+
+    private IReadOnlyList<T> Shelf<T>(string route, int limit, TitleKind? kind, Func<T, TitleKind> kindOf)
+    {
+        var limited = Limited(route, limit);
+        if (kind is not { } wanted) return _client.Get<List<T>>(limited);
+
+        var items = _client.Get<List<T>>($"{limited}&kind={wanted}");
+        if (items.All(item => kindOf(item) == wanted)) return items;
+
+        // Older servers ignore kind. A full mixed page can have more matches past its limit.
+        if (items.Count == limit && limit != int.MaxValue)
+            items = _client.Get<List<T>>(Limited(route, int.MaxValue));
+        return [.. items.Where(item => kindOf(item) == wanted).Take(limit)];
+    }
 
     // includeHidden is not sent: hidden titles never leave the owner's PC.
     public IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden) =>

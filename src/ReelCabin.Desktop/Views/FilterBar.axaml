@@ -11,7 +11,7 @@
     </UserControl.DataTemplates>
 
     <StackPanel Orientation="Horizontal" Spacing="12">
-        <TextBox x:Name="FilterBox" Width="200" PlaceholderText="Search title" Text="{Binding Text}" KeyDown="OnFilterKeyDown" />
+        <TextBox x:Name="FilterBox" Classes="searchField" Width="200" PlaceholderText="Search title" Text="{Binding Text}" KeyDown="OnFilterKeyDown" />
         <Button x:Name="FiltersButton" Classes="tool" Classes.active="{Binding HasActive}" AutomationProperties.Name="{Binding ButtonText}">
             <StackPanel Orientation="Horizontal" Spacing="6">
                 <Path Classes="icon" Data="{StaticResource IconFilter}" />

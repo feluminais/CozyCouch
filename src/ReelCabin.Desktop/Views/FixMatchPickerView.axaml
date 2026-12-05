@@ -10,7 +10,7 @@
             <Button DockPanel.Dock="Right" Classes="plain" Content="Cancel" Margin="8,0,0,0" Command="{Binding CancelCommand}" />
             <ComboBox DockPanel.Dock="Right" Margin="8,0,0,0" MinWidth="110"
                       ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" />
-            <TextBox x:Name="Input" Text="{Binding Query}" PlaceholderText="Search TMDB" />
+            <TextBox x:Name="Input" Classes="searchField" Text="{Binding Query}" PlaceholderText="Search TMDB" />
         </DockPanel>
         <Button x:Name="MatchAutomaticallyLink" Classes="textLink" HorizontalAlignment="Left"
                 Command="{Binding MatchAutomaticallyCommand}" IsVisible="{Binding CanMatchAutomatically}">

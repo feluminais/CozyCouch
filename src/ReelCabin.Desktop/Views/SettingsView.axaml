@@ -62,8 +62,9 @@
                     <ToggleSwitch x:Name="ScrollTextSwitch" IsChecked="{Binding ScrollLongText}" OnContent="{Binding ScrollLabel}"
                                   OffContent="{Binding ScrollLabel}" AutomationProperties.Name="{Binding ScrollLabel}"
                                   IsEnabled="{Binding CanScrollLongText}" />
-                    <ToggleSwitch x:Name="HomeMediaTagSwitch" IsChecked="{Binding ShowHomeMediaTag}" OnContent="{Binding ShowHomeMediaTagLabel}"
-                                  OffContent="{Binding ShowHomeMediaTagLabel}" AutomationProperties.Name="{Binding ShowHomeMediaTagLabel}" />
+                    <ToggleSwitch x:Name="SeriesEpisodeCountsSwitch" IsChecked="{Binding ShowSeriesEpisodeCounts}"
+                                  OnContent="{Binding ShowSeriesEpisodeCountsLabel}" OffContent="{Binding ShowSeriesEpisodeCountsLabel}"
+                                  AutomationProperties.Name="{Binding ShowSeriesEpisodeCountsLabel}" />
                 </StackPanel>
 
                 <Border Classes="rule" />

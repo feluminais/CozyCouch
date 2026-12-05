@@ -15,6 +15,8 @@ public partial class HomeView : UserControl
         InitializeComponent();
         _ = new RowPager(ContinueRow, ContinueItems, ContinuePrevious, ContinueNext, ContinueEdges, ContinueEdgePrevious, ContinueEdgeNext);
         _ = new RowPager(RecentRow, RecentItems, RecentPrevious, RecentNext, RecentEdges, RecentEdgePrevious, RecentEdgeNext);
+        ContinueTypes.SelectionChanged += (_, _) => ContinueRow.Offset = default;
+        RecentTypes.SelectionChanged += (_, _) => RecentRow.Offset = default;
         _ = new CardGestures(this, Locate);
         AttachedToVisualTree += (_, _) => WatchRooms(DataContext as HomeViewModel);
         DetachedFromVisualTree += (_, _) => WatchRooms(null);

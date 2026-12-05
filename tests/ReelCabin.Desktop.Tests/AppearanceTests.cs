@@ -96,6 +96,28 @@ public class AppearanceTests
         }
     }
 
+    [AvaloniaFact]
+    public void SearchField_UsesTheQuietOutlineUntilFocused()
+    {
+        var box = new TextBox { Classes = { "searchField" }, PlaceholderText = "Search title" };
+        var window = new Window { Content = box, RequestedThemeVariant = ThemeVariant.Dark };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var border = box.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_BorderElement");
+            Assert.Equal(Colour("DividerBrush", ThemeVariant.Dark), ((ISolidColorBrush)border.BorderBrush!).Color);
+            box.Focus();
+            window.UpdateLayout();
+            Assert.Equal(Colour("TextControlBorderBrushFocused", ThemeVariant.Dark), ((ISolidColorBrush)border.BorderBrush!).Color);
+            Assert.Equal(new Thickness(1), border.BorderThickness);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private static HashSet<object> Keys(IThemeVariantProvider theme) => ((IResourceDictionary)theme).Keys.ToHashSet();
 
     private static Color Colour(string key, ThemeVariant variant)

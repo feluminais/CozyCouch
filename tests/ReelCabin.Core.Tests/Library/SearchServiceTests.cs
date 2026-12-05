@@ -473,11 +473,11 @@ public sealed class SearchServiceTests : IDisposable
         public IReadOnlyList<TitleCard> SearchLocal(string query, int limit) =>
             _cards.Where(c => c.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).Take(limit).ToList();
 
-        public IReadOnlyList<ContinueItem> ContinueWatching(int limit) => throw new NotSupportedException();
+        public IReadOnlyList<ContinueItem> ContinueWatching(int limit, TitleKind? kind = null) => throw new NotSupportedException();
 
         public void DismissRecent(int titleId) => throw new NotSupportedException();
         public void ResetTitles(IReadOnlyCollection<int> titleIds) => throw new NotSupportedException();
-        public IReadOnlyList<TitleCard> RecentlyAdded(int limit) => throw new NotSupportedException();
+        public IReadOnlyList<TitleCard> RecentlyAdded(int limit, TitleKind? kind = null) => throw new NotSupportedException();
         public IReadOnlyList<TitleCard> Titles(TitleKind kind, TitleSort sort, bool includeHidden) => throw new NotSupportedException();
         public TitleDetailsView? Title(int titleId) => throw new NotSupportedException();
         public IReadOnlyList<ReviewItem> NeedsReview() => throw new NotSupportedException();

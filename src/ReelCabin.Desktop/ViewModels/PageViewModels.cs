@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
+using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Party;
 using ReelCabin.Core.Settings;
 
@@ -70,6 +71,8 @@ public interface IServerPage
 /// <param name="PlayTitle">Plays or resumes a title: a film's file, or a show's next episode. Null leaves Recently added posters opening the title page.</param>
 public sealed record PageActions(Action<int> OpenTitle, Action<int> PlayFile, Action<ListKind> OpenList, Action<int>? PlayTitle = null);
 
+public sealed record HomeShelfType(string Label, TitleKind? Kind);
+
 /// <summary>
 /// Home: the rooms to watch together in, the "Continue watching" and "Recently added" rows, the first-run prompts when there is no folder ("Add a
 /// folder", and "Add TMDB key" while there is no key), or why the library can't be opened. Nothing shows until the first load, which runs once the database is open.
@@ -77,6 +80,9 @@ public sealed record PageActions(Action<int> OpenTitle, Action<int> PlayFile, Ac
 public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPage
 {
     public const int RowLimit = 20;
+
+    public static IReadOnlyList<HomeShelfType> ShelfTypes { get; } =
+        [new("All", null), new("Movies", TitleKind.Movie), new("Series", TitleKind.Show)];
 
     private readonly ILibrary _library;
     private readonly PosterLoader _posters;
@@ -173,6 +179,40 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
     public bool ShowRows => !ShowError && IsLoaded && !HasNoFolders;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ContinueEmptyText))]
+    public partial HomeShelfType ContinueType { get; set; } = ShelfTypes[0];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RecentEmptyText))]
+    public partial HomeShelfType RecentType { get; set; } = ShelfTypes[0];
+
+    public string ContinueEmptyText => ContinueType.Kind switch
+    {
+        TitleKind.Movie => "No movies in progress",
+        TitleKind.Show => "No series in progress",
+        _ => "Nothing in progress",
+    };
+
+    public string RecentEmptyText => RecentType.Kind switch
+    {
+        TitleKind.Movie => "No movies added yet",
+        TitleKind.Show => "No series added yet",
+        _ => "Nothing added yet",
+    };
+
+    partial void OnContinueTypeChanged(HomeShelfType value)
+    {
+        if (value.Kind is { } kind) ContinueWatching = [.. ContinueWatching.Where(card => card.Kind == kind)];
+        if (IsLoaded) _ = RefreshAsync();
+    }
+
+    partial void OnRecentTypeChanged(HomeShelfType value)
+    {
+        if (value.Kind is { } kind) RecentlyAdded = [.. RecentlyAdded.Where(card => card.Kind == kind)];
+        if (IsLoaded) _ = RefreshAsync();
+    }
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NothingInProgress))]
     public partial IReadOnlyList<PosterCardViewModel> ContinueWatching { get; private set; } = [];
 
@@ -229,7 +269,9 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
         // Rooms come with the first load and then whenever the rooms change, so a library change asks the server nothing.
         if (_roomsLoad == 0) QueueRooms();
         var known = _known;
-        return _query.RunAsync(() => Load(known), data =>
+        var continueKind = ContinueType.Kind;
+        var recentKind = RecentType.Kind;
+        return _query.RunAsync(() => Load(known, continueKind, recentKind), data =>
         {
             HasNoFolders = data.NoFolders;
             if (!PosterCards.SameCards(ContinueWatching, data.ContinueWatching)) ContinueWatching = data.ContinueWatching;
@@ -240,16 +282,16 @@ public sealed partial class HomeViewModel : PageViewModel, IServerPage, ICardPag
     }
 
     // Thread pool. Folders() checks each folder's path, which can take seconds on a sleeping or network drive.
-    private HomeData Load(IReadOnlyDictionary<string, PosterCardViewModel> known)
+    private HomeData Load(IReadOnlyDictionary<string, PosterCardViewModel> known, TitleKind? continueKind, TitleKind? recentKind)
     {
         if (_library.Folders().Count == 0) return new HomeData(true, [], []);
 
         var visible = _ratings?.Current ?? RatingVisibility.All;
-        var playing = PosterCards.Build(_library.ContinueWatching(RowLimit), known,
+        var playing = PosterCards.Build(_library.ContinueWatching(RowLimit, continueKind), known,
             item => WithMenu(PosterCardViewModel.For(item, _posters, card => _actions.PlayFile(card.FileId!.Value),
                     card => _actions.OpenTitle(card.TitleId))
                 .Limit(visible, RatingPlace.ContinueWatching)));
-        var added = PosterCards.Build(_library.RecentlyAdded(RowLimit), known,
+        var added = PosterCards.Build(_library.RecentlyAdded(RowLimit, recentKind), known,
             card => WithMenu(PosterCardViewModel.Recent(card, _posters, _actions, c => PosterCards.Dismiss(_library, _hub, c.TitleId),
                     waiting: _hub.Current.IdentificationPause)
                 .Limit(visible, RatingPlace.RecentlyAdded)));

@@ -517,18 +517,27 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.Equal(0, changes);
     }
 
-    [Fact]
-    public void Display_HomeMediaTag_DefaultsOff_LoadsAndSaves()
+    [AvaloniaFact]
+    public void Display_SeriesEpisodeCounts_DefaultsOff_LoadsAndSaves()
     {
         var store = Store;
         var vm = Create(store);
-        Assert.False(vm.ShowHomeMediaTag);
-
-        vm.ShowHomeMediaTag = true;
-        Assert.True(store.Load().ShowHomeMediaTag);
-
-        var reloaded = Create(store);
-        Assert.True(reloaded.ShowHomeMediaTag);
+        var view = new SettingsView { DataContext = vm };
+        var window = new Window { Content = view };
+        window.Show();
+        try
+        {
+            var counts = view.FindControl<ToggleSwitch>("SeriesEpisodeCountsSwitch")!;
+            Assert.False(counts.IsChecked);
+            counts.SetCurrentValue(ToggleSwitch.IsCheckedProperty, true);
+            Assert.True(Create(store).ShowSeriesEpisodeCounts);
+            counts.SetCurrentValue(ToggleSwitch.IsCheckedProperty, false);
+            Assert.False(store.Load().ShowSeriesEpisodeCounts);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [Fact]

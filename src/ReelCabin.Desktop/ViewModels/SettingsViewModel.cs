@@ -116,7 +116,7 @@ public sealed partial class SettingsViewModel : PageViewModel
             SelectedPosterSize = PosterSizeOptions.First(o => o.Size == saved.PosterSize);
             GrowWithWindow = saved.GrowWithWindow;
             ScrollLongText = saved.ScrollLongText;
-            ShowHomeMediaTag = saved.ShowHomeMediaTag;
+            ShowSeriesEpisodeCounts = saved.ShowSeriesEpisodeCounts;
             ShowCastEpisodeCount = saved.ShowCastEpisodeCount;
             LowSpecOn = saved.LowSpec.On;
             StillMotion = saved.LowSpec.StillMotion;
@@ -841,13 +841,13 @@ public sealed partial class SettingsViewModel : PageViewModel
     partial void OnScrollLongTextChanged(bool value) =>
         SaveChoice(s => s with { ScrollLongText = value }, v => ScrollLongText = v, value, !value);
 
-    public string ShowHomeMediaTagLabel => "Show movie/show tag on Home";
+    public string ShowSeriesEpisodeCountsLabel => "Show episode counts on series tiles";
 
     [ObservableProperty]
-    public partial bool ShowHomeMediaTag { get; set; }
+    public partial bool ShowSeriesEpisodeCounts { get; set; }
 
-    partial void OnShowHomeMediaTagChanged(bool value) =>
-        SaveChoice(s => s with { ShowHomeMediaTag = value }, v => ShowHomeMediaTag = v, value, !value);
+    partial void OnShowSeriesEpisodeCountsChanged(bool value) =>
+        SaveChoice(s => s with { ShowSeriesEpisodeCounts = value }, v => ShowSeriesEpisodeCounts = v, value, !value);
 
     partial void OnGrowWithWindowChanged(bool value) =>
         SaveChoice(s => s with { GrowWithWindow = value }, v => GrowWithWindow = v, value, !value);

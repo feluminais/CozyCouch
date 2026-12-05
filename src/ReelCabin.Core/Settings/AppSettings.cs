@@ -127,8 +127,8 @@ public sealed record AppSettings
     /// <summary>Show how many episodes of a show each actor appears in. Off hides the count to avoid spoilers.</summary>
     public bool ShowCastEpisodeCount { get; init; }
 
-    /// <summary>Show the Movie/Series tag on Home poster cards.</summary>
-    public bool ShowHomeMediaTag { get; init; }
+    /// <summary>Show the total episode count on series poster tiles when it is known.</summary>
+    public bool ShowSeriesEpisodeCounts { get; init; }
 
     /// <summary>Draw less, for a slow PC.</summary>
     public LowSpecSettings LowSpec { get; init; } = new();

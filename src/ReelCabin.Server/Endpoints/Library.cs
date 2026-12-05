@@ -17,10 +17,10 @@ internal static class Library
     public static void Map(IEndpointRouteBuilder api, SharedLibrary shared)
     {
         api.MapGet("continue", (HttpContext context) =>
-            Limited(context, int.MaxValue, limit => ApiResults.Ok(ViewerLibrary(context, shared).ContinueWatching(limit))));
+            Shelf(context, (limit, kind) => ApiResults.Ok(ViewerLibrary(context, shared).ContinueWatching(limit, kind))));
 
         api.MapGet("recent", (HttpContext context) =>
-            Limited(context, int.MaxValue, limit => ApiResults.Ok(ViewerLibrary(context, shared).RecentlyAdded(limit))));
+            Shelf(context, (limit, kind) => ApiResults.Ok(ViewerLibrary(context, shared).RecentlyAdded(limit, kind))));
 
         api.MapPost("recent/{titleId:int}/dismiss", (HttpContext context, int titleId) =>
         {
@@ -61,6 +61,16 @@ internal static class Library
         shared.Owner.ForViewer(DeviceAuth.Viewer(context).Viewer);
 
     /// <summary>Answers 400 for a <c>limit</c> that isn't a positive number; <paramref name="fallback"/> stands for none.</summary>
+    private static IResult Shelf(HttpContext context, Func<int, TitleKind?, IResult> answer)
+    {
+        if (string.IsNullOrEmpty(context.Request.Query["kind"]))
+            return Limited(context, int.MaxValue, limit => answer(limit, null));
+
+        return TryEnum<TitleKind>(context, "kind", fallback: null, out var kind)
+            ? Limited(context, int.MaxValue, limit => answer(limit, kind))
+            : ApiResults.Error(ApiErrorCode.BadRequest);
+    }
+
     internal static IResult Limited(HttpContext context, int fallback, Func<int, IResult> answer)
     {
         var text = context.Request.Query["limit"].ToString();
