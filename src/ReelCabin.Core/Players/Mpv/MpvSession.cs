@@ -101,8 +101,43 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
     }
 
     /// <summary>A session wired to a real named pipe and process.</summary>
-    public static MpvSession Create(PlayerInfo player) =>
-        new(player, NamedPipeMpvPipe.TryConnectAsync, PlayerProcess.Start);
+    public static MpvSession Create(PlayerInfo player, PlaybackTracks? tracks = null) =>
+        new(player, NamedPipeMpvPipe.TryConnectAsync, PlayerProcess.Start) { StartTracks = tracks ?? new() };
+
+    internal PlaybackTracks StartTracks { get; set; } = new();
+
+    private void AddTrackArguments(ICollection<string> arguments)
+    {
+        if (StartTracks.AudioCode is { } audio)
+        {
+            arguments.Add("--aid=auto");
+            arguments.Add("--alang=" + audio);
+            arguments.Add("--watch-later-options-remove=aid");
+        }
+
+        var subtitles = StartTracks.SubtitleCode;
+        if (StartTracks.Subtitles == PlaybackTracks.Off)
+        {
+            arguments.Add("--sid=no");
+            arguments.Add("--secondary-sid=no");
+        }
+        else if (StartTracks.Subtitles == PlaybackTracks.On || subtitles is not null)
+        {
+            arguments.Add("--sid=auto");
+            arguments.Add("--sub-visibility=yes");
+            arguments.Add("--subs-with-matching-audio=yes");
+            arguments.Add("--subs-fallback=yes");
+            if (subtitles is not null) arguments.Add("--slang=" + subtitles);
+        }
+        else
+        {
+            return;
+        }
+
+        arguments.Add("--watch-later-options-remove=sid");
+        arguments.Add("--watch-later-options-remove=secondary-sid");
+        arguments.Add("--watch-later-options-remove=sub-visibility");
+    }
 
     /// <summary>
     /// A session for an mpv the viewer started, which listens on <c>\\.\pipe\&lt;pipeName&gt;</c> because their
@@ -186,6 +221,7 @@ public sealed class MpvSession : IPlayerSession, IAttachableSession, IControllab
         if (_player.Id == PlayerDetector.MpvNetId) startInfo.ArgumentList.Add("--process-instance=multi");
         if (controlled) startInfo.ArgumentList.Add("--keep-open=always");
         if (paused) startInfo.ArgumentList.Add("--pause");
+        AddTrackArguments(startInfo.ArgumentList);
         if (startAt > TimeSpan.Zero)
         {
             startInfo.ArgumentList.Add("--start=" + startAt.Value.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));

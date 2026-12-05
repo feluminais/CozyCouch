@@ -1243,7 +1243,7 @@ public class TitleViewModelTests
         var episode = page.Seasons[0].Episodes[1]; // E05, file 25
 
         Assert.Equal("Play", episode.PlayText);
-        Assert.Equal(["Play", "Play in", "Mark watched", "Open in File Explorer"], episode.PlaybackMenu().Headers());
+        Assert.Equal(["Play", "Play in", "Audio and subtitles…", "Mark watched", "Open in File Explorer"], episode.PlaybackMenu().Headers());
         var players = episode.PlaybackMenu().Entry("Play in").Submenu!();
         Assert.Equal(["VLC"], players.Headers());
 

@@ -99,6 +99,18 @@ public class VlcSessionTests
     }
 
     [Fact]
+    public async Task Session_AppliesPreferredAudioAndSubtitleLanguages()
+    {
+        await using var session = Create();
+        session.StartTracks = new PlaybackTracks("ja", "en");
+
+        await session.StartAsync(File, null, Ct);
+
+        Assert.Contains("--audio-language=ja", _startInfo!.ArgumentList);
+        Assert.Contains("--sub-language=en,any", _startInfo.ArgumentList);
+    }
+
+    [Fact]
     public async Task Session_StartsVlcWithHttpInterfaceAndArgumentList()
     {
         const string file = @"C:\Відео\Bob's Burgers (2011)\S01E01.mkv";

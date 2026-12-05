@@ -70,7 +70,7 @@
                                 Command="{Binding OpenContinueAllCommand}">
                             <StackPanel Orientation="Horizontal" Spacing="2">
                                 <TextBlock Classes="rowTitle" Text="Continue watching" VerticalAlignment="Center" />
-                                <Viewbox Height="{DynamicResource RowTitleFontSize}" VerticalAlignment="Center">
+                                <Viewbox Classes="headingChevron">
                                     <Path Classes="headingChevron" />
                                 </Viewbox>
                             </StackPanel>
@@ -115,7 +115,7 @@
                                 Command="{Binding OpenRecentAllCommand}">
                             <StackPanel Orientation="Horizontal" Spacing="2">
                                 <TextBlock Classes="rowTitle" Text="Recently added" VerticalAlignment="Center" />
-                                <Viewbox Height="{DynamicResource RowTitleFontSize}" VerticalAlignment="Center">
+                                <Viewbox Classes="headingChevron">
                                     <Path Classes="headingChevron" />
                                 </Viewbox>
                             </StackPanel>

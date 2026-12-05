@@ -150,6 +150,7 @@ public sealed class TitleCastTests : IDisposable
 
         Assert.Equal(["Homer Simpson (voice)", "Hutch"], credits.Acting.Select(c => c.Role));
         Assert.True(credits.Acting[0].IsVoice);
+        Assert.True(credits.Acting[0].IsOnScreen);
         Assert.False(credits.Acting[1].IsVoice);
         Assert.Equal("Director", credits.Directing.Single().Role);
     }

@@ -11,7 +11,7 @@ namespace ReelCabin.Desktop.Sizing;
 /// </summary>
 public sealed record UiSizes(
     double TextScale, double PosterWidth, double PosterGap, double SidebarWidth, double PageGutter, double TitlePosterWidth,
-    bool ScrollText = true, bool Motion = true, bool LightPosters = false, bool SmoothScrolling = true)
+    bool ScrollText = true, bool Motion = true, bool LightPosters = false, bool SmoothScrolling = true, bool ShowVoteCounts = false)
 {
     /// <summary>Window widths, in device-independent pixels, at which the layout steps up once more.</summary>
     public static readonly IReadOnlyList<double> StepWidths = [1400, 1700, 2200, 3000];
@@ -26,6 +26,7 @@ public sealed record UiSizes(
 
     // Two ratings side by side, with their icons, at 100%.
     private const double RatingPairWidth = 158;
+    private const double RatingPairWithVotesWidth = 240;
 
     // Font sizes at 100%, by resource key.
     private static readonly (string Key, double Size)[] Fonts =
@@ -46,11 +47,12 @@ public sealed record UiSizes(
     public double TitlePosterHeight => TitlePosterWidth * 1.5;
 
     /// <summary>
-    /// The poster, then the name, subtitle and rating lines under it and the 12 px under the card. Ratings that don't
-    /// scroll take a second line on a card too narrow for both.
+    /// The poster, then the name, subtitle and rating lines under it and the 12 px under the card. Ratings with vote
+    /// counts or with scrolling off take a second line on a card too narrow for both.
     /// </summary>
     public double PosterCellHeight =>
-        Math.Ceiling(PosterHeight + (!ScrollText && RatingPairWidth * TextScale > PosterWidth ? 106 : 86) * TextScale);
+        Math.Ceiling(PosterHeight + ((ShowVoteCounts || !ScrollText)
+            && (ShowVoteCounts ? RatingPairWithVotesWidth : RatingPairWidth) * TextScale > PosterWidth ? 106 : 86) * TextScale);
 
     /// <summary>How many steps a window of <paramref name="width"/> takes; 0 when growing is off.</summary>
     public static int StepFor(double width, bool growWithWindow) =>
@@ -79,7 +81,8 @@ public sealed record UiSizes(
             ScrollText: settings.ScrollLongText && motion,
             Motion: motion,
             LightPosters: settings.LowSpec.Light,
-            SmoothScrolling: animations && !settings.LowSpec.NoSmoothScrolling);
+            SmoothScrolling: animations && !settings.LowSpec.NoSmoothScrolling,
+            ShowVoteCounts: settings.Ratings.ShowVoteCounts);
     }
 
     /// <summary>

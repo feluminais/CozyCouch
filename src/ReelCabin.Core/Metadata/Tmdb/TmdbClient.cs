@@ -77,8 +77,7 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             MostVoted((response.Crew ?? []).Where(c => c.Job is "Director" or "Creator"), acting: false));
     }
 
-    // One entry per title: a person can hold several roles in it. An actor's entry carries a voice part when they
-    // had one there, so the title can be marked as voiced; a director's carries the job.
+    // Show one card per title, keeping both kinds of acting credits when a person did both.
     private static List<SearchCandidate> MostVoted(IEnumerable<TmdbSearchItem> items, bool acting) =>
         items
             .Where(item => KindOf(item.MediaType) is not null)
@@ -87,7 +86,9 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
                 Role = NullIfEmpty(acting ? item.Character : item.Job),
             })
             .GroupBy(c => (c.Kind, c.TmdbId))
-            .Select(roles => roles.FirstOrDefault(c => c.IsVoice) ?? roles.FirstOrDefault(c => c.Role is not null) ?? roles.First())
+            .Select(roles => roles.FirstOrDefault(c => c.IsVoice) is { } voice
+                ? voice with { AlsoOnScreen = roles.Any(c => c.IsOnScreen) }
+                : roles.FirstOrDefault(c => c.Role is not null) ?? roles.First())
             .OrderByDescending(c => c.VoteCount)
             .ToList();
 
@@ -135,7 +136,7 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
                     movie.Credits?.Crew?.Where(c => c.Job == "Director").Select(c => (c.Id, c.Name)),
                     movie.OriginalLanguage, movie.Runtime),
                 From: TitleSource.Tmdb,
-                Cast: CastOf(movie.Credits?.Cast));
+                Cast: CastOf(movie.Credits?.Cast)) { TmdbVotes = movie.VoteCount };
         }
 
         var show = await GetAsync<TmdbTvDetails>($"/3/tv/{id}",
@@ -151,7 +152,7 @@ public sealed class TmdbClient : IMetadataProvider, IPosterSource, ITitleSource
             Facts: FactsOf(show.Genres, show.AggregateCredits?.Cast, show.CreatedBy?.Select(c => (c.Id, c.Name)),
                 show.OriginalLanguage, runtime) with { EpisodeCount = show.NumberOfEpisodes is > 0 ? show.NumberOfEpisodes : null },
             From: TitleSource.Tmdb,
-            Cast: CastOf(show.AggregateCredits?.Cast));
+            Cast: CastOf(show.AggregateCredits?.Cast)) { TmdbVotes = show.VoteCount };
     }
 
     public async Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct)

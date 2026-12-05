@@ -33,7 +33,9 @@ public sealed record TitleCard(
     CardState? State = null,
     RatingSource? RatingFrom = null,
     double? TmdbRating = null,
-    double? ImdbRating = null);
+    double? ImdbRating = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int TmdbVotes = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ImdbVotes = 0);
 
 /// <summary>What a card's menu needs to know about its title, so it offers only what applies.</summary>
 /// <param name="CanPlay">A file of the title can be started.</param>
@@ -102,7 +104,9 @@ public sealed record ContinueItem(
     RatingSource? RatingFrom = null,
     double? TmdbRating = null,
     double? ImdbRating = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EpisodeCount = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EpisodeCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int TmdbVotes = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ImdbVotes = 0);
 
 /// <param name="PickedByHand">A file is on this title because of a "Fix match" pick, which <see cref="ILibrary.ForgetMatch"/> takes back.</param>
 /// <param name="ShowMarkedWatched">The show is marked watched as a whole. The episodes say what each of them is.</param>
@@ -133,7 +137,9 @@ public sealed record TitleDetailsView(
     bool CanRemoveMissing = false,
     bool Watched = false,
     int? RuntimeMin = null,
-    TitleFacts? Facts = null);
+    TitleFacts? Facts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int TmdbVotes = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ImdbVotes = 0);
 
 /// <param name="Id">The target id for <see cref="TargetKind.Season"/> edits.</param>
 public sealed record SeasonView(int Id, int Number, string Name, bool Hidden, IReadOnlyList<EpisodeRow> Episodes);

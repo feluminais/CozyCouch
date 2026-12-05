@@ -74,6 +74,18 @@ public class MpvSessionTests
     }
 
     [Fact]
+    public async Task Session_AppliesPreferredAudioAndStartsWithSubtitlesOff()
+    {
+        await using var session = Create();
+        session.StartTracks = new PlaybackTracks("ja", PlaybackTracks.Off);
+
+        await session.StartAsync(@"C:\Videos\test.mkv", null, Ct);
+
+        Assert.Contains("--alang=ja", _startInfo!.ArgumentList);
+        Assert.Contains("--sid=no", _startInfo.ArgumentList);
+    }
+
+    [Fact]
     public async Task Session_StartsMpvNetAsAProcessOfItsOwn_UnderItsOwnName()
     {
         // Without the switch mpv.net hands the file to a copy that is already open and exits.

@@ -20,6 +20,9 @@
             </StackPanel>
         </Button>
 
+        <TextBlock DockPanel.Dock="Top" Classes="muted" Text="{Binding ContextLabel}" Margin="0,0,0,4"
+                   IsVisible="{Binding ContextLabel, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
         <!-- The controls wrap under the heading when the window leaves it too little room. -->
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,20">
             <TextBlock Classes="pageTitle" Text="{Binding Title}" VerticalAlignment="Center" Margin="0,0,24,0"
@@ -28,6 +31,29 @@
                              Margin="0,0,12,0" VerticalAlignment="Center" />
             <ComboBox Classes="sort" IsVisible="{Binding HasSort}" ItemsSource="{Binding SortLabels}"
                       SelectedIndex="{Binding SortIndex}" />
+            <ContentControl Content="{Binding}" VerticalAlignment="Center">
+                <ContentControl.DataTemplates>
+                    <DataTemplate DataType="vm:BrowseViewModel" x:DataType="vm:BrowseViewModel">
+                        <WrapPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowRoleFilters}" Margin="16,0,0,0">
+                                <CheckBox Content="Voice" IsChecked="{Binding VoiceOnly}" />
+                                <CheckBox Content="On-screen" IsChecked="{Binding OnScreenOnly}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowVoteFilter}" Margin="16,0,0,0">
+                                <TextBlock Text="Min. votes" Classes="muted" VerticalAlignment="Center" />
+                                <Slider Width="120" Minimum="0" Maximum="{x:Static vm:BrowseViewModel.LastVoteThresholdIndex}"
+                                        Value="{Binding VoteThresholdIndex, Mode=TwoWay}" IsSnapToTickEnabled="True" TickFrequency="1"
+                                        SmallChange="1" LargeChange="1" VerticalAlignment="Center"
+                                        AutomationProperties.Name="Minimum votes" AutomationProperties.HelpText="{Binding MinimumVotesText}" />
+                                <TextBlock Text="{Binding MinimumVotesText}" MinWidth="64" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </WrapPanel>
+                    </DataTemplate>
+                    <DataTemplate DataType="vm:CardPageViewModel">
+                        <Panel IsVisible="False" />
+                    </DataTemplate>
+                </ContentControl.DataTemplates>
+            </ContentControl>
         </WrapPanel>
 
         <TextBlock DockPanel.Dock="Top" Classes="muted" Text="{Binding Note}" Margin="0,0,0,12" IsVisible="{Binding HasNote}" />
@@ -52,7 +78,15 @@
                             <UniformGridLayout MinItemWidth="176" MinItemHeight="304" ItemsStretch="None" />
                         </ItemsRepeater.Layout>
                     </ItemsRepeater>
-                    <TextBlock Classes="rowTitle" Text="{Binding MoreHeader}" Margin="0,20,0,12" IsVisible="{Binding ShowMoreHeader}" />
+                    <Border Classes="rule" Margin="0,20,0,20">
+                        <Border.IsVisible>
+                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                <Binding Path="ShowItemsHeader" />
+                                <Binding Path="ShowMoreHeader" />
+                            </MultiBinding>
+                        </Border.IsVisible>
+                    </Border>
+                    <TextBlock Classes="rowTitle" Text="{Binding MoreHeader}" Margin="0,0,0,12" IsVisible="{Binding ShowMoreHeader}" />
                     <ItemsRepeater x:Name="MoreCards" ItemsSource="{Binding MoreItems}" ItemTemplate="{StaticResource PosterCardTemplate}">
                         <ItemsRepeater.Layout>
                             <UniformGridLayout MinItemWidth="176" MinItemHeight="304" ItemsStretch="None" />

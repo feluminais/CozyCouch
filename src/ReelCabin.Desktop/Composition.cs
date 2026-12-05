@@ -283,7 +283,7 @@ public static class Composition
             sp.GetRequiredService<PlayerDetector>(),
             sp.GetRequiredService<SettingsStore>(),
             sp.GetRequiredService<ActivityHub>(),
-            player => PlayerSessionFactory.Create(player, sp.GetRequiredService<FileStore>().PathByName)));
+            (player, tracks) => PlayerSessionFactory.Create(player, tracks, sp.GetRequiredService<FileStore>().PathByName)));
         services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<PlaybackService>());
         services.AddSingleton(sp =>
         {
@@ -467,7 +467,19 @@ public static class Composition
         services.AddSingleton(sp =>
         {
             var dialogs = sp.GetRequiredService<Dialogs>();
-            return new PlaybackLauncher(sp.GetRequiredService<IPlaybackService>(), sp.GetRequiredService<ActivityHub>(), dialogs.AskFinishedAsync);
+            var settings = sp.GetRequiredService<SettingsStore>();
+            var detector = sp.GetRequiredService<PlayerDetector>();
+            return new PlaybackLauncher(sp.GetRequiredService<IPlaybackService>(), sp.GetRequiredService<ActivityHub>(),
+                dialogs.AskFinishedAsync, async () =>
+                {
+                    var (players, saved) = await Task.Run(() =>
+                    {
+                        var saved = settings.Load();
+                        var players = detector.Installed(saved).Where(p => PlayerSessionFactory.SupportsTrackPreferences(p.Id)).ToList();
+                        return (players, saved);
+                    });
+                    return await dialogs.ChooseTracksAsync(players, saved.DefaultPlayerId, saved.PlaybackTracks ?? new());
+                });
         });
         services.AddSingleton(sp =>
         {

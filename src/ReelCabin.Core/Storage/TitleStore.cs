@@ -23,7 +23,12 @@ public sealed record TitleRow(
     TitleFacts? Facts = null,
     double? TmdbRating = null,
     double? ImdbRating = null,
-    RatingSource? RatingFrom = null);
+    RatingSource? RatingFrom = null)
+{
+    public int TmdbVotes { get; init; }
+
+    public int ImdbVotes { get; init; }
+}
 
 /// <summary>An episode as stored, with the row id that overrides and file links point at.</summary>
 public sealed record StoredEpisode(int Id, int Season, int Number, string? Name, int? RuntimeMin, string? AirDate);

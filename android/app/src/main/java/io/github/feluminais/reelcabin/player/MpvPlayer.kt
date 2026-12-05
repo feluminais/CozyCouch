@@ -95,7 +95,7 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
     // Null once closed, or when libmpv couldn't start on this phone.
     private var mpv: MPVLib? = MPVLib.create(context.applicationContext)?.also(::setUp)
 
-    override fun open(url: String, startS: Double, paused: Boolean, subtitleUrls: List<String>) {
+    override fun open(url: String, startS: Double, paused: Boolean, subtitleUrls: List<String>, tracks: PlaybackTracks) {
         val lib = mpv
         if (lib == null) {
             _state.update { it.copy(failed = true) }
@@ -103,6 +103,7 @@ public class MpvPlayer(context: Context) : Player, VideoOutput {
         }
         subtitles = subtitleUrls
         lib.setOptionString("start", seconds(startS))
+        tracks.mpvOptions().forEach { (name, value) -> lib.setOptionString(name, value) }
         lib.setPropertyBoolean(PAUSE, paused)
         lib.command(arrayOf("loadfile", url))
     }

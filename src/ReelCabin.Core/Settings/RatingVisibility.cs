@@ -29,6 +29,8 @@ public sealed record RatingVisibility
 
     public bool ImdbIcon { get; init; } = true;
 
+    public bool ShowVoteCounts { get; init; }
+
     /// <summary>The Home row and its full list.</summary>
     public bool ContinueWatching { get; init; } = true;
 
@@ -50,7 +52,11 @@ public sealed record RatingVisibility
 
     /// <summary>The ratings that show in <paramref name="place"/>, each marked when it goes without an icon.</summary>
     public IReadOnlyList<RatingPick> Shown(IEnumerable<RatingPick> ratings, RatingPlace place = RatingPlace.Elsewhere) =>
-        ratings.Where(r => Allows(r.Source, place)).Select(r => r with { HideIcon = r.HideIcon || Icon(r.Source) is null }).ToList();
+        ratings.Where(r => Allows(r.Source, place)).Select(r => r with
+        {
+            HideIcon = r.HideIcon || Icon(r.Source) is null,
+            Votes = ShowVoteCounts ? r.Votes : 0,
+        }).ToList();
 
     /// <summary>A rating with no source recorded is TMDB's.</summary>
     public bool Allows(RatingSource? source, RatingPlace place = RatingPlace.Elsewhere) =>

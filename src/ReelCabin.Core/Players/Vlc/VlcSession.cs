@@ -115,8 +115,37 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession, IControllab
     }
 
     /// <summary>A session wired to a real process and VLC's HTTP interface.</summary>
-    public static VlcSession Create(PlayerInfo player) =>
-        new(player, SharedClient.FetchAsync, PlayerProcess.Start, fetchPlaylist: SharedClient.FetchPlaylistAsync, sendCommand: SharedClient.CommandAsync);
+    public static VlcSession Create(PlayerInfo player, PlaybackTracks? tracks = null) =>
+        new(player, SharedClient.FetchAsync, PlayerProcess.Start, fetchPlaylist: SharedClient.FetchPlaylistAsync, sendCommand: SharedClient.CommandAsync)
+        { StartTracks = tracks ?? new() };
+
+    internal PlaybackTracks StartTracks { get; set; } = new();
+
+    private void AddTrackArguments(ICollection<string> arguments)
+    {
+        if (StartTracks.AudioCode is { } audio)
+        {
+            arguments.Add("--audio-track=-1");
+            arguments.Add("--audio-track-id=-1");
+            arguments.Add("--audio-language=" + audio);
+        }
+
+        var subtitles = StartTracks.Subtitles switch
+        {
+            PlaybackTracks.Off => "none",
+            PlaybackTracks.On => "any",
+            _ => StartTracks.SubtitleCode is { } code ? code + ",any" : null,
+        };
+        if (subtitles is not null)
+        {
+            arguments.Add("--sub-track=-1");
+            arguments.Add("--sub-track-id=-1");
+            arguments.Add("--sub-language=" + subtitles);
+            if (StartTracks.Subtitles != PlaybackTracks.Off) arguments.Add("--spu");
+        }
+
+        if (StartTracks.AudioCode is not null || subtitles is not null) arguments.Add("--no-one-instance");
+    }
 
     /// <summary>
     /// A session for a VLC the viewer started, with its web interface switched on at <paramref name="port"/> and
@@ -222,6 +251,7 @@ public sealed class VlcSession : IPlayerSession, IAttachableSession, IControllab
         startInfo.ArgumentList.Add("--http-password");
         startInfo.ArgumentList.Add(password);
         if (paused) startInfo.ArgumentList.Add("--start-paused");
+        AddTrackArguments(startInfo.ArgumentList);
         if (startAt > TimeSpan.Zero)
         {
             startInfo.ArgumentList.Add("--start-time=" + startAt.Value.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));

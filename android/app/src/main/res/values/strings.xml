@@ -293,6 +293,10 @@
     <string name="settings_sign_out_downloads">Delete downloads and sign out</string>
     <string name="settings_cancel">Cancel</string>
     <string name="settings_playback">Playback</string>
+    <string name="settings_track_defaults">Built-in player defaults</string>
+    <string name="settings_audio_language">Audio language</string>
+    <string name="settings_track_default">Player default</string>
+    <string name="settings_subtitles_on">On</string>
     <string name="settings_skip">Double-tap skip</string>
     <string name="settings_skip_seconds">%1$d s</string>
     <string name="settings_hold_speed">Hold-to-speed</string>

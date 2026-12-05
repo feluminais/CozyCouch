@@ -6,6 +6,8 @@ namespace ReelCabin.Core.Metadata;
 /// <param name="HideIcon">The source's icon is switched off.</param>
 public readonly record struct RatingPick(double Value, RatingSource Source, bool HideIcon = false, bool IsEdited = false)
 {
+    public int Votes { get; init; }
+
     /// <summary>The source to label the rating with; null for no icon.</summary>
     public RatingSource? Icon => HideIcon ? null : Source;
 }
@@ -39,12 +41,14 @@ public static class RatingProjection
     /// value of each source. The shown one leads. A model without the two values has only the shown one, with no icon
     /// when its source isn't recorded.
     /// </summary>
-    public static IReadOnlyList<RatingPick> Of(double? shown, RatingSource? from, double? tmdb, double? imdb)
+    public static IReadOnlyList<RatingPick> Of(double? shown, RatingSource? from, double? tmdb, double? imdb,
+        int tmdbVotes = 0, int imdbVotes = 0)
     {
         var both = Both(tmdb, imdb, from ?? RatingSource.Tmdb);
-        if (both.Count > 0) return both;
+        if (both.Count == 0 && shown is { } value) both = [new RatingPick(value, from ?? RatingSource.Tmdb, HideIcon: from is null)];
+        if (tmdbVotes <= 0 && imdbVotes <= 0) return both;
 
-        return shown is { } value ? [new RatingPick(value, from ?? RatingSource.Tmdb, HideIcon: from is null)] : [];
+        return both.Select(pick => pick with { Votes = pick.Source == RatingSource.Imdb ? imdbVotes : tmdbVotes }).ToList();
     }
 
     public static TitleDetails Apply(TitleDetails details, RatingSource lead)
@@ -76,11 +80,15 @@ public static class RatingProjection
     };
 
     /// <param name="imdbRating">The IMDb rating of the candidate's title when the cache already knows it; no request is made for it.</param>
-    public static SearchCandidate Apply(SearchCandidate candidate, double? imdbRating, RatingSource lead)
+    public static SearchCandidate Apply(SearchCandidate candidate, double? imdbRating, RatingSource lead, int imdbVotes = 0)
     {
         var tmdb = candidate.RatingFrom is null ? candidate.Rating : candidate.TmdbRating;
         var imdb = imdbRating ?? candidate.ImdbRating;
         var pick = Pick(tmdb, imdb, lead);
-        return candidate with { Rating = pick?.Value, RatingFrom = pick?.Source, TmdbRating = tmdb, ImdbRating = imdb };
+        return candidate with
+        {
+            Rating = pick?.Value, RatingFrom = pick?.Source, TmdbRating = tmdb, ImdbRating = imdb,
+            ImdbVotes = imdbRating is not null ? imdbVotes : candidate.ImdbVotes,
+        };
     }
 }

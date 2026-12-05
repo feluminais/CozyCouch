@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ReelCabin.Desktop.ViewModels"
+             x:Class="ReelCabin.Desktop.Views.TrackPreferencesView"
+             x:DataType="vm:TrackPreferencesViewModel">
+    <UserControl.Resources>
+        <DataTemplate x:Key="TrackName" x:DataType="vm:TrackOption">
+            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+        </DataTemplate>
+    </UserControl.Resources>
+    <StackPanel Spacing="10" MaxWidth="360" HorizontalAlignment="Left">
+        <StackPanel Spacing="4">
+            <TextBlock Text="Audio language" />
+            <ComboBox ItemsSource="{Binding AudioOptions}" SelectedItem="{Binding Audio}"
+                      MinWidth="200" HorizontalAlignment="Stretch" AutomationProperties.Name="Audio language"
+                      ItemTemplate="{StaticResource TrackName}" />
+        </StackPanel>
+        <StackPanel Spacing="4">
+            <TextBlock Text="Subtitles" />
+            <ComboBox ItemsSource="{Binding SubtitleOptions}" SelectedItem="{Binding Subtitles}"
+                      MinWidth="200" HorizontalAlignment="Stretch" AutomationProperties.Name="Subtitles"
+                      ItemTemplate="{StaticResource TrackName}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

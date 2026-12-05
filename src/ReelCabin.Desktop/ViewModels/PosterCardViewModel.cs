@@ -83,6 +83,8 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
 
     public bool HasRatings => Ratings.Count > 0;
 
+    public bool HasVoteCounts => Ratings.Any(r => r.Votes > 0);
+
     public string? HomeShowLabel { get; private set; }
     public bool HasRatingLine => HasRatings || HomeShowLabel is not null;
 
@@ -137,7 +139,8 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
         {
             Kind = card.Kind,
             IsHidden = card.Hidden,
-            Ratings = card.Offline ? [] : RatingProjection.Of(card.Rating, card.RatingFrom, card.TmdbRating, card.ImdbRating),
+            Ratings = card.Offline ? [] : RatingProjection.Of(card.Rating, card.RatingFrom, card.TmdbRating, card.ImdbRating,
+                card.TmdbVotes, card.ImdbVotes),
             State = card.State ?? new CardState(!card.Missing, false, false, false, !card.Missing, false),
         };
 
@@ -151,7 +154,7 @@ public sealed partial class PosterCardViewModel : PosterItemViewModel
             item.PosterPath, item.IsNext ? 0 : StartedProgress(item), item.Missing, loader, open, openTitle: openTitle)
         {
             Kind = item.Kind,
-            Ratings = RatingProjection.Of(item.Rating, item.RatingFrom, item.TmdbRating, item.ImdbRating),
+            Ratings = RatingProjection.Of(item.Rating, item.RatingFrom, item.TmdbRating, item.ImdbRating, item.TmdbVotes, item.ImdbVotes),
             State = item.State ?? new CardState(!item.Missing, !item.IsNext, false, false, !item.Missing, false),
         };
 
@@ -272,7 +275,7 @@ internal static class PosterCards
             var card = create(record);
             if (previous.TryGetValue(card.Key, out var old))
             {
-                if (old.Source.Equals(card.Source) && old.Ratings.SequenceEqual(card.Ratings)) card = old;
+                if (old.Source.Equals(card.Source) && old.Subtitle == card.Subtitle && old.Ratings.SequenceEqual(card.Ratings)) card = old;
                 else card.Inherit(old);
             }
 

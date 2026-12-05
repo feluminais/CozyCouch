@@ -1,4 +1,5 @@
 using ReelCabin.Core.Activity;
+using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Settings;
 using ReelCabin.Core.Storage;
@@ -122,6 +123,19 @@ public sealed class MetadataSourcesTests : IDisposable
 
 public sealed class RatingProjectionTests
 {
+    [Fact]
+    public void VoteCountsStayWithTheirSource_WhenOrderOrVisibilityChanges()
+    {
+        var ratings = RatingProjection.Of(8, RatingSource.Imdb, 7, 8, tmdbVotes: 500, imdbVotes: 20);
+
+        Assert.Equal([20, 500], ratings.Select(r => r.Votes));
+        Assert.Equal([0, 0], new RatingVisibility().Shown(ratings).Select(r => r.Votes));
+        var visible = new RatingVisibility { ShowVoteCounts = true, Imdb = false, TmdbIcon = false };
+        var tmdb = Assert.Single(visible.Shown(ratings));
+        Assert.Null(tmdb.Icon);
+        Assert.Equal(500, tmdb.Votes);
+    }
+
     [Theory]
     [InlineData(RatingSource.Imdb, 7.0, 8.0, 8.0, RatingSource.Imdb)]
     [InlineData(RatingSource.Tmdb, 7.0, 8.0, 7.0, RatingSource.Tmdb)]
@@ -194,6 +208,20 @@ public sealed class LibraryRatingsTests : IDisposable
         var row = _titles.ByTmdb(949, TitleKind.Movie)!;
 
         Assert.Equal((8.3, RatingSource.Imdb, 7.9, 8.3), (row.Rating, row.RatingFrom, row.TmdbRating, row.ImdbRating));
+    }
+
+    [Fact]
+    public void LibrarySnapshot_ReadsCountsFromTheMatchingCachedTitle_WhenAvailable()
+    {
+        var heat = Heat() with { ImdbRating = 8.3, ImdbVotes = 2000, TmdbVotes = 500 };
+        var movieId = _titles.Upsert(heat);
+        var showId = _titles.Upsert(heat with { Kind = TitleKind.Show });
+        new MetadataCacheStore(_db).PutTitle(CacheScope.Library, heat, _clock.GetUtcNow(), null);
+
+        var titles = LibraryBase.Read(_db).Titles;
+
+        Assert.Equal((500, 2000), (titles[movieId].TmdbVotes, titles[movieId].ImdbVotes));
+        Assert.Equal((0, 0), (titles[showId].TmdbVotes, titles[showId].ImdbVotes));
     }
 
     [Fact]

@@ -1,8 +1,11 @@
 using Avalonia.Threading;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Playback;
+using ReelCabin.Core.Players;
 
 namespace ReelCabin.Desktop.ViewModels;
+
+public sealed record TrackStart(string PlayerId, PlaybackTracks Tracks);
 
 /// <summary>
 /// Starts files in the player for every page and answers a launch-only player's "did you finish?" question. Starting
@@ -14,26 +17,42 @@ public sealed class PlaybackLauncher
     private readonly IPlaybackService _playback;
     private readonly ActivityHub _hub;
     private readonly Func<string, Task<bool?>> _askFinished;
+    private readonly Func<Task<TrackStart?>>? _chooseTracks;
     private int _starting;
 
     /// <param name="askFinished">Shows "Did you finish ...?" and answers yes or no; null when the viewer closed it without answering.</param>
-    public PlaybackLauncher(IPlaybackService playback, ActivityHub hub, Func<string, Task<bool?>> askFinished)
+    public PlaybackLauncher(IPlaybackService playback, ActivityHub hub, Func<string, Task<bool?>> askFinished,
+        Func<Task<TrackStart?>>? chooseTracks = null)
     {
         _playback = playback;
         _hub = hub;
         _askFinished = askFinished;
+        _chooseTracks = chooseTracks;
         playback.AskFinished += OnAskFinished;
     }
 
     /// <summary>Call on the UI thread. Resumes the file where the viewer left it. A failed start is logged, not thrown.</summary>
     /// <param name="playerId">The player for this one start; null for the chosen one.</param>
-    public async Task PlayAsync(int fileId, string? playerId = null)
+    public Task PlayAsync(int fileId, string? playerId = null) => PlayAsync(fileId, playerId, prompt: false);
+
+    public Task PlayWithTracksAsync(int fileId) => PlayAsync(fileId, playerId: null, prompt: true);
+
+    private async Task PlayAsync(int fileId, string? playerId, bool prompt)
     {
         if (Interlocked.CompareExchange(ref _starting, 1, 0) != 0) return;
 
         try
         {
-            await Task.Run(() => _playback.PlayAsync(fileId, fromStart: false, CancellationToken.None, playerId));
+            TrackStart? choice = null;
+            if (prompt)
+            {
+                if (_chooseTracks is null) return;
+                choice = await _chooseTracks();
+                if (choice is null) return;
+            }
+
+            await Task.Run(() => _playback.PlayAsync(fileId, fromStart: false, CancellationToken.None,
+                choice?.PlayerId ?? playerId, choice?.Tracks));
         }
         catch (Exception e)
         {

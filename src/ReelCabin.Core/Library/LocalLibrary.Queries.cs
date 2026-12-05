@@ -188,7 +188,7 @@ public sealed partial class LocalLibrary
             seasons, loose, UpdatedOf(title), title.TmdbRating, title.ImdbRating, title.RatingFrom,
             files.Any(f => f.PickedByHand), snapshot.MarkedShows.ContainsKey(titleId), CanRemove(files, unread),
             snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(snapshot, title, files), RuntimeOf(title, files),
-            title.Facts);
+            title.Facts, title.TmdbVotes, title.ImdbVotes);
     }
 
     // A movie's length: the source's runtime, else its longest played file's, in whole minutes.
@@ -432,7 +432,7 @@ public sealed partial class LocalLibrary
             title.Id, file.Id, title.Kind, snapshot.TitleName(title), EpisodeLabel(episodes), episodeName, snapshot.PosterPath(title),
             point.IsNext ? 0 : file.Progress?.PositionS ?? 0, file.Progress?.DurationS ?? 0, point.IsNext, file.Missing,
             point.LastPlayed, StateOf(snapshot, title, file.Missing ? null : file, !point.IsNext, unread), title.Rating, title.RatingFrom,
-            title.TmdbRating, title.ImdbRating, title.Facts?.EpisodeCount);
+            title.TmdbRating, title.ImdbRating, title.Facts?.EpisodeCount, title.TmdbVotes, title.ImdbVotes);
     }
 
     private static string EpisodeName(LibrarySnapshot snapshot, EpisodeRef episode) =>
@@ -467,7 +467,7 @@ public sealed partial class LocalLibrary
                 title.TmdbId is null, hidden, files.All(f => f.Missing), files.Max(f => f.FirstSeen), title.Facts,
                 snapshot.MarkedShows.ContainsKey(titleId) || IsTitleWatched(snapshot, title, files),
                 title.TmdbId, StateOf(snapshot, title, next, next is { InProgress: true }, unread),
-                title.RatingFrom, title.TmdbRating, title.ImdbRating);
+                title.RatingFrom, title.TmdbRating, title.ImdbRating, title.TmdbVotes, title.ImdbVotes);
         }
     }
 

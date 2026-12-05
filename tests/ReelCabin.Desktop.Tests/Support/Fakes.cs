@@ -37,7 +37,7 @@ internal sealed class FakePlayback : IPlaybackService
     /// <summary>The player each start asked for, in order; null for the chosen one.</summary>
     public List<string?> Players { get; } = [];
 
-    public Task PlayAsync(int fileId, bool fromStart, CancellationToken ct, string? playerId = null)
+    public Task PlayAsync(int fileId, bool fromStart, CancellationToken ct, string? playerId = null, PlaybackTracks? tracks = null)
     {
         lock (_played)
         {

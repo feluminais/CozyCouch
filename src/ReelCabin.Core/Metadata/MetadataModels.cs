@@ -39,6 +39,16 @@ public sealed record SearchCandidate(
     /// <summary>TMDB marks a voice part in the character's name.</summary>
     [JsonIgnore]
     public bool IsVoice => Role?.Contains("(voice)", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>The credit shown is a voice role, and TMDB also lists a separate on-screen role.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AlsoOnScreen { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ImdbVotes { get; init; }
+
+    [JsonIgnore]
+    public bool IsOnScreen => AlsoOnScreen || (!IsVoice && !string.IsNullOrWhiteSpace(Role));
 }
 
 /// <summary>A person TMDB credits on a title.</summary>
@@ -113,6 +123,9 @@ public sealed record TitleDetails(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] TitleSource From = TitleSource.None,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CastMember>? Cast = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int TmdbVotes { get; init; }
+
     /// <summary>TMDB's rating, whether or not the cache has chosen which one leads.</summary>
     [JsonIgnore]
     public double? TmdbValue => RatingFrom is null ? Rating : TmdbRating;

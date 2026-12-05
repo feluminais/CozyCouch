@@ -1,6 +1,7 @@
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Players;
 using ReelCabin.Core.Settings;
 using ReelCabin.Core.Storage;
 
@@ -116,6 +117,8 @@ public sealed record TitleServices(
 /// <param name="Path">The player's exe, or its <c>shell:AppsFolder</c> path for a Microsoft Store app, which its icon is read from.</param>
 public sealed record PlayerChoice(string Id, string Name, bool IsDefault, string? Path = null)
 {
+    public bool SupportsTrackPreferences => PlayerSessionFactory.SupportsTrackPreferences(Id);
+
     /// <summary>"Play in" and its players, or nothing when Play's own player is the only one.</summary>
     /// <param name="header">The entry's name: "Play in" or "Resume in".</param>
     /// <param name="play">Starts the file in the player with this id.</param>

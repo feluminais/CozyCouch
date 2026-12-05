@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using ReelCabin.Core.Players;
 using ReelCabin.Core.Remote;
 
 namespace ReelCabin.Core.Settings;
@@ -80,6 +81,8 @@ public sealed record AppSettings
     public bool CheckForUpdates { get; init; } = true;
 
     public string? DefaultPlayerId { get; init; }
+
+    public PlaybackTracks PlaybackTracks { get; init; } = new();
 
     public string? CustomPlayerPath { get; init; }
 

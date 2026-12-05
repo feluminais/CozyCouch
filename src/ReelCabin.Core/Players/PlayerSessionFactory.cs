@@ -16,24 +16,26 @@ public static class PlayerSessionFactory
     /// file and never connects raises nothing until it closes; <c>PlaybackService</c> then says it reported no progress.
     /// </summary>
     /// <exception cref="ArgumentException">The player id is not one of mpc-hc, mpc-be, mpv, mpv.net, vlc, potplayer, kodi, media-player, movies-tv, custom.</exception>
-    public static IPlayerSession Create(PlayerInfo player) => player.Id switch
+    public static IPlayerSession Create(PlayerInfo player) => Create(player, new PlaybackTracks());
+
+    /// <summary>Creates a session with title lookup for Store players.</summary>
+    public static IPlayerSession Create(PlayerInfo player, Func<string, string?> findByTitle) =>
+        Create(player, new PlaybackTracks(), findByTitle);
+
+    /// <summary>Creates a session with startup track preferences and optional title lookup for Store players.</summary>
+    public static IPlayerSession Create(PlayerInfo player, PlaybackTracks tracks, Func<string, string?>? findByTitle = null) => player.Id switch
     {
-        "mpc-hc" or "mpc-be" => MpcHcSession.Create(player),
-        "mpv" or PlayerDetector.MpvNetId => MpvSession.Create(player),
-        "vlc" => VlcSession.Create(player),
+        "mpc-hc" or "mpc-be" => MpcHcSession.Create(player, tracks: tracks),
+        "mpv" or PlayerDetector.MpvNetId => MpvSession.Create(player, tracks),
+        "vlc" => VlcSession.Create(player, tracks),
         PlayerDetector.PotPlayerId => PotPlayerSession.Create(player),
         PlayerDetector.KodiId => KodiSession.Create(player),
         PlayerDetector.CustomId => LaunchOnlySession.Create(player),
-        _ when StoreApp.ById(player.Id) is not null => MediaControlsSession.Create(player),
+        _ when StoreApp.ById(player.Id) is not null => MediaControlsSession.Create(player, findByTitle),
         _ => throw new ArgumentException($"Unknown player id: {player.Id}", nameof(player)),
     };
 
-    /// <summary>
-    /// <see cref="Create(PlayerInfo)"/>, with the library to look a title up in: a Microsoft Store player names a file
-    /// the viewer opens in it by its title, never by its path.
-    /// </summary>
-    public static IPlayerSession Create(PlayerInfo player, Func<string, string?> findByTitle) =>
-        StoreApp.ById(player.Id) is null ? Create(player) : MediaControlsSession.Create(player, findByTitle);
+    public static bool SupportsTrackPreferences(string playerId) => playerId is "mpc-hc" or "mpc-be" or "mpv" or PlayerDetector.MpvNetId or "vlc";
 
     /// <summary>
     /// Whether <see cref="Create(PlayerInfo)"/> gives this player an <see cref="IControllablePlayer"/>: every player it knows but a

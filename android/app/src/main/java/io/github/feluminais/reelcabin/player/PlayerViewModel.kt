@@ -83,6 +83,7 @@ public class PlayerViewModel(
     public val output: VideoOutput? = null,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val party: PartySeat? = null,
+    private val trackDefaults: suspend () -> PlaybackTracks = { PlaybackTracks() },
 ) : ViewModel(), PlaybackActions, PlaybackTuningActions {
     private val _state = MutableStateFlow(PlayerScreenState(currentFileId = fileId))
     public val state: StateFlow<PlayerScreenState> = _state.asStateFlow()
@@ -263,11 +264,14 @@ public class PlayerViewModel(
         play(local.title, local.episodeLabel, file?.durationS ?: local.durationS, startS, local.file.path, subtitles)
     }
 
-    private fun play(file: FileReply, url: String, subtitles: List<String>) =
+    private suspend fun play(file: FileReply, url: String, subtitles: List<String>) =
         play(file.title, file.episodeLabel, file.durationS ?: 0.0, resumeAt(file, outbox.waiting(fileId)), url, subtitles)
 
     // In a session the room says where, and whether to wait for Start.
-    private fun play(title: String, episode: String?, durationS: Double, startS: Double, url: String, subtitles: List<String>) {
+    private suspend fun play(title: String, episode: String?, durationS: Double, startS: Double, url: String, subtitles: List<String>) {
+        val tracks = trackDefaults()
+        if (closed) return
+
         val room = party?.startFor(player)
         val at = room?.startS ?: startS
         this.durationS = durationS
@@ -291,7 +295,7 @@ public class PlayerViewModel(
         }
         viewModelScope.launch { player.state.collect(::onPlayback) }
         viewModelScope.launch { loadEpisodes() }
-        player.open(url, at, paused = room?.paused ?: false, subtitleUrls = subtitles)
+        player.open(url, at, paused = room?.paused ?: false, subtitleUrls = subtitles, tracks = tracks)
     }
 
     private suspend fun loadEpisodes() {
@@ -390,11 +394,15 @@ public class PlayerViewModel(
             fileId: Int,
             downloads: LocalDownloads,
             party: PartySeat,
+            trackDefaults: suspend () -> PlaybackTracks,
             makePlayer: () -> MpvPlayer,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val player = makePlayer()
-                PlayerViewModel(library, streams, outbox, player, titleId, fileId, downloads, output = player, party = party)
+                PlayerViewModel(
+                    library, streams, outbox, player, titleId, fileId, downloads,
+                    output = player, party = party, trackDefaults = trackDefaults,
+                )
             }
         }
     }

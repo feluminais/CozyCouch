@@ -4,6 +4,7 @@ import io.github.feluminais.reelcabin.connect.writeAtomically
 import io.github.feluminais.reelcabin.core.Log
 import io.github.feluminais.reelcabin.core.Outcome
 import io.github.feluminais.reelcabin.core.ioCall
+import io.github.feluminais.reelcabin.player.PlaybackTracks
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -64,6 +65,14 @@ public class Preferences(private val file: File, private val io: CoroutineDispat
     /** Plays files in the app [packageName] from now on. */
     public suspend fun setAnotherPlayer(packageName: String): Outcome<Unit> =
         change { it.copy(player = PlayerChoice.AnotherPlayer, anotherPlayer = packageName) }
+
+    public suspend fun tracks(): Outcome<PlaybackTracks> = ioCall { withContext(io) { synchronized(gate) { load().tracks } } }
+
+    public suspend fun setAudioLanguage(language: String?): Outcome<Unit> =
+        change { it.copy(tracks = it.tracks.copy(audioLanguage = language)) }
+
+    public suspend fun setSubtitles(choice: String?): Outcome<Unit> =
+        change { it.copy(tracks = it.tracks.copy(subtitles = choice)) }
 
     public suspend fun gestures(): Outcome<Gestures> = ioCall {
         withContext(io) {
@@ -128,6 +137,7 @@ public class Preferences(private val file: File, private val io: CoroutineDispat
         val chapters: Boolean = true,
         val volumeBoost: Boolean = false,
         val subtitleScale: Double = Gestures.DEFAULT_SUBTITLE_SCALE,
+        val tracks: PlaybackTracks = PlaybackTracks(),
     )
 
     private companion object {

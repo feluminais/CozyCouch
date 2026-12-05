@@ -1,9 +1,12 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Desktop.Tests.Support;
 using ReelCabin.Desktop.ViewModels;
+using ReelCabin.Desktop.Views;
 
 namespace ReelCabin.Desktop.Tests;
 
@@ -134,6 +137,136 @@ public class WatchlistViewModelTests
         Assert.EndsWith("Voice", ((PosterCardViewModel)page.Items.Single()).Subtitle);
         Assert.Equal(["2000 · Movie", "2000 · Movie · Director"],
             page.MoreItems.Cast<PosterCardViewModel>().Select(c => c.Subtitle));
+    }
+
+    [AvaloniaFact]
+    public async Task Browse_ActorSortsBothSections_AndPlacesUnknownValuesLast()
+    {
+        _library.TitleCards.Add(FakeLibrary.Card(1, "Newer") with { TmdbId = 101, Year = 2020, Rating = 7 });
+        _library.TitleCards.Add(FakeLibrary.Card(2, "Higher") with { TmdbId = 102, Year = 1990, Rating = 9 });
+        _library.Recent.AddRange(_library.TitleCards);
+        _watchlist.Listed.Add(FakeWatchlist.Entry(201, "Saved") with { Year = 2015, Rating = 6 });
+        _search.Credits = new PersonCredits(
+            [Candidate(101, "Newer"), Candidate(102, "Higher"), Candidate(201, "Saved"),
+             Candidate(202, "Unknown") with { Year = null }, Candidate(203, "Classic") with { Year = 1980, Rating = 8 },
+             Candidate(204, "Top rated") with { Year = 2005, Rating = 9 }], []);
+        var page = Browse(BrowseTarget.Of(new Facet(FacetKind.Actor, "Ann", 2, 5)));
+
+        await page.RefreshAsync();
+        await page.CreditsTask;
+        Assert.Equal(["Newer", "Higher"], page.Items.Select(c => c.Name));
+        Assert.Equal(["Saved", "Top rated", "Classic", "Unknown"], page.MoreItems.Select(c => c.Name));
+
+        var view = new CardPageView { DataContext = page };
+        var window = new Window { Content = view, Width = 900, Height = 720 };
+        window.Show();
+        try
+        {
+            var sort = view.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Classes.Contains("sort"));
+            sort.SetCurrentValue(ComboBox.SelectedIndexProperty, 1);
+            Assert.Equal(["Higher", "Newer"], page.Items.Select(c => c.Name));
+            Assert.Equal(["Classic", "Top rated", "Saved", "Unknown"], page.MoreItems.Select(c => c.Name));
+
+            sort.SetCurrentValue(ComboBox.SelectedIndexProperty, 2);
+            Ui.Flush();
+            Assert.Equal(["Higher", "Newer"], page.Items.Select(c => c.Name));
+            Assert.Equal(["Top rated", "Classic", "Saved", "Unknown"], page.MoreItems.Select(c => c.Name));
+            Assert.Equal("Highest rated", sort.SelectionBoxItem);
+            Assert.Contains(sort.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Highest rated" && t.IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Browse_MinimumVotesUsesTheSourceBehindTheScore_InBothSections()
+    {
+        _library.Recent.Add(FakeLibrary.Card(1, "Owned") with { TmdbId = 101, Rating = 7 });
+        _watchlist.Listed.Add(FakeWatchlist.Entry(201, "Saved") with { Rating = 8 });
+        _search.Credits = new PersonCredits(
+            [Candidate(101, "Owned") with { Rating = 7, VoteCount = 100 },
+             Candidate(201, "Saved") with { Rating = 8, VoteCount = 50 },
+             Candidate(301, "Ten from two votes") with { Rating = 10, VoteCount = 2 },
+             Candidate(302, "Broadly rated") with { Rating = 8, VoteCount = 500 },
+             Candidate(303, "Few IMDb votes") with
+             {
+                 Rating = 10, RatingFrom = ReelCabin.Core.Settings.RatingSource.Imdb, ImdbVotes = 5, VoteCount = 900,
+             }], []);
+        var page = Browse(BrowseTarget.Of(new Facet(FacetKind.Actor, "Ann", 1, 5)));
+
+        await page.RefreshAsync();
+        await page.CreditsTask;
+        page.SortIndex = 2;
+        Assert.Contains(page.MoreItems, c => c.Name == "Ten from two votes");
+
+        var view = new CardPageView { DataContext = page };
+        var window = new Window { Content = view, Width = 900, Height = 720 };
+        window.Show();
+        try
+        {
+            var slider = view.GetVisualDescendants().OfType<Slider>().Single(c => c.IsEffectivelyVisible);
+            slider.SetCurrentValue(Slider.ValueProperty, 3d); // 100 votes
+            Assert.Equal(["Owned"], page.Items.Select(c => c.Name));
+            Assert.Equal(["Broadly rated"], page.MoreItems.Select(c => c.Name));
+            slider.SetCurrentValue(Slider.ValueProperty, 0d);
+            Assert.Equal(4, page.MoreItems.Count);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Browse_ActorFiltersBothSections_IncludingSavedAndMixedCredits()
+    {
+        _library.TitleCards.Add(FakeLibrary.Card(1, "Voiced") with { TmdbId = 101 });
+        _library.Recent.AddRange(_library.TitleCards);
+        _watchlist.Listed.Add(FakeWatchlist.Entry(201, "Saved", TitleKind.Show));
+        var page = Browse(BrowseTarget.Of(new PersonCandidate(5, "Ann", "Acting")));
+        await page.RefreshAsync();
+        await page.CreditsTask;
+
+        _search.Credits = new PersonCredits(
+            [Candidate(101, "Voiced") with { Role = "Wren (voice)" },
+             Candidate(201, "Saved", TitleKind.Show) with { Role = "Bird (voice)" },
+             Candidate(202, "Mixed") with { Role = "Alice (voice)", AlsoOnScreen = true },
+             Candidate(203, "On camera") with { Role = "Alice" }, Candidate(204, "Unknown")],
+            [Candidate(301, "Directed")]);
+        await page.RefreshAsync();
+        await page.CreditsTask;
+
+        var view = new CardPageView { DataContext = page };
+        var window = new Window { Content = view, Width = 900, Height = 720 };
+        window.Show();
+        try
+        {
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Actor" && t.IsEffectivelyVisible);
+            var voice = view.GetVisualDescendants().OfType<CheckBox>().Single(c => Equals(c.Content, "Voice"));
+            var onScreen = view.GetVisualDescendants().OfType<CheckBox>().Single(c => Equals(c.Content, "On-screen"));
+            Assert.True(voice.IsEffectivelyVisible);
+            Assert.True(onScreen.IsEffectivelyVisible);
+            Assert.EndsWith("Voice", ((PosterCardViewModel)page.MoreItems.Single(c => c.Name == "Saved")).Subtitle);
+            voice.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+            Assert.Equal("Voiced", page.Items.Single().Name);
+            Assert.Equal(["Mixed", "Saved"], page.MoreItems.Select(c => c.Name).Order());
+
+            onScreen.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+            Assert.Equal(["Mixed", "On camera", "Saved"], page.MoreItems.Select(c => c.Name).Order());
+
+            voice.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+            Assert.Empty(page.Items);
+            Assert.Equal(["Mixed", "On camera"], page.MoreItems.Select(c => c.Name).Order());
+
+            onScreen.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+            Assert.Equal(5, page.MoreItems.Count);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaFact]

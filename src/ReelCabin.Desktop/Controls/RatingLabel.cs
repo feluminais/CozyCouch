@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
@@ -27,6 +28,8 @@ public sealed class RatingLabel : StackPanel
 
     public static readonly StyledProperty<bool> AlignInRowsProperty = AvaloniaProperty.Register<RatingLabel, bool>(nameof(AlignInRows));
 
+    public static readonly StyledProperty<int> VotesProperty = AvaloniaProperty.Register<RatingLabel, int>(nameof(Votes));
+
     public static Geometry Pencil { get; } = Geometry.Parse("M1.3,8.7 L2.0,5.9 7.3,0.7 9.3,2.7 4.1,8.0 Z M6.1,1.9 L8.1,3.9");
     private const double EditMarkSize = 12;
     private static readonly FontFeatureCollection TabularDigits = FontFeatureCollection.Parse("tnum");
@@ -45,6 +48,7 @@ public sealed class RatingLabel : StackPanel
         ShowStarProperty.Changed.AddClassHandler<RatingLabel>((label, _) => label.Rebuild());
         IsEditedProperty.Changed.AddClassHandler<RatingLabel>((label, _) => label.Rebuild());
         AlignInRowsProperty.Changed.AddClassHandler<RatingLabel>((label, _) => label.Rebuild());
+        VotesProperty.Changed.AddClassHandler<RatingLabel>((label, _) => label.Rebuild());
     }
 
     public RatingLabel()
@@ -86,8 +90,21 @@ public sealed class RatingLabel : StackPanel
         set => SetValue(AlignInRowsProperty, value);
     }
 
+    public int Votes
+    {
+        get => GetValue(VotesProperty);
+        set => SetValue(VotesProperty, value);
+    }
+
     /// <summary>"8.4", the way the label shows a value.</summary>
     public static string Format(double value) => value.ToString("0.0", CultureInfo.InvariantCulture);
+
+    public static string FormatVotes(int votes) => votes switch
+    {
+        >= 1_000_000 => string.Create(CultureInfo.CurrentCulture, $"({votes / 1_000_000.0:0.#}M)"),
+        >= 1_000 => string.Create(CultureInfo.CurrentCulture, $"({votes / 1_000.0:0.#}K)"),
+        _ => string.Create(CultureInfo.CurrentCulture, $"({votes:N0})"),
+    };
 
     private void Rebuild()
     {
@@ -139,6 +156,17 @@ public sealed class RatingLabel : StackPanel
         }
         else if (AlignInRows)
             Children.Add(new Border { Width = EditMarkSize, IsHitTestVisible = false });
+
+        if (Votes > 0)
+        {
+            var count = new TextBlock { Text = FormatVotes(Votes), VerticalAlignment = VerticalAlignment.Center };
+            count[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("MutedTextBrush");
+            count[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("CaptionFontSize");
+            var description = Votes == 1 ? "1 vote" : string.Create(CultureInfo.CurrentCulture, $"{Votes:N0} votes");
+            AutomationProperties.SetName(count, description);
+            ToolTip.SetTip(count, description);
+            Children.Add(count);
+        }
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -210,7 +238,7 @@ public sealed class RatingLine : WrapPanel
     {
         Children.Clear();
         foreach (var rating in Ratings ?? [])
-            Children.Add(new RatingLabel { Value = rating.Value, Source = rating.Icon, IsEdited = rating.IsEdited });
+            Children.Add(new RatingLabel { Value = rating.Value, Source = rating.Icon, IsEdited = rating.IsEdited, Votes = rating.Votes });
         if (TrailingText is { Length: > 0 } text)
             Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
     }

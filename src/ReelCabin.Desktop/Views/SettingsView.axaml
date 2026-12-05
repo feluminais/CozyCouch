@@ -208,6 +208,8 @@
                     <ToggleSwitch x:Name="TmdbIconSwitch" IsChecked="{Binding TmdbIconOn}" OnContent="TMDB icon"
                                   OffContent="TMDB icon" AutomationProperties.Name="TMDB icon"
                                   IsVisible="{Binding ShowTmdbIconSwitch}" />
+                    <ToggleSwitch x:Name="VoteCountsSwitch" IsChecked="{Binding ShowVoteCounts}" OnContent="Show vote counts"
+                                  OffContent="Show vote counts" AutomationProperties.Name="Show vote counts" />
                     <TextBlock Classes="muted" Text="{Binding RatingPlacesTitle}" />
                     <ToggleSwitch x:Name="ContinueWatchingRatingsSwitch" IsChecked="{Binding ContinueWatchingRatings}" OnContent="Continue watching"
                                   OffContent="Continue watching" AutomationProperties.Name="Continue watching" />
@@ -227,7 +229,7 @@
                         AutomationProperties.Name="Edited ratings">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                         <TextBlock Classes="rowTitle" Text="Edited ratings" VerticalAlignment="Center" />
-                        <Viewbox Height="{DynamicResource RowTitleFontSize}" VerticalAlignment="Center">
+                        <Viewbox Classes="headingChevron">
                             <Path Classes="headingChevron" Classes.open="{Binding ShowsEditedRatings}" RenderTransformOrigin="50%,50%" />
                         </Viewbox>
                     </StackPanel>
@@ -272,6 +274,12 @@
                     <Button Classes="textLink" Command="{Binding BrowsePlayerCommand}" HorizontalAlignment="Left">
                         <TextBlock Text="{Binding BrowseLabel}" TextDecorations="Underline" />
                     </Button>
+                </StackPanel>
+
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="rowTitle" Text="Playback defaults" />
+                    <TextBlock Classes="muted" Text="For MPC-HC, MPC-BE, mpv, mpv.net and VLC." TextWrapping="Wrap" />
+                    <views:TrackPreferencesView DataContext="{Binding TrackPreferences}" />
                 </StackPanel>
 
                 <StackPanel Spacing="10" IsVisible="{Binding ShowOtherPlayers}">

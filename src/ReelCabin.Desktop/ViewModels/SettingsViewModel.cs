@@ -77,6 +77,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         _query = new BackgroundQuery(hub, "the players");
         FollowWindowsMode();
         var saved = settings.Load();
+        TrackPreferences = new TrackPreferencesViewModel(saved.PlaybackTracks ?? new(), SaveTrackPreference);
         TmdbKey = saved.TmdbKey ?? "";
         OmdbKey = saved.OmdbKey ?? "";
         _savedKeys = (saved.HasTmdbKey, saved.HasOmdbKey);
@@ -93,6 +94,7 @@ public sealed partial class SettingsViewModel : PageViewModel
             ShowsRatings = saved.Ratings.Shows;
             TmdbIconOn = saved.Ratings.TmdbIcon;
             ImdbIconOn = saved.Ratings.ImdbIcon;
+            ShowVoteCounts = saved.Ratings.ShowVoteCounts;
             SelectedGrid = GridOptions.First(o => o.Value == saved.GridRatings);
             FollowOtherPlayers = saved.FollowOtherPlayers;
             MpcPort = saved.MpcWebPort.ToString(CultureInfo.InvariantCulture);
@@ -378,6 +380,11 @@ public sealed partial class SettingsViewModel : PageViewModel
 
     partial void OnImdbIconOnChanged(bool value) => SaveRatings(r => r with { ImdbIcon = value }, v => ImdbIconOn = v, value);
 
+    [ObservableProperty]
+    public partial bool ShowVoteCounts { get; set; }
+
+    partial void OnShowVoteCountsChanged(bool value) => SaveRatings(r => r with { ShowVoteCounts = value }, v => ShowVoteCounts = v, value);
+
     private void SaveRatings(Func<RatingVisibility, RatingVisibility> change, Action<bool> show, bool value) =>
         SaveChoice(s => s with { Ratings = change(s.Ratings) }, show, value, !value);
 
@@ -441,6 +448,11 @@ public sealed partial class SettingsViewModel : PageViewModel
     public string ImdbCredit => "Ratings from IMDb via OMDb.";
 
     // ---- Player ----
+
+    public TrackPreferencesViewModel TrackPreferences { get; }
+
+    private void SaveTrackPreference(Func<PlaybackTracks, PlaybackTracks> change, Action<TrackOption?> show, TrackOption? tried, TrackOption? before) =>
+        SaveChoice(s => s with { PlaybackTracks = change(s.PlaybackTracks ?? new()) }, show, tried, before);
 
     public string BrowseLabel => "Other program…";
 

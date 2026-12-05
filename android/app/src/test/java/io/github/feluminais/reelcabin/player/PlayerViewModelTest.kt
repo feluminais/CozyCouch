@@ -502,7 +502,7 @@ class PlayerViewModelTest {
             _state.value = next
         }
 
-        override fun open(url: String, startS: Double, paused: Boolean, subtitleUrls: List<String>) {
+        override fun open(url: String, startS: Double, paused: Boolean, subtitleUrls: List<String>, tracks: PlaybackTracks) {
             opened.value = Opened(url, startS, paused, subtitleUrls)
         }
 

@@ -91,14 +91,18 @@ internal sealed class LibraryBase
             .ToList();
         var titles = connection.Query<TitleDto>(
                 """
-                SELECT id, tmdb_id AS TmdbId, kind, name, year, end_year AS EndYear, overview, rating, poster_path AS PosterPath,
-                       facts, tmdb_rating AS TmdbRating, imdb_rating AS ImdbRating, rating_source AS RatingSource
-                FROM titles
+                SELECT t.id, t.tmdb_id AS TmdbId, t.kind, t.name, t.year, t.end_year AS EndYear, t.overview,
+                       t.rating, t.poster_path AS PosterPath, t.facts, t.tmdb_rating AS TmdbRating,
+                       t.imdb_rating AS ImdbRating, t.rating_source AS RatingSource,
+                       CASE WHEN json_valid(c.json) THEN json_extract(c.json, '$.tmdbVotes') END AS TmdbVotes,
+                       CASE WHEN json_valid(c.json) THEN json_extract(c.json, '$.imdbVotes') END AS ImdbVotes
+                FROM titles t
+                LEFT JOIN title_cache c ON c.scope = 'library' AND c.kind = t.kind AND c.tmdb_id = t.tmdb_id
                 """)
             .Select(r => new TitleRow(
                 (int)r.Id, (int?)r.TmdbId, r.Kind == "show" ? TitleKind.Show : TitleKind.Movie, r.Name, (int?)r.Year,
                 (int?)r.EndYear, r.Overview, r.Rating, r.PosterPath, null, FactsJson.Read(r.Facts),
-                r.TmdbRating, r.ImdbRating, TitleStore.ParseSource(r.RatingSource)))
+                r.TmdbRating, r.ImdbRating, TitleStore.ParseSource(r.RatingSource)) { TmdbVotes = r.TmdbVotes, ImdbVotes = r.ImdbVotes })
             .ToDictionary(t => t.Id);
 
         var byId = files.ToDictionary(f => f.Id);
@@ -172,6 +176,8 @@ internal sealed class LibraryBase
         public double? TmdbRating { get; set; }
         public double? ImdbRating { get; set; }
         public string? RatingSource { get; set; }
+        public int TmdbVotes { get; set; }
+        public int ImdbVotes { get; set; }
     }
 }
 

@@ -11,6 +11,7 @@ import io.github.feluminais.reelcabin.core.ioCall
 import io.github.feluminais.reelcabin.downloads.Download
 import io.github.feluminais.reelcabin.external.ExternalPlayer
 import io.github.feluminais.reelcabin.external.InstalledPlayers
+import io.github.feluminais.reelcabin.player.PlaybackTracks
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -32,6 +33,7 @@ import kotlinx.coroutines.withContext
 public data class SettingsState(
     val player: PlayerChoice = PlayerChoice.BuiltIn,
     val gestures: Gestures = Gestures(),
+    val tracks: PlaybackTracks = PlaybackTracks(),
     val anotherPlayer: String? = null,
     val picking: List<ExternalPlayer>? = null,
     val serverName: String = "",
@@ -48,6 +50,8 @@ public class PlaybackSettingsActions(
     public val onHoldSpeedChange: (Double) -> Unit = {},
     public val onChaptersChange: (Boolean) -> Unit = {},
     public val onVolumeBoostChange: (Boolean) -> Unit = {},
+    public val onAudioLanguageChange: (String?) -> Unit = {},
+    public val onSubtitlesChange: (String?) -> Unit = {},
 )
 
 public sealed interface SettingsEvent {
@@ -85,12 +89,14 @@ public class SettingsViewModel(
             val player = (preferences.player() as? Outcome.Ok)?.value ?: PlayerChoice.BuiltIn
             val another = (preferences.anotherPlayer() as? Outcome.Ok)?.value
             val gestures = (preferences.gestures() as? Outcome.Ok)?.value ?: Gestures()
+            val tracks = (preferences.tracks() as? Outcome.Ok)?.value ?: PlaybackTracks()
             val saved = (account.saved() as? Outcome.Ok)?.value
             val label = another?.let { name -> installed().firstOrNull { it.packageName == name }?.label }
             _state.update {
                 it.copy(
                     player = player,
                     gestures = gestures,
+                    tracks = tracks,
                     anotherPlayer = label,
                     serverName = saved?.endpoint?.serverName.orEmpty(),
                     address = saved?.endpoint?.addresses?.firstOrNull().orEmpty(),
@@ -161,6 +167,26 @@ public class SettingsViewModel(
         _state.update { it.copy(gestures = it.gestures.copy(volumeBoost = on)) }
         viewModelScope.launch {
             if (preferences.setVolumeBoost(on) is Outcome.Err) _events.tryEmit(SettingsEvent.GestureNotSaved)
+        }
+    }
+
+    public fun onAudioLanguageChosen(language: String?) {
+        viewModelScope.launch {
+            if (preferences.setAudioLanguage(language) is Outcome.Ok) {
+                _state.update { it.copy(tracks = it.tracks.copy(audioLanguage = language)) }
+            } else {
+                _events.tryEmit(SettingsEvent.GestureNotSaved)
+            }
+        }
+    }
+
+    public fun onSubtitlesChosen(choice: String?) {
+        viewModelScope.launch {
+            if (preferences.setSubtitles(choice) is Outcome.Ok) {
+                _state.update { it.copy(tracks = it.tracks.copy(subtitles = choice)) }
+            } else {
+                _events.tryEmit(SettingsEvent.GestureNotSaved)
+            }
         }
     }
 

@@ -64,9 +64,9 @@ public sealed class LabLibrary : IDisposable
         var settings = new SettingsStore(Path.Combine(_dir, $"settings-{Interlocked.Increment(ref _members)}.json"));
         settings.Save(new AppSettings { DefaultPlayerId = copy.Player.Id });
         var source = new LocalPlaybackSource(new FileStore(_db), Progress);
-        return new PlaybackService(source, source, new PlayerDetector(_ => true, () => [], _hub), settings, _hub, _ =>
+        return new PlaybackService(source, source, new PlayerDetector(_ => true, () => [], _hub), settings, _hub, (_, tracks) =>
         {
-            var session = PlayerSessionFactory.Create(copy.Player);
+            var session = PlayerSessionFactory.Create(copy.Player, tracks);
             session.Event += e => log.Note($"{copy.Id}: {e}");
             made?.Add(session);
             return session;

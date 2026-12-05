@@ -42,17 +42,35 @@ public sealed class PlaybackServiceTests : IDisposable
 
         var detector = new PlayerDetector(_ => _playerInstalled, () => [], _hub);
         _service = new PlaybackService(_source, _source, detector, _settings, _hub,
-            player =>
+            (player, tracks) =>
             {
                 var session = new FakePlayerSession(player.TracksProgress);
                 Sessions.Add(session);
                 StartedIn.Add(player.Id);
+                StartedWith.Add(tracks);
                 return session;
             });
     }
 
     /// <summary>The player of each session, in order.</summary>
     private List<string> StartedIn { get; } = [];
+    private List<PlaybackTracks> StartedWith { get; } = [];
+
+    [Fact]
+    public async Task Play_UsesTheSavedTracksExceptForAOneTimeChoice()
+    {
+        var id = AddFile("Movie (2020).mkv");
+        var defaults = new PlaybackTracks("uk", PlaybackTracks.Off);
+        var once = new PlaybackTracks("ja", "en");
+        _settings.Update(s => s with { PlaybackTracks = defaults });
+
+        await _service.PlayAsync(id, fromStart: false, CancellationToken.None, tracks: once);
+        await _service.PlayControlledAsync(id, TimeSpan.Zero, paused: true, CancellationToken.None);
+        await _service.PlayAsync(id, fromStart: false, CancellationToken.None);
+
+        Assert.Equal([once, defaults, defaults], StartedWith);
+        Assert.Equal(defaults, _settings.Load().PlaybackTracks);
+    }
 
     [Fact]
     public async Task Play_InAPlayerPickedForThisStart_UsesIt_AndTheChosenOneNextTime()
@@ -496,7 +514,7 @@ public sealed class PlaybackServiceTests : IDisposable
     {
         var id = AddFile("Movie (2020).mkv");
         var service = new PlaybackService(_source, _source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub,
-            _ => new FakePlayerSession { StartFailure = new IOException("boom") });
+            (_, _) => new FakePlayerSession { StartFailure = new IOException("boom") });
 
         await service.PlayAsync(id, fromStart: false, CancellationToken.None);
 
@@ -523,7 +541,7 @@ public sealed class PlaybackServiceTests : IDisposable
         var transport = new FakeTransport();
         var process = new FakePlayerProcess();
         var service = new PlaybackService(_source, _source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub,
-            player => new MpcHcSession(player, () => transport, _ => process));
+            (player, _) => new MpcHcSession(player, () => transport, _ => process));
         var id = AddFile("Movie (2020).mkv");
         await service.PlayAsync(id, fromStart: false, CancellationToken.None);
         transport.Receive(MpcApi.CMD_CONNECT, "4660");
@@ -817,7 +835,7 @@ public sealed class PlaybackServiceTests : IDisposable
         var second = AddFile("Second.mkv");
         var calls = 0;
         var service = new PlaybackService(_source, _source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub,
-            _ => ++calls == 1 ? new FakePlayerSession() : throw new ArgumentException("bad player"));
+            (_, _) => ++calls == 1 ? new FakePlayerSession() : throw new ArgumentException("bad player"));
         await service.PlayAsync(first, fromStart: false, CancellationToken.None);
         Assert.Equal("mpv", _hub.Current.PlayerName);
 
@@ -967,7 +985,7 @@ public sealed class PlaybackServiceTests : IDisposable
     public async Task ARefusalFromTheServer_IsLoggedWithItsReason()
     {
         var refusing = new RefusingSource(new ApiException(ApiErrorCode.Disabled));
-        var service = new PlaybackService(refusing, _source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub, _ => new FakePlayerSession());
+        var service = new PlaybackService(refusing, _source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub, (_, _) => new FakePlayerSession());
 
         await service.PlayAsync(1, fromStart: false, CancellationToken.None);
 
@@ -980,7 +998,7 @@ public sealed class PlaybackServiceTests : IDisposable
     public async Task AMissingFile_GetsTheHintOfItsSource()
     {
         var refusing = new RefusingSource(null);
-        var service = new PlaybackService(refusing, _source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub, _ => new FakePlayerSession());
+        var service = new PlaybackService(refusing, _source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub, (_, _) => new FakePlayerSession());
 
         await service.PlayAsync(1, fromStart: false, CancellationToken.None);
 
@@ -1045,7 +1063,7 @@ public sealed class PlaybackServiceTests : IDisposable
     {
         var id = AddFile("Movie (2020).mkv");
         var service = new PlaybackService(_source, _source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub,
-            _ => new FakePlayerSession { StartFailure = new IOException("boom") });
+            (_, _) => new FakePlayerSession { StartFailure = new IOException("boom") });
 
         Assert.Null(await service.PlayControlledAsync(id, TimeSpan.Zero, paused: true, CancellationToken.None));
         Assert.Contains(_hub.Recent, e => e.Message == "Couldn't start mpv");

@@ -28,7 +28,7 @@ public abstract partial class CardPageViewModel : PageViewModel, ICardPage, ISel
     /// <summary>Cards under a second heading, below <see cref="Items"/>: a person's titles the library does not have.</summary>
     public BulkObservableCollection<PosterItemViewModel> MoreItems { get; } = new();
 
-    /// <summary>The heading over <see cref="Items"/>, shown while <see cref="MoreItems"/> has cards too; null for none.</summary>
+    /// <summary>The heading over <see cref="Items"/>; null for none.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowItemsHeader))]
     public partial string? ItemsHeader { get; protected set; }
@@ -38,9 +38,11 @@ public abstract partial class CardPageViewModel : PageViewModel, ICardPage, ISel
     [NotifyPropertyChangedFor(nameof(ShowMoreHeader))]
     public partial string? MoreHeader { get; protected set; }
 
-    public bool ShowItemsHeader => ItemsHeader is not null && Items.Count > 0 && MoreItems.Count > 0;
+    public bool ShowItemsHeader => ItemsHeader is not null && Items.Count > 0;
 
     public bool ShowMoreHeader => MoreHeader is not null && MoreItems.Count > 0;
+
+    public virtual string? ContextLabel => null;
 
     public CardSelection Selection { get; }
 

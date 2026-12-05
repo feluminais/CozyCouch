@@ -420,7 +420,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     public bool CanResetProgress => _anyProgress;
 
     /// <summary>The "⋯" menu has something in it: the owner's edits, or the entries a viewer may use too.</summary>
-    public bool ShowMore => CanEdit || CanReveal || CanMarkEpisodesWatched || CanMarkEpisodesUnwatched || CanResetProgress;
+    public bool ShowMore => CanEdit || CanReveal || CanMarkEpisodesWatched || CanMarkEpisodesUnwatched || CanResetProgress || CanChooseTracks;
 
     /// <summary>The line between the watched entries and what follows, when the menu holds both.</summary>
     public bool ShowEpisodeMarksSeparator =>
@@ -507,7 +507,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             CanPlay = false;
             PlayProgress = 0;
             LengthText = null;
-            RaiseWatchTogetherChanged();
+            RaisePlaybackActionsChanged();
             PlayReason = null;
             ShowRemoveMissing = false;
             _showMarked = false;
@@ -527,7 +527,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         Tag = d.Offline ? NotIdentified.Label(_s.Hub.Current.IdentificationPause) : null;
         YearText = YearOf(d.Year, d.EndYear);
         LengthText = LengthOf(d.Kind, d.RuntimeMin);
-        ShowRatings(d.Rating, d.RatingFrom, d.TmdbRating, d.ImdbRating);
+        ShowRatings(d.Rating, d.RatingFrom, d.TmdbRating, d.ImdbRating, d.TmdbVotes, d.ImdbVotes);
         Overview = d.Overview;
         Facts.ShowFacts(d.Offline ? null : d.TmdbId, d.Kind, d.Facts);
         if (!d.Offline) LoadCast(d.TmdbId, d.Kind);
@@ -730,7 +730,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
             : next is null && !d.Missing ? "Nothing to play"
             : FailureText.FileMissing;
         CanPlay = _playerName is null || _playFileId is not null;
-        RaiseWatchTogetherChanged();
+        RaisePlaybackActionsChanged();
     }
 
     private void ApplyOnline(OnlineAnswer<TitleDetails> answer)
@@ -755,7 +755,7 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
         Header = new EditableItem(null, TargetKind.Title, 0, details.Name, false);
         YearText = YearOf(details.Year, details.EndYear);
         LengthText = LengthOf(details.Kind, details.RuntimeMin);
-        ShowRatings(details.Rating, details.RatingFrom, details.TmdbValue, details.ImdbRating);
+        ShowRatings(details.Rating, details.RatingFrom, details.TmdbValue, details.ImdbRating, details.TmdbVotes, details.ImdbVotes);
         Overview = details.Overview;
         Facts.ShowFacts(_tmdbId, details.Kind, details.Facts);
         if (details.Cast is { } cast) Facts.ShowCast(_tmdbId, details.Kind, cast);
@@ -876,19 +876,11 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     private static string? RatingOf(double? rating) =>
         rating is { } r && r > 0 ? "★ " + r.ToString("0.0", CultureInfo.InvariantCulture) : null;
 
-    private void ShowRatings(double? shown, RatingSource? from, double? tmdb, double? imdb)
+    private void ShowRatings(double? shown, RatingSource? from, double? tmdb, double? imdb, int tmdbVotes, int imdbVotes)
     {
-        Ratings = _s.VisibleRatings.Shown(RatingsOf(shown, from, tmdb, imdb));
+        Ratings = _s.VisibleRatings.Shown(RatingProjection.Of(shown is > 0 ? shown : null, from ?? RatingSource.Tmdb,
+            tmdb, imdb, tmdbVotes, imdbVotes));
         RatingText = RatingOf(Ratings.Count > 0 ? Ratings[0].Value : null);
-    }
-
-    // Both ratings with the shown one first. A row stored before both were kept has only the shown one.
-    private static IReadOnlyList<RatingPick> RatingsOf(double? shown, RatingSource? from, double? tmdb, double? imdb)
-    {
-        var both = RatingProjection.Both(tmdb, imdb, from ?? RatingSource.Tmdb);
-        if (both.Count > 0) return both;
-
-        return shown is { } value and > 0 ? [new RatingPick(value, from ?? RatingSource.Tmdb)] : [];
     }
 
     private void ShowPoster(string? path)
@@ -1037,6 +1029,13 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     /// <summary>The players a row's menu offers under "Play in".</summary>
     internal IReadOnlyList<PlayerChoice> Players { get; private set; } = [];
 
+    public bool CanChooseTracks => _playFileId is not null && Players.Any(p => p.SupportsTrackPreferences);
+
+    [RelayCommand]
+    private Task ChooseTracksAsync() => _playFileId is { } file ? ChooseFileTracksAsync(file) : Task.CompletedTask;
+
+    internal Task ChooseFileTracksAsync(int fileId) => _s.Launcher.PlayWithTracksAsync(fileId);
+
     /// <param name="playerId">The player for this one start; null for the one Play names.</param>
     internal Task PlayFileAsync(int fileId, string? playerId = null)
     {
@@ -1075,9 +1074,11 @@ public sealed partial class TitleViewModel : PageViewModel, IServerPage
     /// <summary>Opens a room on the file with this device as host; why it couldn't goes to the activity log.</summary>
     internal Task StartRoomAsync(int fileId) => _s.Party?.StartRoomAsync(fileId) ?? Task.CompletedTask;
 
-    private void RaiseWatchTogetherChanged()
+    private void RaisePlaybackActionsChanged()
     {
         OnPropertyChanged(nameof(CanWatchTogether));
+        OnPropertyChanged(nameof(CanChooseTracks));
+        OnPropertyChanged(nameof(ShowMore));
         WatchTogetherCommand.NotifyCanExecuteChanged();
     }
 

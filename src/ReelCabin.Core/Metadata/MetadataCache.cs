@@ -101,10 +101,12 @@ public sealed class MetadataCache(
     private List<SearchCandidate> WithKnownRatings(IReadOnlyList<SearchCandidate> found)
     {
         var chosen = source();
-        return found
-            .Select(c => RatingProjection.Apply(
-                c, store.GetTitle(inLibrary(c.TmdbId, c.Kind) ? CacheScope.Library : CacheScope.Search, c.TmdbId, c.Kind)?.Details.ImdbRating, chosen))
-            .ToList();
+        return found.Select(c =>
+        {
+            var scope = inLibrary(c.TmdbId, c.Kind) ? CacheScope.Library : CacheScope.Search;
+            var details = store.GetTitle(scope, c.TmdbId, c.Kind)?.Details;
+            return RatingProjection.Apply(c, details?.ImdbRating, chosen, details?.ImdbVotes ?? 0);
+        }).ToList();
     }
 
     public async Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct)

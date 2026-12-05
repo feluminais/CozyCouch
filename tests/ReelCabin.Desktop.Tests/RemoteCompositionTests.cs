@@ -81,7 +81,7 @@ public sealed class RemoteCompositionTests
                     new PlayerDetector(_ => true, () => [], sp.GetRequiredService<ActivityHub>()),
                     sp.GetRequiredService<SettingsStore>(),
                     sp.GetRequiredService<ActivityHub>(),
-                    _ => player));
+                    (_, _) => player));
 
                 // A clock that stands still: nothing sends on the outbox's timer, so what's sent, the host sent.
                 services.AddSingleton(sp => new ProgressOutbox(

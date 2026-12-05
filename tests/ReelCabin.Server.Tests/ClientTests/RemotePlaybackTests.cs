@@ -116,7 +116,7 @@ public sealed class RemotePlaybackTests
             Source = new RemotePlaybackSource(Client, Urls, Outbox);
             var settings = new SettingsStore(Path.Combine(_dir, "settings.json"));
             settings.Save(new AppSettings { DefaultPlayerId = "mpv" });
-            Service = new PlaybackService(Source, Outbox, new PlayerDetector(_ => !noPlayer, () => [], Hub), settings, Hub, _ =>
+            Service = new PlaybackService(Source, Outbox, new PlayerDetector(_ => !noPlayer, () => [], Hub), settings, Hub, (_, _) =>
             {
                 var player = new FakePlayer(tracksProgress: !launchOnly);
                 Players.Add(player);

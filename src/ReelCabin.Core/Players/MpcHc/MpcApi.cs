@@ -11,6 +11,8 @@ public static class MpcApi
     public const uint CMD_STATE = 0x50000001;
     public const uint CMD_PLAYMODE = 0x50000002;
     public const uint CMD_NOWPLAYING = 0x50000003;
+    public const uint CMD_LISTSUBTITLETRACKS = 0x50000004;
+    public const uint CMD_LISTAUDIOTRACKS = 0x50000005;
     public const uint CMD_PLAYLIST = 0x50000006;
     public const uint CMD_CURRENTPOSITION = 0x50000007;
     public const uint CMD_NOTIFYSEEK = 0x50000008;
@@ -22,6 +24,10 @@ public static class MpcApi
     public const uint CMD_PLAY = 0xA0000004;
     public const uint CMD_PAUSE = 0xA0000005;
     public const uint CMD_SETPOSITION = 0xA0002000;
+    public const uint CMD_SETAUDIOTRACK = 0xA0002004;
+    public const uint CMD_SETSUBTITLETRACK = 0xA0002005;
+    public const uint CMD_GETSUBTITLETRACKS = 0xA0003000;
+    public const uint CMD_GETAUDIOTRACKS = 0xA0003001;
     public const uint CMD_GETNOWPLAYING = 0xA0003002;
     public const uint CMD_GETPLAYLIST = 0xA0003003;
     public const uint CMD_GETCURRENTPOSITION = 0xA0003004;

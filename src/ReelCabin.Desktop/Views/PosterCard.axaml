@@ -20,7 +20,7 @@
         <Style Selector="views|PosterCard.homeCard controls|Marquee.cardRating">
             <Setter Property="Grid.Row" Value="1" />
         </Style>
-        <Style Selector="controls|Marquee.cardRating.withShowLabel">
+        <Style Selector="controls|Marquee.cardRating.withShowLabel, controls|Marquee.cardRating.withVoteCounts">
             <Setter Property="IsScrolling" Value="False" />
         </Style>
     </views:PosterHost.Styles>
@@ -64,6 +64,7 @@
                 </controls:Marquee>
                 <controls:Marquee Classes="cardRating"
                                   Classes.withShowLabel="{Binding HomeShowLabel, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                  Classes.withVoteCounts="{Binding HasVoteCounts}"
                                   Margin="0,6,0,0" IsVisible="{Binding HasRatingLine}">
                     <controls:RatingLine Ratings="{Binding Ratings}" TrailingText="{Binding HomeShowLabel}"
                                          TextElement.Foreground="{DynamicResource MutedTextBrush}"

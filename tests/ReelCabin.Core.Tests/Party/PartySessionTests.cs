@@ -45,7 +45,7 @@ public sealed class PartySessionTests : IAsyncLifetime
         _settings = new SettingsStore(Path.Combine(_dir, "settings.json"));
         _settings.Save(new AppSettings { DefaultPlayerId = "mpv" });
         _folderId = new FolderStore(_db).Add(_library.Root).Id;
-        _playback = new PlaybackService(source, source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub, _ =>
+        _playback = new PlaybackService(source, source, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub, (_, _) =>
         {
             var player = new FakePlayerSession { ClosesAsItStarts = PlayersCloseAsTheyStart };
             Players.Add(player);

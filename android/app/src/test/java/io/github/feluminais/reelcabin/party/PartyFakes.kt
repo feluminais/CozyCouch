@@ -10,6 +10,7 @@ import io.github.feluminais.reelcabin.net.PartyMember
 import io.github.feluminais.reelcabin.net.PartyState
 import io.github.feluminais.reelcabin.net.PartyStatus
 import io.github.feluminais.reelcabin.net.PartySummary
+import io.github.feluminais.reelcabin.player.PlaybackTracks
 import io.github.feluminais.reelcabin.player.Player
 import io.github.feluminais.reelcabin.player.PlayerState
 import io.github.feluminais.reelcabin.player.VideoFit
@@ -166,7 +167,7 @@ internal class ClockPlayer(private val now: () -> Long) : Player {
         put(positionAt(now()), playing = false)
     }
 
-    override fun open(url: String, startS: Double, paused: Boolean, subtitleUrls: List<String>) = Unit
+    override fun open(url: String, startS: Double, paused: Boolean, subtitleUrls: List<String>, tracks: PlaybackTracks) = Unit
 
     override fun play() {
         commands += "play"

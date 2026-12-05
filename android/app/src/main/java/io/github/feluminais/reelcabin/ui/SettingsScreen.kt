@@ -95,6 +95,11 @@ public fun SettingsScreen(
                 }
             }
             Rule()
+            if (state.player != PlayerChoice.AnotherPlayer) {
+                Heading(stringResource(R.string.settings_track_defaults))
+                TrackDefaults(state.tracks, playback)
+                Rule()
+            }
             PlaybackSection(state.gestures, playback)
             Rule()
             Heading(stringResource(R.string.settings_server))
@@ -284,7 +289,7 @@ private fun SwitchRow(
 
 /** A row that does [onClick], named by [title] with [detail] under it. */
 @Composable
-private fun ActionRow(title: String, detail: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ActionRow(title: String, detail: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     TwoLines(
         title,
         detail,

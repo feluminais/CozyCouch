@@ -38,29 +38,42 @@ public class CollectionsPageTests
         return page;
     }
 
-    [AvaloniaFact]
-    public async Task CollectionActions_AreNamedIconsCentredOnBack()
+    [AvaloniaTheory]
+    [InlineData(900, false)]
+    [InlineData(460, true)]
+    public async Task CollectionActions_AreNamedIconsBesideTheHeadingAndBelowBack(int width, bool longName)
     {
         var page = await Opened();
+        if (longName)
+        {
+            _world.AddCollection(2, new string('W', 120), 1);
+            await page.RefreshAsync();
+            page.OpenCollection(2);
+        }
+
         var view = new CollectionsView { DataContext = page };
-        var window = new Window { Content = view, Width = 900, Height = 600 };
+        var window = new Window { Content = view, Width = width, Height = 600 };
         window.Show();
         try
         {
             Ui.Flush();
             var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
             var back = Assert.Single(buttons, b => b.Name == "BackButton");
-            var backLabel = Assert.Single(back.GetVisualDescendants().OfType<TextBlock>());
+            var title = Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(), t => t.Classes.Contains("pageTitle"));
             double Middle(Control control) => control.TranslatePoint(new Point(0, control.Bounds.Height / 2), view)!.Value.Y;
+            double Left(Control control) => control.TranslatePoint(default, view)!.Value.X;
+            Assert.True(Middle(back) + back.Bounds.Height / 2 < Middle(title) - title.Bounds.Height / 2);
 
-            foreach (var (command, name) in new[] { (page.RenameCollectionCommand, "Rename"), (page.DeleteCollectionCommand, "Delete collection") })
+            foreach (var (command, name) in new[] { (page.RenameCollectionCommand, "Rename collection"), (page.DeleteCollectionCommand, "Delete collection") })
             {
                 var button = Assert.Single(buttons, b => ReferenceEquals(b.Command, command));
                 Assert.Equal(name, AutomationProperties.GetName(button));
                 Assert.Equal(name, ToolTip.GetTip(button));
                 Assert.Empty(button.GetVisualDescendants().OfType<TextBlock>());
                 var icon = Assert.Single(button.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
-                Assert.InRange(Middle(icon) - Middle(backLabel), -1.5, 1.5);
+                Assert.InRange(Middle(icon) - Middle(title), -1.5, 1.5);
+                Assert.InRange(Left(button) - (Left(title) + title.Bounds.Width), 8, 52);
+                Assert.True(Left(button) + button.Bounds.Width <= view.Bounds.Width);
             }
         }
         finally

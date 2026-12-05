@@ -17,6 +17,14 @@
     </UserControl.Resources>
 
     <DockPanel>
+        <Button x:Name="BackButton" DockPanel.Dock="Top" Classes="textLink" Command="{Binding CloseCollectionCommand}"
+                IsVisible="{Binding ShowCollectionActions}" HorizontalAlignment="Left" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+                <Path Classes="icon" Data="M12 4.5 L6.5 10 L12 15.5" Margin="-5,0,0,0" />
+                <TextBlock Text="Back" VerticalAlignment="Center" />
+            </StackPanel>
+        </Button>
+
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,20">
             <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
                 <ComboBox Classes="sort" Margin="0,0,12,0" ItemsSource="{Binding SortOptions}"
@@ -42,30 +50,25 @@
                 <Button Content="Done" Command="{Binding StopAddingCommand}"
                         IsVisible="{Binding IsAdding}" VerticalAlignment="Center" />
             </WrapPanel>
-            <controls:Marquee IsScrolling="False" Tip="{Binding CollectionName}">
-                <TextBlock Classes="pageTitle" Text="{Binding Heading}" VerticalAlignment="Center" Margin="0,0,16,0"
-                           TextTrimming="CharacterEllipsis" />
-            </controls:Marquee>
+            <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left">
+                <controls:Marquee IsScrolling="False" Tip="{Binding CollectionName}">
+                    <TextBlock Classes="pageTitle" Text="{Binding Heading}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                </controls:Marquee>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="12,0,0,0"
+                            VerticalAlignment="Center" IsVisible="{Binding ShowCollectionActions}">
+                    <Button Classes="icon" Command="{Binding RenameCollectionCommand}"
+                            ToolTip.Tip="Rename collection" AutomationProperties.Name="Rename collection">
+                        <Path Classes="icon" Data="{StaticResource IconRename}" />
+                    </Button>
+                    <Button Classes="icon danger" Command="{Binding DeleteCollectionCommand}"
+                            ToolTip.Tip="Delete collection" AutomationProperties.Name="Delete collection">
+                        <Path Classes="icon" Data="{StaticResource IconDelete}" />
+                    </Button>
+                </StackPanel>
+            </Grid>
         </DockPanel>
 
-        <!-- Inside a collection: the way back, and what can be done with the collection. -->
-        <WrapPanel DockPanel.Dock="Top" Margin="0,-12,0,12" IsVisible="{Binding ShowCollectionActions}">
-            <Button x:Name="BackButton" Classes="textLink" Command="{Binding CloseCollectionCommand}"
-                    VerticalAlignment="Center" Margin="0,0,24,4">
-                <StackPanel Orientation="Horizontal" Spacing="2">
-                    <Path Classes="icon" Data="M12 4.5 L6.5 10 L12 15.5" Margin="-5,0,0,0" />
-                    <TextBlock Text="Back" VerticalAlignment="Center" />
-                </StackPanel>
-            </Button>
-            <Button Classes="icon" Command="{Binding RenameCollectionCommand}" Margin="0,0,4,4"
-                    ToolTip.Tip="Rename" AutomationProperties.Name="Rename">
-                <Path Classes="icon" Data="{StaticResource IconRename}" />
-            </Button>
-            <Button Classes="icon danger" Command="{Binding DeleteCollectionCommand}" Margin="0,0,4,4"
-                    ToolTip.Tip="Delete collection" AutomationProperties.Name="Delete collection">
-                <Path Classes="icon" Data="{StaticResource IconDelete}" />
-            </Button>
-        </WrapPanel>
         <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Click a title to add it to the collection, or to take it out."
                    Margin="0,-12,0,12" IsVisible="{Binding IsAdding}" />
 

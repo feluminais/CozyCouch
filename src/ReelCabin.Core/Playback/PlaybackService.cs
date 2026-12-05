@@ -16,7 +16,8 @@ public interface IPlaybackService
     /// <paramref name="fromStart"/> is set. Problems are logged to the activity hub, not thrown.
     /// </summary>
     /// <param name="playerId">The player for this one start (see <see cref="PlayerDetector.Installed"/>); null for the chosen one.</param>
-    Task PlayAsync(int fileId, bool fromStart, CancellationToken ct, string? playerId = null);
+    /// <param name="tracks">Track preferences for this start, or null to use Settings.</param>
+    Task PlayAsync(int fileId, bool fromStart, CancellationToken ct, string? playerId = null, PlaybackTracks? tracks = null);
 
     /// <summary>
     /// A launch-only player closed, or a player that reports progress closed without having reported anything, so
@@ -89,7 +90,7 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
     private readonly PlayerDetector _detector;
     private readonly SettingsStore _settings;
     private readonly ActivityHub _hub;
-    private readonly Func<PlayerInfo, IPlayerSession> _createSession;
+    private readonly Func<PlayerInfo, PlaybackTracks, IPlayerSession> _createSession;
 
     private readonly SemaphoreSlim _playGate = new(1, 1);
     private readonly Lock _stateGate = new();
@@ -112,14 +113,14 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         PlayerDetector detector,
         SettingsStore settings,
         ActivityHub hub,
-        Func<PlayerInfo, IPlayerSession>? createSession = null)
+        Func<PlayerInfo, PlaybackTracks, IPlayerSession>? createSession = null)
     {
         _source = source;
         _progress = progress;
         _detector = detector;
         _settings = settings;
         _hub = hub;
-        _createSession = createSession ?? PlayerSessionFactory.Create;
+        _createSession = createSession ?? ((player, tracks) => PlayerSessionFactory.Create(player, tracks));
     }
 
     public event Action<int, string>? AskFinished;
@@ -144,11 +145,11 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
     /// </summary>
     public bool EndedWithNews => _endedWithNews;
 
-    public Task PlayAsync(int fileId, bool fromStart, CancellationToken ct, string? playerId = null) =>
-        PlayGatedAsync(fileId, fromStart, playerId, null, ct);
+    public Task PlayAsync(int fileId, bool fromStart, CancellationToken ct, string? playerId = null, PlaybackTracks? tracks = null) =>
+        PlayGatedAsync(fileId, fromStart, playerId, tracks, null, ct);
 
     public Task<IControllablePlayer?> PlayControlledAsync(int fileId, TimeSpan startAt, bool paused, CancellationToken ct) =>
-        PlayGatedAsync(fileId, fromStart: false, playerId: null, new ControlledStart(startAt, paused), ct);
+        PlayGatedAsync(fileId, fromStart: false, playerId: null, tracks: null, new ControlledStart(startAt, paused), ct);
 
     /// <summary>
     /// Follows a player the viewer started without ReelCabin (see <see cref="IAttachableSession"/>): from then on the
@@ -295,12 +296,13 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
 
     /// <param name="controlled">How to start a player the app drives, or null to start as Play does.</param>
     /// <returns>The player when <paramref name="controlled"/> is set and it started; otherwise null.</returns>
-    private async Task<IControllablePlayer?> PlayGatedAsync(int fileId, bool fromStart, string? playerId, ControlledStart? controlled, CancellationToken ct)
+    private async Task<IControllablePlayer?> PlayGatedAsync(int fileId, bool fromStart, string? playerId, PlaybackTracks? tracks,
+        ControlledStart? controlled, CancellationToken ct)
     {
         await _playGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await PlayCoreAsync(fileId, fromStart, playerId, controlled, ct).ConfigureAwait(false);
+            return await PlayCoreAsync(fileId, fromStart, playerId, tracks, controlled, ct).ConfigureAwait(false);
         }
         catch (ServerUnreachableException)
         {
@@ -345,7 +347,8 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         ProgressChanged?.Invoke();
     }
 
-    private async Task<IControllablePlayer?> PlayCoreAsync(int fileId, bool fromStart, string? playerId, ControlledStart? controlled, CancellationToken ct)
+    private async Task<IControllablePlayer?> PlayCoreAsync(int fileId, bool fromStart, string? playerId, PlaybackTracks? tracks,
+        ControlledStart? controlled, CancellationToken ct)
     {
         var target = await _source.ResolveAsync(fileId, ct).ConfigureAwait(false);
         if (target is null)
@@ -415,7 +418,7 @@ public sealed class PlaybackService : IPlaybackService, IAsyncDisposable
         IPlayerSession session;
         try
         {
-            session = _createSession(player);
+            session = _createSession(player, tracks ?? settings.PlaybackTracks ?? new());
         }
         catch (ArgumentException)
         {

@@ -1,5 +1,9 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Playback;
@@ -40,6 +44,29 @@ public sealed class SettingsViewModelTests : IDisposable
         Ui.Flush();
     }
 
+    [AvaloniaFact]
+    public void VoteCountsSwitchPersists_AndUpdatesTheRatingDisplayPreference()
+    {
+        var store = Store;
+        var ratings = new RatingSwitches(store);
+        var model = Create(store);
+        var view = new SettingsView { DataContext = model };
+        var window = new Window { Content = view, Width = 900, Height = 720 };
+        window.Show();
+        try
+        {
+            var toggle = view.FindControl<ToggleSwitch>("VoteCountsSwitch")!;
+            Assert.False(toggle.IsChecked);
+            toggle.SetCurrentValue(ToggleSwitch.IsCheckedProperty, true);
+            Assert.True(ratings.Current.ShowVoteCounts);
+            Assert.True(Store.Load().Ratings.ShowVoteCounts);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     // A fake provider that is "no key" until the settings file holds one, and counts what it was asked.
     private sealed class KeyGatedProvider(Func<AppSettings> settings) : IMetadataProvider
     {
@@ -60,6 +87,82 @@ public sealed class SettingsViewModelTests : IDisposable
         public Task<TitleDetails> GetTitleAsync(int tmdbId, TitleKind kind, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<SeasonDetails> GetSeasonAsync(int showTmdbId, int season, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void PlaybackDefaults_LoadAndSaveSeparately()
+    {
+        var model = Create();
+        Assert.Null(model.TrackPreferences.Audio?.Code);
+        Assert.Null(model.TrackPreferences.Subtitles?.Code);
+
+        model.TrackPreferences.Audio = model.TrackPreferences.AudioOptions.Single(o => o.Code == "uk");
+        model.TrackPreferences.Subtitles = model.TrackPreferences.SubtitleOptions.Single(o => o.Code == PlaybackTracks.Off);
+
+        var reopened = Create();
+        Assert.Equal(new PlaybackTracks("uk", PlaybackTracks.Off), reopened.TrackPreferences.Choice);
+    }
+
+    [AvaloniaFact]
+    public void PlaybackDefaults_AreEditableInTheSettingsView()
+    {
+        var view = new SettingsView { DataContext = Create() };
+        var window = new Window { Width = 680, Height = 720, Content = view };
+        window.Show();
+        try
+        {
+            Ui.Flush();
+            var tracks = view.GetVisualDescendants().OfType<TrackPreferencesView>().Single();
+            tracks.BringIntoView();
+            Ui.Flush();
+            var pickers = tracks.GetVisualDescendants().OfType<ComboBox>().ToArray();
+            Assert.Equal(2, pickers.Length);
+            pickers[0].SelectedItem = pickers[0].Items.Cast<TrackOption>().Single(o => o.Code == "ja");
+            pickers[1].SelectedItem = pickers[1].Items.Cast<TrackOption>().Single(o => o.Code == "en");
+            Ui.Flush();
+
+            Assert.Equal(new PlaybackTracks("ja", "en"), Store.Load().PlaybackTracks);
+            Capture(window, "playback-defaults");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task TrackDialog_UsesTheSelectedPlayerAndReturnsTheOnePlayChoices()
+    {
+        var owner = new Window();
+        owner.Show();
+        try
+        {
+            var player = new PlayerInfo("mpc-hc", "MPC-HC", @"C:\Tools\mpc-hc64.exe", TracksProgress: true);
+            var defaults = new PlaybackTracks("ja", PlaybackTracks.Off);
+            var dialog = new TrackPreferencesDialog([player], player.Id, defaults);
+            var answer = dialog.ShowDialog<TrackStart?>(owner);
+            Ui.Flush();
+            Capture(dialog, "playback-this-video");
+            var subtitles = dialog.GetVisualDescendants().OfType<TrackPreferencesView>().Single();
+            var tracks = Assert.IsType<TrackPreferencesViewModel>(subtitles.DataContext);
+            tracks.Subtitles = tracks.SubtitleOptions.Single(o => o.Code == "en");
+            dialog.FindControl<Button>("PlayButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.Equal(new TrackStart(player.Id, new PlaybackTracks("ja", "en")), await answer);
+        }
+        finally
+        {
+            owner.Close();
+        }
+    }
+
+    private static void Capture(Window window, string name)
+    {
+        if (Environment.GetEnvironmentVariable("REELCABIN_TRACK_PREVIEW") is not { } folder) return;
+        window.UpdateLayout();
+        using var shot = window.CaptureRenderedFrame();
+        using var output = File.Create(Path.Combine(folder, name + ".png"));
+        shot!.Save(output, PngBitmapEncoderOptions.Default);
     }
 
     [Fact]

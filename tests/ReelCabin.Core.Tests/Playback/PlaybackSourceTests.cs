@@ -26,7 +26,7 @@ public sealed class PlaybackSourceTests : IDisposable
         _settings = new SettingsStore(Path.Combine(_dir, "settings.json"));
         _settings.Save(new AppSettings { DefaultPlayerId = "mpv" });
         _service = new PlaybackService(_source, _sink, new PlayerDetector(_ => true, () => [], _hub), _settings, _hub,
-            player =>
+            (player, _) =>
             {
                 var session = new FakePlayerSession(player.TracksProgress);
                 _sessions.Add(session);

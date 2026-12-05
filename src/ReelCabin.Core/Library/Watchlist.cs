@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ReelCabin.Core.Metadata;
 using ReelCabin.Core.Settings;
 using ReelCabin.Core.Storage;
@@ -20,7 +21,9 @@ public sealed record WatchlistEntry(
     TitleFacts? Facts,
     RatingSource? RatingFrom = null,
     double? TmdbRating = null,
-    double? ImdbRating = null);
+    double? ImdbRating = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int TmdbVotes = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ImdbVotes = 0);
 
 /// <summary>
 /// The owner's watchlist. A saved title leaves the list once its movie is watched, or its show started, after it was
@@ -71,7 +74,7 @@ public sealed class Watchlist(
             if (cache.Stored(item.TmdbId, item.Kind) is not { } d) continue;
 
             entries.Add(new WatchlistEntry(item.TmdbId, item.Kind, d.Name, d.Year, d.EndYear, d.PosterPath, d.Rating,
-                item.Added, onDisk?.TitleId, d.Facts, d.RatingFrom, d.TmdbValue, d.ImdbRating));
+                item.Added, onDisk?.TitleId, d.Facts, d.RatingFrom, d.TmdbValue, d.ImdbRating, d.TmdbVotes, d.ImdbVotes));
         }
 
         return entries;

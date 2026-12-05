@@ -65,6 +65,28 @@ public class MpcHcSessionTests
     }
 
     [Fact]
+    public async Task Session_PicksAudioAndTurnsOffSubtitlesForTheLaunchedFile()
+    {
+        await using var session = Create();
+        session.StartTracks = new PlaybackTracks("ja", PlaybackTracks.Off);
+        _transport.Reply = (cmd, _) => cmd == MpcApi.CMD_GETAUDIOTRACKS
+            ? (MpcApi.CMD_LISTAUDIOTRACKS, "A: English [eng]|A: Japanese [jpn]|0")
+            : null;
+        await session.StartAsync(@"C:\Videos\test.mp4", null, Ct);
+        _transport.Receive(MpcApi.CMD_CONNECT, "4660");
+        _transport.Receive(MpcApi.CMD_STATE, "2");
+        _transport.Receive(MpcApi.CMD_NOWPLAYING, @"test|||C:\Videos\test.mp4|30.000");
+
+        Assert.Equal(["1"], _transport.SentTo(PlayerHwnd, MpcApi.CMD_SETAUDIOTRACK));
+        Assert.Equal(["-1"], _transport.SentTo(PlayerHwnd, MpcApi.CMD_SETSUBTITLETRACK));
+
+        _transport.Receive(MpcApi.CMD_STATE, "0");
+        _transport.Receive(MpcApi.CMD_STATE, "2");
+        _transport.Receive(MpcApi.CMD_NOWPLAYING, @"next|||C:\Videos\next.mp4|30.000");
+        Assert.Single(_transport.SentTo(PlayerHwnd, MpcApi.CMD_GETAUDIOTRACKS));
+    }
+
+    [Fact]
     public async Task Session_SetsPositionAfterLoaded()
     {
         await using var session = await StartConnectedAsync(startAt: TimeSpan.FromSeconds(754.5));

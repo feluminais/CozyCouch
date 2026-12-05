@@ -351,6 +351,8 @@ public sealed partial class EpisodeItem : EditableItem
         {
             entries.Add(new("Play", PlayAsync));
             entries.AddRange(PlayerChoice.Menu(_page.Players, "Play in", player => _page.PlayFileAsync(FileId.Value, player)));
+            if (_page.Players.Any(p => p.SupportsTrackPreferences))
+                entries.Add(new("Audio and subtitles…", () => _page.ChooseFileTracksAsync(FileId.Value)));
             if (_page.CanStartRooms) entries.Add(new("Watch together", () => _page.StartRoomAsync(FileId.Value)));
         }
 

@@ -60,7 +60,7 @@ public interface Player : PlaybackTuning {
     public val state: StateFlow<PlayerState>
 
     /** Opens [url] at [startS] seconds, with [subtitleUrls] offered as extra subtitle tracks. */
-    public fun open(url: String, startS: Double, paused: Boolean, subtitleUrls: List<String>)
+    public fun open(url: String, startS: Double, paused: Boolean, subtitleUrls: List<String>, tracks: PlaybackTracks = PlaybackTracks())
 
     public fun play()
 

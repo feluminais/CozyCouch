@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using ReelCabin.Core.Library;
 using ReelCabin.Core.Metadata;
+using ReelCabin.Core.Players;
 using ReelCabin.Desktop.Controls;
 using ReelCabin.Desktop.ViewModels;
 using ReelCabin.Desktop.Views;
@@ -277,6 +278,13 @@ public sealed class Dialogs
         if (ShownOwner() is not { } owner) return null;
 
         return await new FinishedPromptDialog(title).ShowDialog<bool?>(owner);
+    }
+
+    public async Task<TrackStart?> ChooseTracksAsync(IReadOnlyList<PlayerInfo> players, string? preferredPlayer, PlaybackTracks defaults)
+    {
+        if (players.Count == 0 || ShownOwner() is not { } owner) return null;
+
+        return await new TrackPreferencesDialog(players, preferredPlayer, defaults).ShowDialog<TrackStart?>(owner);
     }
 
     /// <summary>Shows a Sharing page panel; finishes when it has closed.</summary>

@@ -101,6 +101,8 @@ public sealed class CardMenu
             var play = card.State.Resumes ? "Resume" : "Play";
             entries.Add(new MenuEntry(play, () => PlayAsync(card)));
             entries.AddRange(PlayerChoice.Menu(Players, play + " in", player => PlayAsync(card, player)));
+            if (Players.Any(p => p.SupportsTrackPreferences))
+                entries.Add(new MenuEntry("Audio and subtitles…", () => PlayAsync(card.FileId, card.TitleId, chooseTracks: true)));
         }
 
         entries.AddRange(WatchedEntries(cards, page, one: true));
@@ -450,13 +452,19 @@ public sealed class CardMenu
     private Task PlayAsync(PosterCardViewModel card, string? playerId = null) => PlayAsync(card.FileId, card.TitleId, playerId);
 
     /// <param name="playerId">The player for this one start; null for the chosen one.</param>
-    private async Task PlayAsync(int? fileId, int titleId, string? playerId = null)
+    private async Task PlayAsync(int? fileId, int titleId, string? playerId = null, bool chooseTracks = false)
     {
         try
         {
             // Finding the player and the next file can touch a slow drive.
-            var (player, file) = await Task.Run(() => (playerId ?? _s.PlayerName(), fileId ?? _s.Library.NextEpisodeFileId(titleId)));
-            if (player is null) _openSettings();
+            var (player, file) = await Task.Run(() => (chooseTracks ? null : playerId ?? _s.PlayerName(),
+                fileId ?? _s.Library.NextEpisodeFileId(titleId)));
+            if (chooseTracks)
+            {
+                if (file is { } selected) await _s.Launcher.PlayWithTracksAsync(selected);
+                else await Dialogs.Message("Nothing to play");
+            }
+            else if (player is null) _openSettings();
             else if (file is { } id) await _s.Launcher.PlayAsync(id, playerId);
             else await Dialogs.Message("Nothing to play");
         }

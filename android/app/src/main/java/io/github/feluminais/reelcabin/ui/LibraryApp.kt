@@ -75,6 +75,7 @@ import io.github.feluminais.reelcabin.library.TitleEvent
 import io.github.feluminais.reelcabin.library.TitleViewModel
 import io.github.feluminais.reelcabin.party.PartyBarViewModel
 import io.github.feluminais.reelcabin.player.MpvPlayer
+import io.github.feluminais.reelcabin.player.PlaybackTracks
 import io.github.feluminais.reelcabin.player.PlayerViewModel
 import io.github.feluminais.reelcabin.ui.downloads.problemText
 import io.github.feluminais.reelcabin.ui.library.ConnectionStatus
@@ -334,6 +335,7 @@ private fun PlayerPage(navController: NavHostController, session: LibrarySession
             route.fileId,
             session.downloads,
             session.party,
+            trackDefaults = { (session.preferences.tracks() as? Outcome.Ok)?.value ?: PlaybackTracks() },
         ) { MpvPlayer(context) },
     )
     val state by player.state.collectAsStateWithLifecycle()
@@ -504,6 +506,8 @@ private fun SettingsPage(session: LibrarySession, players: ExternalPlayers, shar
         onSignOut = settings::onSignOut,
         playback = PlaybackSettingsActions(
             onSkipChange = settings::onSkipChosen,
+            onAudioLanguageChange = settings::onAudioLanguageChosen,
+            onSubtitlesChange = settings::onSubtitlesChosen,
             onSwipesChange = settings::onSwipesChanged,
             onHorizontalSeekChange = settings::onHorizontalSeekChanged,
             onHoldSpeedChange = settings::onHoldSpeedChosen,

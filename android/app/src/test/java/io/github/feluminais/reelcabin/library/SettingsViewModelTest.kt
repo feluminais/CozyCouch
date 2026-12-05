@@ -14,6 +14,7 @@ import io.github.feluminais.reelcabin.downloads.download
 import io.github.feluminais.reelcabin.external.ExternalPlayer
 import io.github.feluminais.reelcabin.net.ServerEndpoint
 import io.github.feluminais.reelcabin.net.TestCertificate
+import io.github.feluminais.reelcabin.player.PlaybackTracks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -88,6 +89,20 @@ class SettingsViewModelTest {
 
         assertEquals(Gestures(skipSeconds = 30, swipes = false), vm.state.value.gestures)
         assertEquals(Gestures(skipSeconds = 30, swipes = false), settings(test).state.first { it.accountName.isNotEmpty() }.gestures)
+    }
+
+    @Test
+    fun TrackDefaults_AreKeptWhenSettingsReopens() = runTest(main) {
+        val test = joined()
+        val vm = settings(test)
+        assertEquals(PlaybackTracks(), vm.state.first { it.accountName.isNotEmpty() }.tracks)
+
+        vm.onAudioLanguageChosen("ja")
+        vm.onSubtitlesChosen(PlaybackTracks.OFF)
+
+        val expected = PlaybackTracks("ja", PlaybackTracks.OFF)
+        assertEquals(expected, vm.state.value.tracks)
+        assertEquals(expected, settings(test).state.first { it.accountName.isNotEmpty() }.tracks)
     }
 
     @Test

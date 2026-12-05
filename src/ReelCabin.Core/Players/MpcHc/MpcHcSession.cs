@@ -68,6 +68,12 @@ public sealed class MpcHcSession : IControllablePlayer
     private Timer? _pollTimer;
     private int _polling;
     private TaskCompletionSource<TimeSpan>? _positionReply;
+    private bool _startTracksApplied;
+    private bool _playAfterSelectingTracks;
+    private bool _awaitAudioTracks;
+    private bool _awaitSubtitleTracks;
+
+    internal PlaybackTracks StartTracks { get; set; } = new();
 
     /// <param name="player">MPC-HC as detected; <see cref="PlayerInfo.ExePath"/> is launched.</param>
     /// <param name="transportFactory">Creates the window MPC-HC talks to; called once by <see cref="StartAsync"/>.</param>
@@ -90,8 +96,8 @@ public sealed class MpcHcSession : IControllablePlayer
     }
 
     /// <summary>A session wired to a real message window and process.</summary>
-    public static MpcHcSession Create(PlayerInfo player, TimeSpan? pollInterval = null) =>
-        new(player, () => new MessageWindow(), PlayerProcess.Start, pollInterval);
+    public static MpcHcSession Create(PlayerInfo player, TimeSpan? pollInterval = null, PlaybackTracks? tracks = null) =>
+        new(player, () => new MessageWindow(), PlayerProcess.Start, pollInterval) { StartTracks = tracks ?? new() };
 
     public bool TracksProgress => true;
 
@@ -111,6 +117,8 @@ public sealed class MpcHcSession : IControllablePlayer
             _started = true;
             _startAt = startAt > TimeSpan.Zero ? startAt : null;
             _filePath = filePath;
+            _playAfterSelectingTracks = !paused && (StartTracks.AudioCode is not null ||
+                StartTracks.Subtitles is PlaybackTracks.On or PlaybackTracks.Off || StartTracks.SubtitleCode is not null);
         }
 
         IMpcTransport transport;
@@ -133,7 +141,7 @@ public sealed class MpcHcSession : IControllablePlayer
         // A new instance even when MPC-HC is set to reuse a running one: a file handed over to another
         // instance would leave this session talking to a process that has already exited.
         startInfo.ArgumentList.Add("/new");
-        if (paused) startInfo.ArgumentList.Add("/open");
+        if (paused || _playAfterSelectingTracks) startInfo.ArgumentList.Add("/open");
         startInfo.ArgumentList.Add(filePath);
 
         _sinceStart.Start();
@@ -291,6 +299,12 @@ public sealed class MpcHcSession : IControllablePlayer
             case MpcApi.CMD_NOWPLAYING:
                 OnNowPlaying(payload);
                 break;
+            case MpcApi.CMD_LISTAUDIOTRACKS:
+                OnTracks(payload, subtitles: false);
+                break;
+            case MpcApi.CMD_LISTSUBTITLETRACKS:
+                OnTracks(payload, subtitles: true);
+                break;
             case MpcApi.CMD_PLAYLIST:
                 OnPlaylist(payload);
                 break;
@@ -327,6 +341,7 @@ public sealed class MpcHcSession : IControllablePlayer
             {
                 if (!_fileLoaded) return; // The state before the launched file loaded is not a file closing.
                 (_fileLoaded, _loadedRaised, _nowPlaying, _filePath, _awaitedName) = (false, false, null, "", null);
+                (_awaitAudioTracks, _awaitSubtitleTracks) = (false, false);
             }
 
             // The player stays open: it may be about to open the next file, which has its own FileChanged.
@@ -425,6 +440,7 @@ public sealed class MpcHcSession : IControllablePlayer
         TimeSpan duration;
         TimeSpan? startAt;
         int seeks;
+        bool selectTracks;
         lock (_gate)
         {
             if (_loadedRaised || !_fileLoaded || _nowPlaying is null || _awaitedName is not null) return;
@@ -433,10 +449,44 @@ public sealed class MpcHcSession : IControllablePlayer
             duration = _nowPlaying.Duration;
             (startAt, _startAt) = (_startAt, null); // only the launched file is resumed
             seeks = _seeks;
+            selectTracks = !_startTracksApplied;
+            _startTracksApplied = true;
         }
 
+        if (selectTracks) SelectStartTracks();
         Raise(new PlaybackEvent.Loaded(duration));
         if (startAt is { } at) _ = CheckSeekAsync(at, seeks);
+    }
+
+    private void SelectStartTracks()
+    {
+        var askAudio = StartTracks.AudioCode is not null;
+        var askSubtitles = StartTracks.Subtitles == PlaybackTracks.On || StartTracks.SubtitleCode is not null;
+        lock (_gate)
+        {
+            _awaitAudioTracks = askAudio;
+            _awaitSubtitleTracks = askSubtitles;
+        }
+
+        if (askAudio) SendToPlayer(MpcApi.CMD_GETAUDIOTRACKS, "");
+        if (askSubtitles) SendToPlayer(MpcApi.CMD_GETSUBTITLETRACKS, "");
+        if (StartTracks.Subtitles == PlaybackTracks.Off) SendToPlayer(MpcApi.CMD_SETSUBTITLETRACK, "-1");
+        if (_playAfterSelectingTracks) SendToPlayer(MpcApi.CMD_PLAY, "");
+    }
+
+    private void OnTracks(string payload, bool subtitles)
+    {
+        lock (_gate)
+        {
+            ref var pending = ref (subtitles ? ref _awaitSubtitleTracks : ref _awaitAudioTracks);
+            if (!pending) return;
+            pending = false;
+        }
+
+        var language = subtitles ? StartTracks.SubtitleCode : StartTracks.AudioCode;
+        if (MpcTrackNames.Choose(payload, language, subtitles) is { } track)
+            SendToPlayer(subtitles ? MpcApi.CMD_SETSUBTITLETRACK : MpcApi.CMD_SETAUDIOTRACK,
+                track.ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>

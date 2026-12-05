@@ -477,7 +477,8 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         {
             if (!shown.Add(card.TitleId)) continue;
             add(SectionOf(card.Kind), new Entry(SearchRank.Of(text, card.Name), true, order++, LibraryItem(
-                card.TitleId, card.Name, card.Year, RatingProjection.Of(card.Rating, card.RatingFrom, card.TmdbRating, card.ImdbRating))));
+                card.TitleId, card.Name, card.Year, RatingProjection.Of(card.Rating, card.RatingFrom, card.TmdbRating,
+                    card.ImdbRating, card.TmdbVotes, card.ImdbVotes))));
         }
 
         if (_onlineState != OnlineState.Ok) return;
@@ -486,7 +487,7 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         {
             var c = hit.Candidate;
             var rank = Math.Min(SearchRank.Of(text, c.Name), SearchRank.Of(text, c.OriginalName));
-            var ratings = RatingProjection.Of(c.Rating, c.RatingFrom, c.TmdbRating, c.ImdbRating);
+            var ratings = RatingProjection.Of(c.Rating, c.RatingFrom, c.TmdbRating, c.ImdbRating, c.VoteCount, c.ImdbVotes);
             if (hit.LibraryTitleId is { } id)
             {
                 if (shown.Add(id)) add(SectionOf(c.Kind), new Entry(rank, true, order++, LibraryItem(id, c.Name, c.Year, ratings)));
@@ -659,7 +660,8 @@ public sealed partial class SearchPaletteViewModel : ObservableObject
         {
             var first = shown[0];
             parts.Add("★ " + first.Value.ToString("0.0", CultureInfo.InvariantCulture)
-                + (first.Icon is { } source ? " " + SourcePill.Name(source) : ""));
+                + (first.Icon is { } source ? " " + SourcePill.Name(source) : "")
+                + (first.Votes > 0 ? " " + RatingLabel.FormatVotes(first.Votes) : ""));
         }
         return parts.Count > 0 ? string.Join(" · ", parts) : null;
     }
