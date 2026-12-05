@@ -182,7 +182,7 @@ public static class GuideTopics
                     [
                         new("Locate…", ["Points the folder to where it was moved or copied.", "Kept"]),
                         new("Disable", ["Takes the folder's titles out of the library. Enable brings them back.", "Kept"]),
-                        new("Remove", ["Takes the folder's titles out of the library.", "Deleted"], FallbackIcon: "IconDelete"),
+                        new("Remove", ["Takes the folder's titles out of the library.", "Progress, fixed matches and file edits deleted; title names, posters and collections kept"], FallbackIcon: "IconDelete"),
                     ],
                     [8, 18, 8])),
                 new("Notes",
@@ -218,7 +218,7 @@ public static class GuideTopics
                     "Show hidden (in Filters): adds the titles you hid to the page.",
                     "Sort menu: name, year, date added or Custom. In Custom, drag a poster to a new place.",
                 ]),
-                new("Change titles", ["Rename and Hide leave the files as they are.", "Delete from disk: lists the files, asks, then moves them to the Recycle Bin."],
+                new("Change titles", ["Rename and Hide leave the files as they are.", "Delete from disk: lists the files, asks, then moves them to the Recycle Bin when Windows allows it (network, removable or oversized files may be deleted permanently)."],
                     Table: new(
                         ["Action", "Mouse", "Keyboard"],
                         [
@@ -526,7 +526,7 @@ public static class GuideTopics
                 new("Notes",
                 [
                     "Away from your network, send an invite instead. The phone takes it under Paste the invite.",
-                    "Download (on a film or episode): keeps a copy on the phone while the person's Can download switch, in Sharing, is on. Play it offline from Downloads.",
+                    "Download (on a film or episode): saves a copy on the phone when the person's Can download switch, in Sharing, is on. Play it offline from Downloads. Turning Can download off blocks new downloads; copies already saved stay on the phone.",
                 ]),
             ],
             new("Open Sharing", MainWindowViewModel.SharingPage)),

@@ -17,18 +17,22 @@ public sealed class SchemaV19Tests : IDisposable
     }
 
     /// <summary>Turns an open current-schema database into what a v18 file looked like: Continue watching removals.</summary>
-    internal static void DowngradeToV18(SqliteConnection connection) => connection.Execute(
-        """
-        DROP TABLE recent_dismissed;
-        CREATE TABLE continue_dismissed (
-            user_id   INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
-            title_id  INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
-            played_at TEXT    NOT NULL,
-            PRIMARY KEY (user_id, title_id)
-        );
-        CREATE INDEX ix_continue_dismissed_title ON continue_dismissed(title_id);
-        PRAGMA user_version = 18;
-        """);
+    internal static void DowngradeToV18(SqliteConnection connection)
+    {
+        SchemaV20Tests.DowngradeToV19(connection);
+        connection.Execute(
+            """
+            DROP TABLE recent_dismissed;
+            CREATE TABLE continue_dismissed (
+                user_id   INTEGER NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+                title_id  INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+                played_at TEXT    NOT NULL,
+                PRIMARY KEY (user_id, title_id)
+            );
+            CREATE INDEX ix_continue_dismissed_title ON continue_dismissed(title_id);
+            PRAGMA user_version = 18;
+            """);
+    }
 
     private void MakeV18File()
     {
@@ -51,7 +55,7 @@ public sealed class SchemaV19Tests : IDisposable
         MakeV18File();
 
         using var connection = new LibraryDatabase(DbPath).Open();
-        Assert.Equal(19, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(20, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM sqlite_master WHERE name = 'continue_dismissed'"));
         Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM recent_dismissed"));
         Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM titles"));

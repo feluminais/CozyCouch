@@ -11,7 +11,7 @@ public sealed class ConfirmDeleteViewModel(DeletePreview preview)
 {
     public string Heading { get; } = $"Delete {Plural.Of(preview.Files.Count, "file")} of {preview.TitleName}?";
 
-    public string Intro => "These files go to the Recycle Bin.";
+    public string Intro => "Moves files to the Recycle Bin when Windows allows it.";
 
     public IReadOnlyList<PathRow> Paths { get; } = preview.Files
         .Select(f => new PathRow(f.Path, f.MayDeletePermanently ? "May be deleted permanently" : null))
@@ -20,10 +20,10 @@ public sealed class ConfirmDeleteViewModel(DeletePreview preview)
     public string SizeText { get; } = FormatSize(preview.TotalSize);
 
     /// <summary>
-    /// For several titles, how many of the files Windows may delete for good, said above the list so it is read without
-    /// scrolling; null otherwise (each such file says so beside its path).
+    /// How many of the files Windows may delete for good, shown above the list so it is read without scrolling;
+    /// null when no file is flagged.
     /// </summary>
-    public string? PermanentText { get; } = preview.TitleId == 0 && preview.Files.Count(f => f.MayDeletePermanently) is > 0 and var count
+    public string? PermanentText { get; } = preview.Files.Count(f => f.MayDeletePermanently) is > 0 and var count
         ? $"{Plural.Of(count, "file")} may be deleted permanently"
         : null;
 

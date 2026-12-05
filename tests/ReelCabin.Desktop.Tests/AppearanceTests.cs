@@ -37,6 +37,7 @@ public class AppearanceTests
     [InlineData("SystemControlForegroundBaseHighBrush", "SelectedNavBrush")]
     [InlineData("MutedTextBrush", "PageBrush")]
     [InlineData("MutedTextBrush", "PanelBrush")]
+    [InlineData("MutedTextBrush", "SelectedNavBrush")]
     [InlineData("ErrorTextBrush", "PanelBrush")]
     [InlineData("WarningTextBrush", "PanelBrush")]
     [InlineData("WarningTextBrush", "WarningSurfaceBrush")]
@@ -44,12 +45,34 @@ public class AppearanceTests
     [InlineData("OnAccentBrush", "AccentBrush")]
     [InlineData("SelectedTextBrush", "TextControlSelectionHighlightColor")]
     [InlineData("AccentButtonForeground", "AccentButtonBackground")]
+    [InlineData("AccentButtonForegroundPointerOver", "AccentButtonBackgroundPointerOver")]
     public void TextRoles_ReadAt45To1_OnEveryTheme(string text, string surface)
     {
         foreach (var variant in Every)
         {
             var ratio = Contrast(Colour(text, variant), Colour(surface, variant));
             Assert.True(ratio >= 4.5, $"{variant.Key}: {text} on {surface} is {ratio:0.00}:1");
+        }
+    }
+
+    [AvaloniaFact]
+    public void RowEdgeButton_DoesNotShrinkWhenPressed()
+    {
+        var button = new Button();
+        button.Classes.Add("rowEdge");
+        button.Classes.Add("previous");
+        button.Classes.Add("shown");
+        var window = new Window { Width = 200, Height = 200, Content = button };
+        window.Show();
+        try
+        {
+            ((IPseudoClasses)button.Classes).Add(":pressed");
+            window.UpdateLayout();
+            Assert.Equal(Matrix.Identity, button.RenderTransform?.Value ?? Matrix.Identity);
+        }
+        finally
+        {
+            window.Close();
         }
     }
 

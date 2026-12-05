@@ -14,6 +14,10 @@
 # BouncyCastle's J-PAKE classes, which pairing must reach exactly as the desktop's library does.
 -keep class org.bouncycastle.crypto.agreement.jpake.** { *; }
 
+# ML Kit reads these names from its manifest and calls their no-arg constructors by reflection.
+-keep class com.google.mlkit.common.internal.CommonComponentRegistrar { public <init>(); }
+-keep class com.google.mlkit.vision.common.internal.VisionCommonRegistrar { public <init>(); }
+
 # libmpv's JNI side: libplayer.so binds MPVLib's native methods by name, reads its nativeInstance field and calls its
 # event and log methods back. Nothing else of the library is reached by name. The AAR's own rules keep all of MPVLib
 # today; these name what the native side needs should that change.

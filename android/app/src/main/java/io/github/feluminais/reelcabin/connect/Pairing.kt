@@ -172,7 +172,7 @@ public fun interface CodePairer {
  * protocol.
  */
 public class PairingClient(private val io: CoroutineDispatcher = Dispatchers.IO) : CodePairer {
-    override suspend fun pair(address: String, code: String): InvitePayload {
+    override suspend fun pair(address: String, code: String): InvitePayload = withContext(io) {
         val root = rootOf(address) ?: throw ServerUnreachableException()
         val trust = FirstSeenTrust()
         // Nothing to check the certificate against yet. The tags at the end do that, so a second one ends the exchange.
@@ -180,8 +180,8 @@ public class PairingClient(private val io: CoroutineDispatcher = Dispatchers.IO)
             .hostnameVerifier { _, session -> trust.isSeen(session.peerCertificates.firstOrNull()) }
             .build()
 
-        return try {
-            withContext(io) { withTimeoutOrNull(EXCHANGE_TIMEOUT) { exchange(http, root, address, code, trust) } }
+        try {
+            withTimeoutOrNull(EXCHANGE_TIMEOUT) { exchange(http, root, address, code, trust) }
                 ?: throw if (trust.changed) IdentityChangedException() else ServerUnreachableException()
         } catch (e: IOException) {
             throw failure(trust, e)
@@ -192,6 +192,7 @@ public class PairingClient(private val io: CoroutineDispatcher = Dispatchers.IO)
             throw failure(trust, e)
         } finally {
             http.dispatcher.executorService.shutdown()
+            // Closing pooled TLS connections can do network I/O too.
             http.connectionPool.evictAll()
         }
     }

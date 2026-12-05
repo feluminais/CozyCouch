@@ -298,8 +298,8 @@ public sealed class MatchStore(LibraryDatabase db, TimeProvider? timeProvider = 
             var args = new { fileId, oldId = old.Id };
             connection.Execute(
                 """
-                INSERT OR IGNORE INTO progress(user_id, file_id, position_s, duration_s, watched, last_played)
-                SELECT user_id, @fileId, position_s, duration_s, watched, last_played FROM progress WHERE file_id = @oldId
+                INSERT OR IGNORE INTO progress(user_id, file_id, position_s, duration_s, watched, last_played, updated_at)
+                SELECT user_id, @fileId, position_s, duration_s, watched, last_played, updated_at FROM progress WHERE file_id = @oldId
                 """,
                 args, transaction);
             connection.Execute(

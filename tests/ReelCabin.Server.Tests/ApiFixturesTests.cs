@@ -46,7 +46,7 @@ public sealed class ApiFixturesTests
     [
         // Core/Remote/*Api.cs
         new NextReply(12),
-        new WatchedRequest(true),
+        new WatchedRequest(true, WhenOffset),
         new TitleWatchedRequest(true, [12, 13]),
         new FileReply(12, "Heat (1995).mkv", "Heat", "S01E02", 6120.5, new Progress(12, 600.25, 6120.5, false, When), false, 4_294_967_296, "100000000-8dd31d0f0c4a000"),
         new ExtraReply(0, ExtraKind.Subtitle, "Heat (1995).en.srt", 98_304),

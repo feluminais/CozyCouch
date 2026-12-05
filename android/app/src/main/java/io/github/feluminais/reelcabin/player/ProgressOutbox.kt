@@ -148,7 +148,7 @@ public class ProgressOutbox(
             val body = ProgressEntry(positionS, entry.durationS, entry.watched, entry.at.toString())
             api.send<Unit>("PUT", "files/${entry.fileId}/progress", body)
         } else {
-            api.send<Unit>("PUT", "files/${entry.fileId}/watched", WatchedRequest(entry.watched))
+            api.send<Unit>("PUT", "files/${entry.fileId}/watched", WatchedRequest(entry.watched, entry.at.toString()))
         }
     }
 

@@ -218,4 +218,21 @@ public sealed class GuidePanelTests : IDisposable
         app.Close();
         small.Close();
     }
+
+    [AvaloniaFact]
+    public void OpeningALowerTopicByShortcut_ScrollsItsSidebarRowIntoView()
+    {
+        var (window, guide) = Shown(width: 780, height: 590);
+
+        guide.ShowCommand.Execute(GuidePage.SharingSafety);
+        Ui.Flush();
+
+        var contents = window.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "GuideContents");
+        var selected = contents.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("selected"));
+        var top = selected.TranslatePoint(default, contents)!.Value.Y;
+        var bottom = top + selected.Bounds.Height;
+        Assert.True(top >= 0 && bottom <= contents.Viewport.Height + 1,
+            $"Selected topic is outside sidebar viewport: [{top:0.0}, {bottom:0.0}] vs {contents.Viewport.Height:0.0}");
+        window.Close();
+    }
 }

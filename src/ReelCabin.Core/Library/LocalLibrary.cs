@@ -643,7 +643,11 @@ public sealed partial class LocalLibrary : IOwnerLibrary
         var files = new List<DeleteFile>();
         foreach (var file in snapshot.FilesByTitle[titleId].Where(f => !f.Missing).OrderBy(f => f.RelPath, StringComparer.OrdinalIgnoreCase))
         {
-            if (InsideLibrary(folders, file.FolderId, file.RelPath) is { } path) files.Add(new DeleteFile(file.Id, path, file.Size, _driveTypeOf(path) != DriveType.Fixed));
+            if (InsideLibrary(folders, file.FolderId, file.RelPath) is not { } path) continue;
+
+            var info = new FileInfo(path);
+            var (size, lastWriteUtc) = info.Exists ? (info.Length, (DateTime?)info.LastWriteTimeUtc) : (file.Size, null);
+            files.Add(new DeleteFile(file.Id, path, size, _driveTypeOf(path) != DriveType.Fixed, lastWriteUtc));
         }
 
         return files;
@@ -677,11 +681,24 @@ public sealed partial class LocalLibrary : IOwnerLibrary
                 continue;
             }
 
+            if (!string.Equals(path, entry.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                failed.Add(new DeleteFailure(entry.Path, "The file moved since you opened the dialog. Try again."));
+                continue;
+            }
+
             try
             {
-                if (!File.Exists(path))
+                var info = new FileInfo(path);
+                if (!info.Exists)
                 {
                     failed.Add(new DeleteFailure(path, "The file was not found on disk."));
+                    continue;
+                }
+
+                if (info.Length != entry.Size || (entry.LastWriteUtc is { } expected && info.LastWriteTimeUtc != expected))
+                {
+                    failed.Add(new DeleteFailure(path, "The file changed since you opened the dialog. Try again."));
                     continue;
                 }
 

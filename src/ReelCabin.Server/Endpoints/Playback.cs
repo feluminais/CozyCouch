@@ -80,8 +80,19 @@ internal static class Playback
             try
             {
                 var wasWatched = IsWatched(shared, who.Account.Id, id);
-                shared.Owner.ForViewer(viewer).SetWatched(id, watched);
-                if (watched && !wasWatched) LogFinished(log, who.Account.Id, file.Title);
+                bool stored;
+                if (body.At is { } at)
+                {
+                    stored = shared.Progress.SetWatchedIfNewer(who.Account.Id, id, watched, at);
+                    if (stored) shared.Owner.ForViewer(viewer).NotifyProgressChanged();
+                }
+                else
+                {
+                    shared.Owner.ForViewer(viewer).SetWatched(id, watched);
+                    stored = true;
+                }
+
+                if (stored && watched && !wasWatched) LogFinished(log, who.Account.Id, file.Title);
 
                 return Results.NoContent();
             }

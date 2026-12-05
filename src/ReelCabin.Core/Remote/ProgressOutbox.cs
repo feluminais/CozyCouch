@@ -290,7 +290,7 @@ public sealed class ProgressOutbox(ApiClient api, string path, TimeProvider time
     {
         return entry.PositionS is { } position
             ? api.SendAsync(HttpMethod.Put, Route("files/{0}/progress", entry), new ProgressEntry(position, entry.DurationS, entry.Watched, entry.At), ct)
-            : api.SendAsync(HttpMethod.Put, Route("files/{0}/watched", entry), new WatchedRequest(entry.Watched), ct);
+            : api.SendAsync(HttpMethod.Put, Route("files/{0}/watched", entry), new WatchedRequest(entry.Watched, entry.At), ct);
     }
 
     // A save that came in during the send is newer than what was sent, so it stays.

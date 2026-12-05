@@ -376,4 +376,74 @@ public sealed class ProgressStoreTests : IDisposable
         _store.SetWatched(Owner, _fileId, true);
         Assert.Equal([1, 2], _store.WatchedEpisodeIds(Owner));
     }
+
+    [Fact]
+    public void SaveIfNewer_DelayedReportAfterResetProgress_IsRejected_AndNewerReportWins()
+    {
+        var t0 = _clock.GetUtcNow();
+        _store.Save(Owner, _fileId, 600, 3000);
+
+        _clock.Advance(TimeSpan.FromHours(3));
+        _store.ResetProgress(Owner, _fileId);
+
+        // A queued report made 1 hour before the reset must not resurrect progress.
+        Assert.False(_store.SaveIfNewer(Owner, _fileId, new ProgressEntry(2850, 3000, true, t0.AddHours(2))));
+        var afterStale = _store.Get(Owner, _fileId)!;
+        Assert.Equal(0, afterStale.PositionS);
+        Assert.False(afterStale.Watched);
+        Assert.Equal(t0.UtcDateTime, afterStale.LastPlayed);
+
+        // A report made after the reset is accepted.
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.True(_store.SaveIfNewer(Owner, _fileId, new ProgressEntry(900, 3000, false, _clock.GetUtcNow())));
+        Assert.Equal(900, _store.Get(Owner, _fileId)!.PositionS);
+    }
+
+    [Fact]
+    public void SaveIfNewer_DelayedReportAfterResetTitlesOrSetWatched_IsRejected()
+    {
+        int titleId;
+        using (var connection = _db.Open())
+        {
+            titleId = connection.ExecuteScalar<int>("INSERT INTO titles(kind, name) VALUES ('movie', 'Heat') RETURNING id");
+            connection.Execute("INSERT INTO file_titles(file_id, title_id, source, confidence) VALUES (@f, @t, 'user', 1.0)", new { f = _fileId, t = titleId });
+        }
+
+        var t0 = _clock.GetUtcNow();
+        _store.Save(Owner, _fileId, 600, 3000);
+
+        _clock.Advance(TimeSpan.FromHours(2));
+        _store.SetWatched(Owner, _fileId, true);
+        Assert.False(_store.SaveIfNewer(Owner, _fileId, new ProgressEntry(1200, 3000, false, t0.AddHours(1))));
+        Assert.True(_store.Get(Owner, _fileId)!.Watched);
+
+        _clock.Advance(TimeSpan.FromHours(2));
+        _store.ResetTitles(Owner, [titleId]);
+        Assert.False(_store.SaveIfNewer(Owner, _fileId, new ProgressEntry(2800, 3000, true, t0.AddHours(3))));
+        Assert.False(_store.Get(Owner, _fileId)!.Watched);
+        Assert.Equal(0, _store.Get(Owner, _fileId)!.PositionS);
+    }
+
+    [Fact]
+    public void SetWatchedIfNewer_OrdersAgainstLaterResetAndEarlierPlay()
+    {
+        var t0 = _clock.GetUtcNow();
+        _store.Save(Owner, _fileId, 600, 3000);
+
+        _clock.Advance(TimeSpan.FromHours(2));
+        _store.ResetProgress(Owner, _fileId);
+
+        // Queued watched-only mark from before the reset is rejected.
+        Assert.False(_store.SetWatchedIfNewer(Owner, _fileId, true, t0.AddHours(1)));
+        Assert.False(_store.Get(Owner, _fileId)!.Watched);
+
+        // Queued watched-only mark from after the reset is accepted.
+        _clock.Advance(TimeSpan.FromMinutes(10));
+        Assert.True(_store.SetWatchedIfNewer(Owner, _fileId, true, _clock.GetUtcNow()));
+        Assert.True(_store.Get(Owner, _fileId)!.Watched);
+
+        // Queued unwatched mark from before the watched mark is rejected.
+        Assert.False(_store.SetWatchedIfNewer(Owner, _fileId, false, t0.AddHours(2)));
+        Assert.True(_store.Get(Owner, _fileId)!.Watched);
+    }
 }

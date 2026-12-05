@@ -1,6 +1,9 @@
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ReelCabin.Desktop.ViewModels;
 
 namespace ReelCabin.Desktop.Views;
@@ -18,18 +21,39 @@ public partial class GuidePanel : UserControl
     /// <summary>Puts the focus on a button: a page is read from the top, and a focused key box would scroll to itself.</summary>
     public void TakeFocus() => GuideCloseButton.Focus();
 
+    protected override void OnLoaded(RoutedEventArgs e)
+    {
+        base.OnLoaded(e);
+        ScrollSelectedTopicIntoView();
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
         if (_guide is not null) _guide.PropertyChanged -= OnGuideChanged;
         _guide = DataContext as GuideViewModel;
         if (_guide is not null) _guide.PropertyChanged += OnGuideChanged;
+        ScrollSelectedTopicIntoView();
     }
 
-    // Another page starts at its top.
+    // Another page starts at its top, and its sidebar entry stays visible when opened by shortcut.
     private void OnGuideChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(GuideViewModel.Current)) GuideBody.Offset = default;
+        if (e.PropertyName != nameof(GuideViewModel.Current)) return;
+
+        GuideBody.Offset = default;
+        ScrollSelectedTopicIntoView();
+    }
+
+    private void ScrollSelectedTopicIntoView()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var selected = GuideContents.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(b => b.Classes.Contains("selected"));
+            selected?.BringIntoView();
+        }, DispatcherPriority.Loaded);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

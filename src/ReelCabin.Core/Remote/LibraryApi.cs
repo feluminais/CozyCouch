@@ -7,7 +7,8 @@ namespace ReelCabin.Core.Remote;
 public sealed record NextReply(int? FileId);
 
 /// <param name="Watched">Null only in a body that left it out, which is refused.</param>
-public sealed record WatchedRequest(bool? Watched);
+/// <param name="At">When a queued mark was made, by the reporting device's clock; null for a live edit.</param>
+public sealed record WatchedRequest(bool? Watched, DateTimeOffset? At = null);
 
 /// <param name="Watched">Null only in a body that left it out, which is refused.</param>
 /// <param name="FileIds">The title's files to mark. The server leaves alone any that aren't.</param>
