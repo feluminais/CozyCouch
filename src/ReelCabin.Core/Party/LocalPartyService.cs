@@ -55,6 +55,12 @@ public sealed class LocalPartyService : IPartyService, IDisposable
         return Task.FromResult(_hub.Join(Owner(), id));
     }
 
+    public Task<PartyDetails?> GetDetailsAsync(string id, long? activityVersion, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(_hub.GetDetails(Owner(), id, activityVersion));
+    }
+
     public Task LeaveAsync(string id, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -78,6 +84,12 @@ public sealed class LocalPartyService : IPartyService, IDisposable
     {
         ct.ThrowIfCancellationRequested();
         return Task.FromResult(_hub.Report(Owner(), id, status));
+    }
+
+    public Task<PartyState?> ModerateAsync(string id, int targetId, PartyModeration action, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(_hub.Moderate(Owner(), id, targetId, action));
     }
 
     public void Dispose() => _hub.Changed -= OnHubChanged;

@@ -1,0 +1,28 @@
+{
+  "durationS": 6120.5,
+  "memberStats": [
+    {
+      "id": 3,
+      "positionS": 600.25,
+      "driftS": -0.5,
+      "reportedAtMs": 1796236200000,
+      "deviceName": "Phone"
+    }
+  ],
+  "activityVersion": 2,
+  "activity": [
+    {
+      "atMs": 1796236200000,
+      "text": "Anna paused playback"
+    }
+  ],
+  "moderationTargets": [
+    3
+  ],
+  "blockedMembers": [
+    {
+      "id": 5,
+      "name": "Sam"
+    }
+  ]
+}

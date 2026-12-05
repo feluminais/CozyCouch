@@ -38,7 +38,7 @@ public data class PartyOpen(val titleId: Int, val fileId: Int)
 public data class PartyStart(val startS: Double, val paused: Boolean)
 
 /** Why a session couldn't be started or joined. */
-public enum class PartyProblem { Unreachable, Gone, NotShared, Failed }
+public enum class PartyProblem { Unreachable, Gone, NotShared, Failed, Blocked }
 
 /** The room as last heard, the last [notice] for the person, whether the server is out of reach, and latest [pingMs]. */
 public data class PartySessionState(
@@ -131,6 +131,10 @@ public class PartySession(
 
     /** The session, or null outside one. */
     public val state: StateFlow<PartySessionState?> = _state.asStateFlow()
+
+    private val _blocked = Channel<Unit>(Channel.CONFLATED)
+
+    internal val blocked: Flow<Unit> = _blocked.receiveAsFlow()
 
     private val _followed = MutableStateFlow<Player?>(null)
     override val followed: StateFlow<Player?> = _followed.asStateFlow()
@@ -245,6 +249,8 @@ public class PartySession(
             is Outcome.Err -> return@withLock problemOf(outcome.error)
             is Outcome.Ok -> outcome.value ?: return@withLock missing
         }
+        if (room.blocked) return@withLock PartyProblem.Blocked
+        if (room.you < 0) return@withLock missing
         fresh.sample(sent, monotonicMs(), room.nowMs)
         clock = fresh
         id = room.id
@@ -375,6 +381,13 @@ public class PartySession(
             }
             is Outcome.Ok -> outcome.value
         }
+        if (reply?.blocked == true) {
+            toPlayer(synchronized(seatGate) { seat?.player }, Player::pause)
+            _opens.tryReceive()
+            _blocked.trySend(Unit)
+            end()
+            return false
+        }
         if (reply == null || reply.you < 0) {
             end()
             return false
@@ -386,7 +399,9 @@ public class PartySession(
             _state.value = current.copy(pingMs = clock.lastTripMs)
             return true
         }
-        val notice = current.notice.takeIf { reply.control == noticeControl }
+        val notice = current.notice.takeIf {
+            reply.control == noticeControl && restricted(reply) == restricted(current.room)
+        }
         _state.value = current.copy(room = reply, notice = notice, pingMs = clock.lastTripMs)
         return true
     }
@@ -434,6 +449,8 @@ public class PartySession(
     private suspend fun toPlayer(player: Player?, command: (Player) -> Unit) {
         if (player != null) withContext(main) { command(player) }
     }
+
+    private fun restricted(room: PartyState): Boolean = room.members.any { it.id == room.you && it.playbackRestricted }
 
     private class Seat(val fileId: Int, val player: Player)
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using ReelCabin.Core.Party;
 
 namespace ReelCabin.Core.Remote;
@@ -37,6 +38,14 @@ public sealed class RemotePartyService : IPartyService, IDisposable
 
     public Task<PartyState?> GetAsync(string id, CancellationToken ct) => OrNull(_api.GetAsync<PartyState>(Route(id), ct));
 
+    public Task<PartyDetails?> GetDetailsAsync(string id, long? activityVersion, CancellationToken ct)
+    {
+        var route = Route(id, "details");
+        if (activityVersion is { } version)
+            route += "?activityVersion=" + version.ToString(CultureInfo.InvariantCulture);
+        return OrNull(_api.GetAsync<PartyDetails>(route, ct));
+    }
+
     public Task<PartyState?> JoinAsync(string id, CancellationToken ct) =>
         OrNull(_api.SendAsync<PartyState>(HttpMethod.Post, Route(id, "join"), null, ct));
 
@@ -51,6 +60,9 @@ public sealed class RemotePartyService : IPartyService, IDisposable
     public Task<PartyState?> ReportAsync(string id, PartyStatus status, CancellationToken ct) =>
         OrNull(_api.SendAsync<PartyState>(HttpMethod.Put, Route(id, "status"), status, ct));
 
+    public Task<PartyState?> ModerateAsync(string id, int targetId, PartyModeration action, CancellationToken ct) =>
+        OrNull(_api.SendAsync<PartyState>(HttpMethod.Put, $"{Route(id, "members")}/{targetId}", new PartyModerationRequest(action), ct));
+
     public void Dispose()
     {
         _monitor.EventReceived -= OnEvent;
@@ -60,7 +72,7 @@ public sealed class RemotePartyService : IPartyService, IDisposable
     private static string Route(string id, string? action = null) =>
         action is null ? $"parties/{Uri.EscapeDataString(id)}" : $"parties/{Uri.EscapeDataString(id)}/{action}";
 
-    private static async Task<PartyState?> OrNull(Task<PartyState> call)
+    private static async Task<T?> OrNull<T>(Task<T> call) where T : class
     {
         try
         {

@@ -25,11 +25,13 @@ internal fun PartyEvents(party: PartyBarViewModel, snackbars: SnackbarHostState)
         PartyProblem.Gone to stringResource(R.string.party_gone),
         PartyProblem.NotShared to stringResource(R.string.player_not_shared),
         PartyProblem.Failed to stringResource(R.string.party_failed),
+        PartyProblem.Blocked to stringResource(R.string.party_blocked),
     )
     LaunchedEffect(party) {
         party.events.collect { event ->
             when (event) {
                 is PartyBarEvent.NotEntered -> snackbars.showSnackbar(problems.getValue(event.problem))
+                PartyBarEvent.Blocked -> snackbars.showSnackbar(problems.getValue(PartyProblem.Blocked))
             }
         }
     }

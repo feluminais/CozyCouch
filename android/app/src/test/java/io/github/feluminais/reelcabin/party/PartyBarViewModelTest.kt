@@ -178,6 +178,7 @@ class PartyBarViewModelTest {
     @Test
     fun Rooms_ListsOthersRooms_ButNotTheOneThisPhoneIsIn() = runTest(main) {
         val world = World(this)
+        world.viewModel.showRooms(true)
         world.parties.others = listOf(PartySummary("r2", 40, 41, "Dune", "Sam", 2))
         world.parties.openStartedRoom()
         world.parties.raiseChanged()
@@ -188,6 +189,28 @@ class PartyBarViewModelTest {
         runCurrent()
 
         assertEquals(listOf(PartyRoomRow("r2", "Sam", "Dune")), world.viewModel.rooms.value)
+    }
+
+    @Test
+    fun Rooms_FetchOnlyWhileHomeIsVisible_AndRefreshOnReturn() = runTest(main) {
+        val world = World(this)
+        world.parties.openStartedRoom()
+        world.parties.raiseChanged()
+        runCurrent()
+        assertFalse("list" in world.parties.calls)
+
+        world.viewModel.showRooms(true)
+        runCurrent()
+        assertEquals(1, world.parties.calls.count { it == "list" })
+        world.viewModel.showRooms(false)
+        runCurrent()
+        world.parties.raiseChanged()
+        runCurrent()
+        assertEquals(1, world.parties.calls.count { it == "list" })
+
+        world.viewModel.showRooms(true)
+        runCurrent()
+        assertEquals(2, world.parties.calls.count { it == "list" })
     }
 
     @Test

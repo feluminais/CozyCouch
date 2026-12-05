@@ -49,7 +49,30 @@ public enum PartyCommandKind
 }
 
 /// <param name="Id">The member's device id; 0 is the sharing PC itself.</param>
-public sealed record PartyMember(int Id, string Name, MemberState State, bool IsHost);
+public sealed record PartyMember(int Id, string Name, MemberState State, bool IsHost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PlaybackRestricted = false);
+
+public sealed record PartyMemberStats(int Id, double? PositionS, double? DriftS, long? ReportedAtMs, string? DeviceName = null);
+
+public sealed record PartyBlockedMember(int Id, string Name);
+
+public sealed record PartyActivity(long AtMs, string Text);
+
+public sealed record PartyDetails(
+    double? DurationS, IReadOnlyList<PartyMemberStats> MemberStats, long ActivityVersion,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PartyActivity>? Activity,
+    IReadOnlyList<int>? ModerationTargets, IReadOnlyList<PartyBlockedMember>? BlockedMembers);
+
+[JsonConverter(typeof(JsonStringEnumConverter<PartyModeration>))]
+public enum PartyModeration
+{
+    RestrictPlayback,
+    AllowPlayback,
+    Block,
+    Unblock,
+}
+
+public sealed record PartyModerationRequest(PartyModeration? Action);
 
 /// <summary>A room as one member sees it.</summary>
 /// <param name="Started">The host has pressed Start since the room opened or moved to this file.</param>
@@ -71,7 +94,12 @@ public sealed record PartyState(
     string Id, int FileId, int TitleId, string Title, PartyControl Control, bool Started, bool Playing,
     double PositionS, long AtMs, long Seq, string? WaitingFor, bool Ended,
     IReadOnlyList<PartyMember> Members, int You, long NowMs, bool CanMoveOn = false,
-    string? LastActionBy = null, PartyCommandKind? LastAction = null);
+    string? LastActionBy = null, PartyCommandKind? LastAction = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Blocked = false)
+{
+    public bool CanSteer(int memberId) => Members.Any(m => m.Id == memberId &&
+        (m.IsHost || Control == PartyControl.Anyone && !m.PlaybackRestricted));
+}
 
 /// <summary>A room as the list of rooms shows it.</summary>
 /// <param name="People">How many are in it.</param>

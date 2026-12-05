@@ -89,7 +89,18 @@ class ApiModelsTest {
 
     @Test
     fun EveryFixtureDecodes() {
-        val files = Fixtures.file("api").listFiles { file -> file.extension == "json" }.orEmpty().associateBy { it.nameWithoutExtension }
+        val desktopOnly = setOf(
+            "PartyActivity",
+            "PartyBlockedMember",
+            "PartyDetails",
+            "PartyMemberStats",
+            "PartyModeration",
+            "PartyModerationRequest",
+            "RenameAccountRequest",
+        )
+        val files = Fixtures.file("api").listFiles { file -> file.extension == "json" }.orEmpty()
+            .associateBy { it.nameWithoutExtension }
+            .filterKeys { it !in desktopOnly }
         assertEquals(records.keys + enums.keys, files.keys, "Every fixture has a class here, and every class here a fixture.")
 
         for ((name, file) in files) {

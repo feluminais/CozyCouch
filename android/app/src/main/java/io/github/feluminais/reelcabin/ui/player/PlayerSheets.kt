@@ -504,7 +504,11 @@ private fun PartySheetButtons(bar: PartyBar, actions: PartyBarActions, onDismiss
             PartyControl.Unknown -> null
         }
         if (who != null) {
-            val text = stringResource(R.string.party_control, stringResource(who))
+            val text = if (bar.playbackRestricted) {
+                stringResource(R.string.party_playback_restricted)
+            } else {
+                stringResource(R.string.party_control, stringResource(who))
+            }
             if (bar.canChangeControl) {
                 ReelCabinSecondaryButton(onClick = actions::onToggleControl, enabled = bar.inStep) { Text(text) }
             } else {
@@ -545,6 +549,7 @@ private fun partyLineLabel(line: PartyLine): String = when (line) {
     is PartyLine.WaitingFor -> stringResource(R.string.party_waiting_for, line.name)
     is PartyLine.Notice -> when (line.notice) {
         PartyNotice.HostOnly -> stringResource(R.string.party_host_only_notice)
+        PartyNotice.PlaybackRestricted -> stringResource(R.string.party_playback_restricted)
     }
 }
 

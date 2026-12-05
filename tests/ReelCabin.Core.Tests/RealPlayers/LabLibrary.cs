@@ -107,6 +107,9 @@ public sealed class SeatPartyService : IPartyService, IDisposable
 
     public Task<PartyState?> GetAsync(string id, CancellationToken ct) => Task.FromResult(_hub.Get(_who, id));
 
+    public Task<PartyDetails?> GetDetailsAsync(string id, long? activityVersion, CancellationToken ct) =>
+        Task.FromResult(_hub.GetDetails(_who, id, activityVersion));
+
     public Task<PartyState?> JoinAsync(string id, CancellationToken ct) => Task.FromResult(_hub.Join(_who, id));
 
     public Task LeaveAsync(string id, CancellationToken ct)
@@ -120,6 +123,9 @@ public sealed class SeatPartyService : IPartyService, IDisposable
 
     public Task<PartyState?> SetControlAsync(string id, PartyControl control, CancellationToken ct) =>
         Task.FromResult(_hub.SetControl(_who, id, control));
+
+    public Task<PartyState?> ModerateAsync(string id, int targetId, PartyModeration action, CancellationToken ct) =>
+        Task.FromResult(_hub.Moderate(_who, id, targetId, action));
 
     public Task<PartyState?> ReportAsync(string id, PartyStatus status, CancellationToken ct) =>
         Task.FromResult(_hub.Report(_who, id, status));

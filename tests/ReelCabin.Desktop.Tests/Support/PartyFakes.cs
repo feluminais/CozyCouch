@@ -80,6 +80,14 @@ internal sealed class FakeParties : IPartyService
 
     public Task<PartyState?> SetControlAsync(string id, PartyControl control, CancellationToken ct) => Answer($"control {control}");
 
+    public Task<PartyState?> ModerateAsync(string id, int targetId, PartyModeration action, CancellationToken ct) =>
+        Answer($"moderate {targetId} {action}");
+
+    public PartyDetails? Details { get; set; }
+
+    public Task<PartyDetails?> GetDetailsAsync(string id, long? activityVersion, CancellationToken ct) =>
+        Task.FromResult(Details);
+
     public Task<PartyState?> ReportAsync(string id, PartyStatus status, CancellationToken ct) => Answer("status");
 
     private Task<PartyState?> Answer(string call)

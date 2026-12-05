@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Playback;
+using ReelCabin.Desktop.ViewModels;
 
 namespace ReelCabin.Desktop.Sharing;
 
@@ -48,6 +49,27 @@ public sealed class SharingTrayReason(SharingController sharing) : ITrayReason
         var watching => string.Create(CultureInfo.InvariantCulture, $"Quit and stop {watching} streams?"),
     };
 
+    public bool ShowsWhenOver => false;
+}
+
+public sealed class PartyTrayReason : ITrayReason
+{
+    private readonly PartyBarViewModel _party;
+
+    public PartyTrayReason(PartyBarViewModel party)
+    {
+        _party = party;
+        party.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PartyBarViewModel.IsVisible))
+                Changed?.Invoke();
+        };
+    }
+
+    public event Action? Changed;
+    public bool Applies => _party.IsVisible;
+    public string Status => "Watch Together";
+    public string? QuitQuestion => null;
     public bool ShowsWhenOver => false;
 }
 
@@ -98,7 +120,7 @@ public sealed class TrayController
     /// <param name="window">The main window.</param>
     /// <param name="reasons">What keeps the tray icon up and can ask before quitting.</param>
     /// <param name="confirmQuit">Asks a reason's question; true to go ahead.</param>
-    public TrayController(Window window, IEnumerable<ITrayReason> reasons, Func<string, Task<bool>> confirmQuit)
+    public TrayController(Window window, IEnumerable<ITrayReason> reasons, Func<string, Task<bool>> confirmQuit, Action? openParty = null)
     {
         _window = window;
         _reasons = [.. reasons];
@@ -106,13 +128,21 @@ public sealed class TrayController
 
         var open = new NativeMenuItem("Open");
         open.Click += (_, _) => ShowWindow();
+        var menu = new NativeMenu { open };
+        if (openParty is not null)
+        {
+            var party = new NativeMenuItem("Watch Together");
+            party.Click += (_, _) => openParty();
+            menu.Add(party);
+        }
         var quit = new NativeMenuItem("Quit");
         quit.Click += OnQuitClicked;
+        menu.Add(quit);
         Icon = new TrayIcon
         {
             Icon = AppIcons.Current(),
             IsVisible = false,
-            Menu = new NativeMenu { open, quit },
+            Menu = menu,
         };
         Icon.Clicked += (_, _) => ShowWindow();
         if (Application.Current is { } app) app.ActualThemeVariantChanged += (_, _) => Icon.Icon = AppIcons.Current();
@@ -143,6 +173,17 @@ public sealed class TrayController
         _inTray = true;
         _window.Hide();
         Sync();
+    }
+
+    /// <summary>During a room, the main window's close button leaves the room window and playback running.</summary>
+    public bool HideForRoom(WindowClosingEventArgs e, bool inRoom)
+    {
+        if (!inRoom || _quitting || e.CloseReason != WindowCloseReason.WindowClosing)
+            return false;
+
+        e.Cancel = true;
+        HideToTray();
+        return true;
     }
 
     /// <summary>

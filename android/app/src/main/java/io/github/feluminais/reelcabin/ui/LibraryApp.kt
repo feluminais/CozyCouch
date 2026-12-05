@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -440,6 +441,10 @@ private fun NavGraphBuilder.tabs(
         // Back from the player or another tab: Continue watching reads where the film stopped.
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { home.onShown() }
         val rooms by shared.party.rooms.collectAsStateWithLifecycle()
+        LifecycleStartEffect(shared.party) {
+            shared.party.showRooms(true)
+            onStopOrDispose { shared.party.showRooms(false) }
+        }
         HomeScreen(
             state,
             session.images,

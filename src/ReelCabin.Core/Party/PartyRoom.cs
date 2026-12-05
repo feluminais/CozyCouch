@@ -5,7 +5,7 @@ namespace ReelCabin.Core.Party;
 /// <summary>Someone who can be in a room.</summary>
 /// <param name="Id">The device id; 0 is the sharing PC itself.</param>
 /// <param name="UserId">The account the device signs in as.</param>
-public sealed record PartySeat(int Id, int UserId, string Name);
+public sealed record PartySeat(int Id, int UserId, string Name, string? DeviceName = null);
 
 /// <param name="DurationS">The file's length in seconds, or null when unknown.</param>
 public sealed record PartyFile(int FileId, int TitleId, string Title, double? DurationS);
@@ -45,7 +45,12 @@ public enum CommandOutcome
 /// </remarks>
 public sealed class PartyRoom
 {
+    private const int ActivityLimit = 50;
     private readonly List<Member> _members = [];
+    private readonly Dictionary<int, PartyBlockedMember> _blocked = [];
+    private readonly HashSet<int> _restricted = [];
+    private readonly Queue<PartyActivity> _activity = new(ActivityLimit);
+    private long _activityVersion;
     private Member? _host;
     private Member? _holdFor;
     private long _holdSinceMs;
@@ -74,6 +79,7 @@ public sealed class PartyRoom
         _members.Add(_host);
         Seq = 1;
         _steeredSeq = 1;
+        Log(nowMs, $"{host.Name} opened the room");
     }
 
     public string Id { get; }
@@ -87,11 +93,23 @@ public sealed class PartyRoom
     /// <summary>The members, in the order they joined.</summary>
     public IReadOnlyList<PartySeat> Seats => [.. _members.Select(m => m.Seat)];
 
+    public bool IsBlocked(int userId) => _blocked.ContainsKey(userId);
+
+    internal PartyDetails Details(int you, long? activityVersion)
+    {
+        var hostAccount = IsHost(you) ? _host?.Seat.UserId : null;
+        return new PartyDetails(File.DurationS,
+            [.. _members.Select(m => new PartyMemberStats(m.Seat.Id, m.PositionS, m.DriftS, m.ReportedAtMs, m.Seat.DeviceName))],
+            _activityVersion, activityVersion == _activityVersion ? null : [.. _activity.Reverse()],
+            hostAccount is null ? null : [.. _members.Where(m => m.Seat.UserId != hostAccount).Select(m => m.Seat.Id)],
+            hostAccount is null ? null : [.. _blocked.Values]);
+    }
+
     /// <param name="you">The caller's member id; -1, or anyone not in the room, reads as -1.</param>
     public PartyState State(int you, long nowMs) => new(
         Id, File.FileId, File.TitleId, File.Title, _control, _started, _playing, _positionS, _atMs, Seq,
         _holdFor?.Seat.Name, _ended,
-        [.. _members.Select(m => new PartyMember(m.Seat.Id, m.Seat.Name, m.State, m == _host))],
+        [.. _members.Select(m => new PartyMember(m.Seat.Id, m.Seat.Name, m.State, m == _host, Restricted(m)))],
         Find(you) is null ? -1 : you, nowMs,
         LastActionBy: _lastActionBy, LastAction: _lastAction);
 
@@ -102,11 +120,12 @@ public sealed class PartyRoom
     public bool Join(PartySeat seat, long nowMs)
     {
         ArgumentNullException.ThrowIfNull(seat);
-        if (IsEmpty || Find(seat.Id) is not null)
+        if (IsEmpty || IsBlocked(seat.UserId) || Find(seat.Id) is not null)
             return false;
 
         var before = Look();
         _members.Add(new Member(seat, nowMs, leftBehind: _started));
+        Log(nowMs, $"{seat.Name} joined");
         return Moved(before);
     }
 
@@ -135,18 +154,80 @@ public sealed class PartyRoom
             PartyCommandKind.Play or PartyCommandKind.Pause or PartyCommandKind.Seek => Steer(member, command, nowMs),
             _ => CommandOutcome.Refused,
         };
+        if (outcome == CommandOutcome.Applied)
+        {
+            var text = command.Kind switch
+            {
+                PartyCommandKind.Start => $"{member.Seat.Name} started playback",
+                PartyCommandKind.Play => $"{member.Seat.Name} resumed playback",
+                PartyCommandKind.Pause => $"{member.Seat.Name} paused playback",
+                PartyCommandKind.Seek => $"{member.Seat.Name} skipped to {TimeSpan.FromSeconds(_positionS):h\\:mm\\:ss}",
+                _ => $"{member.Seat.Name} continued without waiting",
+            };
+            Log(nowMs, text);
+        }
         Moved(before);
         return outcome;
     }
 
     /// <returns>True when the control changed. Only the host may change it.</returns>
-    public bool SetControl(int seatId, PartyControl control)
+    public bool SetControl(int seatId, PartyControl control, long nowMs = 0)
     {
-        if (!IsHost(seatId) || !Enum.IsDefined(control))
+        if (!IsHost(seatId) || !Enum.IsDefined(control) || _control == control)
             return false;
 
         var before = Look();
         _control = control;
+        Log(nowMs, control == PartyControl.HostOnly ? "Playback controls set to Host only" : "Playback controls set to Anyone");
+        return Moved(before);
+    }
+
+    /// <summary>Changes a participant account's permissions for the life of this room. Only its host can do so.</summary>
+    public bool Moderate(int seatId, int targetId, PartyModeration action, long nowMs)
+    {
+        if (_host is not { } host || host.Seat.Id != seatId)
+            return false;
+
+        if (action == PartyModeration.Unblock)
+        {
+            foreach (var (userId, blocked) in _blocked)
+            {
+                if (blocked.Id != targetId)
+                    continue;
+
+                _blocked.Remove(userId);
+                Log(nowMs, $"{host.Seat.Name} unblocked {blocked.Name}");
+                Seq++;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (Find(targetId) is not { Seat: var target } || target.UserId == host.Seat.UserId)
+            return false;
+
+        var before = Look();
+        switch (action)
+        {
+            case PartyModeration.RestrictPlayback when _restricted.Add(target.UserId):
+                Log(nowMs, $"{host.Seat.Name} restricted playback controls for {target.Name}");
+                if (_holdFor?.Seat.UserId == target.UserId)
+                    Resume(nowMs, leaveBehind: true);
+                break;
+            case PartyModeration.AllowPlayback when _restricted.Remove(target.UserId):
+                Log(nowMs, $"{host.Seat.Name} restored playback controls for {target.Name}");
+                break;
+            case PartyModeration.Block:
+                _blocked.Add(target.UserId, new PartyBlockedMember(target.Id, target.Name));
+                foreach (var member in _members.Where(m => m.Seat.UserId == target.UserId).ToList())
+                    Remove(member, nowMs, logDeparture: false);
+                Log(nowMs, $"{host.Seat.Name} blocked {target.Name}");
+                break;
+            default:
+                return false;
+        }
+
         return Moved(before);
     }
 
@@ -160,17 +241,25 @@ public sealed class PartyRoom
 
         var before = Look();
         member.HeardMs = nowMs;
+        member.ReportedAtMs = nowMs;
+        member.PositionS = status.PositionS is >= 0 and <= ProgressEntry.MaxSeconds ? status.PositionS : null;
+        member.DriftS = member.PositionS - Expected(nowMs);
         member.State = state;
+        if (state == MemberState.Buffering && member.BufferingSinceMs is null)
+            Log(nowMs, $"{member.Seat.Name} started buffering");
+        else if (state != MemberState.Buffering && member.BufferingSinceMs is not null)
+            Log(nowMs, $"{member.Seat.Name} stopped buffering");
         member.BufferingSinceMs = state == MemberState.Buffering ? member.BufferingSinceMs ?? nowMs : null;
         Judge(member, state, status.PositionS, nowMs);
         if (member == _holdFor)
             EndHoldIfCaughtUp(nowMs);
 
-        if (state == MemberState.Ended && _started && !_ended && NearTheEnd(nowMs))
+        if (state == MemberState.Ended && _started && !_ended && !Restricted(member) && NearTheEnd(nowMs))
         {
             Freeze(nowMs);
             _holdFor = null;
             _ended = true;
+            Log(nowMs, "Playback finished");
         }
 
         HoldIfStalled(nowMs);
@@ -183,7 +272,7 @@ public sealed class PartyRoom
     {
         var before = Look();
         foreach (var member in _members.Where(m => Past(m.HeardMs, nowMs, PartyRules.SilentAfter)).ToList())
-            Remove(member, nowMs);
+            Remove(member, nowMs, timedOut: true);
 
         EndHoldIfCaughtUp(nowMs);
         if (_holdFor is not null && Past(_holdSinceMs, nowMs, PartyRules.HoldLimit))
@@ -213,6 +302,9 @@ public sealed class PartyRoom
         foreach (var member in _members)
         {
             member.State = MemberState.Loading;
+            member.ReportedAtMs = null;
+            member.PositionS = null;
+            member.DriftS = null;
             member.BufferingSinceMs = null;
             member.InPlaceSinceMs = null;
             member.LeftBehind = false;
@@ -221,6 +313,7 @@ public sealed class PartyRoom
             member.SteadyMs = 0;
         }
 
+        Log(nowMs, $"{_lastActionBy} opened the next episode");
         return Moved(before);
     }
 
@@ -251,7 +344,7 @@ public sealed class PartyRoom
 
     private CommandOutcome Steer(Member member, PartyCommand command, long nowMs)
     {
-        if (!_started || (_control == PartyControl.HostOnly && member != _host))
+        if (!_started || (member != _host && (_control == PartyControl.HostOnly || Restricted(member))))
             return CommandOutcome.Refused;
         if (command.Seq is not { } basedOn || basedOn < _steeredSeq || basedOn > Seq)
             return CommandOutcome.Stale;
@@ -292,11 +385,17 @@ public sealed class PartyRoom
         }
     }
 
-    private void Remove(Member member, long nowMs)
+    private void Remove(Member member, long nowMs, bool logDeparture = true, bool timedOut = false)
     {
         _members.Remove(member);
+        if (logDeparture)
+            Log(nowMs, timedOut ? $"{member.Seat.Name} stopped responding" : $"{member.Seat.Name} left");
         if (member == _host)
+        {
             _host = _members.FirstOrDefault();
+            if (_host is { } host)
+                Log(nowMs, $"{host.Seat.Name} became host");
+        }
         if (member == _holdFor)
             Resume(nowMs, leaveBehind: false);
     }
@@ -310,12 +409,13 @@ public sealed class PartyRoom
         foreach (var member in _members.Where(m => !m.LeftBehind && m.WaitedLately && Stalled(m, nowMs)))
             LeaveBehind(member);
 
-        var stalled = _members.Find(m => !m.LeftBehind && Stalled(m, nowMs));
+        var stalled = _members.Find(m => !m.LeftBehind && !Restricted(m) && Stalled(m, nowMs));
         if (stalled is null)
             return;
 
         Freeze(nowMs);
         _holdFor = stalled;
+        Log(nowMs, $"Waiting for {stalled.Seat.Name}");
         _holdSinceMs = nowMs;
         stalled.InPlaceSinceMs = null;
     }
@@ -335,6 +435,8 @@ public sealed class PartyRoom
     /// <see cref="PartyRules.HoldLimit"/> or the host's Continue.</param>
     private void Resume(long nowMs, bool leaveBehind)
     {
+        if (_holdFor is { } waiting)
+            Log(nowMs, $"Stopped waiting for {waiting.Seat.Name}");
         // Everyone else stalled as long goes behind too, or the next of them would hold the room again at once.
         if (leaveBehind)
         {
@@ -415,7 +517,17 @@ public sealed class PartyRoom
     private static bool Stalled(Member member, long nowMs) =>
         member.BufferingSinceMs is { } since && Past(since, nowMs, PartyRules.StallAfter);
 
-    private bool IsHost(int seatId) => _host?.Seat.Id == seatId;
+    internal bool IsHost(int seatId) => _host?.Seat.Id == seatId;
+
+    private bool Restricted(Member member) => member != _host && _restricted.Contains(member.Seat.UserId);
+
+    private void Log(long nowMs, string text)
+    {
+        if (_activity.Count == ActivityLimit)
+            _activity.Dequeue();
+        _activity.Enqueue(new PartyActivity(nowMs, text));
+        _activityVersion++;
+    }
 
     private Member? Find(int seatId) => _members.Find(m => m.Seat.Id == seatId);
 
@@ -445,6 +557,12 @@ public sealed class PartyRoom
 
         /// <summary>When the member last sent a status, or joined.</summary>
         public long HeardMs { get; set; } = nowMs;
+
+        public long? ReportedAtMs { get; set; }
+
+        public double? PositionS { get; set; }
+
+        public double? DriftS { get; set; }
 
         /// <summary>When the run of buffering reports began, or null while the last report said something else.</summary>
         public long? BufferingSinceMs { get; set; }

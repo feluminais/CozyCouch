@@ -163,7 +163,9 @@ public class PartyReconciler {
     ): List<PartyAction> {
         // The player left this app's seek by a person's hand, so how long it would have sat there is unknown.
         guard = null
-        val mayControl = state.control == PartyControl.Anyone || state.members.any { it.id == state.you && it.isHost }
+        val member = state.members.firstOrNull { it.id == state.you }
+        val restricted = member?.playbackRestricted == true
+        val mayControl = member?.isHost == true || state.control == PartyControl.Anyone && !restricted
         if (state.started && mayControl) {
             if (!jumped) {
                 val kind = if (now.playing) PartyCommandKind.Play else PartyCommandKind.Pause
@@ -180,7 +182,9 @@ public class PartyReconciler {
         if (flipped) undo += playOrPause(roomPlays(state), nowMs)
 
         // Before Start nobody steers, so there is nothing to say about who may.
-        if (state.started) undo += PartyAction.Notice(PartyNotice.HostOnly)
+        if (state.started) {
+            undo += PartyAction.Notice(if (restricted) PartyNotice.PlaybackRestricted else PartyNotice.HostOnly)
+        }
         return undo
     }
 

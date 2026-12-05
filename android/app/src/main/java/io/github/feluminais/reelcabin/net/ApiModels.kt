@@ -80,6 +80,7 @@ public enum class ApiErrorCode {
     Unreachable,
     PasswordTooEasy,
     DownloadsOff,
+    NameTaken,
     Unknown,
     ;
 
@@ -617,14 +618,18 @@ public data class SeasonDetails(
 // Watch together.
 
 @Serializable
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 public data class PartyMember(
     public val id: Int,
     public val name: String,
     public val state: MemberState,
     public val isHost: Boolean,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    public val playbackRestricted: Boolean = false,
 )
 
 @Serializable
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 public data class PartyState(
     public val id: String,
     public val fileId: Int,
@@ -644,6 +649,8 @@ public data class PartyState(
     public val canMoveOn: Boolean = false,
     public val lastActionBy: String? = null,
     public val lastAction: PartyCommandKind? = null,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    public val blocked: Boolean = false,
 )
 
 @Serializable

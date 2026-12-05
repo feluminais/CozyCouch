@@ -37,7 +37,7 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
         ArgumentNullException.ThrowIfNull(viewer);
         PartySummary[] rooms;
         lock (_gate)
-            rooms = [.. _rooms.Values.Select(r => r.Party.Summary())];
+            rooms = [.. _rooms.Values.Where(r => !r.Party.IsBlocked(viewer.UserId)).Select(r => r.Party.Summary())];
 
         var reachable = rooms.Select(r => r.FileId).Distinct().Where(fileId => CanReach(viewer, fileId)).ToHashSet();
         return [.. rooms.Where(r => reachable.Contains(r.FileId))];
@@ -75,6 +75,18 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
 
     /// <returns>Null for no such room, or one whose file the caller can't reach.</returns>
     public PartyState? Get(PartyGuest who, string id) => Act(who, id, membersOnly: false, (_, _) => false);
+
+    public PartyDetails? GetDetails(PartyGuest who, string id, long? activityVersion)
+    {
+        ArgumentNullException.ThrowIfNull(who);
+        ArgumentNullException.ThrowIfNull(id);
+        lock (_gate)
+        {
+            return _rooms.TryGetValue(id, out var room) && IsMember(room, who.Seat.Id) && CanReach(who.Viewer, room.Party.File.FileId)
+                ? room.Party.Details(who.Seat.Id, activityVersion)
+                : null;
+        }
+    }
 
     /// <summary>Seats <paramref name="who"/> in the room, after taking them out of any other one.</summary>
     /// <returns>Null for no such room, or one whose file the caller can't reach.</returns>
@@ -120,11 +132,20 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
     }
 
     /// <returns>Null unless the caller is a member.</returns>
-    public PartyState? SetControl(PartyGuest who, string id, PartyControl control) => Act(who, id, membersOnly: true, (room, _) =>
+    public PartyState? SetControl(PartyGuest who, string id, PartyControl control) => Act(who, id, membersOnly: true, (room, nowMs) =>
     {
-        room.Party.SetControl(who.Seat.Id, control);
+        room.Party.SetControl(who.Seat.Id, control, nowMs);
         return false;
     });
+
+    public PartyState? Moderate(PartyGuest who, string id, int targetId, PartyModeration action) =>
+        Act(who, id, membersOnly: true, (room, nowMs) =>
+        {
+            if (room.Party.Moderate(who.Seat.Id, targetId, action, nowMs) && action == PartyModeration.Block)
+                foreach (var gone in room.Viewers.Keys.Except(room.Party.Seats.Select(s => s.Id)).ToList())
+                    room.Viewers.Remove(gone);
+            return false;
+        }, hostOnly: true);
 
     /// <returns>Null unless the caller is a member.</returns>
     public PartyState? Report(PartyGuest who, string id, PartyStatus status)
@@ -230,7 +251,7 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
 
     // act runs under the lock with a room the caller reaches, and returns true when it changed anything beyond that
     // room's Seq, which is watched here.
-    private PartyState? Act(PartyGuest who, string id, bool membersOnly, Func<Room, long, bool> act)
+    private PartyState? Act(PartyGuest who, string id, bool membersOnly, Func<Room, long, bool> act, bool hostOnly = false)
     {
         ArgumentNullException.ThrowIfNull(who);
         ArgumentNullException.ThrowIfNull(id);
@@ -247,6 +268,15 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
             if (!CanReach(who.Viewer, room.Party.File.FileId))
             {
                 changed = member && Remove(room, who.Seat.Id, nowMs);
+            }
+            else if (hostOnly && !room.Party.IsHost(who.Seat.Id))
+            {
+                return null;
+            }
+            else if (room.Party.IsBlocked(who.Seat.UserId))
+            {
+                // A client following the room can stop playback. No room details accompany the refusal.
+                state = new PartyState(id, 0, 0, "", PartyControl.HostOnly, false, false, 0, nowMs, 0, null, false, [], -1, nowMs, Blocked: true);
             }
             else if (member || !membersOnly)
             {
@@ -268,7 +298,7 @@ public sealed class PartyHub(ViewerAccess access, Func<Viewer, int, int?> nextFi
     private void MoveOn(Room room, PartyGuest who, long nowMs)
     {
         var party = room.Party;
-        if (!party.State(who.Seat.Id, nowMs).Members.Any(m => m.Id == who.Seat.Id && m.IsHost))
+        if (!party.IsHost(who.Seat.Id))
             return;
         if (NextFor(who.Viewer, party.File.FileId) is not { } next)
             return;

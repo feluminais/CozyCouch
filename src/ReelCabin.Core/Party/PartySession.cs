@@ -19,6 +19,7 @@ public sealed class PartySession : IAsyncDisposable
 {
     public const string ChoosePlayerReason = "Choose a player from the list in Settings to watch together.";
     public const string TurnSharingOnReason = "Turn sharing on to watch together.";
+    public const string BlockedReason = "The host blocked you from this room.";
 
     private const int NothingPlays = -1;
 
@@ -30,7 +31,7 @@ public sealed class PartySession : IAsyncDisposable
 
     // Guarded by _gate.
     private string? _id;
-    private ServerClock _clock;
+    private volatile ServerClock _clock;
     private PartyReconciler _reconciler = new();
     private IControllablePlayer? _player;
     private Action<PlaybackEvent>? _onPlayerEvent;
@@ -39,6 +40,7 @@ public sealed class PartySession : IAsyncDisposable
     private MemberState? _reported;
     private long _reportedStamp;
     private PartyControl _noticeControl;
+    private bool _noticeRestricted;
 
     private volatile PartyState? _state;
     private volatile string? _notice;
@@ -76,6 +78,12 @@ public sealed class PartySession : IAsyncDisposable
     /// <summary>The server can't be reached: the player plays on its own until the room answers again.</summary>
     public bool OutOfSync => _outOfSync;
 
+    public long ServerNowMs => _clock.NowMs;
+
+    public long RoundTripMs => _clock.LastTripMs;
+
+    public event Action? Blocked;
+
     /// <summary>Opens a room on the file with this device as host and plays it, paused until Start.</summary>
     /// <returns>Null, or why it couldn't start. A refused switch keeps the current session. The reason a
     /// player didn't start is in the activity log.</returns>
@@ -102,6 +110,26 @@ public sealed class PartySession : IAsyncDisposable
     {
         if (_id is { } id && !_outOfSync)
             await AskAsync(ct => _service.SetControlAsync(id, control, ct));
+    });
+
+    public Task SetPlayingAsync(bool playing) => UnderGateAsync(async () =>
+    {
+        if (_state is { Started: true, Ended: false } state && !_outOfSync &&
+            state.WaitingFor is null && state.Playing != playing && state.CanSteer(state.You))
+        {
+            var command = new PartyCommand(playing ? PartyCommandKind.Play : PartyCommandKind.Pause, null, state.Seq);
+            await AskAsync(ct => _service.CommandAsync(state.Id, command, ct));
+        }
+    });
+
+    public Task ModerateAsync(string roomId, int targetId, PartyModeration action) => UnderGateAsync(async () =>
+    {
+        if (_state is { } state && string.Equals(state.Id, roomId, StringComparison.Ordinal) && !_outOfSync &&
+            state.Members.Any(member => member.Id == state.You && member.IsHost))
+        {
+            // A host change between snapshots can refuse moderation while leaving the session intact.
+            await AskAsync(ct => _service.ModerateAsync(state.Id, targetId, action, ct), endOnMissing: false);
+        }
     });
 
     /// <summary>Leaves the room; the player plays on.</summary>
@@ -146,7 +174,9 @@ public sealed class PartySession : IAsyncDisposable
                 return e.Message;
             }
 
-            if (state is null)
+            if (state is { Blocked: true })
+                return BlockedReason;
+            if (state is null || state.You < 0)
                 return unavailable;
 
             // Create and Join move the server seat only after accepting the destination.
@@ -264,6 +294,7 @@ public sealed class PartySession : IAsyncDisposable
             case PartyAction.Notice notice:
                 _notice = notice.Text;
                 _noticeControl = _state?.Control ?? default;
+                _noticeRestricted = IsRestricted(_state);
                 RaiseChanged();
                 return true;
 
@@ -289,7 +320,7 @@ public sealed class PartySession : IAsyncDisposable
     /// makes it out of sync.
     /// </summary>
     /// <returns>Whether the session goes on in step.</returns>
-    private async Task<bool> AskAsync(Func<CancellationToken, Task<PartyState?>> call)
+    private async Task<bool> AskAsync(Func<CancellationToken, Task<PartyState?>> call, bool endOnMissing = true)
     {
         var sent = _time.GetTimestamp();
         PartyState? reply;
@@ -310,13 +341,23 @@ public sealed class PartySession : IAsyncDisposable
         catch (Exception e) when (e is ApiException or IdentityChangedException)
         {
             Trace.TraceWarning($"A party request was refused: {e.Message}");
+            if (endOnMissing || e is IdentityChangedException)
+                End();
+            return false;
+        }
+
+        if (reply is { Blocked: true })
+        {
+            await ToPlayerAsync((player, ct) => player.PauseAsync(ct));
             End();
+            Blocked?.Invoke();
             return false;
         }
 
         if (reply is null || reply.You < 0)
         {
-            End();
+            if (endOnMissing)
+                End();
             return false;
         }
 
@@ -325,13 +366,16 @@ public sealed class PartySession : IAsyncDisposable
         if (current is not null && reply.Seq < current.Seq)
             return true;
 
-        if (_notice is not null && reply.Control != _noticeControl)
+        if (_notice is not null && (reply.Control != _noticeControl || IsRestricted(reply) != _noticeRestricted))
             _notice = null;
         _state = reply;
         if (current?.Seq != reply.Seq)
             RaiseChanged();
         return true;
     }
+
+    private static bool IsRestricted(PartyState? state) =>
+        state is not null && state.Members.Any(m => m.Id == state.You && m.PlaybackRestricted);
 
     // Called with _gate held.
     private async Task<bool> OpenAsync(int fileId, TimeSpan startAt, bool paused)

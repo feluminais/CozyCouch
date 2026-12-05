@@ -22,7 +22,8 @@
       "id": 0,
       "name": "Owner",
       "state": "Buffering",
-      "isHost": false
+      "isHost": false,
+      "playbackRestricted": true
     }
   ],
   "you": 3,

@@ -84,6 +84,53 @@ public sealed class PartyEndpointTests
     }
 
     [Fact]
+    public async Task HostCanRestrictAndBlockAnAccountAcrossItsDevices()
+    {
+        await using var world = await World.StartAsync();
+        var room = await world.StartedAsync();
+        var phone = world.Annas.Device.Id;
+        var laptop = world.Fixture.Devices.Issue(world.Anna.Id, "Laptop", "198.51.100.3");
+        var memberRoute = $"parties/{room.Id}/members/{phone}";
+        await world.StateAsync("POST", $"parties/{room.Id}/join", laptop);
+
+        var denied = await world.SendAsync("PUT", $"parties/{room.Id}/members/{world.Sams.Device.Id}", world.Annas,
+            new PartyModerationRequest(PartyModeration.Block));
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+        var restricted = await world.StateAsync("PUT", memberRoute, world.Sams,
+            new PartyModerationRequest(PartyModeration.RestrictPlayback));
+        Assert.All(restricted.Members.Where(m => !m.IsHost), m => Assert.True(m.PlaybackRestricted));
+        Assert.True((await world.CommandAsync(laptop, room.Id, PartyCommandKind.Pause, restricted.Seq)).Playing);
+        Assert.False((await world.CommandAsync(world.Sams, room.Id, PartyCommandKind.Pause, restricted.Seq)).Playing);
+
+        var blocked = await world.StateAsync("PUT", memberRoute, world.Sams, new PartyModerationRequest(PartyModeration.Block));
+        Assert.Equal("Sam", Assert.Single(blocked.Members).Name);
+        var detailsReply = await world.SendAsync("GET", $"parties/{room.Id}/details", world.Sams);
+        var details = Assert.IsType<PartyDetails>(await detailsReply.Content.ReadFromJsonAsync<PartyDetails>(ApiJson.Options, Ct));
+        Assert.Equal("Anna", Assert.Single(details.BlockedMembers!).Name);
+        Assert.Contains(details.Activity!, entry => entry.Text == "Sam blocked Anna");
+        var unchanged = await world.SendAsync("GET", $"parties/{room.Id}/details?activityVersion={details.ActivityVersion}", world.Sams);
+        Assert.Null((await unchanged.Content.ReadFromJsonAsync<PartyDetails>(ApiJson.Options, Ct))!.Activity);
+        Assert.True((await world.StateAsync("GET", $"parties/{room.Id}", world.Annas)).Blocked);
+        var rejected = await world.StateAsync("POST", $"parties/{room.Id}/join", laptop);
+        Assert.True(rejected.Blocked);
+        Assert.Equal(-1, rejected.You);
+        Assert.Empty(rejected.Members);
+        var visible = await world.SendAsync("GET", "parties", laptop);
+        Assert.Empty((await visible.Content.ReadFromJsonAsync<PartySummary[]>(ApiJson.Options, Ct))!);
+
+        await world.StateAsync("PUT", memberRoute, world.Sams, new PartyModerationRequest(PartyModeration.Unblock));
+        var joined = await world.StateAsync("POST", $"parties/{room.Id}/join", laptop);
+        Assert.True(joined.Members.Single(m => m.Id == laptop.Device.Id).PlaybackRestricted);
+        var guestDetails = await world.SendAsync("GET", $"parties/{room.Id}/details", laptop);
+        Assert.Null((await guestDetails.Content.ReadFromJsonAsync<PartyDetails>(ApiJson.Options, Ct))!.BlockedMembers);
+        var allowed = await world.StateAsync("PUT", $"parties/{room.Id}/members/{laptop.Device.Id}", world.Sams,
+            new PartyModerationRequest(PartyModeration.AllowPlayback));
+        Assert.False(allowed.Members.Single(m => m.Id == laptop.Device.Id).PlaybackRestricted);
+        Assert.True((await world.CommandAsync(laptop, room.Id, PartyCommandKind.Play, allowed.Seq)).Playing);
+    }
+
+    [Fact]
     public async Task CreateJoinStartPauseSeek_BothSeeTheSameSeq()
     {
         await using var world = await World.StartAsync();
@@ -221,9 +268,11 @@ public sealed class PartyEndpointTests
         (string Method, string Route, object? Body)[] routes =
         [
             ("GET", $"parties/{id}", null),
+            ("GET", $"parties/{id}/details", null),
             ("POST", $"parties/{id}/join", null),
             ("POST", $"parties/{id}/command", new PartyCommand(PartyCommandKind.Pause, null, 1)),
             ("PUT", $"parties/{id}/control", new PartyControlRequest(PartyControl.HostOnly)),
+            ("PUT", $"parties/{id}/members/1", new PartyModerationRequest(PartyModeration.Block)),
             ("PUT", $"parties/{id}/status", new PartyStatus(MemberState.Ready, 0)),
         ];
         foreach (var (method, route, body) in routes)

@@ -260,6 +260,8 @@
     <string name="party_out_of_sync">Out of sync. Reconnecting.</string>
     <string name="party_waiting_for">Waiting for %1$s</string>
     <string name="party_host_only_notice">Only the host can control playback</string>
+    <string name="party_playback_restricted">The host restricted your playback controls</string>
+    <string name="party_blocked">The host blocked you from this room.</string>
     <string name="party_gone">This session has ended</string>
     <string name="party_failed">Couldn\'t open the session</string>
 

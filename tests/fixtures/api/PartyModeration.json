@@ -1,0 +1,6 @@
+{
+  "RestrictPlayback": "RestrictPlayback",
+  "AllowPlayback": "AllowPlayback",
+  "Block": "Block",
+  "Unblock": "Unblock"
+}

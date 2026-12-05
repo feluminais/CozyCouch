@@ -1,0 +1,134 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ReelCabin.Desktop.ViewModels"
+        xmlns:controls="using:ReelCabin.Desktop.Controls"
+        x:Class="ReelCabin.Desktop.Views.PartyWindow"
+        x:DataType="vm:PartyBarViewModel"
+        Title="Watch Together" Width="690" Height="610" MinWidth="460" MinHeight="355"
+        WindowStartupLocation="CenterScreen">
+    <Window.Styles>
+        <Style Selector="TextBlock.roomDetail">
+            <Setter Property="FontSize" Value="{DynamicResource CaptionFontSize}" />
+        </Style>
+    </Window.Styles>
+
+    <controls:DialogFrame Title="Watch Together">
+        <controls:DialogFrame.CaptionButtons>
+            <Button Classes="caption" Click="OnMinimize" ToolTip.Tip="Minimise" AutomationProperties.Name="Minimise">
+                <Path Data="M5 10.5 H15" />
+            </Button>
+        </controls:DialogFrame.CaptionButtons>
+        <Panel>
+            <ScrollViewer Classes="page" IsVisible="{Binding IsVisible}" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="26,22,26,24" Spacing="16">
+                    <StackPanel Spacing="8">
+                        <controls:Marquee Tip="{Binding Title}">
+                            <TextBlock Classes="pageTitle" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        </controls:Marquee>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Classes="muted" Text="{Binding PlaybackState}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1" Margin="12,0,0,0" Classes="muted" Text="{Binding PlaybackTime}" />
+                        </Grid>
+                        <ProgressBar Height="4" Value="{Binding ProgressPercent}" IsVisible="{Binding HasDuration}"
+                                     IsHitTestVisible="False" AutomationProperties.Name="Room playback position" />
+                        <TextBlock Text="{Binding StatusText}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource WarningTextBrush}" />
+                    </StackPanel>
+
+                    <WrapPanel ItemSpacing="8" LineSpacing="4">
+                        <Button Classes="small accent" Content="Start" Command="{Binding StartCommand}" IsVisible="{Binding ShowStart}" />
+                        <Button Classes="small accent" Content="{Binding PlaybackToggleText}" Command="{Binding TogglePlaybackCommand}"
+                                IsVisible="{Binding ShowPlaybackToggle}" />
+                        <Button Classes="small accent" Content="Continue" Command="{Binding ContinueCommand}" IsVisible="{Binding ShowContinue}" />
+                        <Button Classes="small accent" Content="Next episode" Command="{Binding NextEpisodeCommand}" IsVisible="{Binding ShowNextEpisode}" />
+                        <Button Classes="small plain" Content="{Binding ControlLabel}" Command="{Binding ToggleControlCommand}"
+                                IsVisible="{Binding CanChangeControl}" ToolTip.Tip="Choose who can play, pause and seek" />
+                        <TextBlock Classes="muted" Margin="0,0,6,0" VerticalAlignment="Center" Text="{Binding ControlLabel}"
+                                   IsVisible="{Binding !CanChangeControl}" />
+                        <Button Classes="small plain" Content="Leave" Command="{Binding LeaveCommand}" />
+                    </WrapPanel>
+
+                    <Border Classes="rule" />
+
+                    <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Classes="rowTitle" Text="Participants" />
+                            <TextBlock Grid.Column="1" Classes="muted roomDetail" Text="{Binding ConnectionText}" VerticalAlignment="Center" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding People}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PartyPerson">
+                                    <Border Classes="listRow" Padding="0,9">
+                                        <Grid ColumnDefinitions="*,Auto,Auto">
+                                            <StackPanel Spacing="2">
+                                                <controls:Marquee Tip="{Binding Name}">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                </controls:Marquee>
+                                                <TextBlock Classes="muted roomDetail" Text="{Binding Stats}" TextTrimming="CharacterEllipsis"
+                                                           IsVisible="{Binding !!Stats}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Spacing="2" Margin="12,0,8,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding StateText}" HorizontalAlignment="Right" />
+                                                <TextBlock Classes="muted roomDetail" Text="{Binding Role}" IsVisible="{Binding !!Role}"
+                                                           HorizontalAlignment="Right" />
+                                                <TextBlock Classes="muted roomDetail" Text="Controls restricted" IsVisible="{Binding PlaybackRestricted}"
+                                                           HorizontalAlignment="Right" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Classes="plain icon" Content="⋯" VerticalAlignment="Center"
+                                                    IsVisible="{Binding CanModerate}" ToolTip.Tip="Manage participant"
+                                                    AutomationProperties.Name="{Binding Name, StringFormat='Manage {0}'}">
+                                                <Button.Flyout>
+                                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                        <MenuItem Header="{Binding PlaybackAction}" Command="{Binding TogglePlaybackCommand}" />
+                                                        <MenuItem Header="Block from room" Command="{Binding BlockCommand}" />
+                                                    </MenuFlyout>
+                                                </Button.Flyout>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <StackPanel Spacing="8" IsVisible="{Binding HasBlockedMembers}">
+                        <TextBlock Classes="rowTitle" Text="Blocked from this room" />
+                        <ItemsControl ItemsSource="{Binding BlockedMembers}" IsEnabled="{Binding !IsOutOfSync}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PartyBlockedRow">
+                                    <Border Classes="listRow" Padding="0,4">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <controls:Marquee Tip="{Binding Name}" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                            </controls:Marquee>
+                                            <Button Grid.Column="1" Classes="small plain" Content="Unblock" Command="{Binding UnblockCommand}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <StackPanel Spacing="8" IsVisible="{Binding HasActivity}">
+                        <TextBlock Classes="rowTitle" Text="Room activity" />
+                        <ItemsControl ItemsSource="{Binding Activity}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PartyActivityRow">
+                                    <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,5">
+                                        <TextBlock Classes="muted roomDetail" Text="{Binding Time}" Margin="0,2,12,0" />
+                                        <SelectableTextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+
+            <StackPanel Margin="28" Spacing="8" IsVisible="{Binding !IsVisible}">
+                <TextBlock Classes="pageTitle" Text="No active room" />
+                <TextBlock Classes="muted" Text="{Binding EmptyText}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Panel>
+    </controls:DialogFrame>
+</Window>

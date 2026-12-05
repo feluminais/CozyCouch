@@ -85,7 +85,11 @@ internal class FakeParties(private val now: () -> Long) : PartyService {
 
     override suspend fun join(id: String): Outcome<PartyState?> = act("join") {
         room = room?.let { r ->
-            if (r.members.any { it.id == ME }) r else r.copy(members = r.members + PartyMember(ME, "Phone", MemberState.Loading, false))
+            if (r.blocked || r.members.any { it.id == ME }) {
+                r
+            } else {
+                r.copy(members = r.members + PartyMember(ME, "Phone", MemberState.Loading, false))
+            }
         }
         reply()
     }
@@ -115,6 +119,7 @@ internal class FakeParties(private val now: () -> Long) : PartyService {
 
     private fun reply(): Outcome<PartyState?> {
         val r = room ?: return Outcome.Ok(null)
+        if (r.blocked) return Outcome.Ok(r.copy(you = -1, members = emptyList(), nowMs = now()))
         return Outcome.Ok(if (r.members.any { it.id == ME }) r.copy(you = ME, nowMs = now()) else null)
     }
 

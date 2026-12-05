@@ -63,6 +63,21 @@ class PartySessionTest {
     }
 
     @Test
+    fun Blocked_PausesAndLeavesTheRoom_AndCannotRejoin() = runTest {
+        val world = World(this).joinedStartedRoom()
+        world.parties.change { it.copy(blocked = true) }
+        world.parties.raiseChanged()
+        runCurrent()
+
+        assertEquals(listOf("pause"), world.player.commands)
+        assertNull(world.session.state.value)
+        assertNull(world.session.followed.value)
+        assertEquals(Unit, world.session.blocked.first())
+        assertEquals(PartyProblem.Blocked, world.session.join(FakeParties.ROOM_ID))
+        assertNull(world.session.state.value)
+    }
+
+    @Test
     fun Unreachable_IsOutOfSync_ThenRejoins() = runTest {
         val world = World(this).joinedStartedRoom()
         world.parties.unreachable = true

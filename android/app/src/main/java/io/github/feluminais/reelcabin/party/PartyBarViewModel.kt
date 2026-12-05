@@ -17,8 +17,12 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -54,6 +58,7 @@ public data class PartyBar(
     val lastActionBy: String? = null,
     val lastAction: PartyCommandKind? = null,
     val pingMs: Long? = null,
+    val playbackRestricted: Boolean = false,
 )
 
 /** A room on Home that this phone can join: "{hostName} is watching {title}". */
@@ -75,18 +80,19 @@ public interface PartyBarActions {
 public sealed interface PartyBarEvent {
     /** Starting or joining a session failed. */
     public data class NotEntered(val problem: PartyProblem) : PartyBarEvent
+    public data object Blocked : PartyBarEvent
 }
 
 /**
  * The session bar, and the rooms Home offers to join. Starting and joining go through here from every screen. The rooms
- * are read again whenever one changes; a list that can't be read is empty, as the connection banner speaks for the
- * server.
+ * are refreshed while Home is visible. The last list is kept for an immediate return to Home.
  */
 public class PartyBarViewModel(private val session: PartySession, private val service: PartyService) : ViewModel(), PartyBarActions {
     public val bar: StateFlow<PartyBar?> =
         session.state.map { it?.let(::barOf) }.stateIn(viewModelScope, SharingStarted.Eagerly, session.state.value?.let(::barOf))
 
     private val _all = MutableStateFlow<List<PartySummary>>(emptyList())
+    private val homeVisible = MutableStateFlow(false)
 
     /** Rooms to join, but not the one this phone is in. */
     public val rooms: StateFlow<List<PartyRoomRow>> =
@@ -97,12 +103,23 @@ public class PartyBarViewModel(private val session: PartySession, private val se
     private val _events = MutableSharedFlow<PartyBarEvent>(extraBufferCapacity = 1)
     public val events: SharedFlow<PartyBarEvent> = _events.asSharedFlow()
 
-    private var loading: Job? = null
     private var entering: Job? = null
 
     init {
-        loadRooms()
-        viewModelScope.launch { service.changed.collect { loadRooms() } }
+        viewModelScope.launch {
+            homeVisible.collectLatest { visible ->
+                if (visible) {
+                    merge(flowOf(Unit), service.changed).conflate().collect {
+                        _all.value = (service.list() as? Outcome.Ok)?.value.orEmpty()
+                    }
+                }
+            }
+        }
+        viewModelScope.launch { session.blocked.collect { _events.emit(PartyBarEvent.Blocked) } }
+    }
+
+    public fun showRooms(visible: Boolean) {
+        homeVisible.value = visible
     }
 
     /** "Watch together" on a title page: a room on the file, with this phone as host. */
@@ -145,13 +162,6 @@ public class PartyBarViewModel(private val session: PartySession, private val se
     }
 
     // Only the newest read is shown: an older answer can arrive after a newer one.
-    private fun loadRooms() {
-        loading?.cancel()
-        loading = viewModelScope.launch {
-            _all.value = (service.list() as? Outcome.Ok)?.value.orEmpty()
-        }
-    }
-
     public companion object {
         public fun factory(session: PartySession, service: PartyService): ViewModelProvider.Factory = viewModelFactory {
             initializer { PartyBarViewModel(session, service) }
@@ -180,6 +190,7 @@ public class PartyBarViewModel(private val session: PartySession, private val se
                 lastActionBy = room.lastActionBy,
                 lastAction = room.lastAction,
                 pingMs = now.pingMs,
+                playbackRestricted = room.members.any { it.id == room.you && it.playbackRestricted },
             )
         }
     }

@@ -534,6 +534,15 @@ public sealed class PartySessionTests : IAsyncLifetime
             return Room;
         });
 
+        public Task<PartyState?> ModerateAsync(string id, int targetId, PartyModeration action, CancellationToken ct) => Act("moderate", () =>
+        {
+            Room?.Moderate(Me, targetId, action, NowMs);
+            return Room;
+        });
+
+        public Task<PartyDetails?> GetDetailsAsync(string id, long? activityVersion, CancellationToken ct) =>
+            Task.FromResult<PartyDetails?>(null);
+
         public Task<PartyState?> ReportAsync(string id, PartyStatus status, CancellationToken ct) => Act("status", () =>
         {
             Reports.Add(status);

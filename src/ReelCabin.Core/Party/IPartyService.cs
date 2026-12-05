@@ -20,6 +20,8 @@ public interface IPartyService
 
     Task<PartyState?> GetAsync(string id, CancellationToken ct);
 
+    Task<PartyDetails?> GetDetailsAsync(string id, long? activityVersion, CancellationToken ct);
+
     /// <summary>Seats this device in the room, after taking it out of any other room.</summary>
     Task<PartyState?> JoinAsync(string id, CancellationToken ct);
 
@@ -29,6 +31,8 @@ public interface IPartyService
     Task<PartyState?> CommandAsync(string id, PartyCommand command, CancellationToken ct);
 
     Task<PartyState?> SetControlAsync(string id, PartyControl control, CancellationToken ct);
+
+    Task<PartyState?> ModerateAsync(string id, int targetId, PartyModeration action, CancellationToken ct);
 
     Task<PartyState?> ReportAsync(string id, PartyStatus status, CancellationToken ct);
 }

@@ -27,6 +27,11 @@ internal static class Parties
 
         api.MapGet("parties/{id}", (HttpContext context, string id) => Reply(hub.Get(Guest(context), id)));
 
+        api.MapGet("parties/{id}/details", (HttpContext context, string id, long? activityVersion) =>
+            hub.GetDetails(Guest(context), id, activityVersion) is { } details
+                ? ApiResults.Ok(details)
+                : ApiResults.Error(ApiErrorCode.NotFound));
+
         api.MapPost("parties/{id}/join", (HttpContext context, string id) => Reply(hub.Join(Guest(context), id)));
 
         // Leaves room {id} only, so a leave that arrives after a join elsewhere stays there; it answers the same when the
@@ -63,12 +68,22 @@ internal static class Parties
 
             return Reply(hub.Report(who, id, body));
         });
+
+        api.MapPut("parties/{id}/members/{targetId:int}", async (HttpContext context, string id, int targetId) =>
+        {
+            var who = Guest(context);
+            var body = await ApiResults.ReadJson<PartyModerationRequest>(context);
+            if (body?.Action is not { } action || !Enum.IsDefined(action))
+                return ApiResults.Error(ApiErrorCode.BadRequest);
+
+            return Reply(hub.Moderate(who, id, targetId, action));
+        });
     }
 
     private static PartyGuest Guest(HttpContext context)
     {
         var who = DeviceAuth.Viewer(context);
-        return new PartyGuest(new PartySeat(who.Device.Id, who.Account.Id, who.Account.Name), who.Viewer);
+        return new PartyGuest(new PartySeat(who.Device.Id, who.Account.Id, who.Account.Name, who.Device.Name), who.Viewer);
     }
 
     private static IResult Reply(PartyState? state) => state is null ? ApiResults.Error(ApiErrorCode.NotFound) : ApiResults.Ok(state);

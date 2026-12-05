@@ -34,6 +34,11 @@ public sealed class RemotePartyServiceTests
         Assert.Equal(PartyControl.HostOnly, (await parties.SetControlAsync(created.Id, PartyControl.HostOnly, Ct))?.Control);
         Assert.True((await parties.CommandAsync(created.Id, new PartyCommand(PartyCommandKind.Start, null, null), Ct))?.Started);
 
+        var details = await parties.GetDetailsAsync(created.Id, null, Ct);
+        Assert.NotNull(details);
+        Assert.NotEmpty(details.Activity!);
+        Assert.Null((await parties.GetDetailsAsync(created.Id, details.ActivityVersion, Ct))!.Activity);
+
         await parties.LeaveAsync(created.Id, Ct);
         Assert.Empty(live.Fixture.Parties.List(Viewer.Owner));
 
@@ -41,6 +46,8 @@ public sealed class RemotePartyServiceTests
         var joined = await parties.JoinAsync(owners.Id, Ct);
         Assert.Equal([0, me], joined!.Members.Select(m => m.Id));
         Assert.Equal(me, joined.You);
+        Assert.Null(await parties.ModerateAsync(owners.Id, 0, PartyModeration.Block, Ct));
+        Assert.Equal(me, (await parties.GetAsync(owners.Id, Ct))?.You);
     }
 
     [Fact]
@@ -52,6 +59,8 @@ public sealed class RemotePartyServiceTests
 
         Assert.Null(await parties.CreateAsync(9_999, Ct));
         Assert.Null(await parties.GetAsync("gone", Ct));
+        Assert.Null(await parties.GetDetailsAsync("gone", null, Ct));
+        Assert.Null(await parties.ModerateAsync("gone", 0, PartyModeration.Block, Ct));
         Assert.Null(await parties.JoinAsync("gone", Ct));
         Assert.Null(await parties.CommandAsync("gone", new PartyCommand(PartyCommandKind.Pause, null, 1), Ct));
         Assert.Null(await parties.SetControlAsync("gone", PartyControl.Anyone, Ct));

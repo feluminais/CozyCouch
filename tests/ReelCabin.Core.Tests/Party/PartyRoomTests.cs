@@ -41,6 +41,33 @@ public sealed class PartyRoomTests
         return room;
     }
 
+    [Fact]
+    public void Details_RetainFiftyEntries_AndKeepReportsOffThePlaybackSequence()
+    {
+        var room = StartedRoom();
+        room.Report(GuestId, new PartyStatus(MemberState.Playing, 101), T0 + 1000);
+        var seq = room.Seq;
+        var before = room.Details(HostId, null);
+
+        Assert.False(room.Report(GuestId, new PartyStatus(MemberState.Playing, 101.5), T0 + 2000));
+        Assert.Equal(seq, room.Seq);
+        var details = room.Details(HostId, before.ActivityVersion);
+        Assert.Null(details.Activity);
+        var sample = Assert.Single(details.MemberStats, member => member.Id == GuestId);
+        Assert.Equal(-0.5, sample.DriftS);
+
+        for (var i = 0; i < 70; i++)
+        {
+            var kind = i % 2 == 0 ? PartyCommandKind.Pause : PartyCommandKind.Play;
+            Assert.Equal(CommandOutcome.Applied, room.Command(HostId, new PartyCommand(kind, null, room.Seq), T0 + 3000 + i));
+        }
+
+        var activity = room.Details(HostId, details.ActivityVersion).Activity;
+        Assert.NotNull(activity);
+        Assert.Equal(50, activity.Count);
+        Assert.Equal("Sam resumed playback", activity[0].Text);
+    }
+
     // From fromMs up to toMs: every member reports each StatusEvery (those listed buffering, the rest ready) and the
     // room ticks each TickEvery.
     private static void Run(PartyRoom room, long fromMs, long toMs, params int[] buffering)

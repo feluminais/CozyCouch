@@ -101,7 +101,11 @@ private fun ControlView(bar: PartyBar, onToggle: () -> Unit) {
         PartyControl.HostOnly -> R.string.party_host_only
         PartyControl.Unknown -> return
     }
-    val text = stringResource(R.string.party_control, stringResource(who))
+    val text = if (bar.playbackRestricted) {
+        stringResource(R.string.party_playback_restricted)
+    } else {
+        stringResource(R.string.party_control, stringResource(who))
+    }
     if (bar.canChangeControl) {
         ReelCabinSecondaryButton(onClick = onToggle, enabled = bar.inStep) { Text(text) }
     } else {
@@ -135,5 +139,6 @@ private fun lineText(line: PartyLine): String = when (line) {
     is PartyLine.WaitingFor -> stringResource(R.string.party_waiting_for, line.name)
     is PartyLine.Notice -> when (line.notice) {
         PartyNotice.HostOnly -> stringResource(R.string.party_host_only_notice)
+        PartyNotice.PlaybackRestricted -> stringResource(R.string.party_playback_restricted)
     }
 }

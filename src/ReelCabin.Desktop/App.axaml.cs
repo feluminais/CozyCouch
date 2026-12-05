@@ -129,11 +129,34 @@ public partial class App : Application
         _ = new UiSizeController(window, services.GetRequiredService<SettingsStore>(), Resources);
         var dialogs = services.GetRequiredService<Dialogs>();
         dialogs.Owner = window;
-        var tray = new TrayController(window, services.GetServices<ITrayReason>(), question => dialogs.ConfirmAsync(question, "Quit"));
+        var party = services.GetRequiredService<PartyBarViewModel>();
+        PartyWindow? roomWindow = null;
+        void OpenRoom(bool activate)
+        {
+            roomWindow ??= new PartyWindow { DataContext = party };
+            roomWindow.Present(activate);
+        }
+
+        party.OpenWindowRequested += () => OpenRoom(activate: true);
+        party.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PartyBarViewModel.RoomId) && party.RoomId is not null)
+                OpenRoom(activate: false);
+        };
+
+        var tray = new TrayController(window, [.. services.GetServices<ITrayReason>(), new PartyTrayReason(party)],
+            question => dialogs.ConfirmAsync(question, "Quit"),
+            () => OpenRoom(activate: true));
         _tray = tray;
         TrayIcon.SetIcons(this, [tray.Icon]);
         window.ToTrayRequested += tray.HideToTray;
-        window.Closing += new ShellClosing(tray, services.GetService<PlayerExitPrompt>(), services.GetRequiredService<Core.Playback.IPlaybackService>()).OnClosing;
+        var closing = new ShellClosing(tray, services.GetService<PlayerExitPrompt>(), services.GetRequiredService<Core.Playback.IPlaybackService>());
+        window.Closing += (sender, e) =>
+        {
+            if (!tray.HideForRoom(e, party.IsVisible))
+                closing.OnClosing(sender, e);
+        };
+        window.Closed += (_, _) => roomWindow?.CloseWithLibrary();
         return (window, tray);
     }
 

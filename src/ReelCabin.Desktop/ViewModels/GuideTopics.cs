@@ -480,12 +480,13 @@ public static class GuideTopics
                 [
                     "On a title's page, choose Watch together beside Play. For an episode, right-click it and choose Watch together.",
                     "The others press Join on Home.",
-                    "When the bar at the top shows everyone Ready, the host presses Start.",
+                    "When the Watch Together window shows everyone Ready, the host presses Start.",
                 ], Numbered: true),
-                new("The bar", [], Table: new(
+                new("Room controls", [], Table: new(
                     ["Button", "Who has it", "What it does"],
                     [
-                        new("Anyone, Host only", ["Host", "Sets who can play, pause and seek for everyone."]),
+                        new("Playback controls", ["Host", "Switches between Anyone and Host only."]),
+                        new("Manage participant (⋯ beside a name)", ["Host", "Restricts playback controls or blocks an account from the room."]),
                         new("Continue", ["Host", "Plays on without someone whose player stalled."]),
                         new("Next episode", ["Host", "Opens the next episode for everyone, paused at its start."]),
                         new("Leave", ["Everyone", "Leaves the session. The player stays open."]),
@@ -496,6 +497,7 @@ public static class GuideTopics
                     "Supported players: the Watch together column on Players and progress. A phone uses its built-in player.",
                     "Someone who joins later opens the file where the others are.",
                     "If the host leaves, the person in the session longest becomes host.",
+                    "Close the library window to send it to the tray. Open Watch Together from the tray menu to return to the room.",
                     "Turning sharing off ends every session.",
                 ]),
             ],

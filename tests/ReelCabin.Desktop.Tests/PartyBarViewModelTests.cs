@@ -1,5 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Headless;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using ReelCabin.Core.Activity;
 using ReelCabin.Core.Party;
@@ -49,7 +51,7 @@ public class PartyBarViewModelTests
         await HostAsync();
 
         Assert.Equal("Dune", Bar.Title);
-        Assert.Equal([new PartyPerson("Owner", "Ready"), new PartyPerson("Anna", "Loading")], Bar.People);
+        Assert.Equal([("Owner", "Ready"), ("Anna", "Loading")], Bar.People.Select(p => (p.Name, p.StateText)));
         Assert.Null(Bar.StatusText);
         Assert.Contains("create 10", _w.Parties.Calls);
     }
@@ -134,7 +136,7 @@ public class PartyBarViewModelTests
         await ChangeAsync(s => s with { Members = [s.Members[0] with { IsHost = true }] }, () => Bar.CanChangeControl);
 
         Assert.Equal((true, false, false, true), Buttons());
-        Assert.Equal([new PartyPerson("Owner", "Ready")], Bar.People);
+        Assert.Equal(("Owner", "Ready"), Bar.People.Select(p => (p.Name, p.StateText)).Single());
     }
 
     [AvaloniaFact]
@@ -298,24 +300,86 @@ public class PartyBarViewModelTests
 
         Assert.True(view.Bounds.Height > 0);
         var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content).ToList();
-        Assert.Equal(["Start", "Anyone", "Leave"], buttons);
+        Assert.Equal(["Watch Together"], buttons);
         window.Close();
     }
 
     [AvaloniaFact]
     public async Task View_AGuestsControlIsALabel()
     {
-        var view = new PartyBar { DataContext = Bar };
-        var window = new Window { Width = 500, Height = 300, Content = view };
+        var window = new PartyWindow { DataContext = Bar };
         window.Show();
 
         await GuestAsync();
         Ui.Flush();
 
-        var buttons = view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content).ToList();
-        Assert.Equal(["Leave"], buttons);
-        Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Anyone");
-        window.Close();
+        var buttons = window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content);
+        Assert.Contains("Leave", buttons);
+        Assert.DoesNotContain("Playback controls: Anyone", buttons);
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Playback controls: Anyone");
+        window.CloseWithLibrary();
+    }
+
+    [AvaloniaFact]
+    public async Task RoomWindowOpensIndependentlyAndLoadsDetailsOnDemand()
+    {
+        var now = PartyWorld.Room().NowMs;
+        _w.Parties.Details = new PartyDetails(6840, [new PartyMemberStats(5, 129.3, -2.4, now, "Phone")],
+            3, [new PartyActivity(now, "Anna started buffering"), new PartyActivity(now, "Owner started playback")], [5], []);
+        await HostAsync(s => s with { Started = true, Playing = true, PositionS = 132, WaitingFor = null });
+        Assert.Empty(Bar.Activity);
+
+        var library = new Window { Content = new PartyBar { DataContext = Bar } };
+        var room = new PartyWindow { DataContext = Bar };
+        Bar.OpenWindowRequested += () => room.Present(activate: true);
+        library.Show();
+
+        try
+        {
+            Bar.OpenWindowCommand.Execute(null);
+            await Ui.WaitUntil(() => Bar.HasActivity);
+            library.Hide();
+            Assert.True(room.IsVisible);
+            Assert.Equal("Playing", Bar.PlaybackState);
+            Assert.True(Bar.HasDuration);
+            var anna = Assert.Single(Bar.People, person => person.Name == "Anna");
+            Assert.Contains("behind", anna.Stats, StringComparison.Ordinal);
+            Assert.True(anna.CanModerate);
+
+            Ui.Flush();
+            if (Environment.GetEnvironmentVariable("REELCABIN_PARTY_SCREENSHOT") is { } path)
+            {
+                var variant = room.RequestedThemeVariant;
+                try
+                {
+                    room.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+                    Ui.Flush();
+                    using var frame = Assert.IsAssignableFrom<Bitmap>(room.CaptureRenderedFrame());
+                    frame.Save(path, PngBitmapEncoderOptions.Default);
+                }
+                finally
+                {
+                    room.RequestedThemeVariant = variant;
+                }
+            }
+            var manage = Assert.Single(room.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && Equals(b.Content, "⋯"));
+            manage.Flyout!.ShowAt(manage);
+            Ui.Flush();
+            var block = Assert.Single(((MenuFlyout)manage.Flyout).Items.OfType<MenuItem>(), m => Equals(m.Header, "Block from room"));
+            Assert.Same(anna.BlockCommand, block.Command);
+            manage.Flyout.Hide();
+            await anna.TogglePlaybackCommand.ExecuteAsync(null);
+            Assert.Contains($"moderate {anna.Id} RestrictPlayback", _w.Parties.Calls);
+
+            room.Close();
+            Assert.False(room.IsVisible);
+            Assert.True(Bar.IsVisible);
+        }
+        finally
+        {
+            room.CloseWithLibrary();
+            library.Close();
+        }
     }
 
     [AvaloniaFact]

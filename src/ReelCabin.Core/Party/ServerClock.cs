@@ -12,6 +12,9 @@ public sealed class ServerClock(TimeProvider time)
     private long _fastestTrip;
     private long _midStamp;
     private long _serverMs;
+    private long _lastTripMs;
+
+    public long LastTripMs => Interlocked.Read(ref _lastTripMs);
 
     /// <param name="sentStamp">The request left, from <see cref="TimeProvider.GetTimestamp"/>.</param>
     /// <param name="receivedStamp">The reply arrived, from <see cref="TimeProvider.GetTimestamp"/>.</param>
@@ -22,6 +25,7 @@ public sealed class ServerClock(TimeProvider time)
         if (trip < 0)
             return;
 
+        Interlocked.Exchange(ref _lastTripMs, (long)time.GetElapsedTime(sentStamp, receivedStamp).TotalMilliseconds);
         lock (_gate)
         {
             if (_sampled && trip > _fastestTrip)

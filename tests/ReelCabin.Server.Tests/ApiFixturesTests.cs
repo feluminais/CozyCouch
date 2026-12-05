@@ -67,16 +67,22 @@ public sealed class ApiFixturesTests
         new PairRound2("a", ["v", "r"]),
 
         // Core/Party/PartyModels.cs
-        new PartyMember(3, "Anna", MemberState.Playing, true),
+        new PartyMember(3, "Anna", MemberState.Playing, false, PlaybackRestricted: true),
         new PartyState(
             "room-id", 12, 7, "Heat", PartyControl.HostOnly, true, true, 600.25, 1_796_236_200_000, 5, "Sam", false,
-            [new PartyMember(3, "Anna", MemberState.Playing, true), new PartyMember(0, "Owner", MemberState.Buffering, false)],
+            [new PartyMember(3, "Anna", MemberState.Playing, true), new PartyMember(0, "Owner", MemberState.Buffering, false, PlaybackRestricted: true)],
             3, 1_796_236_200_500, true, "Anna", PartyCommandKind.Pause),
         new PartySummary("room-id", 12, 7, "Heat", "Anna", 2),
         new PartyCommand(PartyCommandKind.Seek, 610.5, 5),
         new PartyStatus(MemberState.Ready, 600.25),
         new CreatePartyRequest(12),
         new PartyControlRequest(PartyControl.Anyone),
+        new PartyModerationRequest(PartyModeration.Block),
+        new PartyMemberStats(3, 600.25, -0.5, WhenOffset.ToUnixTimeMilliseconds(), "Phone"),
+        new PartyActivity(WhenOffset.ToUnixTimeMilliseconds(), "Anna paused playback"),
+        new PartyBlockedMember(5, "Sam"),
+        new PartyDetails(6120.5, [new PartyMemberStats(3, 600.25, -0.5, WhenOffset.ToUnixTimeMilliseconds(), "Phone")], 2,
+            [new PartyActivity(WhenOffset.ToUnixTimeMilliseconds(), "Anna paused playback")], [3], [new PartyBlockedMember(5, "Sam")]),
 
         // Errors and progress
         new ApiErrorBody(ApiErrorCode.NotFound, true, new MetadataProblem(UnavailableReason.RateLimited, ApiService.Tmdb, WhenOffset)),

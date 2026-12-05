@@ -43,6 +43,7 @@ public abstract record PartyAction
 public sealed class PartyReconciler
 {
     public const string HostOnlyNotice = "Only the host can control playback";
+    public const string RestrictedNotice = "The host restricted your playback controls";
 
     // Positions since the player last paused or jumped, oldest first: what a stall is judged on.
     private readonly Queue<(long AtMs, double PositionS)> _playingSince = new();
@@ -193,7 +194,7 @@ public sealed class PartyReconciler
     {
         // The player left this app's seek by a person's hand, so how long it would have sat there is unknown.
         _guard = null;
-        var mayControl = state.Control == PartyControl.Anyone || state.Members.Any(m => m.Id == state.You && m.IsHost);
+        var mayControl = state.CanSteer(state.You);
         if (state.Started && mayControl)
         {
             if (!jumped)
@@ -213,7 +214,8 @@ public sealed class PartyReconciler
 
         // Before Start nobody steers, so there is nothing to say about who may.
         if (state.Started)
-            undo.Add(new PartyAction.Notice(HostOnlyNotice));
+            undo.Add(new PartyAction.Notice(state.Members.Any(m => m.Id == state.You && m.PlaybackRestricted)
+                ? RestrictedNotice : HostOnlyNotice));
         return undo;
     }
 

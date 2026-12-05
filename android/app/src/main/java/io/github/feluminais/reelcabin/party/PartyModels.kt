@@ -9,6 +9,7 @@ public data class PlayerSnapshot(val playing: Boolean, val positionS: Double)
 public enum class PartyNotice {
     /** A guest moved the player under Host only, and it was put back. */
     HostOnly,
+    PlaybackRestricted,
 }
 
 /** What following a room asks of this app: something to do to the player, a command for the room, or a notice. */
