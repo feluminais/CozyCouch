@@ -10,6 +10,7 @@
         x:DataType="vm:MainWindowViewModel"
         Title="ReelCabin" Icon="/Assets/app.ico"
         Width="1200" Height="760" MinWidth="720" MinHeight="480"
+        WindowStartupLocation="CenterScreen"
         WindowDecorations="BorderOnly"
         ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="40">
 

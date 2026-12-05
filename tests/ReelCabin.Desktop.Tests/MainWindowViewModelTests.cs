@@ -782,6 +782,14 @@ public partial class MainWindowViewModelTests
         Assert.Equal("Folders", Assert.IsAssignableFrom<PageViewModel>(vm.CurrentPage).Title);
     }
 
+    [AvaloniaFact]
+    public void MainWindow_OpensCenteredOnScreen()
+    {
+        var window = new MainWindow();
+
+        Assert.Equal(WindowStartupLocation.CenterScreen, window.WindowStartupLocation);
+    }
+
     private static List<string?> TextsOf(Avalonia.Controls.Window window) =>
         Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window)
             .OfType<Avalonia.Controls.TextBlock>().Select(t => t.Text).ToList();
