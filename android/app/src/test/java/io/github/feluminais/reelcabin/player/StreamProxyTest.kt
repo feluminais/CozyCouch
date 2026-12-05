@@ -43,7 +43,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -218,7 +217,10 @@ class StreamProxyTest {
         proxy.release(second)
 
         assertEquals(listOf(true, false), heard)
-        assertFailsWith<IOException> { withContext(Dispatchers.IO) { Socket("127.0.0.1", port).close() } }
+        // Closing a ServerSocket while accept() is blocked on another thread can take a moment to release the port on Linux.
+        eventually {
+            runCatching { Socket("127.0.0.1", port).close() }.exceptionOrNull() is IOException
+        }
         val third = proxy.handOut()
         assertEquals(listOf(true, false, true), heard)
         play(third).use { assertEquals(OK, it.code) }

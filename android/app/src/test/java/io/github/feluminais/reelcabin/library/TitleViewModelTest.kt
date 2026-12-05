@@ -122,7 +122,11 @@ class TitleViewModelTest {
         onServer.set(26.0)
         outbox.flush()
 
-        eventually { test.routes.count("titles/7") == 3 && !vm.state.value.loading }
+        eventually {
+            test.routes.count("titles/7") == 3 &&
+                outbox.waiting(11) == null &&
+                vm.state.value.episodes.single().positionS == 26.0
+        }
         assertEquals(null, outbox.waiting(11))
         assertEquals(26.0, vm.state.value.episodes.single().positionS)
     }

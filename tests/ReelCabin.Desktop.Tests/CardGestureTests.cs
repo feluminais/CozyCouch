@@ -773,17 +773,17 @@ public class CardGestureTests
         Assert.Contains("holds", Chip(view, "Favourites").Classes);
         Assert.DoesNotContain("holds", Chip(view, "Later").Classes);
         DropAt(window, Middle(StripEntry(view, "Favourites"), window));
-        await Ui.WaitUntil(() => _world.Library.Edits.Contains("remove:1:2"));
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("remove:1:2")
+            && _world.Menu.Notice.Text == "Film 002 removed from Favourites");
         Assert.DoesNotContain("add:1:2", _world.Library.Edits);
-        Assert.Equal("Film 002 removed from Favourites", _world.Menu.Notice.Text);
 
         // Taken out, the title is offered the collection again, unticked.
         StartDrag(window, Poster(view, "Film 002"));
         Assert.DoesNotContain("holds", Chip(view, "Favourites").Classes);
         Assert.Equal("Drop on a collection to add", strip.GetVisualDescendants().OfType<TextBlock>().First().Text);
         DropAt(window, Middle(StripEntry(view, "Favourites"), window));
-        await Ui.WaitUntil(() => _world.Library.Edits.Contains("add:1:2"));
-        Assert.Equal("Film 002 added to Favourites", _world.Menu.Notice.Text);
+        await Ui.WaitUntil(() => _world.Library.Edits.Contains("add:1:2")
+            && _world.Menu.Notice.Text == "Film 002 added to Favourites");
         window.Close();
     }
 

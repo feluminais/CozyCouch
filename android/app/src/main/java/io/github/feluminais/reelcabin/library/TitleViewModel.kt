@@ -130,8 +130,12 @@ public class TitleViewModel(
                     // With no answer, the season falls back to the first with a file.
                     val next = (library.next(titleId) as? Outcome.Ok)?.value
                     loaded = title
-                    _state.value = TitleState(title, seasonToList(title.seasons, chosen, next), next, loading = false)
-                    show()
+                    _state.value = TitleState(
+                        title.withWaiting(waiting.value),
+                        seasonToList(title.seasons, chosen, next),
+                        next,
+                        loading = false,
+                    )
                 }
             }
         }
